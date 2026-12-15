@@ -59,7 +59,9 @@ def snapshot():
     if dest.exists():
         raise FileExistsError(f'Existing snapshot left unchanged at {dest}')
     ARCHIVE.mkdir(mode=0o700,exist_ok=True)
-    data=Path(os.environ['FC_DATA']).resolve()
+    # Use the same path spelling as material._path, including the sibling
+    # directory (../pocketlab) in the default development environment.
+    data=Path(os.environ['FC_DATA'])
     with tempfile.TemporaryDirectory(dir=ARCHIVE) as tmp:
         folder=Path(tmp)
         for path in git('ls-files','--','filmcomputer').splitlines():
