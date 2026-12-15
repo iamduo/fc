@@ -48,6 +48,29 @@ The [assistant](research/Intelligence.md) caches scene measurements, tries a gri
 
 This is a development build for this Mac. Keep the app alongside `env.sh`, `native/` and `filmcomputer/`. It reads the installed Python environment and external material data from `../pocketlab/.pocketlab-local/Proof-Map/stock-data`. The sample and public research photos are also external. No server or upload is required. See [environment variables](env.sh) and [profile and data credits](research/Materials.md). The profiles are supplied under CC BY-SA 4.0. A redistributable build would need dependency packaging and a distribution review.
 
+### Stock history and rollback
+
+Every new recipe names a stock revision such as `ektachrome100-v1` beside the exact renderer hash. See the [stock register](filmcomputer/stock_versions.json) for the change, evidence, external profile hashes, reference renderer and compiled implementation. A revision identifies a rendering. It does not certify a physical match. The reader checks the existing hashes for older recipes without names. A local experiment with an unknown reference hash is labeled `unregistered`.
+
+From the project root, run the following in Bash to check an installed release and save its committed renderer and six external profile files privately. The snapshot command refuses to overwrite an existing copy. The printed directory ends with the Git commit ID. Keep this directory backed up with the corresponding Python environment. GitHub holds the code and checksums. It cannot restore missing external data on its own.
+
+```bash
+source env.sh
+"$PY" -m research.stock_versions check
+"$PY" -m research.stock_versions snapshot
+```
+
+To replay an older print, use the matching snapshot in a subshell. Substitute the saved commit ID and absolute file paths. Use a fresh destination and the same file type as the original export. Compare its SHA-256 with the original recipe's `export.sha256`. The live app, source photograph and saved recipe stay untouched.
+
+```bash
+source env.sh
+(
+  cd ".stock-archive/<commit>" || exit 1
+  FC_DATA="$PWD/stock-data" PYTHONPATH="$PWD" "$PY" -m filmcomputer \
+    /path/to/photo.raf /path/to/recovered.tif --replay /path/to/print.tif.film.json
+)
+```
+
 ### Command line
 
 Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. Replay checks the source and material hashes and uses the original implementation and size by default.

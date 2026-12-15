@@ -13,6 +13,7 @@ from .types import MATERIALS, SLIDES, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
 from .assistant import recommend
+from .versions import stock_revision
 
 SCHEMA = 'filmcomputer.photo.1'
 
@@ -117,6 +118,7 @@ class Recipe:
 
     def as_dict(self):
         return dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
+                    stock_revision=stock_revision(self.settings.stock,self.model),
                     input_version=INPUT_VERSION,anchor_ev=self.anchor,
                     settings=asdict(self.settings),suggested=self.suggested.as_dict(),
                     resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
@@ -133,7 +135,11 @@ class Recipe:
         r=cls(d['source_sha256'],d['renderer_sha256'],d['anchor_ev'],cfg,suggestion,freeze(d['evidence']))
         _check(d['resolved']==r.final.as_dict(),'Inconsistent recipe')
         current=material.fingerprint(cfg.stock)
-        _check(matching_renderer(r.model,current,cfg),'This recipe requires a different material version')
+        required=d.get('stock_revision')
+        _check(isinstance(r.model,str) and matching_renderer(r.model,current,cfg),
+               f'This recipe requires a different material version ({required or str(r.model)[:12]})')
+        if 'stock_revision' in d:
+            _check(required==stock_revision(cfg.stock,current),'Stock revision does not match this material')
         return replace(r,model=current)
 
     def render(self,photo: Photo,edge=None,*,accelerated=False):

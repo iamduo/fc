@@ -1,0 +1,97 @@
+{
+  "negative": [
+    {
+      "revision": "portra400-endura-v1",
+      "name": "Portra 400 with Portra Endura",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Negative and paper under the existing enlarger model. Optical spread fitted to digitized Portra 400 curves. Independent print validation pending.",
+      "reference_sha256": "63f67cc2aef5248e8701a516a39d29b3a5df2051f9617d6a968a8c8593a86622",
+      "accelerated_sha256": "8ed6107ec9a308ea7dc00d86dda57b49064fe73b9a4a39e031d0226f11bbcef1",
+      "profiles": {
+        "kodak_portra_400": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      }
+    }
+  ],
+  "reversal": [
+    {
+      "revision": "ektachrome100-v1",
+      "name": "Ektachrome E100",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Direct D50 slide viewing. Profile-specific color and tone. Spatial model shared by the four slides. No independent 120 measurement.",
+      "reference_sha256": "83a1c5e35bbc49854505c68e69bc06f8ed9dee298b63b923bd56943e8966d62b",
+      "accelerated_sha256": "4f5cc8b79d469014f63c566eecefb3f9159d270c82d9d5a225a50226585c2dad",
+      "profiles": {
+        "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
+      }
+    }
+  ],
+  "provia100f": [
+    {
+      "revision": "provia100f-v1",
+      "name": "Provia 100F",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Direct D50 slide viewing. Profile-specific color and tone. Shared provisional slide optics and grain.",
+      "reference_sha256": "0a6ad4285beb524ba691026673b0174ffede89ff19b78122528bbd73e5ac0cdd",
+      "accelerated_sha256": "ac3c2e07ccb719343bdf58706f38b0e24ee0c5dc2c389c8060b5e519372c8c36",
+      "profiles": {
+        "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
+      }
+    }
+  ],
+  "velvia100": [
+    {
+      "revision": "velvia100-v1",
+      "name": "Velvia 100",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Direct D50 slide viewing. Profile-specific color and tone. Shared provisional slide optics and grain.",
+      "reference_sha256": "86ad58f7628c297af322855ecf94369f21534b69db744d2f25c7d9b38b020ddf",
+      "accelerated_sha256": "be9304a629ecb7ac01f1e6b5433936ce8beb3bb3e668fcfcea36a905c3e2cc9d",
+      "profiles": {
+        "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
+      }
+    }
+  ],
+  "kodachrome64": [
+    {
+      "revision": "kodachrome64-v1",
+      "name": "Kodachrome 64",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Direct D50 slide viewing. Profile-specific color and tone. Shared provisional slide optics and grain. Historical process unverified.",
+      "reference_sha256": "f83c1792a7f8c5ea7ee0c5c12ba61c4e2dd2fcb145befeff6ecacdb4be742be3",
+      "accelerated_sha256": "6a1fe5140289783777b5af8f86a1970778e3a73e6163b72f368585a8ddd1df8f",
+      "profiles": {
+        "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
+      }
+    }
+  ],
+  "original": [
+    {
+      "revision": "original01-v1",
+      "name": "Original 01",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Authored positive material with its own sensitivities, densities and spatial response. Creative evaluation pending.",
+      "reference_sha256": "98a2fd5bed5072c902e82f83b539ef50a0731c231f57a432e7cac8103e2d7640",
+      "accelerated_sha256": "311a7cb5d555a860347f144f14a9f99f2cab9282553d6be8f565e6b6261e742e",
+      "profiles": {}
+    }
+  ],
+  "neutral": [
+    {
+      "revision": "neutral-v1",
+      "name": "Neutral",
+      "date": "2026-12-15",
+      "change": "Freeze the existing render without changing any pixels.",
+      "evidence": "Digital control with a display shoulder. No emulsion or spatial effects.",
+      "reference_sha256": "e76ac7a0ecd93fcfe1733b8cf3a766633177babe35652cda63b6255053b9974c",
+      "accelerated_sha256": "39512040b571e846d7cad7e94ad90bed561db547fdcc99b0162ead601e2a4baf",
+      "profiles": {}
+    }
+  ]
+}

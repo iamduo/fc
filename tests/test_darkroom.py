@@ -86,6 +86,27 @@ class Integration(unittest.TestCase):
         with self.assertRaises(ValueError):load(self.path,expected='wrong')
         with self.assertRaises(ValueError):Controls(film_ev=float('nan'))
 
+    def test_stock_revision_is_frozen_and_legacy_recipes_still_work(self):
+        cfg=Settings(material='reversal',assist=False,slide_stock='ektachrome100')
+        recipe=self.room.resolve(cfg)
+        data=recipe.as_dict()
+        self.assertEqual(data['stock_revision'],'ektachrome100-v1')
+        self.assertEqual(self.room.resolve(replace(cfg,filter_81c=True)).as_dict()['stock_revision'],
+                         data['stock_revision'])
+        with self.assertRaisesRegex(ValueError,'Stock revision'):
+            Recipe.parse(dict(data,stock_revision='velvia100-v1'))
+        data.pop('stock_revision')
+        self.assertEqual(Recipe.parse(data),recipe)
+
+    def test_registered_profiles_and_compiled_renderer(self):
+        from filmcomputer.versions import stock_revision
+        from research.stock_versions import check
+        self.assertIn('kodak_portra_endura',check())
+        self.assertIn('unregistered',stock_revision('reversal','a'*64))
+        with patch('filmcomputer.fast.fingerprint',return_value='b'*64):
+            with self.assertRaisesRegex(ValueError,'renderer differs'):
+                check()
+
     def test_no_clobber_and_rollback(self):
         r=self.room.resolve(Settings(assist=False))
         dst=self.tmp/'target.png'

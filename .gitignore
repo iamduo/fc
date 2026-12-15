@@ -1,4 +1,5 @@
 .work/
+/.stock-archive/
 __pycache__/
 *.pyc
 .DS_Store
