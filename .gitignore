@@ -8,6 +8,7 @@ __pycache__/
 results/
 exports/
 /Film Computer.app/
+/Film Computer Field.app/
 /output/
 .env
 .venv/

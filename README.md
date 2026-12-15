@@ -4,6 +4,8 @@
 
 **Start with the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. This guide covers the working build.
 
+**[Field 01 · Mac design concept](native/Concept/README.md)** explores a portable darkroom with one dial, interchangeable film cartridges and a live design guide. It builds as a separate app alongside the editor.
+
 A local macOS darkroom for existing photographs. Open [Film Computer.app](./Film%20Computer.app) in this folder. It starts with a [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Choose **Open** or drag a photograph onto the window to develop your own.
 
 [Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)

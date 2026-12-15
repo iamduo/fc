@@ -489,9 +489,11 @@ struct Desktop:View {
     }
 }
 
+#if !FIELD
 @main struct FilmComputerApp:App {
     var body:some Scene {
         Window("Film Computer",id:"studio"){Desktop()}
             .defaultSize(width:1310,height:880).windowStyle(.hiddenTitleBar)
     }
 }
+#endif
