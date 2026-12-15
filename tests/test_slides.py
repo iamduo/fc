@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from filmcomputer import material, spectra as sp
@@ -97,3 +98,20 @@ class SlideTests(unittest.TestCase):
                 np.testing.assert_allclose(shown,np.rint(full[y:y+h,x:x+w]*65535),rtol=0,atol=1)
             with self.assertRaises(ValueError):desk.execute(dict(req,viewport=[0,37]))
             with self.assertRaises(ValueError):desk.execute(dict(req,viewport=[4097,200]))
+
+    def test_unassisted_inspection_preserves_active_recipe(self):
+        desk=Workspace(self.folder)
+        settings=replace(self.cfg,assist=True)
+        manual=self.room.resolve(replace(settings,assist=False)).render(self.photo)
+        req=dict(source=str(self.src),settings=self.room.resolve(settings).as_dict()['settings'],
+                 mode='detail',linear_surface=True,point=[1,0],viewport=[41,27])
+        assisted=desk.execute(req)
+        original=desk.last
+        with patch.object(desk.room,'resolve',wraps=desk.room.resolve) as resolve:
+            reply=desk.execute(dict(req,unassisted=True))
+            resolve.assert_called_once_with(replace(settings,assist=False))
+        self.assertIs(desk.last,original)
+        self.assertEqual(reply['resolved'],assisted['resolved'])
+        self.assertEqual(reply['region'],[428,0,41,27])
+        pixels=np.fromfile(reply['paths'][0],dtype='<u2').reshape(27,41,4)[:,:,:3]
+        np.testing.assert_allclose(pixels,np.rint(manual[:27,-41:]*65535),rtol=0,atol=1)

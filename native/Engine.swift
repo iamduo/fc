@@ -21,7 +21,7 @@ struct Edit: Codable, Equatable {
     }
 }
 
-func surface(_ data:Data,_ dimensions:[Int]) -> CGImage? {
+func surface(_ data:Data,_ dimensions:[Int],interpolate:Bool=true) -> CGImage? {
     guard dimensions.count==2,dimensions[0]>0, dimensions[1]>0,
           dimensions[0]<=4096,dimensions[1]<=4096,data.count==dimensions[0]*dimensions[1]*8,
           let provider=CGDataProvider(data:data as CFData),
@@ -29,7 +29,7 @@ func surface(_ data:Data,_ dimensions:[Int]) -> CGImage? {
     let format=CGBitmapInfo.byteOrder16Little.union(CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue))
     return CGImage(width:dimensions[0],height:dimensions[1],bitsPerComponent:16,bitsPerPixel:64,
                    bytesPerRow:8*dimensions[0],space:space,bitmapInfo:format,provider:provider,decode:nil,
-                   shouldInterpolate:true,intent:.relativeColorimetric)
+                   shouldInterpolate:interpolate,intent:.relativeColorimetric)
 }
 
 struct Problem: LocalizedError {
@@ -133,19 +133,53 @@ struct Presentation {
 /// Coordinates are in native photo pixels. At 100% one source pixel
 /// occupies one display pixel, including on a Retina display.
 struct Inspection {
+    static let levels:[Double] = [0.25,0.5,0.75,1,1.25,1.5,2,3,4,6,8,12,16,24,32]
+    static let maximum = 32.0
     let source: CGSize
     let viewport: CGSize
     let zoom: Double
-    var pixels: [Int] {
-        [viewport.width,viewport.height].map {min(4096,max(1,Int(ceil($0/zoom))))}
+    var fit: Double { min(viewport.width/source.width,viewport.height/source.height) }
+    // Below 1:1 offer only scales that can be covered by one native worker tile.
+    var minimum: Double {
+        let x = source.width>4096 ? viewport.width/4096 : 0
+        let y = source.height>4096 ? viewport.height/4096 : 0
+        return min(1,max(0.25,x,y))
     }
+    var levels: [Double] {
+        Self.levels.filter { $0>=1 || ($0>=minimum && $0>fit) }
+    }
+    func step(inward:Bool, fromFit:Bool) -> Double? {
+        if inward {return levels.first { $0 > (fromFit ? fit : zoom)+0.0001 }}
+        return levels.last { $0 < zoom-0.0001 && ($0>fit || fit>=1) }
+    }
+    // On displays larger than the worker's tile limit keep the inspection
+    // area bounded. Never fill the edges of a settled 1:1 view with a proxy.
+    var bounds: CGSize {
+        CGSize(width:min(viewport.width,4096*zoom),height:min(viewport.height,4096*zoom))
+    }
+    var pixels: [Int] {
+        [bounds.width,bounds.height].map {min(4096,max(1,Int(ceil($0/zoom))))}
+    }
+    // A fractional centre can leave both edge pixels partially visible.
+    var tilePixels:[Int] { pixels.map {min(4096,$0+2)} }
     func center(_ normalized:[Double], drag:CGSize = .zero) -> CGPoint {
         func axis(_ t:Double,_ n:Double,_ length:Double,_ motion:Double) -> Double {
             let half=min(n,length/zoom)/2
             return min(n-half,max(half,min(n-half,max(half,t*n))-motion/zoom))
         }
-        return CGPoint(x:axis(normalized[0],source.width,viewport.width,drag.width),
-                       y:axis(normalized[1],source.height,viewport.height,drag.height))
+        return CGPoint(x:axis(normalized[0],source.width,bounds.width,drag.width),
+                       y:axis(normalized[1],source.height,bounds.height,drag.height))
+    }
+    /// Align the photo origin to the display pixel grid, including odd-sized tiles.
+    func origin(_ normalized:[Double], drag:CGSize = .zero) -> CGPoint {
+        let c=center(normalized,drag:drag)
+        return CGPoint(x:-(c.x*zoom-bounds.width/2).rounded(.toNearestOrEven),
+                       y:-(c.y*zoom-bounds.height/2).rounded(.toNearestOrEven))
+    }
+    func pixel(at position:CGPoint, origin:CGPoint) -> CGPoint? {
+        let x=floor((position.x-origin.x)/zoom), y=floor((position.y-origin.y)/zoom)
+        guard x>=0,y>=0,x<source.width,y<source.height else{return nil}
+        return CGPoint(x:x,y:y)
     }
 }
 
@@ -153,7 +187,8 @@ struct Inspection {
     @Published var edit=Edit()
     @Published var presentation=Presentation()
     @Published var zoom=1.0
-    var viewport=CGSize(width:1024,height:768)
+    @Published var viewport=CGSize(width:1024,height:768)
+    private(set) var detailOrigin="current"
     var nativeSize=CGSize(width:1,height:1)
     var overview:NSImage?
     var inspection:Inspection { Inspection(source:nativeSize,viewport:viewport,zoom:zoom) }
@@ -188,7 +223,7 @@ struct Inspection {
         switch mode {
         case "strips": return "Click to keep a version. White and black show the fraction near each display limit."
         case "proof": return "Native render · fit to window"
-        case "detail": return "Drag to pan · Double-click to fit"
+        case "detail": return detailOrigin=="unassisted" ? "Without assist · Drag to pan" : "Drag to pan · Double-click to fit"
         case "compare": return "Four working previews · same starting exposure"
         case "unassisted": return settled ? "Full-size render · manual settings" : "Working preview · manual settings"
         default: return settled ? "Full-size render · fit to window" : "Working preview"
@@ -196,7 +231,7 @@ struct Inspection {
     }
     func load(_ url:URL,credit text:String=""){
         guard !exporting else{return}
-        presentation=Presentation();overview=nil;zoom=1
+        presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=Edit();mode="current"
         meta="";info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
@@ -233,23 +268,53 @@ struct Inspection {
     func resizeInspection(_ pixels:CGSize) {
         guard pixels.width>0,pixels.height>0,pixels != viewport else {return}
         viewport=pixels
-        if mode=="detail" && !exporting {update(delay:0.14)}
+        if mode=="detail" && !exporting {
+            zoom=max(zoom,inspection.minimum)
+            update(delay:0.14)
+        }
+    }
+    var canInspect:Bool {
+        hasImage && ["current","proof","unassisted","detail"].contains(mode) && !picking && !exporting
+    }
+    func fitPhoto(){
+        if mode=="detail" {setMode(detailOrigin)}
+    }
+    func stepZoom(inward:Bool){
+        guard canInspect else{return}
+        if let level=inspection.step(inward:inward,fromFit:mode != "detail") {
+            magnify(level)
+        } else if !inward && zoom>inspection.fit {fitPhoto()}
     }
     func magnify(_ value:Double){
-        guard hasImage,!exporting else{return}
-        picking=false
-        if value<1 {setMode("current");return}
-        zoom=min(8,value)
+        guard canInspect,value.isFinite else{return}
+        if value<1 && inspection.fit<1 && (value<inspection.minimum || value<=inspection.fit) {
+            fitPhoto();return
+        }
+        let target=min(Inspection.maximum,max(inspection.fit>=1 ? 1:inspection.minimum,value))
+        if mode=="detail" && zoom==target && error.isEmpty {return}
+        if mode != "detail" {detailOrigin=mode}
+        zoom=target
         mode="detail"
         update(delay:0.04)
     }
     func pan(_ pixels:CGSize){
         guard mode=="detail", !exporting else{return}
         let c=inspection.center(point,drag:pixels)
+        guard c != inspection.center(point) else{return}
         point=[c.x/nativeSize.width,c.y/nativeSize.height]
-        update(delay:0.03)
+        if let r=presentation.region, !waiting, error.isEmpty {
+            let origin=inspection.origin(point)
+            let visible=CGRect(x:-origin.x/zoom,y:-origin.y/zoom,
+                               width:inspection.bounds.width/zoom,height:inspection.bounds.height/zoom)
+            if r.contains(visible.intersection(CGRect(origin:.zero,size:nativeSize))) {return}
+        }
+        update(delay:0.06)
     }
     func setMode(_ value:String){
+        if value=="detail" && mode != "detail" {
+            detailOrigin=["proof","unassisted"].contains(mode) ? mode : "current"
+            zoom=max(zoom,inspection.minimum)
+        }
         if value=="compare" && edit.material=="neutral" {error="Select a film before comparing it with Neutral.";return}
         if value=="strips" && edit.locks.contains("film_ev") {error="Unlock film exposure to compare test strips.";return}
         picking=false;mode=value;update()
@@ -270,7 +335,7 @@ struct Inspection {
         changed()
     }
     func pick(_ x:CGFloat,_ y:CGFloat){
-        guard (!waiting || refining),mode=="current" || mode=="proof" else{return}
+        guard (!waiting || refining),["current","proof","unassisted"].contains(mode) else{return}
         point=[x,y]
         if picking {
             let w=0.16,h=0.16
@@ -285,7 +350,10 @@ struct Inspection {
         if command != "export" {settled=false;shadowTradeoff=false}
         let index=number
         var req:Object=["source":url.path,"linear_surface":true,"settings":edit.json,"mode":command ?? mode,"point":point]
-        if mode=="detail" {req["viewport"]=inspection.pixels}
+        if mode=="detail" && command==nil {
+            req["viewport"]=inspection.tilePixels
+            req["unassisted"]=detailOrigin=="unassisted"
+        }
         for (key,value) in extra{req[key]=value}
         let work=DispatchWorkItem { [weak self] in self?.enqueue(req,index) }
         next=work;DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:work)
@@ -311,7 +379,7 @@ struct Inspection {
                             }
                             let sizes=reply["surface_sizes"] as? [[Int]] ?? []
                             let proofs=frames.enumerated().compactMap{ (i,data) -> NSImage? in
-                                if i<sizes.count,let pixels=surface(data,sizes[i]) {
+                                if i<sizes.count,let pixels=surface(data,sizes[i],interpolate:self.mode != "detail") {
                                     return NSImage(cgImage:pixels,size:NSSize(width:pixels.width,height:pixels.height))
                                 }
                                 return NSImage(data:data)

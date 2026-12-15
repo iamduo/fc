@@ -139,7 +139,10 @@ class Workspace:
                 x0=int(np.clip(round(w*x-cw/2),0,w-cw))
                 y0=int(np.clip(round(h*y-ch/2),0,h-ch))
                 reply['region']=[x0,y0,cw,ch]
-                emit([native_crop(self.full,recipe,x0,y0,cw,ch)])
+                # Inspect the same version as the fitted view. Keep the active
+                # recipe intact so inspecting Without assist never alters export.
+                inspected=room.resolve(replace(cfg,assist=False)) if request.get('unassisted') else recipe
+                emit([native_crop(self.full,inspected,x0,y0,cw,ch)])
             else:emit([resize(recipe.render(self.full),2000)])
         else:
             edge=max(240,min(1440,int(request.get('edge',1160))))

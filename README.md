@@ -17,8 +17,14 @@ The [26 MP reference print](results/sample/Portrait.png) and [its recipe](result
 3. In **Develop**, read the Lab Tech decision. It can make a bounded adjustment, hold a satisfactory result, or abstain when the evidence is weak. Choose **Mark subject** and click a face or another important area to guide it. **Silhouette** and **Preserve as metered** protect the starting balance. Turn the switch off for entirely manual development.
 4. Adjust film exposure, paper exposure, warmth and tint. Positive paper EV darkens a print. Sliders add offsets to the proposed settings. Click a lock to pin the current total and exclude that control from future recommendations. A film change retains your manual offsets. The paper setting is dormant on positive materials.
 5. **Test strips** shows three choices with only the film exposure varied. Click a version to adopt it. When an assisted subject stays in deep shadow against bright highlights, the editor can suggest this comparison. White and black percentages estimate how much of the display is near each limit. They cannot tell you how much detail the sensor captured. In the summer portrait, an extra two stops reveals the face while putting 20% of the frame near white. That choice belongs to the photographer.
-6. After a pause, **Develop** and **Without assist** refresh from a full-size accelerated render. **Final proof** fits a reference render to the window. Click the photo in Develop or Final proof to center **Detail** there, or choose 100%, 200%, 400% or 800% below the photo. Drag to pan, pinch to change magnification and double-click or choose **Fit** to return to Develop. At 100%, each photo pixel occupies one display pixel. Zoom only affects inspection. The four-view and test-strip sheets use smaller working previews.
+6. After a pause, **Develop** and **Without assist** refresh from a full-size accelerated render. **Final proof** fits a reference render to the window. Click a point in any of these three views to inspect it at **1:1**. The four-view and test-strip sheets use smaller working previews.
 7. **Export edit** writes the current edit at native size and a matching `.film.json` sidecar. Inspection modes leave the active edit intact. To export an unassisted version, turn off Lab Tech. Choose Fast TIFF for the compiled path or Reference PNG/TIFF for the full research model. Use a new filename each time. Open the same original and select **Load recipe** to restore the settings.
+
+## Inspect a photograph
+
+Choose **1:1** (⌘1) for one photograph pixel per display pixel, including on Retina displays. Use **−** and **+** (⌘− and ⌘=), pinch, or select a percentage up to 3200%. Drag the photograph with the hand cursor or scroll with two fingers to pan. At 800% and above, hover to outline a pixel and see its coordinates. The top left pixel is at X 0, Y 0.
+
+Double-click or choose **Fit** (⌘0) to return to the view you started in. Inspection uses a reference crop of the original with the displayed adjustments. A preview fills newly exposed areas while the crop loads. Each crop is bounded to 4096 pixels per side, so the available steps below 100% depend on the window size. Zoom, pan and inspecting **Without assist** leave the active recipe and export unchanged.
 
 ## Film format and slide film
 
@@ -70,7 +76,7 @@ The [individual decisions](results/decisions.csv) include each reason. [Detailed
 
 **State-of-the-art performance remains an open question.** Comparing against digitized film curves provides a sensitometry check. Physical validation still requires matched negatives, prints and directly viewed slides with known lighting and processing. Synthetic narrow-band light tests showed substantial spectral error. The edit counts measure behavior. Independent photographers have yet to judge acceptance, lost intent, correction time or preference against strong alternatives on unseen shoots. The [Phase 0A blind study](phase0a/README.md) remains separate and unchanged. See the [validation protocol](Film-Computer-Phase-0.md).
 
-The app has been built, signed locally and checked through the Swift transport, proof surfaces and actual worker. Interactive window inspection was unavailable. The preview measurements cover rendered pixels before the operating system draws the window.
+The app has been built, signed locally and checked through the Swift transport, proof surfaces and actual worker. An offscreen macOS window test also checked 1:1 panning and 3200% pixel replication. The preview measurements above cover rendered pixels before the operating system draws the window.
 
 ### Reproduce the checks
 

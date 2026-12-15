@@ -2,6 +2,59 @@ import Foundation
 import AppKit
 
 @main struct BridgeChecks {
+    @MainActor static func checkInspection(_ single:Presentation) {
+        let studio=Studio()
+        studio.nativeSize=CGSize(width:11656,height:8742)
+        studio.presentation=single
+        let edit=studio.edit
+        for backing in [1.0,2.0] {
+            studio.resizeInspection(CGSize(width:900*backing,height:600*backing))
+            for mode in ["current","proof","unassisted"] {
+                studio.setMode(mode)
+                studio.pick(0.4,0.3)
+                precondition(studio.mode=="detail" && studio.zoom==1)
+                let actual=studio.inspection
+                precondition(actual.pixels==[Int(900*backing),Int(600*backing)])
+                let origin=actual.origin(studio.point)
+                let first=actual.pixel(at:.zero,origin:origin)!
+                let second=actual.pixel(at:CGPoint(x:1,y:0),origin:origin)!
+                precondition(second.x-first.x==1 && first.y==second.y)
+                studio.stepZoom(inward:true)
+                precondition(studio.zoom==1.25)
+                studio.pan(CGSize(width:-125,height:250))
+                let c=studio.inspection.center(studio.point)
+                precondition(abs(c.x-4762.4)<0.001 && abs(c.y-2422.6)<0.001)
+                studio.stepZoom(inward:false)
+                precondition(studio.zoom==1 && studio.inspection.center(studio.point)==c)
+                studio.magnify(99)
+                precondition(studio.zoom==32)
+                studio.pan(CGSize(width:-1e6,height:1e6))
+                let edge=studio.inspection
+                let corner=CGPoint(x:edge.bounds.width-1,y:0)
+                precondition(edge.pixel(at:corner,origin:edge.origin(studio.point))==CGPoint(x:11655,y:0))
+                precondition(edge.tilePixels==edge.pixels.map{$0+2})
+                studio.fitPhoto()
+                precondition(studio.mode==mode && studio.edit==edit)
+            }
+        }
+        let odd=Inspection(source:studio.nativeSize,viewport:CGSize(width:1001,height:713),zoom:1)
+        precondition(odd.origin([0.5,0.5])==CGPoint(x:-5328,y:-4014))
+        let large=Inspection(source:studio.nativeSize,viewport:CGSize(width:6016,height:3384),zoom:1)
+        precondition(large.pixels==[4096,3384] && large.levels.first==1)
+        precondition(large.center([1,1])==CGPoint(x:9608,y:7050))
+        studio.setMode("current")
+        studio.stepZoom(inward:true)
+        precondition(studio.zoom==0.5)
+        studio.stepZoom(inward:false)
+        precondition(studio.mode=="current")
+        studio.nativeSize=CGSize(width:360,height:240)
+        studio.magnify(1)
+        studio.stepZoom(inward:true)
+        studio.stepZoom(inward:false)
+        precondition(studio.mode=="detail" && studio.zoom==1)
+    }
+
+    @MainActor
     static func main() throws {
         let engine=PipeEngine()
         let file=CommandLine.arguments[1]
@@ -34,6 +87,7 @@ import AppKit
         let former=try Presentation([tiles[0],tiles[1],tiles[0]],brackets,mode:"strips")
         let four=try Presentation(tiles+tiles,s,mode:"compare")
         let single=try Presentation([tiles[1]],r,mode:"current")
+        checkInspection(single)
         for _ in 0..<1000 {
             var live=former
             let oldRows=live.items

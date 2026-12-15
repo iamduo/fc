@@ -178,64 +178,148 @@ struct Picture:View {
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded{ event in
-                    if m.mode=="detail" {m.setMode("current")}
-                    else { m.pick(event.location.x/w,event.location.y/h) }
+                    m.pick(event.location.x/w,event.location.y/h)
+                })
+                .simultaneousGesture(MagnifyGesture().onEnded{ event in
+                    guard m.canInspect,event.magnification>1 else{return}
+                    m.point=[event.startAnchor.x,event.startAnchor.y]
+                    m.magnify(min(Inspection.maximum,max(m.inspection.minimum,m.inspection.fit*event.magnification)))
                 })
                 .frame(width:geo.size.width,height:geo.size.height)
         }
     }
 }
-struct DetailView:View {
-    @ObservedObject var m:Studio
-    @Environment(\.displayScale) private var scale
-    @GestureState private var drag = CGSize.zero
-    @GestureState private var magnification = 1.0
-    var body:some View {
-        GeometryReader { geo in
-            let s=m.inspection
-            let center=s.center(m.point,drag:CGSize(width:drag.width*scale,height:drag.height*scale))
-            let factor=min(8,max(1,m.zoom*magnification))/scale
-            let dx=(geo.size.width*scale/2-center.x*factor*scale).rounded()/scale
-            let dy=(geo.size.height*scale/2-center.y*factor*scale).rounded()/scale
-            ZStack(alignment:.topLeading) {
-                if let overview=m.overview {
-                    Image(nsImage:overview).resizable().interpolation(.high)
-                        .frame(width:s.source.width*factor,height:s.source.height*factor)
-                        .offset(x:dx,y:dy)
-                }
-                if let crop=m.presentation.region,let tile=m.presentation.items.first {
-                    Image(nsImage:tile.image).resizable().interpolation(.none)
-                        .frame(width:crop.width*factor,height:crop.height*factor)
-                        .offset(x:dx+crop.minX*factor,y:dy+crop.minY*factor)
-                }
-            }
-            .frame(width:geo.size.width,height:geo.size.height,alignment:.topLeading)
-            .clipped().contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance:2).updating($drag){v,state,_ in state=v.translation}
-                .onEnded{v in m.pan(CGSize(width:v.translation.width*scale,height:v.translation.height*scale))})
-            .simultaneousGesture(MagnifyGesture().updating($magnification){v,state,_ in state=v.magnification}
-                .onEnded{v in m.magnify(m.zoom*v.magnification)})
-            .onTapGesture(count:2){m.setMode("current")}
+// Keep pointer events on a fixed surface, independent of the moving native tile.
+struct InspectionSurface:NSViewRepresentable {
+    @ObservedObject var studio:Studio
+    let scale:CGFloat
+
+    final class Surface:NSView {
+        var controls:InspectionSurface
+        private var previous:CGPoint?
+        private var pointer:CGPoint? {didSet {needsDisplay=true}}
+        override var isFlipped:Bool {true}
+        init(_ controls:InspectionSurface){
+            self.controls=controls
+            super.init(frame:.zero)
+            addTrackingArea(NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseMoved,.mouseEnteredAndExited],owner:self,userInfo:nil))
         }
+        required init?(coder:NSCoder){nil}
+        override func draw(_ dirtyRect:NSRect){
+            guard let context=NSGraphicsContext.current?.cgContext else{return}
+            let m=controls.studio, s=m.inspection, scale=controls.scale
+            let origin=s.origin(m.point)
+            func rect(_ source:CGRect)->CGRect {
+                CGRect(x:(origin.x+source.minX*s.zoom)/scale,y:(origin.y+source.minY*s.zoom)/scale,
+                       width:source.width*s.zoom/scale,height:source.height*s.zoom/scale)
+            }
+            func drawImage(_ image:NSImage, in area:CGRect, quality:CGInterpolationQuality) {
+                guard let cg=image.cgImage(forProposedRect:nil,context:nil,hints:nil) else{return}
+                context.saveGState()
+                context.translateBy(x:area.minX,y:area.maxY)
+                context.scaleBy(x:1,y:-1)
+                context.interpolationQuality=quality
+                context.draw(cg,in:CGRect(origin:.zero,size:area.size))
+                context.restoreGState()
+            }
+            // A fitted preview covers the newly revealed area only while the
+            // reference crop loads. Draw the tile directly to avoid image caching
+            // at intermediate SwiftUI scales when inspecting individual pixels.
+            if let overview=m.overview, m.waiting || m.presentation.region==nil {
+                drawImage(overview,in:rect(CGRect(origin:.zero,size:s.source)),quality:.high)
+            }
+            guard let crop=m.presentation.region,let tile=m.presentation.items.first else{return}
+            drawImage(tile.image,in:rect(crop),quality:s.zoom>=1 ? .none:.high)
+            guard s.zoom>=8,let p=pointer,
+                  let pixel=s.pixel(at:CGPoint(x:p.x*scale,y:p.y*scale),origin:origin),
+                  crop.contains(pixel) else{return}
+            let line=1/scale
+            let outline=rect(CGRect(origin:pixel,size:CGSize(width:1,height:1)))
+            context.setStrokeColor(NSColor.systemOrange.cgColor)
+            context.stroke(outline.insetBy(dx:line/2,dy:line/2),width:line)
+            let label=NSAttributedString(string:"X \(Int(pixel.x))   Y \(Int(pixel.y))",
+                attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.medium),.foregroundColor:NSColor.white])
+            let size=label.size()
+            let tag=NSRect(x:8,y:p.x<size.width+28 && p.y<48 ? bounds.height-size.height-18:8,
+                           width:size.width+12,height:size.height+10)
+            NSColor.black.withAlphaComponent(0.8).setFill()
+            NSBezierPath(roundedRect:tag,xRadius:4,yRadius:4).fill()
+            label.draw(at:CGPoint(x:tag.minX+6,y:tag.minY+5))
+        }
+        override func resetCursorRects(){addCursorRect(bounds,cursor:.openHand)}
+        override func mouseDown(with event:NSEvent){
+            if event.clickCount==2 {controls.studio.fitPhoto();return}
+            previous=convert(event.locationInWindow,from:nil)
+            pointer=nil
+            NSCursor.closedHand.set()
+        }
+        override func mouseDragged(with event:NSEvent){
+            guard let last=previous else{return}
+            let p=convert(event.locationInWindow,from:nil)
+            previous=p
+            controls.studio.pan(CGSize(width:(p.x-last.x)*controls.scale,height:(p.y-last.y)*controls.scale))
+        }
+        override func mouseUp(with event:NSEvent){
+            previous=nil
+            NSCursor.openHand.set()
+        }
+        override func scrollWheel(with event:NSEvent){
+            let unit=controls.scale*(event.hasPreciseScrollingDeltas ? 1 : 16)
+            controls.studio.pan(CGSize(width:event.scrollingDeltaX*unit,height:event.scrollingDeltaY*unit))
+        }
+        override func magnify(with event:NSEvent){
+            guard event.magnification != 0 else{return}
+            controls.studio.magnify(controls.studio.zoom*(1+event.magnification))
+        }
+        override func mouseMoved(with event:NSEvent){
+            if controls.studio.zoom>=8 {pointer=convert(event.locationInWindow,from:nil)}
+        }
+        override func mouseExited(with event:NSEvent){pointer=nil}
+    }
+    func makeNSView(context:Context)->Surface {Surface(self)}
+    func updateNSView(_ view:Surface,context:Context){
+        view.controls=self
+        view.needsDisplay=true
     }
 }
 
 struct ZoomBar:View {
     @ObservedObject var m:Studio
+    func preset(_ label:String,selected:Bool,action:@escaping ()->Void) -> some View {
+        Button(action:action){
+            Text(label).frame(width:37,height:24)
+                .foregroundStyle(selected ? signal:Color.white)
+                .background(selected ? signal.opacity(0.13):Color.clear,in:RoundedRectangle(cornerRadius:4))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
     var body:some View {
-        HStack(spacing:8){
-            Button("Fit"){m.setMode("current")}.keyboardShortcut("0")
-                .foregroundStyle(m.mode=="detail" ? muted:signal)
-            Button {m.magnify(m.zoom/2)} label:{Image(systemName:"minus").frame(width:18,height:20)}
-                .keyboardShortcut("-").disabled(m.mode != "detail").help("Zoom out")
-            ForEach([1,2,4,8],id:\.self){level in
-                Button("\(level*100)%"){m.magnify(Double(level))}
-                    .foregroundStyle(m.mode=="detail" && m.zoom==Double(level) ? signal:Color.white)
-                    .help(level==1 ? "One photo pixel per display pixel" : "Inspect at \(level)×")
-            }
-            Button {m.magnify(m.mode=="detail" ? m.zoom*2 : 1)} label:{Image(systemName:"plus").frame(width:18,height:20)}
-                .keyboardShortcut("=").disabled(m.mode=="detail" && m.zoom>=8).help("Zoom in")
-        }.buttonStyle(.plain).font(.system(size:11,weight:.medium,design:.monospaced)).fixedSize()
+        let detail=m.mode=="detail"
+        let s=m.inspection
+        HStack(spacing:3){
+            preset("Fit",selected:!detail){m.fitPhoto()}
+                .keyboardShortcut("0").help("Fit photograph to window (⌘0)")
+            preset("1:1",selected:detail && m.zoom==1){m.magnify(1)}
+                .keyboardShortcut("1").accessibilityLabel("Actual pixels")
+                .help("One photo pixel per display pixel (⌘1)")
+            Divider().frame(height:15).padding(.horizontal,3)
+            Button {m.stepZoom(inward:false)} label:{
+                Image(systemName:"minus").frame(width:26,height:24).contentShape(Rectangle())
+            }.keyboardShortcut("-").disabled(!detail || (s.fit>=1 && m.zoom<=1))
+                .accessibilityLabel("Zoom out").help("Zoom out (⌘−)")
+            Menu {
+                ForEach(s.levels,id:\.self){level in
+                    Button("\(Int(level*100))%"){m.magnify(level)}
+                }
+            } label:{
+                Text(String(format:"%.0f%%",100*(detail ? m.zoom:s.fit))).frame(minWidth:46)
+            }.menuStyle(.borderlessButton).frame(width:70).help("Zoom level")
+            Button {m.stepZoom(inward:true)} label:{
+                Image(systemName:"plus").frame(width:26,height:24).contentShape(Rectangle())
+            }.keyboardShortcut("=").disabled(s.step(inward:true,fromFit:!detail)==nil)
+                .accessibilityLabel("Zoom in").help("Zoom in (⌘=)")
+        }.buttonStyle(.plain).font(.system(size:12,weight:.medium,design:.monospaced))
+            .padding(3).background(Color.white.opacity(0.075),in:RoundedRectangle(cornerRadius:6)).fixedSize()
     }
 }
 
@@ -325,7 +409,14 @@ struct Desktop:View {
             }
             ZStack {
                 let sheet=m.presentation
-                if m.mode=="detail" && m.hasImage {DetailView(m:m)}
+                if m.mode=="detail" && m.hasImage {
+                    GeometryReader { geo in
+                        let area=m.inspection.bounds
+                        InspectionSurface(studio:m,scale:scale)
+                            .frame(width:area.width/scale,height:area.height/scale)
+                            .frame(width:geo.size.width,height:geo.size.height)
+                    }
+                }
                 else if sheet.items.count==4 {ContactSheet(items:sheet.items)}
                 else if sheet.items.count==3 {TestStrips(items:sheet.items,m:m)}
                 else if let photo=sheet.items.first {
@@ -346,14 +437,9 @@ struct Desktop:View {
             })
             HStack {
                 if m.picking {Text("Click the area to protect").foregroundStyle(signal)}
-                else {Text(m.proofLabel).foregroundStyle(muted)}
+                else {Text(m.proofLabel).lineLimit(1).foregroundStyle(muted)}
                 Spacer()
-                if m.hasImage && ["current","proof","detail"].contains(m.mode) && !m.picking {
-                    ZoomBar(m:m)
-                    if m.mode=="detail" && ![1.0,2.0,4.0,8.0].contains(m.zoom) {
-                        Text(String(format:"%.0f%%",100*m.zoom)).foregroundStyle(signal)
-                    }
-                }
+                if m.canInspect { ZoomBar(m:m) }
                 Text(m.info).foregroundStyle(muted).monospacedDigit()
             }.font(.caption)
             if !m.credit.isEmpty {
