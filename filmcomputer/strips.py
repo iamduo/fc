@@ -1,0 +1,43 @@
+"""Photographer-directed alternatives. Nothing on this sheet is applied automatically."""
+from dataclasses import replace
+import numpy as np
+from .darkroom import Recipe
+
+def exposure_choices(scene,recipe:Recipe,limited=False):
+    """Return three manual offsets from the current result with one unchanged control.
+
+    A backlit subject earns a wider *choice*, never a silent exposure change.
+    The other axes and the accepted Lab Tech suggestion stay fixed.
+    """
+    cfg=recipe.settings
+    if 'film_ev' in cfg.locks:
+        raise ValueError('Unlock film exposure to compare test strips.')
+    mid=[]
+    for mask in scene.subject_masks:
+        cells=mask>.4*mask.max()
+        if cells.any():mid.append(float(np.median(scene.ev[cells])))
+    level=float(np.median(mid)) if mid else 0.
+    span={'negative':2.,'reversal':1.,'original':1.5,'neutral':2.}[cfg.material]
+    if limited:span=min(span,.5)
+    if scene.source in ('face','user') and level<-1.9:
+        limit=min(span,max(.5,round((-level-1.)*.75*4.)/4.))
+        steps=(0.,limit/2.,limit)
+    elif scene.source in ('face','user') and level>1.3:
+        limit=min(span,max(.5,round((level-.3)*.75*4.)/4.))
+        steps=(-limit,-limit/2.,0.)
+    else:
+        limit=min(span,.75)
+        steps=(-limit,0.,limit)
+    base=cfg.manual.film_ev
+    # Keep three distinct choices, even with the manual control near its limit.
+    if base+max(steps)>3:steps=(-limit,-limit/2.,0.)
+    if base+min(steps)<-3:steps=(0.,limit/2.,limit)
+    if not -3<=base<=3:raise ValueError('Return film exposure to ±3 EV before bracketing.')
+    for delta in steps:
+        cfg2=replace(cfg,manual=replace(cfg.manual,film_ev=base+delta))
+        yield delta,replace(recipe,settings=cfg2)
+
+def warning(rgb):
+    """Report excursions near screen white and black as visible tradeoffs, not RAW clipping."""
+    y=rgb[::3,::3]@np.array([.2126,.7152,.0722])
+    return {'near_white':float((y>.965).mean()),'near_black':float((y<.004).mean())}

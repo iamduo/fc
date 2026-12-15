@@ -1,0 +1,88 @@
+"""Native-resolution proof from bounded regions of the same computational reference.
+
+Local optical support accumulates along the full chain. The noise counter stays
+in the original image coordinate system, independent of which detail is viewed.
+"""
+from dataclasses import asdict
+import math
+import numpy as np
+from . import optics,material,spectra
+from .darkroom import Recipe
+
+def _margin(optic,pitch,finish):
+    # Finite support of either truncated Gaussian, three taps, or four odd boxes.
+    def radius(sigma):
+        return max(1,math.ceil(4*sigma+4))
+    radius_sum=0
+    if finish.diffusion:
+        f=math.sqrt(finish.diffusion)/pitch
+        radius_sum+=radius(max(optic.scatter_um)*f)+radius(max(optic.tail_um)*f)
+        radius_sum+=radius(optic.inhibition_um/pitch)
+    if finish.halation:
+        sigma=optic.return_um/pitch
+        radius_sum+=radius(sigma)+radius(2.6*sigma)
+    return radius_sum
+
+def _add_noise(region,origin,shape,optic,finish,pitch,maximum):
+    # Keep the full row indexing of Philox and crop after filtering. At most
+    # a bounded strip of the four original-resolution fields is resident.
+    y,x=origin
+    height,width=shape
+    sigma=math.sqrt((optic.grain_um/pitch)**2+1./12.)
+    pad=int(4*sigma+.5)
+    amp=finish.grain*optic.concentration_rms*optics._integrated_rms(optic.grain_um,pitch)
+    step=max(1,262144//width)
+    for start in range(0,len(region),step):
+        end=min(start+step,len(region))
+        y0=max(0,y+start-pad)
+        y1=min(height,y+end+pad)
+        noise=optics._random_field(finish.seed,width,y0,y1-y0,sigma)[y+start-y0:y+end-y0,x:x+region.shape[1]]
+        shared=math.sqrt(optic.correlation)*noise[:,:,3]
+        for c in range(3):
+            layer=region[start:end,:,c]
+            combined=shared+math.sqrt(1.-optic.correlation)*noise[:,:,c]
+            p=np.clip(layer/maximum[c],0.,1.)
+            layer+=amp*np.sqrt(4*p*(1-p))*combined
+
+def native_crop(photo,recipe:Recipe,x,y,width,height):
+    cfg=recipe.settings
+    film=cfg.stock
+    f=cfg.finish
+    a=photo.rgb
+    h,w=a.shape[:2]
+    if photo.digest!=recipe.source or photo.anchor!=recipe.anchor or material.fingerprint(film)!=recipe.model:
+        raise ValueError('The source and material must match the recipe')
+    if not (0<=x<x+width<=w and 0<=y<y+height<=h):
+        raise ValueError('A crop must be inside the frame')
+    ctl=recipe.final
+    if film=='neutral' or not (f.grain or f.diffusion or f.halation):
+        return material.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
+    pitch=f.gate_mm*1000/max(h,w)
+    optic=optics.PROPERTIES[film]
+    pad=_margin(optic,pitch,f)
+    top,left=max(y-pad,0),max(x-pad,0)
+    bottom,right=min(h,y+height+pad),min(w,x+width+pad)
+    tile=a[top:bottom,left:right]
+    field=np.empty(tile.shape,'f')
+    exposure=material._table(film,0,cfg.filtered)
+    process=material._process(film)
+    bias=np.array([ctl.warmth,ctl.tint])
+    step=max(1,material._TILE//tile.shape[1])
+    for start in range(0,len(tile),step):
+        block=tile[start:start+step].reshape(-1,3)
+        field[start:start+step].reshape(-1,3)[:]=spectra.expose(np.maximum(block.astype(float),0.),exposure)
+    temp=np.empty(field.shape[:2],'f')
+    optics._optical(field,pitch,optic,f.halation,f.diffusion,temp)
+    for start in range(0,len(tile),step):
+        cell=field[start:start+step].reshape(-1,3)
+        cell[:]=material._density(cell.astype(float),process,ctl,bias)
+    if f.diffusion:optics._adjacency(field,pitch,optic,f.diffusion,temp)
+    central=field[y-top:y-top+height,x-left:x-left+width].copy()
+    maximum=process.film.develop(np.full((1,3),process.film.hi if process.paper else process.film.lo))[0]
+    if f.grain:
+        _add_noise(central,(y,x),(h,w),optic,f,pitch,maximum)
+    pixels=central.reshape(-1,3)
+    for start in range(0,len(pixels),material._TILE):
+        block=pixels[start:start+material._TILE]
+        block[:]=material._finish(np.clip(block.astype(float),0.,maximum),process,ctl,bias)
+    return central

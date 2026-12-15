@@ -1,0 +1,10 @@
+.work/
+__pycache__/
+*.pyc
+.DS_Store
+results/
+exports/
+/Film Computer.app/
+/output/
+.env
+.venv/

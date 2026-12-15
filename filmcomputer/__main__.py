@@ -1,0 +1,71 @@
+"""Local darkroom CLI. Existing originals are read-only."""
+from argparse import ArgumentParser
+import json
+from pathlib import Path
+from .types import Controls,MATERIALS,SLIDES,FIELDS,INTENTS
+from .photo import load
+from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
+
+def main():
+    parser=ArgumentParser(prog='film',description=__doc__)
+    parser.add_argument('source',type=Path)
+    parser.add_argument('output',type=Path,help='New .png, .tif or .jpg, or a folder with --compare')
+    parser.add_argument('--material',choices=MATERIALS,default='negative')
+    parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
+    parser.add_argument('--filter-81c',action='store_true',help='Wratten 81C with +1/3 stop on slides')
+    parser.add_argument('--intent',choices=INTENTS,default='auto')
+    parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
+    parser.add_argument('--manual',action='store_true',help='Use only manual adjustments')
+    parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
+    parser.add_argument('--film-ev',type=float,default=0.)
+    parser.add_argument('--print-ev',type=float,default=0.,help='Positive means more exposure on the paper, darkening a print')
+    parser.add_argument('--warmth',type=float,default=0.)
+    parser.add_argument('--tint',type=float,default=0.)
+    parser.add_argument('--gate',type=float,default=36.,help='Long edge of film in mm')
+    parser.add_argument('--seed',type=int,default=137)
+    parser.add_argument('--grain',type=float,default=.7)
+    parser.add_argument('--halation',type=float,default=.7)
+    parser.add_argument('--diffusion',type=float,default=1.)
+    parser.add_argument('--accelerated',action='store_true',help='Use the validated compiled approximation for export')
+    parser.add_argument('--plain',action='store_true',help='Turn off all spatial effects')
+    parser.add_argument('--edge',type=int,default=None,help='Long edge limit. Default native or the replayed size')
+    parser.add_argument('--compare',action='store_true',help='Export four combinations to a new folder')
+    parser.add_argument('--replay',type=Path,help='Reuse frozen controls without metering or analysis')
+    args=parser.parse_args()
+    try:
+        if args.edge is not None and args.edge<0:parser.error('Use a nonnegative edge length')
+        accelerated=args.accelerated
+        if args.replay:
+            if args.compare: parser.error('Replay takes a single destination')
+            data=json.loads(args.replay.read_text())
+            recipe=Recipe.parse(data)
+            accelerated=data.get('export',{}).get('accelerated',False)
+            if accelerated:
+                from .fast import fingerprint
+                if not matching_renderer(data['export']['implementation_sha256'],fingerprint(recipe.settings.stock),recipe.settings):
+                    raise ValueError('The CPU accelerator differs from this recipe')
+            edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
+            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source)
+            jobs=[(args.output,recipe)]
+        else:
+            if args.material!='reversal' and (args.filter_81c or args.slide_stock!='ektachrome100'):
+                parser.error('Use --material reversal for slides and 81C')
+            edge=args.edge or 0
+            working,photo=load(args.source,with_native=True) if edge==0 else (load(args.source),None)
+            if photo is None:photo=working
+            desk=Darkroom(working)
+            settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
+                Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
+                PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
+                args.slide_stock,args.filter_81c)
+            if args.compare:
+                if args.material=='neutral':parser.error('Select a film to compare against neutral')
+                jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]
+                if edge not in (0,1440):photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest)
+            else:jobs=[(args.output,desk.resolve(settings))]
+        for target,recipe in jobs:
+            export(recipe,photo,target,edge=edge,accelerated=accelerated)
+            print(target,json.loads(recipe.evidence)['decision']['reason'],recipe.final.as_dict(),flush=True)
+    except (ValueError,OSError,TypeError,KeyError,RuntimeError) as e:parser.error(str(e))
+
+if __name__=='__main__':main()

@@ -1,0 +1,234 @@
+"""Resolve exactly one immutable edit before making previews, exports or comparisons."""
+from __future__ import annotations
+from dataclasses import dataclass, replace, asdict
+from functools import lru_cache
+import json
+import math
+from pathlib import Path
+import tempfile
+import os
+import numpy as np
+from . import material
+from .types import MATERIALS, SLIDES, INTENTS, FIELDS, Controls
+from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
+from .scene import analyze
+from .assistant import recommend
+
+SCHEMA = 'filmcomputer.photo.1'
+
+# This release adds slide profiles and a lens filter without changing the
+# old paths. Only explicitly replay-tested pairs can cross the version check.
+_REPLAY_COMPATIBILITY = {
+    "2f24cc18a9a41275bcab785c4c9a8dec14b45cebed5b66e697ded0a3775bdeec": "63f67cc2aef5248e8701a516a39d29b3a5df2051f9617d6a968a8c8593a86622",
+    "0fe91f2efb522bbcf4bf29621388a33499354909a7bbab2f41b3bb8e9495d5b7": "8ed6107ec9a308ea7dc00d86dda57b49064fe73b9a4a39e031d0226f11bbcef1",
+    "b75b3e82b4515c976ad6a569d048b0eeb767bf25ad361d4b11f2b61b4bc80566": "e76ac7a0ecd93fcfe1733b8cf3a766633177babe35652cda63b6255053b9974c",
+    "bf8118b415d8cc8cf0be5318514041425679e39a0b0b23883c816763ea5f2592": "39512040b571e846d7cad7e94ad90bed561db547fdcc99b0162ead601e2a4baf",
+    "a72323b5c393d323d1f0aedcaa9634fdd92654615b0c060bac2dedd17233ec04": "98a2fd5bed5072c902e82f83b539ef50a0731c231f57a432e7cac8103e2d7640",
+    "f8e42a1570c91924e8e8829186261a21a1eb6608ce0f61559b79e5298919a541": "311a7cb5d555a860347f144f14a9f99f2cab9282553d6be8f565e6b6261e742e",
+    "ae9efaafb294d85e8afd8fbb6f0dd24154c41ba484421bc1cca0dcae88af4fbe": "83a1c5e35bbc49854505c68e69bc06f8ed9dee298b63b923bd56943e8966d62b",
+    "3e8528bcc1e3f83c2daeafd4ebadd93a861e233d9be5bab56123149e4015da7d": "4f5cc8b79d469014f63c566eecefb3f9159d270c82d9d5a225a50226585c2dad"
+}
+
+def matching_renderer(saved, current, settings):
+    return (saved==current or
+            (not settings.filtered and settings.stock in MATERIALS and
+             _REPLAY_COMPATIBILITY.get(saved)==current))
+
+def json_value(val):
+    if isinstance(val,np.generic):return val.item()
+    raise TypeError(f'Expected JSON data, got {type(val).__name__}')
+
+def freeze(data):
+    return json.dumps(data,default=json_value,allow_nan=False,separators=(',',':'),sort_keys=True)
+
+def _check(condition,message):
+    if not condition: raise ValueError(message)
+
+@dataclass(frozen=True)
+class Finish:
+    grain: float = .7
+    halation: float = .7
+    diffusion: float = 1.
+    gate_mm: float = 36.
+    seed: int = 137
+
+    def __post_init__(self):
+        _check(all(0<=v<=2 for v in (self.grain,self.halation,self.diffusion)), 'Effects must lie between 0 and 2')
+        _check(8<=self.gate_mm<=200,'Film long edge must be between 8 and 200 mm')
+        _check(type(self.seed) is int and 0<=self.seed<2**32,'Invalid development seed')
+
+PLAIN = Finish(0,0,0)
+
+@dataclass(frozen=True)
+class Settings:
+    material: str='negative'
+    assist: bool=True
+    intent: str='auto'
+    subject: tuple|None=None
+    manual: Controls=Controls()
+    locks: tuple=()
+    finish: Finish=Finish()
+    slide_stock: str='ektachrome100'
+    filter_81c: bool=False
+
+    @property
+    def stock(self):
+        return SLIDES[self.slide_stock] if self.material=='reversal' else self.material
+
+    @property
+    def filtered(self):
+        return self.material=='reversal' and self.filter_81c
+
+    def __post_init__(self):
+        _check(self.material in MATERIALS and self.intent in INTENTS,'Unknown film or intent')
+        _check(self.slide_stock in SLIDES and type(self.filter_81c) is bool,'Invalid slide or filter')
+        _check(type(self.assist) is bool,'Assistance must be on or off')
+        _check(not set(self.locks)-set(FIELDS),'Unknown control lock')
+        _check(all(abs(x)<=limit for x,limit in zip(self.manual.vector(),(6,4,2,2))),'Control outside adjustment range')
+        if self.subject is not None:
+            x,y,w,h=self.subject
+            _check(0<=x<x+w<=1.0000001 and 0<=y<y+h<=1.0000001,'Select part of the photograph')
+
+    @classmethod
+    def parse(cls,data):
+        src=dict(data)
+        if 'manual' in src:src['manual']=Controls(**src['manual'])
+        if 'finish' in src:src['finish']=Finish(**src['finish'])
+        for k in ('subject','locks'):
+            if src.get(k) is not None:src[k]=tuple(src[k])
+        return cls(**src)
+
+    @property
+    def active_manual(self):
+        return self.manual if self.material=='negative' else replace(self.manual,print_ev=0.)
+
+@dataclass(frozen=True)
+class Recipe:
+    source: str
+    model: str
+    anchor: float
+    settings: Settings
+    suggested: Controls
+    evidence: str
+
+    @property
+    def final(self):
+        return self.settings.active_manual+self.suggested
+
+    def as_dict(self):
+        return dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
+                    input_version=INPUT_VERSION,anchor_ev=self.anchor,
+                    settings=asdict(self.settings),suggested=self.suggested.as_dict(),
+                    resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
+
+    @classmethod
+    def parse(cls,d):
+        _check(d['schema']==SCHEMA and d['input_version']==INPUT_VERSION,'Unsupported recipe version')
+        cfg=Settings.parse(d['settings'])
+        suggestion=Controls(**d['suggested'])
+        _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
+        _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
+        _check(cfg.material=='negative' or suggestion.print_ev==0,'Positive media have no paper')
+        _check(all(abs(x)<=m for x,m in zip(suggestion.vector(),(1.01,.5,.13,.10))),'Unsafe recommendation')
+        r=cls(d['source_sha256'],d['renderer_sha256'],d['anchor_ev'],cfg,suggestion,freeze(d['evidence']))
+        _check(d['resolved']==r.final.as_dict(),'Inconsistent recipe')
+        current=material.fingerprint(cfg.stock)
+        _check(matching_renderer(r.model,current,cfg),'This recipe requires a different material version')
+        return replace(r,model=current)
+
+    def render(self,photo: Photo,edge=None,*,accelerated=False):
+        _check(photo.digest==self.source,'Recipe belongs to another original')
+        _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
+        _check(material.fingerprint(self.settings.stock)==self.model,'Material changed since resolution')
+        rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
+        if accelerated:
+            from .fast import render as display
+        else:
+            display=material.render
+        return display(rgb,self.settings.stock,self.final,filter_81c=self.settings.filtered,**asdict(self.settings.finish))
+
+class Darkroom:
+    def __init__(self,photo):
+        self.photo=photo
+        self.scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
+        self._meter=lru_cache(maxsize=48)(self._meter)
+
+    def _meter(self,roi,material_name,intent,locks):
+        # Manual corrections remain independent offsets. Locked values are included
+        # in the assisted forward pass, all unlocked offsets are applied afterward.
+        base=Controls(**dict(locks))
+        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks))
+
+    def resolve(self,settings=Settings()):
+        # Meter the selected stock before any intentional lens filter.
+        # Keep the identical recommendation across a filter A/B.
+        name=settings.stock
+        locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
+        delta=Controls()
+        if settings.assist:
+            rec=self._meter(settings.subject,name,settings.intent,locks)
+            decision=rec.as_dict()
+            delta=rec.delta
+            if self.photo.info['latitude']=='display-limited' and any(
+                    abs(x)>bound for x,bound in zip(delta.vector(),(.33,.20,.07,.06))):
+                # Reject the full proposal. Clipping elements would change its evaluated color.
+                delta=Controls()
+                decision.update(status='abstain',abstained=True,delta=delta.as_dict(),
+                                reason='The rendered source has limited highlight latitude.')
+            analysis=self.scene(settings.subject).summary()
+        else:
+            decision=dict(status='manual',reason='Only your settings are active.',delta=delta.as_dict())
+            analysis=None
+        evidence=freeze(dict(scene=analysis,decision=decision,input=self.photo.summary()))
+        return Recipe(self.photo.digest,material.fingerprint(name),self.photo.anchor,settings,delta,evidence)
+
+    def comparisons(self,cfg):
+        for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
+                                  ('C','neutral',True),('D',cfg.material,True)):
+            yield label,self.resolve(replace(cfg,material=film,assist=assist))
+
+def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=False):
+    """Stage both files locally. Default to no overwrite and always protect the source."""
+    dest=Path(path).expanduser().absolute()
+    side=dest.with_name(dest.name+'.film.json')
+    _check(dest.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif'),'Select PNG, JPEG or TIFF')
+    for target in (dest,side):
+        _check(target.resolve()!=photo.path.resolve(),'Choose a destination separate from the original')
+        if target.exists() and not replace_output:raise FileExistsError(f'{target.name} already exists')
+        if target.exists() and (target.is_symlink() or not target.is_file() or target.samefile(photo.path)):
+            raise ValueError('Destination must be a separate file')
+    if sha256(photo.path)!=recipe.source: raise ValueError('Original changed since editing')
+    if photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
+            edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])):
+        photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source)
+    implementation=recipe.model
+    if accelerated:
+        from .fast import fingerprint
+        implementation=fingerprint(recipe.settings.stock)
+    out=recipe.render(photo,edge=edge or None,accelerated=accelerated)
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as d:
+        staged=Path(d)/dest.name
+        metadata=Path(d)/side.name
+        write_image(staged,out)
+        data=recipe.as_dict()
+        data['export']=dict(width=out.shape[1],height=out.shape[0],space='sRGB',
+                            sha256=sha256(staged),edge=edge,accelerated=accelerated,
+                            implementation_sha256=implementation)
+        metadata.write_text(json.dumps(data,indent=2,allow_nan=False)+'\n')
+        # If either install fails, restore any existing pair.
+        backups=[]; installed=[]
+        try:
+            for target,src in ((side,metadata),(dest,staged)):
+                if target.exists():
+                    if not replace_output:raise FileExistsError(str(target))
+                    backup=Path(d)/('previous-'+target.name)
+                    os.replace(target,backup)
+                    backups.append((target,backup))
+                os.link(src,target)
+                installed.append(target)
+        except Exception:
+            for target in installed:target.unlink(missing_ok=True)
+            for target,backup in backups:os.replace(backup,target)
+            raise
+    return data['export']

@@ -1,0 +1,101 @@
+# Film Computer
+
+**Source checkout** · See [Installation boundary](#installation-boundary) for the external Python environment and film profiles. Build the macOS app with `bash native/build.sh`. Links to the app, rendered photographs, study results and PDF refer to locally generated files.
+
+**Start with the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. This guide covers the working build.
+
+A local macOS darkroom for existing photographs. Open [Film Computer.app](./Film%20Computer.app) in this folder. It starts with a [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Choose **Open** or drag a photograph onto the window to develop your own.
+
+[Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)
+
+The [26 MP reference print](results/sample/Portrait.png) and [its recipe](results/sample/Portrait.png.film.json) were developed from the opening portrait. To inspect this exact decision, choose **Sample** and **Load recipe**. The portrait by DanielLikesDT and this film-rendered adaptation are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The 16-bit PNG is about 145 MiB.
+
+## Try one photograph
+
+1. Choose **Color negative**, **Reversal**, **Original** or **Neutral**. Negative models Portra 400 on Portra Endura paper. Reversal opens the slide stock menu with Ektachrome 100 selected and a D50 lightbox. Original is an authored positive material. Neutral gives you an independent display baseline.
+2. Choose **Four views** with a film selected. A and B show neutral and film with assistance off. C and D show what the assistant would do for each one. All four use the same starting exposure and keep applicable manual controls.
+3. In **Develop**, read the Lab Tech decision. It can make a bounded adjustment, hold a satisfactory result, or abstain when the evidence is weak. Choose **Mark subject** and click a face or another important area to guide it. **Silhouette** and **Preserve as metered** protect the starting balance. Turn the switch off for entirely manual development.
+4. Adjust film exposure, paper exposure, warmth and tint. Positive paper EV darkens a print. Sliders add offsets to the proposed settings. Click a lock to pin the current total and exclude that control from future recommendations. A film change retains your manual offsets. The paper setting is dormant on positive materials.
+5. **Test strips** shows three choices with only the film exposure varied. Click a version to adopt it. When an assisted subject stays in deep shadow against bright highlights, the editor can suggest this comparison. White and black percentages estimate how much of the display is near each limit. They cannot tell you how much detail the sensor captured. In the summer portrait, an extra two stops reveals the face while putting 20% of the frame near white. That choice belongs to the photographer.
+6. After a pause, **Develop** and **Without assist** refresh from a full-size accelerated render. **Final proof** fits a reference render to the window. Click the photo in Develop or Final proof to center **Detail** there, or choose 100%, 200%, 400% or 800% below the photo. Drag to pan, pinch to change magnification and double-click or choose **Fit** to return to Develop. At 100%, each photo pixel occupies one display pixel. Zoom only affects inspection. The four-view and test-strip sheets use smaller working previews.
+7. **Export edit** writes the current edit at native size and a matching `.film.json` sidecar. Inspection modes leave the active edit intact. To export an unassisted version, turn off Lab Tech. Choose Fast TIFF for the compiled path or Reference PNG/TIFF for the full research model. Use a new filename each time. Open the same original and select **Load recipe** to restore the settings.
+
+## Film format and slide film
+
+**Film format** (formerly **Material**) sets the long edge of the simulated film frame, in millimeters. At the same picture size, a 90 mm frame gives grain and halos 40% of their linear scale on a 36 mm frame. Grain also becomes less visible as individual grains get smaller than a display pixel. Halation spreads the same fraction of light over a narrower area at a fixed slider setting. Diffusion softens a narrower area too. The setting leaves framing and export dimensions unchanged.
+
+**Reversal → Stock** offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velvia 100 and Kodak Kodachrome 64. The four research profiles have separate color and density data. They share an experimental slide grain, halation and diffusion model.
+
+Try **81C warming filter** on a slide. A spectral lens filter attenuates more blue than red before the stock responds. The app includes a fixed +⅓ stop of exposure compensation and holds Lab Tech's recommendation constant when comparing on and off. RAW starts with camera white balance. D55 supplies a reference for estimating spectra, and a D50 lightbox illuminates the finished slide. Neither imposes a Kelvin setting on the photograph. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant outside Reversal.
+
+[90 mm Ektachrome example with and without the filter](output/Ektachrome-81C.png) · [Greek fishing boats by TerryD](https://discuss.pixls.us/t/greek-fishing-boats/60317) · [Original and adaptations under CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
+## What runs locally
+
+The [input stage](filmcomputer/photo.py) reads LibRaw-supported RAWs with camera white balance, highlight blending and a common exposure anchor. LibRaw's 16-bit output can limit headroom. JPEG, HEIC, PNG and TIFF use a conservative SDR interpretation. ICC conversions and system HEIC decoding can reduce precision. HDR gain maps, HDR output and fully calibrated per-camera spectral sensitivities are outside this build. The desktop writes 16-bit sRGB.
+
+The [reference model](research/Materials.md) uses float32 image buffers, higher precision spectral integration, dye absorption, optical spread, halation, spatial development and deterministic granularity before print or direct viewing. Its 81 bands represent possible spectra given RGB. The actual incident spectrum is unknown. The [compiled path](filmcomputer/fast.py) interpolates spectral responses while retaining separate film, spatial and paper operations.
+
+The [assistant](research/Intelligence.md) caches scene measurements, tries a grid of exposures, then refines the best candidate under bounds. It compares actual renders of sampled colors and tests whether alternative spectral assumptions change the decision. Its only image controls are the four sliders. Face evidence uses Apple Vision when available, with a local cascade and structural checks as fallback. The research runs fixed the fallback for reproducibility. The Vision path did not run successfully in the headless environment. The two detectors can make different decisions. A saved recipe freezes the applied recommendation.
+
+### Installation boundary
+
+This is a development build for this Mac. Keep the app alongside `env.sh`, `native/` and `filmcomputer/`. It reads the installed Python environment and external material data from `../pocketlab/.pocketlab-local/Proof-Map/stock-data`. The sample and public research photos are also external. No server or upload is required. See [environment variables](env.sh) and [profile and data credits](research/Materials.md). The profiles are supplied under CC BY-SA 4.0. A redistributable build would need dependency packaging and a distribution review.
+
+### Command line
+
+Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. Replay checks the source and material hashes and uses the original implementation and size by default.
+
+```sh
+./film photo.raf print.tif --accelerated
+./film photo.raf copy.tif --replay print.tif.film.json
+./film photo.raf slide.png --material reversal --manual --film-ev -0.25
+./film photo.raf slide.png --material reversal --slide-stock ektachrome100 --filter-81c --gate 90
+./film photo.raf portrait.png --intent portrait --subject 0.36 0.12 0.22 0.24 --lock warmth
+./film photo.raf study --compare --edge 1440
+```
+
+## Evidence and limits
+
+| Check | Observed on this Mac |
+|---|---|
+| [60 development RAWs](results/Results.md) | 540 decisions across four materials and five changes to the negative solver. The full negative system applied 27 edits, held 12 and abstained on 21. Median solve time was 14.2 ms, excluding scene analysis. |
+| [Stability](results/stability.json) | On 12 pilot scenes with ±0.10 EV perturbations, one of 24 trials changed intervention status. The largest film adjustment change was 0.047 EV. |
+| [Render approximation](research/fast-checks.json) | Across 48 same-size comparisons the worst per-image 95th-percentile ΔE₀₀ was 0.076. This measures agreement with our model. |
+| [Native proof and replay](results/parity.json) | On one 26 MP portrait, all 2,359,296 channel values of a native crop matched the reference PNG. Replay matched byte for byte. The quick preview's p95 ΔE₀₀ was 4.25 against a downsampled export. The settled preview measured 0.019. |
+| [Desktop worker](results/desktop.json) | Median 23.5 ms for 11 warm slider requests at 1,160 pixels, excluding drawing. A fresh 45.75 MP RAW to fast TIFF took 3.98 s, above the 2 s target. CLI replay reproduced every TIFF pixel. |
+| [Native rendering only](research/fast-native.json) | 0.95 s accelerated and 36.54 s reference on one 45.75 MP photo, excluding decode and file writing. |
+
+The [individual decisions](results/decisions.csv) include each reason. [Detailed diagnostics](results/diagnostics.json) preserve scene evidence, settings, measurements and version hashes. The [proof folder](results/study) contains six views for each of 51 credited photos. Nine additional sources contribute measurements only. All 60 are development cases. The desktop uses a 1,440-pixel analysis input and the study used 960 pixels. Subject detection can vary with size.
+
+**State-of-the-art performance remains an open question.** Comparing against digitized film curves provides a sensitometry check. Physical validation still requires matched negatives, prints and directly viewed slides with known lighting and processing. Synthetic narrow-band light tests showed substantial spectral error. The edit counts measure behavior. Independent photographers have yet to judge acceptance, lost intent, correction time or preference against strong alternatives on unseen shoots. The [Phase 0A blind study](phase0a/README.md) remains separate and unchanged. See the [validation protocol](Film-Computer-Phase-0.md).
+
+The app has been built, signed locally and checked through the Swift transport, proof surfaces and actual worker. Interactive window inspection was unavailable. The preview measurements cover rendered pixels before the operating system draws the window.
+
+### Reproduce the checks
+
+Use Bash on this Mac. The full study commands regenerate local reports and proof sheets. The two Node scripts use the locally installed Sharp package. The complete reference runs can take several minutes.
+
+```bash
+bash native/build.sh
+source env.sh
+export FC_DETECTOR=cascade
+"$PY" -m unittest discover -s tests -v
+swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.work/swift" native/Engine.swift tests/Bridge.swift -o .work/bridge-test
+.work/bridge-test "$PWD/results/study/p02/A.jpg" "$FC_LAB/FilmComputerPublicRAWs/p09.cr3" "$FC_LAB/OriginalColor-III/raw/n10.arw"
+"$PY" -m research.check_material
+"$PY" -m research.check_fast
+"$PY" -m research.check_fast --native
+"$PY" -m research.library
+"$PY" -m research.evaluate
+"$PY" -m research.stability
+"$PY" -m research.parity
+"$PY" -m research.check_desktop
+node research/proofs.cjs
+node research/strips.cjs
+"$PY" -m research.verify
+```
+
+### Updating the strategy
+
+Edit [the Markdown master](Film-Computer-Strategy.md) and its edition date first. Rebuild the reading copy with `python3 research/build_strategy_pdf.py` on macOS using Python with ReportLab installed. The builder uses the study photographs and system fonts. Keep the PDF under `output/pdf` so relative links point back to this project. Use the Markdown links if your PDF viewer restricts local file access.

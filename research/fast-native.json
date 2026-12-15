@@ -1,0 +1,61 @@
+{
+  "effects": {
+    "grain": 0.7,
+    "halation": 0.7,
+    "diffusion": 1.0,
+    "gate_mm": 36.0,
+    "seed": 137
+  },
+  "reference": {
+    "neutral": "b75b3e82b4515c976ad6a569d048b0eeb767bf25ad361d4b11f2b61b4bc80566",
+    "negative": "2f24cc18a9a41275bcab785c4c9a8dec14b45cebed5b66e697ded0a3775bdeec",
+    "reversal": "ae9efaafb294d85e8afd8fbb6f0dd24154c41ba484421bc1cca0dcae88af4fbe",
+    "original": "a72323b5c393d323d1f0aedcaa9634fdd92654615b0c060bac2dedd17233ec04"
+  },
+  "compiled": {
+    "neutral": "bf8118b415d8cc8cf0be5318514041425679e39a0b0b23883c816763ea5f2592",
+    "negative": "0fe91f2efb522bbcf4bf29621388a33499354909a7bbab2f41b3bb8e9495d5b7",
+    "reversal": "3e8528bcc1e3f83c2daeafd4ebadd93a861e233d9be5bab56123149e4015da7d",
+    "original": "f8e42a1570c91924e8e8829186261a21a1eb6608ce0f61559b79e5298919a541"
+  },
+  "source": "879f6375357231285044b10d5657c6bdbe882ba35022301f5cc8b190003379c0",
+  "scene": "p13",
+  "decode_ms": 1398.8521250430495,
+  "paired_process_rss_mib": 2787.890625,
+  "result": {
+    "controls": {
+      "film_ev": 0.33,
+      "print_ev": 0.12,
+      "warmth": 0.06,
+      "tint": 0.02
+    },
+    "material": "negative",
+    "shape": [
+      5520,
+      8288,
+      3
+    ],
+    "oracle_ms": 36542.05216700211,
+    "fast_ms": 951.2742080260068,
+    "peak_linear_rgb_difference": 0.0010104775428771973,
+    "pixels": 45749760,
+    "different_rgb8": 2521775,
+    "more_than_one_code": 0,
+    "cube_boundary_mismatch": 0,
+    "stride": 6,
+    "lab_samples": 1271440,
+    "de00_median_p95_max": [
+      0.011606751169005027,
+      0.02562360610941278,
+      0.05035011433445966
+    ],
+    "above_1_de00": 0,
+    "hue_samples": 844884,
+    "hue_deg_median_p95_max": [
+      0.030258885601270435,
+      0.10167039095567665,
+      0.3863093528010779
+    ],
+    "above_1_degree": 0
+  }
+}

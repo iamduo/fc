@@ -1,0 +1,8 @@
+.work/
+private/
+Review/images/
+Review/study.js
+responses/
+film-0a-*.json
+__pycache__/
+.DS_Store

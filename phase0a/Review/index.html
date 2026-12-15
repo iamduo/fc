@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; object-src 'none'; connect-src 'none'">
+<title>Film Computer · Blind print study</title>
+<link rel="stylesheet" href="room.css">
+</head>
+<body>
+<header><button id="home" class="word"><svg width="30" height="22" viewBox="0 0 30 22" aria-hidden="true"><rect x="1" y="1" width="28" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 5h3m2 0h3m4 0h3m2 0h3M5 17h3m2 0h3m4 0h3m2 0h3" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M6 8h8v6H6zm10 0h8v6h-8z"/></svg>Film Computer</button>
+<span class="rule"></span><span class="micro name">Study 0A</span><div class="spacer"></div>
+<button id="save" hidden>Save responses ↓</button><button id="info">Guide</button></header>
+<main id="stage"><article><h2>Opening your study…</h2><p>If this message stays on screen, open index.html in a desktop browser with JavaScript enabled. Keep the entire Review folder together.</p></article></main>
+<input hidden type="file" id="picker" accept=".json,application/json">
+<dialog id="guide"><div class="dialogbar"><strong>Field guide</strong><button id="close">Close ×</button></div><article>
+<h2>Choose on sight.</h2>
+<p>Look at each camera preview and describe what you want the photograph to keep. Enter “open” if you have no particular preference. The camera image is a reference for subject and mood. Its crop and rendering may differ from the candidates.</p>
+<p>Inspect the five letters in any order. The same letter means something different on each sheet. The starting view is random. Choose by the photograph, even if the differences are small. You can also record a tie or reject every version.</p>
+<p>In the print study you can then choose from three brightness variants of your pick. “Keep original pick” preserves your first choice. Slides skip this step.</p>
+<p>In a later sitting, check your selections in shuffled pairs. Some pairs may be identical. Ties and rejections from the first pass have no pick to recheck.</p>
+<h3>Viewing controls</h3>
+<p>Tap a thumbnail or press its letter. Left and right arrows cycle. Click the main photograph to enlarge at a point. Press Z to toggle zoom, or Escape to fit. The same region stays visible when switching versions. The long edge is 1,440 pixels.</p>
+<h3>Saving</h3><p id="storage"></p>
+<p>Use the same browser and folder when resuming. Save a response file before changing devices or reviewers. The file contains choices, notes and a random session code, with no photographs. Reviewers should keep their decisions independent.</p>
+<details><summary>Photographs and development credits</summary><div id="credits"></div></details></article></dialog>
+<div id="toast" role="status"></div>
+<script src="study.js"></script><script src="room.js"></script>
+</body></html>

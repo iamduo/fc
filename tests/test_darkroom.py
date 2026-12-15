@@ -1,0 +1,143 @@
+from dataclasses import replace
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image, ImageCms
+import OpenImageIO as oiio
+from filmcomputer.types import Controls, MATERIALS
+from filmcomputer.photo import load, sha256, meter_ev, write_image, encode_srgb, decode_srgb
+from filmcomputer.darkroom import Recipe, Darkroom, Settings, Finish, PLAIN, export, freeze
+from filmcomputer.detail import native_crop
+from filmcomputer.worker import Workspace
+
+class Integration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp=TemporaryDirectory()
+        cls.tmp=Path(cls.temp.name)
+        a=np.random.default_rng(13).uniform(.1,.9,(317,483,3)).astype('f')
+        a*=np.linspace(.001,1.,a.shape[1]).astype('f')[None,:,None]
+        cls.path=cls.tmp/'image.png'
+        write_image(cls.path,a)
+        cls.photo=load(cls.path)
+        cls.room=Darkroom(cls.photo)
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_controls_round_trip(self):
+        manual=Controls(.3,.24,.055,-.09)
+        cfg=Settings(subject=(.4,.2,.25,.4),manual=manual,locks=('warmth','film_ev'))
+        for m in MATERIALS:
+            r=self.room.resolve(replace(cfg,material=m))
+            self.assertEqual(r.final.warmth,manual.warmth)
+            self.assertEqual(r.final.film_ev,.3)
+            if m!='negative':self.assertEqual(r.final.print_ev,0.)
+            self.assertEqual(r.settings.manual,manual)
+            self.assertEqual(Recipe.parse(json.loads(freeze(r.as_dict()))),r)
+        self.assertIs(self.room.scene(cfg.subject),self.room.scene(cfg.subject))
+
+    def test_manual_deltas_do_not_cause_automatic_counteredit(self):
+        cfg=Settings(intent='portrait',subject=(.12,.3,.2,.2))
+        r=self.room.resolve(cfg)
+        manual=Controls(.22,-.12,-.1,.01)
+        second=self.room.resolve(replace(cfg,manual=manual))
+        self.assertEqual(second.suggested,r.suggested)
+        self.assertEqual(second.final,r.suggested+manual)
+        for intent in ['preserve','silhouette']:
+            self.assertEqual(self.room.resolve(replace(cfg,intent=intent,manual=manual)).final,manual)
+
+    def test_native_crops_match_original_grain_and_edges(self):
+        for m in MATERIALS:
+            cfg=Settings(m,False,manual=Controls(.45,-.03,.11,-.08),finish=Finish(.9,.8,1.,14.,42))
+            recipe=self.room.resolve(cfg)
+            whole=recipe.render(self.photo)
+            for x,y in ((0,0),(186,141),(382,238)):
+                fragment=native_crop(self.photo,recipe,x,y,101,79)
+                np.testing.assert_allclose(fragment,whole[y:y+79,x:x+101],atol=2e-7,rtol=0)
+
+    def test_replay_independent_of_analysis_and_preview_resolution(self):
+        initial=load(self.path,edge=204)
+        r=Darkroom(initial).resolve(Settings(subject=(.3,.1,.5,.3)))
+        f=self.tmp/'first.png'
+        export(r,initial,f,edge=113)
+        saved=json.loads((self.tmp/'first.png.film.json').read_text())
+        other=self.tmp/'second.png'
+        with patch('filmcomputer.darkroom.recommend',side_effect=RuntimeError('unexpected inference')):
+            export(Recipe.parse(saved),load(self.path,edge=113,anchor=r.anchor),other,edge=113)
+        self.assertEqual(sha256(f),sha256(other))
+        self.assertEqual(saved['export']['sha256'],sha256(f))
+        with Image.open(f) as proof:self.assertEqual(max(proof.size),113)
+
+    def test_invalid_and_unsafe_recipes(self):
+        r=self.room.resolve(Settings(assist=False))
+        for key,new in [('renderer_sha256','bad'),('input_version','fiction'),('schema','wrong')]:
+            data=r.as_dict();data[key]=new
+            with self.assertRaises(ValueError):Recipe.parse(data)
+        data=r.as_dict();data['resolved']['film_ev']=.1
+        with self.assertRaises(ValueError):Recipe.parse(data)
+        with self.assertRaises(ValueError):Settings(intent='rewrite')
+        with self.assertRaises(ValueError):Settings(subject=(.8,.1,.9,.3))
+        with self.assertRaises(ValueError):Finish(grain=-1)
+        with self.assertRaises(ValueError):load(self.path,expected='wrong')
+        with self.assertRaises(ValueError):Controls(film_ev=float('nan'))
+
+    def test_no_clobber_and_rollback(self):
+        r=self.room.resolve(Settings(assist=False))
+        dst=self.tmp/'target.png'
+        dst.write_bytes(b'previous')
+        with self.assertRaises(FileExistsError):export(r,self.photo,dst)
+        with self.assertRaises(ValueError):export(r,self.photo,self.path,replace_output=True)
+        with patch('filmcomputer.darkroom.os.link',side_effect=OSError('unwritable')):
+            with self.assertRaises(OSError):export(r,self.photo,dst,replace_output=True)
+        self.assertEqual(dst.read_bytes(),b'previous')
+        self.assertFalse((self.tmp/'target.png.film.json').exists())
+        self.assertEqual(sha256(self.path),self.photo.digest)
+
+    def test_output_formats(self):
+        import tifffile
+        for suffix in ('png','tiff','jpg'):
+            path=self.tmp/('developed.'+suffix)
+            write_image(path,self.photo.rgb)
+            with Image.open(path) as im:
+                self.assertEqual(im.size,(483,317))
+                self.assertTrue(('icc_profile' in im.info) or ('srgb' in im.info))
+                im.load()
+            if suffix=='tiff':
+                a=tifffile.imread(path)
+                self.assertEqual(a.dtype,np.uint16)
+                expected=encode_srgb(self.photo.rgb[-1])*65535
+                np.testing.assert_allclose(a[-1],expected,atol=.51,rtol=0.)
+            if suffix=='png':
+                self.assertEqual(oiio.ImageBuf(str(path)).spec().format,oiio.UINT16)
+        linear=np.linspace(0.,1.,1207)
+        np.testing.assert_allclose(decode_srgb(encode_srgb(linear)),linear,atol=1e-7)
+
+    def test_controls_are_local_to_original(self):
+        q=self.tmp/'different.jpg'
+        write_image(q,self.photo.rgb)
+        r=self.room.resolve(Settings(assist=False))
+        with self.assertRaises(ValueError):r.render(load(q))
+        self.assertFalse(self.photo.rgb.flags.writeable)
+        self.assertEqual(meter_ev(np.zeros((3,3,3))),0.)
+
+    def test_desktop_commands(self):
+        w=Workspace(self.tmp)
+        req=dict(source=str(self.path),settings=dict(assist=False,material='original'))
+        d=w.execute(req)
+        self.assertEqual(d['decision']['status'],'manual')
+        cmp=w.execute(dict(req,mode='compare'))
+        self.assertEqual(len(cmp['paths']),4)
+        for i in ('detail','proof','unassisted'):
+            self.assertEqual(w.execute(dict(req,mode=i))['resolved'],d['resolved'])
+        dst=self.tmp/'command.tiff'
+        w.execute(dict(req,mode='export',target=str(dst)))
+        replay=w.execute(dict(req,mode='load',recipe=str(dst)+'.film.json'))
+        self.assertEqual(replay['resolved'],d['resolved'])
+        self.assertEqual(replay['settings']['material'],'original')
+
+if __name__=='__main__':unittest.main()

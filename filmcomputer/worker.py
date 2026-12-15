@@ -1,0 +1,166 @@
+"""Private, local, newline-delimited JSON channel between the desktop window and the renderer."""
+from dataclasses import replace
+import json
+import subprocess
+from pathlib import Path
+import sys
+import tempfile
+import time
+import traceback
+
+import numpy as np
+from .darkroom import Darkroom,Recipe,Settings,export,freeze
+from .detail import native_crop
+from .strips import exposure_choices, warning
+from .photo import load,write_image,resize
+
+class Workspace:
+    def __init__(self,root):
+        self.root=Path(root)
+        self.key=None
+        self.room=None
+        self.last=None
+        self.full=None
+        self.preview_accelerated=True
+        self.sizes={}
+
+    @staticmethod
+    def _sample_or_decode(p):
+        # Only the publicly credited included sample can use a disk preview.
+        # User photos stay in memory except for the temporary display surfaces.
+        from .photo import sha256
+        if p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs':
+            from research.library import HOME, cached
+            path=HOME/'.work/cache/sources.json'
+            if path.is_file():
+                entry=json.loads(path.read_text())['p02']
+                if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
+                    return cached(entry,1440),None
+        return load(p,with_native=True)
+
+    def _open(self,source):
+        p=Path(source).expanduser().resolve(strict=True)
+        stat=p.stat()
+        key=(p,stat.st_mtime_ns,stat.st_size)
+        if key!=self.key:
+            self.full=None
+            self.sizes.clear()
+            working,self.full=self._sample_or_decode(p)
+            self.room=Darkroom(working)
+            self.key=key
+            self.last=None
+        return self.room
+
+    def execute(self,request):
+        start=time.monotonic()
+        mode=request.get('mode','current')
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips'):
+            raise ValueError('Unknown workbench command')
+        room=self._open(request['source'])
+        photo=room.photo
+        cfg=Settings.parse(request.get('settings',{}))
+        replay=request.get('recipe')
+        if mode=='load':
+            recipe=Recipe.parse(json.loads(Path(replay).read_text()))
+            if recipe.source!=photo.digest or recipe.anchor!=photo.anchor:
+                raise ValueError('Open the photo that belongs to this recipe first.')
+            cfg=recipe.settings
+        elif self.last is not None and self.last.settings==cfg:
+            recipe=self.last
+        else:
+            recipe=room.resolve(cfg)
+        self.last=recipe
+        state=recipe.as_dict()
+        evidence=state['evidence']
+        reply=dict(ok=True,mode=mode,photo=photo.summary(),settings=state['settings'],
+                   decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict())
+        def emit(frames):
+            paths=[]
+            for i,img in enumerate(frames):
+                if request.get('linear_surface') and mode!='proof':
+                    # Swift reads a 16-bit linear sRGB surface, without JPEG or
+                    # PNG compression on each slider event.
+                    h,w=img.shape[:2]
+                    path=self.root/f'proof-{i}.rgba16'
+                    surface=np.empty((h,w,4),dtype='<u2')
+                    surface[:,:,:3]=np.rint(np.clip(img,0.,1.)*65535)
+                    surface[:,:,3]=65535
+                    surface.tofile(path)
+                    reply.setdefault('surface_sizes',[]).append([w,h])
+                else:
+                    path=self.root/f'proof-{i}.png'
+                    write_image(path,img)
+                paths.append(str(path))
+            reply['paths']=paths
+        def original():
+            if self.full is None:
+                self.full=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest)
+            return self.full
+        def preview(item,edge,*,settled=False):
+            if settled:
+                display=original()
+            else:
+                if edge not in self.sizes:
+                    if len(self.sizes)>=4:self.sizes.pop(next(iter(self.sizes)))
+                    self.sizes[edge]=replace(photo,rgb=resize(photo.rgb,edge))
+                display=self.sizes[edge]
+            frame=None
+            if self.preview_accelerated:
+                try:
+                    frame=item.render(display,accelerated=True)
+                except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
+                    self.preview_accelerated=False
+            if frame is None:frame=item.render(display)
+            return resize(frame,edge) if settled else frame
+        if mode=='export':
+            reply['export']=export(recipe,self.full or photo,request['target'],
+                                   accelerated=bool(request.get('accelerated',False)))
+        elif mode=='strips':
+            choices=exposure_choices(room.scene(cfg.subject),recipe,photo.info['latitude']!='raw')
+            images=[]
+            reply['strips']=[]
+            for step,item in choices:
+                frame=preview(item,880)
+                images.append(frame)
+                reply['strips'].append(dict(delta=step,value=item.settings.manual.film_ev,**warning(frame)))
+            emit(images)
+        elif mode=='compare':
+            pairs=dict(room.comparisons(cfg))
+            if cfg.assist:pairs['D']=recipe
+            emit([preview(r,760) for r in pairs.values()])
+        elif mode in ('detail','proof'):
+            h,w=original().rgb.shape[:2]
+            if mode=='detail':
+                x,y=request.get('point',[.5,.5])
+                vw,vh=request.get('viewport',[1024,768])
+                if not all(type(v) is int and 1<=v<=4096 for v in (vw,vh)):
+                    raise ValueError('Invalid inspection size')
+                cw,ch=min(w,vw),min(h,vh)
+                x0=int(np.clip(round(w*x-cw/2),0,w-cw))
+                y0=int(np.clip(round(h*y-ch/2),0,h-ch))
+                reply['region']=[x0,y0,cw,ch]
+                emit([native_crop(self.full,recipe,x0,y0,cw,ch)])
+            else:emit([resize(recipe.render(self.full),2000)])
+        else:
+            edge=max(240,min(1440,int(request.get('edge',1160))))
+            if mode=='unassisted':
+                recipe=room.resolve(replace(cfg,assist=False))
+            reply['settled']=bool(request.get('settled'))
+            emit([preview(recipe,edge,settled=reply['settled'])])
+        reply['preview_accelerated']=self.preview_accelerated
+        reply['seconds']=time.monotonic()-start
+        return reply
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='FilmComputer-') as root:
+        worker=Workspace(root)
+        for line in sys.stdin:
+            try:
+                req=json.loads(line)
+                response=freeze(worker.execute(req))
+            except Exception as e:
+                print(traceback.format_exc(),file=sys.stderr,flush=True)
+                response=freeze(dict(ok=False,error=str(e) or type(e).__name__))
+            print(response,flush=True)
+
+if __name__=='__main__':main()
