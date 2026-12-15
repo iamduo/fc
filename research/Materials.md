@@ -13,6 +13,39 @@ The renderer starts with an existing photograph in linear Rec.2020. One independ
 
 Positive paper EV increases exposure on the paper, darkening the finished negative print. Paper has no effect on the other materials. Two independent color controls have first-order calibration in stops at gray. On the negative they alter the enlarger spectrum. On the positives they shift the relative layer exposure. A print can recover middle gray after changing negative exposure while retaining a different toe, shoulder and crossover.
 
+### Revision 1 · 15 December 2026
+
+**Hold the current look.** The [stock register](../filmcomputer/stock_versions.json) names the six current materials and the Neutral control. The first private snapshot corresponds to [2c6caef](https://github.com/iamduo/fc/commit/2c6caef516d1dfdf287f5b693b5cd7cfe470ab08). It records the Python and package versions and preserves the renderer and external profiles locally. Follow the [rollback instructions](../README.md#stock-history-and-rollback) to recover an earlier export. No optical or color parameters changed.
+
+**What survives the gray match?** Each row gives reference output luminance as a percentage of display white. The inputs are uniform neutral patches at fixed exposures relative to 18% gray. We bypassed the Lab Tech, filtration and spatial effects. Each slide passed through its own layer sensitivities, density response and absorption before D50 viewing.
+
+| Material | −2 EV | −1 EV | 0 EV | +1 EV | +2 EV |
+|---|---:|---:|---:|---:|---:|
+| Neutral | 4.50 | 9.00 | 18.00 | 32.76 | 50.56 |
+| Ektachrome 100 | 1.63 | 6.41 | 18.00 | 39.49 | 68.39 |
+| Provia 100F | 1.86 | 6.47 | 18.00 | 42.68 | 75.84 |
+| Velvia 100 | 0.93 | 5.33 | 18.00 | 46.64 | 82.18 |
+| Kodachrome 64 | 1.74 | 6.36 | 18.00 | 39.46 | 67.70 |
+
+The curves agree at the anchor and diverge elsewhere. This diagnostic measures our equations. It cannot establish real stock accuracy or show how much character a different calibration might reveal. To reproduce from the [local environment](../env.sh), run the following from the project root in Bash.
+
+```bash
+source env.sh
+"$PY" - <<'PY'
+import numpy as np
+from filmcomputer import material, spectra
+from filmcomputer.types import SLIDES
+patches = .18 * 2.**np.arange(-2, 3)[:, None] * np.ones((1, 3))
+for stock in ('neutral', *SLIDES.values()):
+    rgb = material.forward(patches, stock)
+    print(stock, np.round(100 * rgb @ spectra.SRGB_TO_XYZ[1], 2))
+PY
+```
+
+**Next test.** For E100 and Provia 100F, hold exposure, illumination and viewing constant across two versions of each stock. Compare revision 1 with a candidate anchored to independent physical measurements. Include neutral patches, saturated colors, skin and textured whites. Removing the gray offsets without replacing them with measured exposure references would confuse the profiles' different exposure origins with a stock difference. Record a hold if the effect falls within measurement uncertainty.
+
+**Replay evidence.** The archived renderer reproduced 14 small PNGs byte for byte using the current environment. Each material ran once through each rendering path at a 192-pixel long edge. Each slide used the 81C filter. The older four-material study used the pre-slide-expansion source. Its integrity checks passed using that source. Keep those results separate from this baseline.
+
 ### Slide options and filter calibration
 
 The Reversal family selects separate Ektachrome 100, Provia 100F, Velvia 100 or Kodachrome 64 response curves, dye absorption, base and spectral sensitivity. These options share a provisional spatial model. The measurements in the original four-material study used Ektachrome 100 without filtration. They do not validate the additional profiles.

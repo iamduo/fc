@@ -1,6 +1,6 @@
 # Film Computer
 
-**Master product and research strategy** · Edition 1.0 · 15 December 2026
+**Master product and research strategy** · Edition 1.1 · 15 December 2026
 
 Give photographers a finished interpretation of an existing still in one step. Preserve the chosen film's character and the light they remember. Make every automatic decision visible, reversible and easy to refine.
 
@@ -22,7 +22,7 @@ Give photographers a finished interpretation of an existing still in one step. P
 
 **Status.** We have a working Mac research darkroom. Leadership remains unproven in all three pillars. Each must earn its claim independently.
 
-[Product](#the-photograph-we-want) · [Architecture](#how-the-parts-work-together) · [Validation](#how-we-will-judge-leadership) · [Rights](#production-rights-and-trust) · [Roadmap](#parallel-roadmap) · [Next experiments](#first-research-cycle) · [Decisions](#decision-record)
+[Product](#the-photograph-we-want) · [Architecture](#how-the-parts-work-together) · [Validation](#how-we-will-judge-leadership) · [Rights](#production-rights-and-trust) · [Roadmap](#parallel-roadmap) · [Stock priorities](#film-stock-priorities) · [Rollback](#stock-changes-and-rollback) · [Decisions](#decision-record)
 
 ## The photograph we want
 
@@ -70,7 +70,7 @@ Material science supplies a versioned description of a film and its finish. Rend
 
 ### Where we stand
 
-The negative path uses Portra 400 and Portra Endura profiles. The reversal path uses Ektachrome 100 viewed under D50. Their [Spektrafilm profiles](https://github.com/andreavolpato/spektrafilm/blob/v0.3.3/README.md#introduction) include fitted quantities. [Kodak's Portra sheet](https://kodakprofessional.com/sites/default/files/2025-07/e4050.pdf#page=4) gives combined densities at selected exposures. Several combinations of individual dyes could explain them. Label inferred, measured and authored values separately.
+The negative path pairs Portra 400 with Portra Endura. Ektachrome 100, Provia 100F, Velvia 100 and Kodachrome 64 share D50 viewing and provisional spatial effects. Their individual [Spektrafilm profiles](https://github.com/andreavolpato/spektrafilm/blob/v0.3.3/README.md#introduction) include fitted quantities. [Kodak's Portra sheet](https://kodakprofessional.com/sites/default/files/2025-07/e4050.pdf#page=4) gives combined densities. Several combinations of dyes could explain them. Label inferred, measured and authored values separately.
 
 ### Build an independent characterization process
 
@@ -296,7 +296,7 @@ Run the three workstreams together. The first shared milestone is a reproducible
 
 | Milestone | Material science | Film rendering | Photographic intelligence |
 |---|---|---|---|
-| 0 · Current evidence | External profiles, Original 01, chart and stress tests. Physical match open. | Reference and CPU approximation run locally. Interactive window inspection remains open. | 540 exploratory decisions on 60 RAWs. Independent acceptance and human ceiling open. |
+| 0 · Current evidence | Versioned external profiles, Original 01, chart and stress tests. Physical match open. | Reference and CPU approximation run locally. Native zoom and pan passed an offscreen window test. | 540 exploratory decisions on 60 RAWs. Independent acceptance and human ceiling open. |
 | 1 · Establish baselines | Create the rights register. Freeze one obtainable negative and paper, one slide and one original brief. Measure repeats. | Freeze a common input, calibrated positive and fitted LUT baselines. Test the warm portrait, wedding and LED cases at native size. | Freeze the decision baseline. Compare subject detection by resolution. Collect consented intent, corrections and deliberate no-change examples. |
 | 2 · Build challengers | Fit independent profiles and a constrained original. Hold out batches and lights. | Compare revised reconstruction, grain and spatial models. Profile decode, the displayed window and export. | Compare stock-specific edits, region evidence, solver, uncertainty and expert choices separately. Recheck finalists on native crops. |
 | 3 · Independent study | Predict reserved samples. Test identity and delayed preference for original films. | Run blinded render comparisons and measure the quality versus time tradeoff on target machines. | Measure first-pass acceptance, severe harm, time and consistency across fresh shoots. Include the complete product. |
@@ -307,6 +307,67 @@ Run the three workstreams together. The first shared milestone is a reproducible
 **First priority.** Obtain the matched physical samples and independent judgments that software alone cannot supply. While those are pending, use the existing 60 cases to build challengers and detect regressions. Do not tune on the independent study.
 
 **Defer** library expansion, additional display targets, learned personal styles and local edits until the relevant baseline survives its comparison. A useful manual workflow can ship independently of any leadership claim.
+
+## Film stock priorities
+
+**Decision · 15 December 2026.** Keep the current stocks at revision 1. Establish their character before expanding the library. The six priorities below guide the materials and rendering work within the three parallel research programs.
+
+| Priority | What we will do |
+|---|---|
+| 1 · Stock character | Compare today's matched gray with an independently calibrated exposure and color balance for each stock. Keep matched comparisons available. Test how much character the shared gray anchor hides. |
+| 2 · Physical validation | Start with Ektachrome E100. Record format, batch, processing and viewing conditions. Use separate measurements for 135 and 120 when making format-specific claims. Validate throughout the work. |
+| 3 · Grain, diffusion and halation | Measure flat patches, edge contrast and bright edges separately. Fit scattering and chemical edge effects together to avoid counting the same sharpening twice. Preserve a fixed seed for comparisons. |
+| 4 · Sensitivity and development | Distinguish the stock's rated speed, the photographer's exposure index and the lab's processing. Test exposure changes separately from measured push or pull curves. |
+| 5 · Spectral filters | Check the current 81C transmission and exposure compensation first. Expand only with documented curves. Verify the assistant preserves intentional filtration. |
+| 6 · Native detail | Preserve the option to render the film's color and tone with no added spatial effects. Today, set Grain, Diffusion and Halation to zero. Keep a calibrated physical rendering as the comparison. |
+
+### Nice to have
+
+**TODO · ADAPTIVE DETAIL PRESERVATION — DEFERRED**
+
+Leave automatic estimates of source sharpness and camera-dependent diffusion out of the current cycle. Revisit only after we have reliable stock measurements and repeatable native and physical comparisons. Then test whether adapting to the lens, sensor and prior processing improves real prints without halos or invented detail.
+
+[What stays when texture is off](#what-stays-when-texture-is-off) · [Stock changes and rollback](#stock-changes-and-rollback)
+
+## What stays when texture is off
+
+Consider a blue boat, its painted lettering in shade and a sunlit white sail. Turn off the Lab Tech, the 81C filter and all three spatial effects. Set the manual controls to zero. The slide still changes the relationship between the blue paint, the shadows and the sail.
+
+| Stage or effect | What the photographer sees |
+|---|---|
+| Spectral sensitivity | The stock weights different wavelengths differently. The renderer estimates plausible light from RGB, so the same blue paint can change on a different stock. The original spectrum is unknown. |
+| Layer exposure | Three overlapping records receive different amounts of that light. A stop more exposure doubles the input to each record before development. Each can be on a different part of its curve. |
+| Density curves | On a slide, more exposure generally leaves less dye density, which transmits more light. The slope determines how strongly the lettering separates from the hull at a particular exposure. |
+| Shadows and highlights | Dense shadows can merge toward black. A bright sail approaches clear film, leaving less separation between folds. No curve can restore a clipped fold in the source. |
+| Dye absorption | The dyes absorb overlapping bands. Their combined density determines which light comes through. This shapes the hue and richness of a blue or a warm reflection. |
+| Color with exposure | As exposure moves the records along their curves, the proportions of the dyes change. The paint can shift in hue or saturation as well as brightness. |
+| Viewing the slide | The renderer sends simulated D50 light through the developed positive, adapts the clear support to display white and fits the result to sRGB. A color negative instead goes through an enlarger and paper. |
+
+**Grain is independent.** With only Diffusion and Halation at zero, grain can still vary dye density from pixel to pixel. Diffusion at zero also disables our chemical edge effect. With all three off, each pixel depends only on its input color and the resolved edit. Film format then has no effect.
+
+[Reference implementation](filmcomputer/material.py) · [Current measurements and limitations](research/Materials.md) · [Kodak E100 curves](https://www.kodakprofessional.com/sites/default/files/wysiwyg/pro/resources/e4000_ektachrome_100.pdf#page=3)
+
+## Stock changes and rollback
+
+**Default decision.** Leave the existing revision in place if the evidence is inconclusive. A new model may be explored privately without changing the look of a saved photograph.
+
+### Preserve the starting point
+
+The [stock register](filmcomputer/stock_versions.json) identifies each revision and its evidence. New recipes record the revision alongside the reference hash. A separate export hash identifies the implementation. The private snapshot holds the renderer and external profiles. Preserve the Python environment alongside it. Keep original study records tied to the code that produced them.
+
+### Earn a change
+
+1. **State one hypothesis.** Name the stock, finish, predecessor, proposed change, expected visible effect and known uncertainty. Keep experimental renders separate from the default.
+2. **Set the test first.** Define a practical margin from repeat measurements. Reserve a separate batch or lab run. Use matched exposures, viewing conditions and one processing variable at a time.
+3. **Look for harm.** Compare the candidate with its predecessor on held-out references, skin, difficult light, highlights and fine edges. Check manual controls, recommendations, preview agreement and replay. For an authored film, use repeat blind preference and a written brief.
+4. **Decide.** Promote a named stock when the gain clears the agreed margin with the confidence specified in [material fidelity](#material-fidelity-and-original-films) and the regression checks pass. Record a hold or rejection as well as a win.
+5. **Publish reversibly.** Append a revision with the date, changes, evidence, limitations and file hashes. Verify the previous snapshot before switching defaults. Save the new snapshot. Revert a failed promotion in a new commit and retain both histories.
+
+### First comparison
+
+Start with E100 and Provia 100F. Compare fixed input, fixed exposure and the same viewer against the current gray match. Use independently measured reference exposures for the candidate. Keep grain, scatter, filter and automation off. Recheck the preferred result with the Lab Tech on before changing a default.
+
+[Rollback instructions](README.md) · [Snapshot tool](research/stock_versions.py) · [Research plan](#first-research-cycle)
 
 ## First research cycle
 
@@ -353,4 +414,4 @@ This document governs product direction, research priorities and the evidence re
 
 **Maintenance.** Edit the Markdown master first. When a milestone changes, record the date, decision, evidence, remaining uncertainty and next test. Regenerate the PDF reading copy. Keep frozen protocols and historical results intact.
 
-*Edition 1.0 brings the still-photo proposal, Phase 0 evidence, material independence and the editing research plan into one strategy. The next revision should record what changed after the first three experiments.*
+*Edition 1.1 records the six stock priorities, the decision to defer Adaptive, the revision 1 baseline and the evidence required to change it. The next review will compare matched and independently calibrated slides.*

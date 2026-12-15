@@ -29,11 +29,12 @@ HAIR, SKY, SAND, SHEET = '#C4CFCA','#E5F0EC','#F6F2EA','#FFFDF9'
 AREA = ['Overview','Product','Architecture','01   /   Material science','01   /   Material science',
         '02   /   Film rendering','02   /   Film rendering','03   /   Photographic intelligence',
         '03   /   Photographic intelligence','Study design','Comparators','Validation','Validation',
-        'Distribution','Program','Experiments','Governance']
+        'Distribution','Program','Stock priorities','Slide rendering','Stock history',
+        'Experiments','Governance']
 FRACTIONS = {1:(.217,.315,.468),3:(.246,.754),4:(.25,.75),6:(.2,.8),
              7:(.239,.342,.419),8:(.295,.41,.295),9:(.235,.40,.365),
              11:(.214,.361,.425),12:(.24,.76),13:(.257,.743),14:(.24,.76),
-             15:(.19,.27,.27,.27),17:(.409,.591)}
+             15:(.19,.27,.27,.27),16:(.29,.71),17:(.262,.738),20:(.409,.591)}
 MD = SOURCE.read_text()
 PAGES = re.split(r'(?m)^## ',MD)
 TITLES = [p.splitlines()[0].removeprefix('# ') for p in PAGES]
