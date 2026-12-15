@@ -42,11 +42,19 @@ for stock in ('neutral', *SLIDES.values()):
 PY
 ```
 
-**Next test.** For E100 and Provia 100F, hold exposure, illumination and viewing constant across two versions of each stock. Compare revision 1 with a candidate anchored to independent physical measurements. Include neutral patches, saturated colors, skin and textured whites. Removing the gray offsets without replacing them with measured exposure references would confuse the profiles' different exposure origins with a stock difference. Record a hold if the effect falls within measurement uncertainty.
-
-Use the [physical validation protocol](Physical-validation.md) for the first independent E100 test. The [private visual log](../README.md#private-visual-log) keeps each candidate available for visual review on the same input.
+**Next test.** Compare revision 1 of E100 and Provia 100F at the same exposure steps and viewing conditions. Include neutral patches, saturated colors, skin and textured whites. Keep gray calibration fixed. Removing the offsets without an independent exposure reference would confound the profiles' different exposure origins with a stock difference. Keep each candidate in the [private visual log](../README.md#private-visual-log). The [physical pilot](Physical-validation.md) is deferred.
 
 **Replay evidence.** The archived renderer reproduced 14 small PNGs byte for byte using the current environment. Each material ran once through each rendering path at a 192-pixel long edge. Each slide used the 81C filter. The older four-material study used the pre-slide-expansion source. Its integrity checks passed using that source. Keep those results separate from this baseline.
+
+### Using film archives
+
+Use published photographs to choose questions for our own RAWs. [Lomography's Ektachrome 100 (120) gallery](https://www.lomography.com/films/871924420-kodak-ektachrome-100-120/photos) offers filters for film, photographer, camera, lens and date. Prefer comparisons by the same photographer in similar light. Look for the exact emulsion generation, format, exposure, processing, scan and editing notes. Mark missing details as unknown. One [photographer's film index](https://www.lomography.com/homes/mapix/films) lists Ektachrome 100 (120), 100 Plus, E100 VS and a cross-processed expired stock. Keep distinct emulsions and processes separate.
+
+**Example.** [Mark Darragh's landscape comparison](https://viewcameraaustralia.org/2020/07/30/review-of-kodak-ektachrome-e100-4x5-sheet-film-by-mark-darragh/) used the same scan settings for two sheet films. He describes warmer Provia in some scenes and notes small exposure differences in the field. [Ahsan Abbas's studio comparison](https://www.ahsanabbas.com/journal/ishote100vsprovia100fthisiswhatifound) held shutter speed and aperture fixed under strobes and describes warmer E100. The two accounts motivate a test of neutral highlights and skin under different lights. They cannot isolate the cause of the difference or establish a universal warming correction.
+
+**What to take from each example.** Record the link, stated conditions, observation, plausible alternative explanations and one prediction to test. Compare multiple independent photographers, including ordinary results. Popularity, recurring subjects and one lab's scanning choices can skew a gallery average. A negative scan and a darkroom print have different finishes. A slide scan includes the scanner's response. Web images alone cannot determine spectral sensitivities, density curves, grain size or halation radius.
+
+Use links and original observations. [Lomography's terms](https://www.lomography.com/about/terms) prohibit scraping and crawling without explicit consent. Keep archive photos out of the repository, training data and product unless the intended use has been cleared. Use permissioned matched pairs where available and report the workflow they actually represent.
 
 ### Slide options and filter calibration
 

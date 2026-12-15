@@ -1,6 +1,8 @@
 # Physical photographic validation
 
-**Status — proposed pilot.** No independent physical match is claimed. The [private visual log](../README.md#private-visual-log) tells us what changes on a familiar photograph. Testing whether a particular change makes E100 more faithful requires actual E100 exposed under known conditions.
+**TODO · DEFERRED · [Nice to have](../Film-Computer-Strategy.md#nice-to-have) · 16 December 2026**
+
+We lack access to a film camera. The following pilot stays on file for when controlled captures or equivalent documented samples become available. It does not block software work or human review. The [private visual log](../README.md#private-visual-log) shows what changes on a familiar photograph. [Archive comparisons](Materials.md#using-film-archives) help us select additional scenes. No independent physical match is claimed.
 
 ## First target
 

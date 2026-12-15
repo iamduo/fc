@@ -1,6 +1,6 @@
 # Film Computer
 
-**Master product and research strategy** · Edition 1.1 · 15 December 2026
+**Master product and research strategy** · Edition 1.2 · 16 December 2026
 
 Give photographers a finished interpretation of an existing still in one step. Preserve the chosen film's character and the light they remember. Make every automatic decision visible, reversible and easy to refine.
 
@@ -18,7 +18,7 @@ Give photographers a finished interpretation of an existing still in one step. P
 | [Film rendering](#film-rendering) | Make light, color and texture respond convincingly to photographic controls at interactive speed. | Win controlled visual comparisons across settings while preserving detail, preview fidelity and replay. |
 | [Photographic intelligence](#photographic-intelligence) | Deliver more first-pass keepers while protecting deliberate choices. | Improve acceptance and delivery time on unseen shoots, with fewer costly mistakes at comparable automation. |
 
-**Decision for the next cycle.** Advance all three in parallel. Prioritize an independently characterized material, reliable previews under difficult light and a better decision about when to leave a photograph alone. Keep the reference renderer and the human review open throughout.
+**Decision for the next cycle.** Advance all three pillars in parallel. Test stock character on fixed inputs, preview reliability under difficult light and when to leave a photograph alone. Physical photographic validation is deferred. Keep independent human review active.
 
 **Status.** We have a working Mac research darkroom. Leadership remains unproven in all three pillars. Each must earn its claim independently.
 
@@ -72,7 +72,7 @@ Material science supplies a versioned description of a film and its finish. Rend
 
 The negative path pairs Portra 400 with Portra Endura. Ektachrome 100, Provia 100F, Velvia 100 and Kodachrome 64 share D50 viewing and provisional spatial effects. Their individual [Spektrafilm profiles](https://github.com/andreavolpato/spektrafilm/blob/v0.3.3/README.md#introduction) include fitted quantities. [Kodak's Portra sheet](https://kodakprofessional.com/sites/default/files/2025-07/e4050.pdf#page=4) gives combined densities. Several combinations of dyes could explain them. Label inferred, measured and authored values separately.
 
-### Build an independent characterization process
+### Independent physical characterization · deferred
 
 | Work | Deliverable and test |
 |---|---|
@@ -81,7 +81,7 @@ The negative path pairs Portra 400 with Portra Endura. Ektachrome 100, Provia 10
 | Fit the layers | Start with cleared sensitivity and density data. Estimate base absorption, dye spectra and characteristic curves. Add masking, interlayer inhibition and sublayers only when they reduce unseen error. Retain alternative fits and their uncertainty. |
 | Separate the errors | Predict layer and print responses first from measured spectra, then from matched camera RGB. Compare the two to distinguish material error from light reconstruction and camera error. Measure the viewing or scan step separately. |
 
-**First acquisition.** Confirm the exact paper, chemistry and viewing equipment are obtainable before naming a physical target. If Endura cannot be sourced reliably, document a new film and paper pair and keep the old simulation as a comparison. Never silently substitute a finish.
+**When access permits.** Begin with the [E100 pilot](research/Physical-validation.md). For a later print study, confirm paper, chemistry and viewing equipment first. If Endura is unavailable, name the substitute and retain the old model for comparison.
 
 Every material version should carry its source measurements, units, fitting procedure, parameter bounds, uncertainty, rights record and valid exposure range. A new fit receives a new version so earlier prints remain reproducible.
 
@@ -95,9 +95,9 @@ Every material version should carry its source measurements, units, fitting proc
 
 The current chart checks found red, green and blue density errors of **0.019, 0.049 and 0.052** on the negative and **0.018, 0.017 and 0.015** on paper, expressed as root mean square error. These are [comparisons with digitized plots](research/Materials.md), potentially from the same underlying charts. They do not establish fidelity to an independently developed roll.
 
-Measure neutral and color patches across a proposed ±3 stop bracket under daylight, tungsten, mixed and narrow-band sources. Compare a simple fit to cleared curves, our new model and the current research profiles through the same renderer. Use [Jan Lohse's model](https://github.com/JanLohse/spectral_film_lut) as a further reference where stock and finish match. Hold back batches, illuminants and subjects during fitting.
+**Deferred fidelity study.** Compare neutral and color patches across exposures and lights. Test cleared curves, our model and current profiles through the same renderer. Include [Jan Lohse's model](https://github.com/JanLohse/spectral_film_lut) where stock and finish match. Reserve independent batches, illuminants and subjects.
 
-**Advance a named material** when the lower confidence bound on its reduction in held-out print or slide color error exceeds a practical margin set from measurement repeatability. Require no material regression in spectral density, exposure response, edge contrast, grain statistics or hard lighting. If the measurements cannot distinguish fits, keep the simpler fit and narrow the claim.
+**Claim improved physical fidelity** only when the lower confidence bound on reduced held-out print or slide color error exceeds a margin set from repeatability. Check density, exposure response, edge contrast, grain statistics and difficult light separately. With only charts and visual comparisons, report the observed behavior and leave physical fidelity open.
 
 ### Original materials
 
@@ -237,14 +237,14 @@ A claim must name the task, material, input types, output target, hardware, comp
 ### Evidence in order
 
 - **Explore.** Keep the [12-photo Phase 0A study](phase0a/README.md) frozen. It uses an external simulator and tests whether people repeatedly prefer a changed print. Ballots remain outstanding. Its 12 cases overlap the 60 development RAWs. The entire set stays out of independent validation.
-- **Validate.** Use pilot measurements of variation between reviewers and shoots to estimate sample size for the smallest worthwhile improvement. Budget provisionally for 300 to 500 new photos. Let power and the number of independent shoots determine the final design. Reserve separate lab batches.
-- **Confirm.** Freeze the chosen system and repeat with fresh shoots, reviewers and material samples. Record intent before showing renders. Blind the labels, randomize order, allow ties and rejection, and recheck later. Counterbalance timed editing sessions to reduce memory effects.
+- **Validate.** Estimate the needed sample from variation between reviewers and shoots and the smallest worthwhile gain. Budget provisionally for 300 to 500 new photos. Let power and the number of independent shoots determine the final design.
+- **Confirm.** Freeze the system and repeat with fresh shoots and reviewers. Record intent first. Blind the labels, randomize order, allow ties and rejection, and recheck later. Counterbalance timed editing sessions to reduce memory effects.
 
 ### Proposed decision thresholds
 
 | Outcome | Proposed rule before a leadership claim |
 |---|---|
-| Physical accuracy | Reduce median held-out patch ΔE00 against the best matched model beyond the margin set by repeat measurements. Check tail error, density curves and spatial fidelity independently. |
+| Physical accuracy · deferred | Reduce median held-out patch ΔE00 against the best matched model beyond the margin set by repeat measurements. Check tail error, density curves and spatial fidelity independently. |
 | Photographic preference | For rendering, original material and finished workflow separately, target at least 60% wins among decisive paired choices. Require a 95% lower bound above 50%, report all ties and rejects and verify the result on recheck. |
 | Usable edits | Aim for 15 percentage points more frames delivered without corrective edits and 30% less median active editing time per delivered frame across shoots. Show positive gains with uncertainty bounds on both. Count holds and abstentions in the full denominator. |
 | Harm | Require a 95% upper bound below 5% for severe failures across eligible frames and no excess versus the strongest baseline at matched intervention rates. Any silent override loss or changed original blocks release. |
@@ -297,35 +297,38 @@ Run the three workstreams together. The first shared milestone is a reproducible
 | Milestone | Material science | Film rendering | Photographic intelligence |
 |---|---|---|---|
 | 0 · Current evidence | Versioned external profiles, Original 01, chart and stress tests. Physical match open. | Reference and CPU approximation run locally. Native zoom and pan passed an offscreen window test. | 540 exploratory decisions on 60 RAWs. Independent acceptance and human ceiling open. |
-| 1 · Establish baselines | Create the rights register. Freeze one obtainable negative and paper, one slide and one original brief. Measure repeats. | Freeze a common input, calibrated positive and fitted LUT baselines. Test the warm portrait, wedding and LED cases at native size. | Freeze the decision baseline. Compare subject detection by resolution. Collect consented intent, corrections and deliberate no-change examples. |
-| 2 · Build challengers | Fit independent profiles and a constrained original. Hold out batches and lights. | Compare revised reconstruction, grain and spatial models. Profile decode, the displayed window and export. | Compare stock-specific edits, region evidence, solver, uncertainty and expert choices separately. Recheck finalists on native crops. |
-| 3 · Independent study | Predict reserved samples. Test identity and delayed preference for original films. | Run blinded render comparisons and measure the quality versus time tradeoff on target machines. | Measure first-pass acceptance, severe harm, time and consistency across fresh shoots. Include the complete product. |
+| 1 · Establish baselines | Document rights and sources. Freeze the stock revisions, visual controls and an original brief. | Freeze a common input, calibrated positive and fitted LUT baselines. Test the warm portrait, wedding and LED cases at native size. | Freeze the decision baseline. Compare subject detection by resolution. Collect consented intent, corrections and deliberate no-change examples. |
+| 2 · Build challengers | Test exposure sweeps and documented curves. Build a constrained original. | Compare revised reconstruction, grain and spatial models. Profile decode, the displayed window and export. | Compare stock-specific edits, region evidence, solver, uncertainty and expert choices separately. Recheck finalists on native crops. |
+| 3 · Independent study | Test identity and delayed preference. Keep physical fidelity open. | Run blinded render comparisons and measure the quality versus time tradeoff on target machines. | Measure first-pass acceptance, severe harm, time and consistency across fresh shoots. Include the complete product. |
 | 4 · Release decision | Ship only cleared, versioned materials with supported claims. | Pass packaging, color, detail, performance and replay checks. | Enable only decisions that improve real work safely. Retain manual control and abstention. |
 
 ### How to spend the next research cycle
 
-**First priority.** Obtain the matched physical samples and independent judgments that software alone cannot supply. While those are pending, use the existing 60 cases to build challengers and detect regressions. Do not tune on the independent study.
+**First priority.** Compare E100 and Provia 100F on fixed inputs. Use the 60 development cases to find regressions and collect independent judgments on fresh shoots. Keep human review and software tests moving without a film camera.
 
 **Defer** library expansion, additional display targets, learned personal styles and local edits until the relevant baseline survives its comparison. A useful manual workflow can ship independently of any leadership claim.
 
 ## Film stock priorities
 
-**Decision · 15 December 2026.** Keep the current stocks at revision 1. Establish their character before expanding the library. The six priorities below guide the materials and rendering work within the three parallel research programs.
+**Decision · 16 December 2026.** Keep revision 1 as the baseline. Work on five priorities before expanding the library. Log each candidate on the same photograph and include other scenes to check whether the result generalizes.
 
 | Priority | What we will do |
 |---|---|
-| 1 · Stock character | Compare today's matched gray with an independently calibrated exposure and color balance for each stock. Keep matched comparisons available. Test how much character the shared gray anchor hides. |
-| 2 · Physical validation | Start with Ektachrome E100. Record format, batch, processing and viewing conditions. Use separate measurements for 135 and 120 when making format-specific claims. Validate throughout the work. |
-| 3 · Grain, diffusion and halation | Measure flat patches, edge contrast and bright edges separately. Fit scattering and chemical edge effects together to avoid counting the same sharpening twice. Preserve a fixed seed for comparisons. |
-| 4 · Sensitivity and development | Distinguish the stock's rated speed, the photographer's exposure index and the lab's processing. Test exposure changes separately from measured push or pull curves. |
-| 5 · Spectral filters | Check the current 81C transmission and exposure compensation first. Expand only with documented curves. Verify the assistant preserves intentional filtration. |
-| 6 · Native detail | Preserve the option to render the film's color and tone with no added spatial effects. Today, set Grain, Diffusion and Halation to zero. Keep a calibrated physical rendering as the comparison. |
+| 1 · Stock character | Compare exposure sweeps with gray held fixed. Use published curves and documented scene pairs to investigate what the shared anchor hides. |
+| 2 · Grain, diffusion and halation | Test flat fields, edge contrast and bright points separately. Keep the seed fixed. Label inferred parameters. |
+| 3 · Sensitivity and development | Separate rated speed, exposure index and processing. Distinguish exposure changes from documented push or pull curves. |
+| 4 · Spectral filters | Check the 81C transmission and exposure compensation. Verify the assistant preserves intentional filtration. |
+| 5 · Native detail | Compare native crops with Grain, Diffusion and Halation at zero against the same recipe with effects enabled. |
 
 ### Nice to have
 
+**TODO · PHYSICAL PHOTOGRAPHIC VALIDATION — DEFERRED**
+
+We currently lack a film camera. Revisit the [E100 protocol](research/Physical-validation.md) when controlled captures or equivalent documented samples become available. Gallery scans can suggest tests. Physical accuracy remains unverified.
+
 **TODO · ADAPTIVE DETAIL PRESERVATION — DEFERRED**
 
-Leave automatic estimates of source sharpness and camera-dependent diffusion out of the current cycle. Revisit only after we have reliable stock measurements and repeatable native and physical comparisons. Then test whether adapting to the lens, sensor and prior processing improves real prints without halos or invented detail.
+Keep automatic sharpness estimates and camera-dependent diffusion deferred until reliable measurements can support a comparison with fixed settings.
 
 [What stays when texture is off](#what-stays-when-texture-is-off) · [Stock changes and rollback](#stock-changes-and-rollback)
 
@@ -358,14 +361,14 @@ The [stock register](filmcomputer/stock_versions.json) identifies each revision 
 ### Earn a change
 
 1. **State one hypothesis.** Name the stock, finish, predecessor, proposed change, expected visible effect and known uncertainty. Keep experimental renders separate from the default.
-2. **Set the test first.** Define a practical margin from repeat measurements. Reserve a separate batch or lab run. Use matched exposures, viewing conditions and one processing variable at a time.
+2. **Set the test first.** Specify what would count as improvement and what must stay unchanged. Fix the input, exposure and viewer. Log every candidate on the pinned photo. Reserve separate scenes for evaluation.
 3. **Look for harm.** Compare the candidate with its predecessor on held-out references, skin, difficult light, highlights and fine edges. Check manual controls, recommendations, preview agreement and replay. For an authored film, use repeat blind preference and a written brief.
-4. **Decide.** Promote a named stock when the gain clears the agreed margin with the confidence specified in [material fidelity](#material-fidelity-and-original-films) and the regression checks pass. Record a hold or rejection as well as a win.
+4. **Decide.** Keep named-stock calibration changes experimental until they meet the [physical fidelity standard](#material-fidelity-and-original-films) and pass regression checks. Archive impressions alone cannot justify changing a stock. Record holds and rejections.
 5. **Publish reversibly.** Append a revision with the date, changes, evidence, limitations and file hashes. Verify the previous snapshot before switching defaults. Save the new snapshot. Revert a failed promotion in a new commit and retain both histories.
 
 ### First comparison
 
-Start with E100 and Provia 100F. Compare fixed input, fixed exposure and the same viewer against the current gray match. Use independently measured reference exposures for the candidate. Keep grain, scatter, filter and automation off. Recheck the preferred result with the Lab Tech on before changing a default.
+Compare E100 and Provia 100F at revision 1 across exposure, with grain, scatter, filter and automation off. Test one hypothesis at a time and preserve the gray anchor until an alternative has independent support. Recheck with the Lab Tech enabled.
 
 [Rollback instructions](README.md) · [Snapshot tool](research/stock_versions.py) · [Research plan](#first-research-cycle)
 
@@ -373,17 +376,17 @@ Start with E100 and Provia 100F. Compare fixed input, fixed exposure and the sam
 
 Run three experiments against the same versioned set of photographs. Start with difficult portraits, deliberate silhouettes, textured whites and mixed sources. Keep the independent assessment sealed. Each experiment changes one part of the system.
 
-### 1 · Can we predict a real print?
+### 1 · Where do the slide stocks differ?
 
-The material team documents one obtainable negative and paper combination. Make repeated exposure wedges, photograph a color target and a real scene, then measure both negatives and prints. Reserve an independent processing run. Fit the basic model and one candidate with additional dye or layer interactions.
+Use [documented comparisons](research/Materials.md) to choose test scenes. Compare E100 with Provia 100F on identical inputs in daylight, shade and studio light. Examine neutral steps, skin, saturated colors, shadow separation and textured whites at several exposures.
 
-**Deliver** a rights-cleared measurement register, a versioned profile and residuals by exposure, wavelength and patch. If repeatability is worse than the difference between models, fix measurement or processing variability first. If only combined densities are identifiable, publish the uncertainty and keep the simpler representation.
+**Deliver** a versioned visual comparison and measurements of the simulated response. Record where a difference changes with subject or light. Treat uncontrolled scans as clues and preserve conflicting findings. Reserve physical claims for independent measurements.
 
 ### 2 · Where is the visible rendering error?
 
 The rendering team holds the material and edit fixed. Compare the current RGB reconstruction with a camera-calibrated candidate under measured light. Separately compare the reference, compiled path and simpler fitted baseline at native size. Include saturated gradients, grain spectra, bright-edge profiles and tiled crops.
 
-**Deliver** matching proofs, error maps and a latency breakdown from file open to final write. If the fast path reproduces the reference but both miss the print, investigate material or input calibration. If the mismatch appears only in the preview, address downsampling, color management or spatial scaling.
+**Deliver** matching proofs, error maps and a latency breakdown from file open to final write. Investigate discrepancies between implementations. Check downsampling, color management and spatial scaling for preview-only errors.
 
 ### 3 · Can the assistant choose the better print?
 
@@ -414,4 +417,4 @@ This document governs product direction, research priorities and the evidence re
 
 **Maintenance.** Edit the Markdown master first. When a milestone changes, record the date, decision, evidence, remaining uncertainty and next test. Regenerate the PDF reading copy. Keep frozen protocols and historical results intact.
 
-*Edition 1.1 records the six stock priorities, the decision to defer Adaptive, the revision 1 baseline and the evidence required to change it. The next review will compare matched and independently calibrated slides.*
+*Edition 1.2 defers physical photographic validation alongside Adaptive. The next review compares revision 1 of E100 and Provia 100F on fixed inputs. Archive examples guide scene selection.*
