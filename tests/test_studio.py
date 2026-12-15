@@ -39,6 +39,61 @@ class StudioTest(TestCase):
         with self.assertRaises(ValueError):list(exposure_choices(scene,locked))
         self.assertEqual(r.settings.manual,self.cfg.manual)
 
+    def test_scale_matches_committed_edits(self):
+        desk = Workspace(self.root)
+        cfg = self.room.resolve(self.cfg).as_dict()['settings']
+        req = dict(source=str(self.src), settings=cfg, linear_surface=True)
+        for axis, step in [('film_ev', .5), ('print_ev', .5), ('warmth', .1), ('tint', .05)]:
+            current = Path(desk.execute(req)['paths'][0]).read_bytes()
+            prior = desk.last
+            reply = desk.execute(dict(req, mode='scale', axis=axis))
+            self.assertIs(desk.last, prior)
+            rows = reply['scale']
+            self.assertEqual([r['delta'] for r in rows], [-2*step, -step, 0, step, 2*step])
+            frames = [Path(p).read_bytes() for p in reply['paths']]
+            self.assertEqual(current, frames[2])
+            self.assertNotEqual(frames[0], frames[4])
+            for i in [0, 4]:
+                edited = prior.as_dict()['settings']
+                edited['manual'][axis] = rows[i]['value']
+                committed = desk.execute(dict(req, settings=edited))
+                self.assertEqual(Path(committed['paths'][0]).read_bytes(), frames[i])
+
+    def test_scale_limits_locks_and_positive_materials(self):
+        desk = Workspace(self.root)
+        for axis, limit in [('film_ev', 3), ('print_ev', 2), ('warmth', .6), ('tint', .45)]:
+            for direction in [-1, 1]:
+                settings = dict(assist=False, manual={axis: direction*limit}, locks=[axis])
+                reply = desk.execute(dict(source=str(self.src), mode='scale', axis=axis,
+                                          settings=settings, linear_surface=True))
+                values = [item['value'] for item in reply['scale']]
+                self.assertEqual(len(set(values)), 5)
+                self.assertEqual(values, sorted(values))
+                self.assertIn(direction*limit, values)
+                self.assertTrue(all(-limit <= value <= limit for value in values))
+        for axis in ['print_ev', 'unknown']:
+            with self.assertRaises(ValueError):
+                desk.execute(dict(source=str(self.src), mode='scale', axis=axis, settings={'material':'reversal'}))
+
+    def test_scale_and_history_preserve_loaded_recipe_on_export(self):
+        desk = Workspace(self.root)
+        req = dict(source=str(self.src), linear_surface=True)
+        source = self.root/'initial.tif'
+        export(self.room.resolve(self.cfg), self.room.photo, source, accelerated=True)
+        loaded = desk.execute(dict(req, mode='load', recipe=str(source)+'.film.json'))
+        req.update(settings=loaded['settings'], frozen=loaded['frozen'])
+        desk.execute(dict(req, mode='scale', axis='film_ev'))
+        desk.execute(dict(source=str(self.src), settings={'material':'original'}))
+        restored = desk.execute(req)
+        self.assertEqual(loaded['resolved'], restored['resolved'])
+        target = self.root/'restored.tif'
+        desk.execute(dict(req, mode='export', accelerated=True, target=str(target)))
+        self.assertEqual(sha256(source), sha256(target))
+        exported = json.loads(Path(str(target)+'.film.json').read_text())
+        self.assertEqual(loaded['frozen']['resolved'], exported['resolved'])
+        with self.assertRaises(ValueError):
+            desk.execute(dict(req, settings={'material':'neutral'}))
+
     def test_native_linear_transfer(self):
         room=Workspace(self.root)
         req={'source':str(self.src),'mode':'current','linear_surface':True,

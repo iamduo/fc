@@ -12,5 +12,6 @@
 <key>CFBundleShortVersionString</key><string>0.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSDocumentsFolderUsageDescription</key><string>Film Computer reads the local lab environment, film profiles and sample photograph in Documents to develop photos on this Mac.</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>

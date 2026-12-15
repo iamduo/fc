@@ -11,7 +11,7 @@ import traceback
 import numpy as np
 from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
-from .strips import exposure_choices, warning
+from .strips import exposure_choices, scale_choices, warning
 from .photo import load,write_image,resize
 
 class Workspace:
@@ -54,26 +54,32 @@ class Workspace:
     def execute(self,request):
         start=time.monotonic()
         mode=request.get('mode','current')
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips'):
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale'):
             raise ValueError('Unknown workbench command')
         room=self._open(request['source'])
         photo=room.photo
         cfg=Settings.parse(request.get('settings',{}))
         replay=request.get('recipe')
-        if mode=='load':
-            recipe=Recipe.parse(json.loads(Path(replay).read_text()))
+        if mode=='load' or 'frozen' in request:
+            saved = json.loads(Path(replay).read_text()) if mode=='load' else request['frozen']
+            recipe=Recipe.parse(saved)
             if recipe.source!=photo.digest or recipe.anchor!=photo.anchor:
                 raise ValueError('Open the photo that belongs to this recipe first.')
+            if mode!='load' and recipe.settings != cfg:
+                raise ValueError('Settings differ from the saved decision.')
             cfg=recipe.settings
-        elif self.last is not None and self.last.settings==cfg:
+        elif self.last is not None and self.last.settings==cfg and not request.get('resolve'):
             recipe=self.last
         else:
             recipe=room.resolve(cfg)
-        self.last=recipe
+        if mode!='scale':
+            self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
         reply=dict(ok=True,mode=mode,photo=photo.summary(),settings=state['settings'],
                    decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict())
+        if mode=='load':
+            reply['frozen']=state
         def emit(frames):
             paths=[]
             for i,img in enumerate(frames):
@@ -115,6 +121,14 @@ class Workspace:
         if mode=='export':
             reply['export']=export(recipe,self.full or photo,request['target'],
                                    accelerated=bool(request.get('accelerated',False)))
+        elif mode=='scale':
+            axis=request.get('axis')
+            images=[]
+            reply['scale']=[]
+            for delta,item in scale_choices(room,recipe,axis):
+                images.append(preview(item,1160))
+                reply['scale'].append(dict(delta=delta,value=getattr(item.settings.manual,axis)))
+            emit(images)
         elif mode=='strips':
             choices=exposure_choices(room.scene(cfg.subject),recipe,photo.info['latitude']!='raw')
             images=[]

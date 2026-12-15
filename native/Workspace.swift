@@ -1,0 +1,343 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+private struct Wordmark: View {
+    let size: CGFloat
+    var body: some View {
+        HStack(spacing: size * 0.5) {
+            Canvas { context, area in
+                for i in 0..<3 {
+                    let u = area.width / 10, x = CGFloat(i) * 2.65 * u
+                    var path = Path()
+                    path.move(to: CGPoint(x: x, y: area.height))
+                    path.addLine(to: CGPoint(x: x + 2.6 * u, y: 0))
+                    path.addLine(to: CGPoint(x: x + 4.45 * u, y: 0))
+                    path.addLine(to: CGPoint(x: x + 1.85 * u, y: area.height))
+                    path.closeSubpath()
+                    context.fill(path, with: .color(i == 2 ? accent : .white))
+                }
+            }.frame(width: size * 1.55, height: size * 0.86)
+            Text("Film Computer").font(.system(size: size, weight: .semibold)).tracking(-0.48)
+        }
+    }
+}
+
+private struct CommandBar: View {
+    @ObservedObject var m: Studio
+    let font: CGFloat
+    let inset: CGFloat
+    var view: String { m.mode == "detail" ? m.detailOrigin : m.mode }
+
+    var documents: some View {
+        Menu {
+            Button("Open photograph…") { m.open() }
+            Button("Sample") { m.sample() }
+            Button("Load recipe…") { m.loadRecipe() }.disabled(!m.hasImage || m.waiting)
+            Divider()
+            Button("Without assist") { m.setMode("unassisted") }.disabled(!m.hasImage)
+            Button("Final proof") { m.setMode("proof") }.disabled(!m.hasImage)
+            Divider()
+            Button("Zero manual offsets") {
+                m.edit.manual = Edit().manual
+                m.changed()
+            }.disabled(!m.hasImage)
+            Button("Reset edit") {
+                m.edit = Edit(material: m.edit.material, slide_stock: m.edit.slide_stock)
+                m.picking = false
+                m.changed()
+            }.disabled(!m.hasImage)
+            if m.hasImage {
+                Divider()
+                Text(m.name)
+                Text(m.meta)
+                Text(m.proofLabel)
+            }
+        } label: {
+            Image(systemName: "folder").font(.system(size: font - 1))
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(silver)
+            .accessibilityLabel("Open, recipes and proof modes")
+            .help("Open (⌘O), sample, recipe and proof modes\n\(m.name)  \(m.meta)")
+    }
+    func mode(_ id: String, _ title: String) -> some View {
+        let active = view == id
+        return Button { m.setMode(id) } label: {
+            Text(title).font(.system(size: font, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? .white : silver)
+                .frame(height: 39).contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    if active { Rectangle().fill(accent).frame(height: 3) }
+                }
+        }.accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
+    }
+    var body: some View {
+        ZStack {
+            HStack(spacing: 16) {
+                Wordmark(size: font + 2)
+                documents
+                Spacer()
+                Button { m.undo() } label: {
+                    Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
+                }.disabled(!m.canUndo).accessibilityLabel("Undo").help("Undo (⌘Z)")
+                Button { m.undo(true) } label: {
+                    Image(systemName: "arrow.uturn.forward").frame(width: 24, height: 28).contentShape(Rectangle())
+                }.disabled(!m.canRedo).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
+                Rectangle().fill(hairline).frame(width: 1, height: 20).padding(.horizontal, 5)
+                Menu {
+                    Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                    Divider()
+                    Button("Reference PNG and recipe…") { m.save() }
+                    Button("Reference TIFF and recipe…") { m.save(tiff: true) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Export")
+                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                    }
+                }.menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                    .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
+                    .help("Export the active edit with its recipe")
+            }.padding(.leading, inset).padding(.trailing, 24)
+            HStack(spacing: font * 1.9) {
+                mode("current", "Develop")
+                mode("compare", "Compare")
+                mode("strips", "Test strips")
+            }
+        }.buttonStyle(.plain).font(.system(size: font)).frame(height: 54)
+    }
+}
+
+private struct MagnificationBar: View {
+    @ObservedObject var m: Studio
+    let font: CGFloat
+
+    func zoom(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(label).frame(height: 30).contentShape(Rectangle()) }
+    }
+    var body: some View {
+        let detail = m.mode == "detail"
+        HStack(spacing: 16) {
+            zoom("Fit") { m.fitPhoto() }.keyboardShortcut("0").help("Fit (⌘0)")
+            zoom("1:1") {
+                if !detail, m.mode == "current", let p = m.scalePoint { m.point = [p.x, p.y] }
+                m.magnify(1)
+            }.keyboardShortcut("1").help("Actual pixels (⌘1)").accessibilityLabel("Actual pixels")
+            Menu {
+                Button("Zoom in") { m.stepZoom(inward: true) }
+                Button("Zoom out") { m.stepZoom(inward: false) }
+                Divider()
+                ForEach(m.inspection.levels, id: \.self) { level in
+                    Button("\(Int(level * 100))%") { m.magnify(level) }
+                }
+            } label: {
+                if detail { Text("\(Int(m.zoom * 100))%").monospacedDigit() }
+                else { Image(systemName: "magnifyingglass") }
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(silver)
+                .accessibilityLabel("Zoom level").help("Zoom level and steps (⌘− / ⌘=)")
+        }.buttonStyle(.plain).font(.system(size: font * 0.9)).foregroundStyle(silver)
+            .disabled(!m.canInspect)
+    }
+}
+
+private struct ControlDeck: View {
+    @ObservedObject var m: Studio
+    @ObservedObject var scale: VisualScale
+    let layout: DeckLayout
+
+    var parameters: some View {
+        let axes = Adjustment.allCases.filter { $0.available(m.edit) }
+        return HStack(spacing: 4) {
+            ForEach(axes, id: \.self) { control in
+                if control != .film { Spacer(minLength: 4) }
+                Parameter(axis: control, m: m, scale: scale, size: layout.font)
+            }
+        }.padding(.horizontal, min(17, layout.width * 0.008))
+    }
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: max(12, layout.strip * 0.39)) {
+                FilmControl(m: m, layout: layout)
+                MagnificationBar(m: m, font: layout.font).padding(.leading, 16)
+            }.padding(.bottom, layout.font * 0.76)
+                .padding(.leading, layout.gap * 0.8).padding(.trailing, 12).frame(width: layout.stock)
+            Rectangle().fill(hairline).frame(width: 1, height: layout.deck - 50)
+            VStack(spacing: 8) {
+                parameters
+                VisualStrip(m: m, scale: scale, height: layout.strip)
+            }.frame(width: layout.middle).padding(.horizontal, layout.gap)
+            Rectangle().fill(hairline).frame(width: 1, height: layout.deck - 50)
+            LabReadout(m: m, axis: scale.key(m).axis, layout: layout)
+                .padding(.horizontal, layout.gap * 0.85).frame(width: layout.lab)
+        }.frame(width: layout.width, height: layout.deck).disabled(!m.hasImage)
+            .onChange(of: m.edit.material) { _, _ in
+                if !scale.selected.available(m.edit) { scale.selected = .film }
+            }
+            .background {
+                // Keep exact nudges available even after clicking in the photograph.
+                let axis = scale.key(m).axis
+                ForEach([true, false], id: \.self) { fine in
+                    let step = fine || axis.unit.isEmpty ? 0.01 : 0.1
+                    Button("Decrease") { axis.set(axis.read(m.edit) - step, on: m) }
+                        .keyboardShortcut(.leftArrow, modifiers: fine ? [.shift] : [])
+                    Button("Increase") { axis.set(axis.read(m.edit) + step, on: m) }
+                        .keyboardShortcut(.rightArrow, modifiers: fine ? [.shift] : [])
+                }.opacity(0).disabled(!m.hasImage).allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+}
+
+struct Desktop: View {
+    @ObservedObject var m: Studio
+    @ObservedObject var scale: VisualScale
+    @Environment(\.displayScale) private var backing
+    @State private var showLabHint = false
+    var titleInset: CGFloat = 87
+
+    @ViewBuilder func canvas(_ layout: DeckLayout) -> some View {
+        let sheet = m.presentation
+        if m.mode == "detail" && m.hasImage {
+            GeometryReader { geo in
+                let area = m.inspection.bounds
+                InspectionSurface(studio: m, scale: backing)
+                    .frame(width: area.width / backing, height: area.height / backing)
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+        } else if sheet.items.count == 4 {
+            ContactSheet(items: sheet.items)
+        } else if sheet.items.count == 3 {
+            TestStrips(items: sheet.items, m: m)
+        } else if let tile = sheet.items.first {
+            let main = sheet.region == nil ? tile.image : m.overview ?? tile.image
+            Picture(m: m, image: scale.audition(m)?.image ?? main, linkAspect: m.mode == "current" ? layout.aspect : nil)
+                .accessibilityLabel(m.name)
+                .help(m.mode == "current" ? "Click or drag to move the linked crops. Double-click for 1:1." : m.proofLabel)
+        } else if m.waiting {
+            VStack(spacing: 14) {
+                ProgressView("Preparing photograph…")
+                if showLabHint {
+                    Text("If macOS asks for access to Documents, allow it to load the local film lab.")
+                        .foregroundStyle(silver)
+                }
+            }.task(id: m.session) {
+                showLabHint = false
+                if labDirectory.pathComponents.contains("Documents") {
+                    try? await Task.sleep(for: .seconds(8))
+                    if !Task.isCancelled { showLabHint = true }
+                }
+            }
+        } else {
+            VStack(spacing: 18) {
+                Text("Open a photograph").font(.system(size: 26, weight: .medium))
+                Button("Choose file…") { m.open() }.controlSize(.large)
+            }
+        }
+    }
+
+    @ViewBuilder var feedback: some View {
+        if m.exporting { ProgressView("Exporting…").controlSize(.small) }
+        else if m.picking {
+            Text("Click the subject").foregroundStyle(accent)
+            Button("Cancel") { m.picking = false }.keyboardShortcut(.cancelAction)
+        } else if let item = scale.audition(m), let n = item.metadata["value"] {
+            let axis = scale.key(m).axis
+            Text("Preview   ·   \(axis.title)  \(axis.number(n, units: true))").foregroundStyle(accent)
+        } else if m.waiting && m.hasImage {
+            Text(m.refining ? "Refining…" : "Developing…")
+        } else if m.mode == "unassisted" || (m.mode == "detail" && m.detailOrigin == "unassisted") {
+            Text("Without assist  ·  Export keeps the active edit")
+            Button("Develop") { m.setMode("current") }
+        } else if m.mode == "proof" {
+            Text("Final proof")
+            Button("Develop") { m.setMode("current") }
+        } else if let saved = m.fileSaved {
+            Button("Show export") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let layout = DeckLayout(width: geo.size.width, height: geo.size.height)
+            VStack(spacing: 0) {
+                CommandBar(m: m, font: layout.font, inset: titleInset)
+                Rectangle().fill(hairline).frame(height: 1)
+                if !m.error.isEmpty {
+                    HStack {
+                        Text(m.error).lineLimit(3)
+                        Spacer()
+                        Button("Dismiss") { m.error = "" }
+                    }.padding(12).background(accent.opacity(0.14))
+                }
+                ZStack { canvas(layout) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                    .background(GeometryReader { box in
+                        let size = CGSize(width: box.size.width * backing, height: box.size.height * backing)
+                        Color.clear.onChange(of: size, initial: true) { _, pixels in m.resizeInspection(pixels) }
+                    })
+                    .padding(.horizontal, 24).padding(.vertical, 18)
+                    .overlay(alignment: .bottom) {
+                        HStack(spacing: 12) {
+                            if !m.credit.isEmpty {
+                                Link(m.credit, destination: URL(string: "https://discuss.pixls.us/t/playing-with-different-light-colors/48178")!)
+                            }
+                            feedback
+                        }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(silver)
+                            .frame(height: 18)
+                    }
+                Rectangle().fill(hairline).frame(height: 1).padding(.horizontal, 24)
+                ControlDeck(m: m, scale: scale, layout: layout)
+            }
+        }
+        .frame(minWidth: 1000, minHeight: 680)
+        .background(graphite).foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
+        .ignoresSafeArea()
+        .overlay { if m.over { Rectangle().stroke(accent, lineWidth: 4) } }
+        .disabled(m.exporting)
+        .onDrop(of: [UTType.fileURL], isTargeted: $m.over) { items in
+            guard !m.exporting, let item = items.first else { return false }
+            _ = item.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                DispatchQueue.main.async { m.load(url) }
+            }
+            return true
+        }
+    }
+}
+
+#if !SCALE_TEST
+@main struct FilmComputerApp: App {
+    @StateObject private var studio = Studio()
+    @StateObject private var scale = VisualScale()
+
+    var body: some Scene {
+        Window("Film Computer", id: "studio") {
+            Desktop(m: studio, scale: scale).onAppear {
+                if studio.source == nil { studio.sample() }
+            }
+        }.defaultSize(width: 1360, height: 924).windowStyle(.hiddenTitleBar)
+            .commands {
+                CommandGroup(replacing: .newItem) {
+                    Button("Open photograph…") { studio.open() }.keyboardShortcut("o")
+                        .disabled(studio.exporting)
+                    Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting)
+                    Button("Export reference PNG and recipe…") { studio.save() }.keyboardShortcut("e")
+                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty)
+                }
+                CommandGroup(after: .toolbar) {
+                    Button("Zoom in") { studio.stepZoom(inward: true) }.keyboardShortcut("=")
+                        .disabled(!studio.canInspect)
+                    Button("Zoom out") { studio.stepZoom(inward: false) }.keyboardShortcut("-")
+                        .disabled(!studio.canInspect)
+                    Divider()
+                    Button("Without assist") { studio.setMode("unassisted") }.keyboardShortcut("b")
+                        .disabled(!studio.hasImage || studio.exporting)
+                    Button("Final proof") { studio.setMode("proof") }.keyboardShortcut("p", modifiers: [.command, .shift])
+                        .disabled(!studio.hasImage || studio.exporting)
+                }
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo edit") { studio.undo() }.keyboardShortcut("z").disabled(!studio.canUndo)
+                    Button("Redo edit") { studio.undo(true) }.keyboardShortcut("z", modifiers: [.command, .shift])
+                        .disabled(!studio.canRedo)
+                }
+            }
+    }
+}
+#endif

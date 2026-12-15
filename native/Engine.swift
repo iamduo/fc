@@ -39,11 +39,20 @@ struct Problem: LocalizedError {
 }
 
 let root = Bundle.main.bundleURL.deletingLastPathComponent()
+let labDirectory: URL = {
+    if let lab = ProcessInfo.processInfo.environment["FC_LAB"], !lab.isEmpty {
+        return URL(fileURLWithPath: lab)
+    }
+    if let file = Bundle.main.url(forResource: "Lab", withExtension: "txt"),
+       let lab = try? String(contentsOf: file, encoding: .utf8), !lab.isEmpty {
+        return URL(fileURLWithPath: lab)
+    }
+    return root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local")
+}()
 let films = [("neutral","Neutral"),("negative","Color negative"),("reversal","Reversal"),("original","Original")]
 let slideStocks = [("ektachrome100","Kodak Ektachrome 100"),("provia100f","Fujifilm Provia 100F"),
                    ("velvia100","Fujifilm Velvia 100"),("kodachrome64","Kodak Kodachrome 64")]
 let intents = [("auto","Read the scene"),("portrait","Portrait"),("low-key","Low key"),("high-key","High key"),("silhouette","Silhouette"),("preserve","Preserve as metered")]
-let modes = [("current","Develop"),("unassisted","Without assist"),("compare","Four views"),("strips","Test strips"),("proof","Final proof"),("detail","Detail")]
 
 /// Offer a comparison when the final metering samples still have deep subject
 /// shadows and bright highlights. Manual edits invalidate those measurements.
@@ -68,6 +77,11 @@ final class PipeEngine: @unchecked Sendable {
     private var pending=Data()
     func call(_ payload:Object) throws -> (Object,[Data]) {
         if child?.isRunning != true {
+            // Let macOS address the initial file access request to the editor.
+            // An interpreter waiting on Documents cannot report a startup error.
+            if let path = payload["source"] as? String {
+                try FileHandle(forReadingFrom: URL(fileURLWithPath: path)).close()
+            }
             pending.removeAll()
             let task=Process(), input=Pipe(), output=Pipe()
             task.executableURL=URL(fileURLWithPath:"/bin/bash")
@@ -75,6 +89,7 @@ final class PipeEngine: @unchecked Sendable {
             task.currentDirectoryURL=root
             task.standardOutput=output;task.standardInput=input
             var env=ProcessInfo.processInfo.environment
+            env["FC_LAB"]=labDirectory.path
             env["PATH"]="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
             task.environment=env
             try task.run()
@@ -85,7 +100,7 @@ final class PipeEngine: @unchecked Sendable {
         try writer?.write(contentsOf:line)
         while pending.firstIndex(of:10)==nil {
             guard let chunk=reader?.availableData,!chunk.isEmpty else {
-                throw Problem("The renderer stopped. Check the local Python environment and material profiles.")
+                throw Problem("The renderer stopped. Check access to the local Python environment and film profiles. Choose Sample or reopen the photo to retry.")
             }
             pending.append(chunk)
         }
@@ -107,6 +122,17 @@ struct ProofItem: Identifiable {
     let id: Int
     let image: NSImage
     let metadata: [String:Double]
+}
+
+func proofImages(_ frames: [Data], reply: Object, interpolate: Bool = true) throws -> [NSImage] {
+    let sizes = reply["surface_sizes"] as? [[Int]] ?? []
+    return try frames.enumerated().map { i, data in
+        if i < sizes.count, let pixels = surface(data, sizes[i], interpolate: interpolate) {
+            return NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
+        }
+        guard let image = NSImage(data: data) else { throw Problem("Could not display the developed photo.") }
+        return image
+    }
 }
 struct Presentation {
     let items: [ProofItem]
@@ -184,6 +210,73 @@ struct Inspection {
 }
 
 @MainActor final class Studio: ObservableObject {
+    // History belongs to one original. A restored recipe includes a frozen Lab decision
+    // that cannot be recovered from the four displayed offsets alone.
+    private struct Snapshot {
+        let edit: Edit
+        var frozen: Object?
+    }
+    private var active = Snapshot(edit: Edit())
+    private var past: [Snapshot] = []
+    private var future: [Snapshot] = []
+    private var grouping = false
+    private var recordedDrag = false
+    var canUndo: Bool { !past.isEmpty && !exporting }
+    var canRedo: Bool { !future.isEmpty && !exporting }
+    @Published private(set) var session = 0
+    @Published private(set) var scalePoint: CGPoint?
+
+    func placeScale(_ point: CGPoint) {
+        scalePoint = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
+    }
+    func groupDrag(_ dragging: Bool) {
+        grouping = dragging
+        recordedDrag = false
+    }
+    private func remember(frozen: Object? = nil) {
+        guard edit != active.edit || frozen != nil else { return }
+        if !grouping || !recordedDrag {
+            past.append(active)
+            if past.count > 100 { past.removeFirst() }
+            future.removeAll()
+            recordedDrag = grouping
+        }
+        active = Snapshot(edit: edit, frozen: frozen)
+    }
+    func undo(_ redo: Bool = false) {
+        guard !exporting, let target = redo ? future.popLast() : past.popLast() else { return }
+        if redo { past.append(active) } else { future.append(active) }
+        active = target
+        groupDrag(false)
+        edit = target.edit
+        session += 1
+        fileSaved = nil
+        picking = false
+        mode = "current"
+        update(extra: ["resolve": true])
+    }
+
+    // Use the same serial transport and decoded source as Develop. A scale response
+    // never changes the primary presentation, recipe, or export eligibility.
+    func scaleFrames(axis: String) async throws -> [ProofItem] {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": edit.json,
+                               "mode": "scale", "axis": axis]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let payload = request, transport = engine
+        let (reply, frames): (Object, [Data]) = try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result { try transport.call(payload) })
+            }
+        }
+        try Task.checkCancellation()
+        guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5,
+              rows.allSatisfy({ $0["value"] != nil && $0["delta"] != nil }),
+              rows.filter({ $0["delta"] == 0 }).count == 1 else { throw Problem("Incomplete visual scale.") }
+        return try proofImages(frames, reply: reply).enumerated().map { index, image in
+            ProofItem(id: index, image: image, metadata: rows[index])
+        }
+    }
     @Published var edit=Edit()
     @Published var presentation=Presentation()
     @Published var zoom=1.0
@@ -231,14 +324,16 @@ struct Inspection {
     }
     func load(_ url:URL,credit text:String=""){
         guard !exporting else{return}
+        groupDrag(false); past.removeAll(); future.removeAll(); active = Snapshot(edit: Edit())
+        session += 1; scalePoint = nil
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=Edit();mode="current"
         meta="";info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
-        update()
+        update(extra: ["resolve": true])
     }
     func sample(){
-        let url=root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local/FilmComputerPublicRAWs/p02.raf")
+        let url=labDirectory.appendingPathComponent("FilmComputerPublicRAWs/p02.raf")
         load(url,credit:"Lamplit portrait · DanielLikesDT · PIXLS.US · CC BY-SA 4.0")
     }
     func open(){
@@ -320,6 +415,7 @@ struct Inspection {
         picking=false;mode=value;update()
     }
     func changed(slow:Bool=false){
+        remember()
         fileSaved=nil
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
         if mode=="unassisted" && edit.assist {mode="current"}
@@ -350,6 +446,7 @@ struct Inspection {
         if command != "export" {settled=false;shadowTradeoff=false}
         let index=number
         var req:Object=["source":url.path,"linear_surface":true,"settings":edit.json,"mode":command ?? mode,"point":point]
+        if let frozen = active.frozen, edit == active.edit, command != "load" { req["frozen"] = frozen }
         if mode=="detail" && command==nil {
             req["viewport"]=inspection.tilePixels
             req["unassisted"]=detailOrigin=="unassisted"
@@ -374,18 +471,13 @@ struct Inspection {
                         if let path=request["target"] as? String {
                             self.fileSaved=URL(fileURLWithPath:path)
                         }else {
+                            let proofs=try proofImages(frames, reply: reply, interpolate: self.mode != "detail")
+                            let shown=try Presentation(proofs,reply,mode:self.mode)
                             if request["mode"] as? String=="load",let s=reply["settings"] {
                                 self.edit=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
+                                self.remember(frozen: reply["frozen"] as? Object)
+                                self.session += 1; self.fileSaved = nil; self.picking = false
                             }
-                            let sizes=reply["surface_sizes"] as? [[Int]] ?? []
-                            let proofs=frames.enumerated().compactMap{ (i,data) -> NSImage? in
-                                if i<sizes.count,let pixels=surface(data,sizes[i],interpolate:self.mode != "detail") {
-                                    return NSImage(cgImage:pixels,size:NSSize(width:pixels.width,height:pixels.height))
-                                }
-                                return NSImage(data:data)
-                            }
-                            guard !proofs.isEmpty,proofs.count==frames.count else {throw Problem("Could not display the developed photo.")}
-                            let shown=try Presentation(proofs,reply,mode:self.mode)
                             if let p=reply["photo"] as? Object,let w=p["native_width"] as? Int,let h=p["native_height"] as? Int,w>0,h>0 {
                                 self.nativeSize=CGSize(width:w,height:h)
                             }
@@ -407,6 +499,12 @@ struct Inspection {
                             self.decision=d["reason"] as? String ?? ""
                             self.shadowTradeoff=self.mode=="current" && offerTestStrips(self.edit,reply)
                             let kind=scene["subject_source"] as? String ?? ""
+                            if self.scalePoint == nil {
+                                let face = (scene["faces"] as? [[Double]])?.first
+                                if let box = self.edit.subject ?? face, box.count >= 4 {
+                                    self.placeScale(CGPoint(x: box[0]+box[2]/2, y: box[1]+box[3]/2))
+                                } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
+                            }
                             self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
                             let latitude=p["latitude"] as? String=="raw" ? "RAW":"SDR · limited latitude"
                             self.meta="\(p["native_width"] as? Int ?? 0) × \(p["native_height"] as? Int ?? 0)    \(latitude)"

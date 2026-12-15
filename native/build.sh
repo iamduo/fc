@@ -4,11 +4,14 @@ cd "$(dirname "$0")/.."
 app="Film Computer.app/Contents"
 mkdir -p .work/swift "$app/MacOS" "$app/Resources"
 bash native/build-faces.sh
-swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" native/Engine.swift native/Studio.swift -o .work/FilmComputer
+swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" \
+    native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift native/Workspace.swift -o .work/FilmComputer
 # Swap the executable without truncating a mapped copy in an open session.
 cp .work/FilmComputer "$app/MacOS/FilmComputer.new"
 mv "$app/MacOS/FilmComputer.new" "$app/MacOS/FilmComputer"
 cp native/Info.plist "$app/Info.plist"
+# A linked checkout may not sit next to the lab. Store only explicit build overrides.
+printf '%s' "${FC_LAB:-}" > "$app/Resources/Lab.txt"
 if [ -f native/Icon.icns ]; then cp native/Icon.icns "$app/Resources/Icon.icns"; fi
 /usr/bin/codesign --force --sign - "Film Computer.app"
 /usr/bin/codesign --verify "Film Computer.app"

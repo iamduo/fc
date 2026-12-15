@@ -1,0 +1,264 @@
+import SwiftUI
+
+let accent = Color(.sRGB, red: 1, green: 0.42, blue: 0.045)
+let graphite = Color(.sRGB, red: 0.067, green: 0.069, blue: 0.073)
+let silver = Color(white: 0.77)
+let hairline = Color.white.opacity(0.26)
+
+struct DeckLayout {
+    let width: CGFloat
+    let height: CGFloat
+    var font: CGFloat { min(19.5, max(13, width / 79)) }
+    var gap: CGFloat { min(36, max(14, (width - 660) / 24)) }
+    var stock: CGFloat { min(276, max(188, width * 0.18)) }
+    var lab: CGFloat { min(336, max(244, width * 0.216)) }
+    var middle: CGFloat { width - stock - lab - 2 * gap - 2 }
+    var strip: CGFloat { min(94, max(54, min(height * 0.086, middle / 9.7))) }
+    var aspect: CGFloat { (middle - 8) / (5 * strip) }
+    var deck: CGFloat { strip + 78 + font * 2.4 }
+}
+
+struct FilmControl: View {
+    @ObservedObject var m: Studio
+    let layout: DeckLayout
+    @State private var show = false
+
+    var name: String {
+        switch m.edit.material {
+        case "reversal":
+            let full = slideStocks.first { $0.0 == m.edit.slide_stock }?.1 ?? "Slide film"
+            return String(full.split(separator: " ").dropFirst().joined(separator: " "))
+        case "negative": return "Portra 400"
+        case "original": return "Original 01"
+        default: return "Neutral"
+        }
+    }
+    var description: String {
+        if m.edit.material == "neutral" { return "sRGB" }
+        let family = ["negative": "Negative", "reversal": "Reversal", "original": "Positive"][m.edit.material] ?? ""
+        let filter = m.edit.material == "reversal" && m.edit.filter_81c
+        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + (filter ? " · 81C" : "")
+    }
+    func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
+        Binding(get: { m.edit.finish[keyPath: property] }, set: {
+            m.edit.finish[keyPath: property] = $0
+            m.changed(slow: true)
+        })
+    }
+    var options: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Picker("Material", selection: Binding(get: { m.edit.material }, set: m.select)) {
+                ForEach(films, id: \.0) { film in
+                    Text(film.0 == "negative" ? "Color negative · Portra 400" : film.1).tag(film.0)
+                }
+            }
+            if m.edit.material == "reversal" {
+                Picker("Stock", selection: Binding(get: { m.edit.slide_stock }, set: {
+                    m.edit.slide_stock = $0
+                    m.changed()
+                })) {
+                    ForEach(slideStocks, id: \.0) { stock in Text(stock.1).tag(stock.0) }
+                }
+                Toggle("81C warming filter · +⅓ stop", isOn: Binding(get: { m.edit.filter_81c }, set: {
+                    m.edit.filter_81c = $0
+                    m.changed()
+                })).help("Applies a spectral lens filter while retaining the Lab Tech recommendation.")
+            }
+            if m.edit.material != "neutral" {
+                Divider()
+                Picker("Film format", selection: effect(\.gate_mm)) {
+                    ForEach([16, 36, 56, 90], id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
+                }.pickerStyle(.segmented).help("Larger formats give finer grain and narrower halos.")
+                MeterSlider(label: "Grain", value: effect(\.grain), range: 0...2, editing: m.groupDrag)
+                MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
+                MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
+            }
+            HStack {
+                Text(["negative":"Portra Endura paper", "reversal":"D50 lightbox",
+                      "original":"Direct positive", "neutral":"sRGB baseline"][m.edit.material] ?? "")
+                    .foregroundStyle(silver)
+                Spacer()
+                Button("Done") { show = false }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(20).frame(width: 350).onDisappear { m.groupDrag(false) }
+    }
+    var body: some View {
+        Button { show.toggle() } label: {
+            HStack(spacing: 12) {
+                Rectangle().fill(accent).frame(width: 4, height: layout.font * 3.35)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 7) {
+                        Text(name).font(.system(size: layout.font * 1.4, weight: .semibold)).tracking(-0.45)
+                            .lineLimit(1).minimumScaleFactor(0.70)
+                        Image(systemName: "chevron.down").font(.system(size: layout.font * 0.75))
+                    }
+                    Text(description).font(.system(size: layout.font * 0.86, design: .monospaced))
+                        .foregroundStyle(silver).lineLimit(1).minimumScaleFactor(0.74)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Choose film stock, format, filter and finish")
+            .popover(isPresented: $show, arrowEdge: .top) { options }
+    }
+}
+
+struct LabReadout: View {
+    @ObservedObject var m: Studio
+    let axis: Adjustment
+    let layout: DeckLayout
+    @State private var showing = false
+    var assist: Binding<Bool> {
+        Binding(get: { m.edit.assist }, set: {
+            m.edit.assist = $0
+            m.picking = false
+            m.changed()
+        })
+    }
+    var state: String {
+        if !m.edit.assist { return "Off" }
+        return ["apply":"Adjusted", "hold":"Held", "abstain":"No recommendation"][m.status] ?? "Reading…"
+    }
+    var details: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle("Lab Tech", isOn: assist).toggleStyle(.switch).font(.headline)
+            if m.edit.assist {
+                Picker("Intent", selection: Binding(get: { m.edit.intent }, set: {
+                    m.edit.intent = $0
+                    m.changed()
+                })) {
+                    ForEach(intents, id: \.0) { intent in Text(intent.1).tag(intent.0) }
+                }
+                HStack {
+                    Button(m.edit.subject == nil ? "Mark subject" : "Move subject") {
+                        showing = false
+                        if m.mode != "current" { m.setMode("current") }
+                        m.picking = true
+                    }
+                    if m.edit.subject != nil {
+                        Button("Clear") { m.edit.subject = nil; m.changed() }
+                    }
+                    Spacer()
+                    Text(m.subjectText).foregroundStyle(silver).font(.caption)
+                }
+                Divider()
+                Text(state).font(.headline)
+                Text(m.decision).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+                if m.shadowTradeoff {
+                    Text("The subject is still in deep shadow. More exposure may lose bright detail.")
+                    Button("Compare test strips") { showing = false; m.setMode("strips") }
+                }
+            } else {
+                Text("Only your settings are active.").foregroundStyle(silver)
+            }
+            Divider()
+            Text("Pin totals across films").font(.headline)
+            ForEach(Adjustment.allCases, id: \.self) { control in
+                if control.available(m.edit) {
+                    Toggle(control.title, isOn: Binding(get: { m.edit.locks.contains(control.rawValue) },
+                        set: { _ in m.lock(control.rawValue) })).disabled(m.waiting && !m.refining)
+                }
+            }
+        }.padding(20).frame(width: 320)
+    }
+    func column(_ title: String, _ value: String, emphasis: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: layout.font * 0.88)).foregroundStyle(silver)
+            Rectangle().fill(hairline).frame(height: 0.5)
+            Text(value).font(.system(size: layout.font, weight: emphasis ? .semibold : .regular, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.82)
+                .overlay(alignment: .bottom) {
+                    if emphasis { Rectangle().fill(accent).frame(height: 3).offset(y: 8) }
+                }
+        }.fixedSize(horizontal: true, vertical: false)
+    }
+    var body: some View {
+        let manual = axis.read(m.edit)
+        let total = m.values[axis.rawValue] ?? manual
+        let pending = (m.waiting && !m.refining) || !m.hasImage || !m.error.isEmpty
+        VStack(alignment: .leading, spacing: layout.font * 0.94) {
+            HStack(spacing: 12) {
+                Button { showing.toggle() } label: {
+                    Text("Lab Tech").font(.system(size: layout.font * 1.1, weight: .semibold))
+                }.buttonStyle(.plain).help("Decision, intent, subject and locks")
+                Button { assist.wrappedValue.toggle() } label: {
+                    Circle().fill(m.edit.assist ? accent : Color.clear)
+                        .overlay(Circle().strokeBorder(m.edit.assist ? .clear : silver, lineWidth: 1.5))
+                        .frame(width: 13, height: 13).frame(width: 22, height: 24).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Toggle Lab Tech").accessibilityValue(state)
+                    .help("Turn Lab Tech \(m.edit.assist ? "off" : "on")")
+                if m.shadowTradeoff {
+                    Button("Test strips") { m.setMode("strips") }.buttonStyle(.plain).foregroundStyle(accent)
+                } else if !m.edit.assist { Text("Off").foregroundStyle(silver) }
+            }
+            Button { showing.toggle() } label: {
+                HStack(spacing: 4) {
+                    column("Manual", axis.number(manual))
+                    Spacer(minLength: 3)
+                    column("Lab", pending ? "—" : axis.number(total - manual))
+                    Spacer(minLength: 3)
+                    column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help("\(axis.title) · \(state). Open Lab Tech for details.")
+        }.padding(.bottom, layout.font * 1.7)
+            .popover(isPresented: $showing, arrowEdge: .top) { details }
+    }
+}
+
+struct Parameter: View {
+    let axis: Adjustment
+    @ObservedObject var m: Studio
+    @ObservedObject var scale: VisualScale
+    let size: Double
+    @State private var precise = false
+    @State private var entry = ""
+    @FocusState private var focused: Bool
+
+    var locked: Bool { m.edit.locks.contains(axis.rawValue) }
+    var selected: Bool { scale.key(m).axis == axis }
+    var value: Double { axis.read(m.edit) }
+    var input: Double? {
+        guard let number = Double(entry.replacingOccurrences(of: ",", with: ".")),
+              number.isFinite, abs(number) <= axis.bound else { return nil }
+        return number
+    }
+    var editor: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text(axis.title + " offset").font(.headline)
+            HStack {
+                TextField("Value", text: $entry).focused($focused).frame(width: 85)
+                Text("±\(axis.bound.formatted())" + axis.unit).foregroundStyle(.secondary)
+                Spacer()
+                Button("Apply") {
+                    if let input { axis.set(input, on: m); precise = false }
+                }.keyboardShortcut(.defaultAction).disabled(input == nil)
+            }
+            if axis == .paper { Text("More exposure darkens the paper.").font(.caption) }
+            Divider()
+            HStack {
+                Button(locked ? "Unlock total" : "Lock total") {
+                    m.lock(axis.rawValue)
+                    precise = false
+                }.disabled(m.waiting && !m.refining)
+                Spacer()
+                Button("Zero") { axis.set(0, on: m); precise = false }
+            }
+        }.frame(width: 240).padding(16)
+            .onAppear { entry = String(format: "%.2f", value); focused = true }
+    }
+    var body: some View {
+        HStack(spacing: size * 0.62) {
+            Button { scale.selected = axis } label: {
+                Text(axis.title).font(.system(size: size, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? .white : silver).frame(height: 30).contentShape(Rectangle())
+            }.help("Preview \(axis.title.lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
+            Button { scale.selected = axis; precise = true } label: {
+                HStack(spacing: 3) {
+                    if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
+                    Text(axis.number(value, units: axis == .film)).monospacedDigit()
+                        .font(.system(size: size, weight: selected ? .semibold : .regular))
+                }.foregroundStyle(selected ? accent : silver).frame(height: 30).contentShape(Rectangle())
+            }.popover(isPresented: $precise, arrowEdge: .top) { editor }
+                .accessibilityLabel("Edit \(axis.title) offset").accessibilityValue(axis.number(value, units: true))
+                .help("Enter a value, reset, or \(locked ? "unlock" : "lock") the total")
+        }.buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.80)
+    }
+}

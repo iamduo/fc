@@ -3,6 +3,33 @@ from dataclasses import replace
 import numpy as np
 from .darkroom import Recipe
 
+# The strip is relative to the photographer's offset, not the Lab contribution.
+_SCALES = {
+    'film_ev': (3., .5), 'print_ev': (2., .5),
+    'warmth': (.6, .1), 'tint': (.45, .05),
+}
+
+def scale_choices(room, recipe, axis):
+    """Five real edits, sliding the window at a limit instead of duplicating tiles."""
+    cfg = recipe.settings
+    if axis not in _SCALES or (axis == 'print_ev' and cfg.material != 'negative'):
+        raise ValueError('Select an available scale control.')
+    bound, step = _SCALES[axis]
+    base = getattr(cfg.manual, axis)
+    # A pin or imported recipe can exceed the usual manual slider travel.
+    lo, hi = min(-bound, base), max(bound, base)
+    lower_steps = int((base - lo) / step + 1e-8)
+    upper_steps = int((hi - base) / step + 1e-8)
+    center = max(4 - upper_steps, min(2, lower_steps))
+    for i in range(5):
+        delta = (i - center) * step
+        if i == center:
+            yield 0., recipe
+        else:
+            manual = replace(cfg.manual, **{axis: base + delta})
+            # A pinned value participates in metering. Resolve just like committing it.
+            yield delta, room.resolve(replace(cfg, manual=manual))
+
 def exposure_choices(scene,recipe:Recipe,limited=False):
     """Return three manual offsets from the current result with one unchanged control.
 
