@@ -107,6 +107,14 @@ class Integration(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'renderer differs'):
                 check()
 
+    def test_rollback_keeps_later_stock_history(self):
+        from filmcomputer.versions import history
+        from research.stock_versions import check
+        records=history()['reversal']
+        later=dict(records[-1],revision='test-only',reference_sha256='a'*64,profiles={})
+        with patch('research.stock_versions.history',return_value=dict(history(),reversal=[*records,later])):
+            self.assertIn('kodak_ektachrome_100',check())
+
     def test_no_clobber_and_rollback(self):
         r=self.room.resolve(Settings(assist=False))
         dst=self.tmp/'target.png'

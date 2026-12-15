@@ -18,6 +18,16 @@ ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE=ROOT/'.stock-archive'
 
 
+def active_entry(stock, entries):
+    # A rollback can put an earlier revision back in service without deleting
+    # later evidence. The installed renderer determines which entry is active.
+    renderer=material.fingerprint(stock)
+    for record in entries:
+        if record['reference_sha256']==renderer:
+            return record
+    raise ValueError(f'{stock} renderer differs from every registered revision')
+
+
 def check():
     """Validate the installed profiles and both implementations against the register."""
     if set(history())!=STOCKS:
@@ -34,12 +44,11 @@ def check():
                 raise ValueError(f'Ambiguous stock revision {label}')
             revisions.add(label)
             hashes.add(record['reference_sha256'])
-        active=entries[-1]
+        active=active_entry(stock,entries)
         paths={n:material._path(n) for n in material._PROFILES[stock]}
         if active['profiles']!={n:sha256(p.read_bytes()).hexdigest() for n,p in paths.items()}:
             raise ValueError(f'{stock} uses different profile data from {active["revision"]}')
-        if (active['reference_sha256']!=material.fingerprint(stock) or
-                active['accelerated_sha256']!=fast.fingerprint(stock)):
+        if active['accelerated_sha256']!=fast.fingerprint(stock):
             raise ValueError(f'{stock} renderer differs from {active["revision"]}')
         profiles.update(paths)
     return profiles
@@ -82,7 +91,7 @@ def snapshot():
         info=dict(commit=commit,python=sys.version,
                   packages={n:version(n) for n in ('colour-science','numpy','scipy','rawpy','Pillow',
                                                    'OpenImageIO','tifffile')},
-                  revisions=[records[-1]['revision'] for records in history().values()],
+                  revisions=[active_entry(k,v)['revision'] for k,v in history().items()],
                   files={str(p.relative_to(folder)):sha256(p.read_bytes()).hexdigest()
                          for p in sorted(folder.rglob('*')) if p.is_file()})
         (folder/'snapshot.json').write_text(json.dumps(info,indent=2)+'\n')
@@ -98,8 +107,8 @@ def main():
         print('Private snapshot saved in',snapshot())
     else:
         check()
-        for records in history().values():
-            item=records[-1]
+        for stock,records in history().items():
+            item=active_entry(stock,records)
             print(item['revision'],item['reference_sha256'][:12],item['accelerated_sha256'][:12])
 
 
