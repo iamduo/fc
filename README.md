@@ -71,6 +71,33 @@ source env.sh
 )
 ```
 
+### Private visual log
+
+Open `calibration-private/index.html` in a browser. It works offline. Drag the divider or switch between **A only** and **B only**. Choose any two runs and stocks. **Match B stock** sets A to the same stock as B. With one run, the viewer starts on Neutral and E100. With multiple runs it starts on the previous and newest captures of E100. Run numbers identify comparisons. Stock revisions identify renderer versions, including unregistered experiments.
+
+**Run history** lists change notes and stocks whose PNG checksums differ from the preceding run. Use **Load A** and **Load B** to recall a pair. **Difference ×4** magnifies differences between the displayed images so you can locate subtle changes. Its appearance depends on browser scaling and display conversion. Use the underlying files for quantitative measurements.
+
+Each run records every material through the reference renderer. The overview uses a reduced input up to 1,920 pixels across the long edge with spatial effects off. The fixed crops come from the native decode with effects off and with the 56 mm and 90 mm gates. Neutral always bypasses spatial effects. Compare like settings at the same magnification. **Open PNG** opens the underlying 16-bit sRGB proof. These are visual checks on a familiar photograph. Use the [physical validation protocol](research/Physical-validation.md) to assess accuracy.
+
+For each calibration change, run the following in Bash with a specific label and note describing the change and its purpose. Record the unchanged baseline first. The command always uses the pinned photograph, even when other samples are also under review.
+
+```bash
+source env.sh
+"$PY" -m research.visual_log record --label "Candidate A" --note "Describe what changed, why and what to inspect."
+"$PY" -m research.visual_log verify
+```
+
+The recorder checks the original and decoded pixels, fixes the input exposure, disables automatic adjustments and the 81C filter, and reuses the same crop geometry, spatial settings and seed. Each numbered folder holds its own change note, timestamp, Git base, stock revisions, exact recipes, profile and renderer hashes, PNGs and checksums. The viewer can show a rejected version after its code is gone. To reproduce or restore it, retain the matching code, profiles and environment as described under [rollback](#stock-history-and-rollback). For uncommitted experiments the Git base alone cannot reproduce the local changes.
+
+On a **new installation only**, initialize a private log once before recording the baseline. Use the decoded image's top-left origin. Repeat `--crop` for each region, with a name, x, y, width and height in native pixels.
+
+```bash
+source env.sh
+"$PY" -m research.visual_log pin /path/to/photo.3fr --crop Edge 100 200 640 480
+```
+
+The pinned file is a verified local copy. The entire directory is ignored by Git. Back it up privately alongside the renderer snapshots. The `verify` command checks the original and proof files and regenerates the page from the saved manifests.
+
 ### Command line
 
 Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. Replay checks the source and material hashes and uses the original implementation and size by default.

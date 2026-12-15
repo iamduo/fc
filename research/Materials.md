@@ -44,6 +44,8 @@ PY
 
 **Next test.** For E100 and Provia 100F, hold exposure, illumination and viewing constant across two versions of each stock. Compare revision 1 with a candidate anchored to independent physical measurements. Include neutral patches, saturated colors, skin and textured whites. Removing the gray offsets without replacing them with measured exposure references would confuse the profiles' different exposure origins with a stock difference. Record a hold if the effect falls within measurement uncertainty.
 
+Use the [physical validation protocol](Physical-validation.md) for the first independent E100 test. The [private visual log](../README.md#private-visual-log) keeps each candidate available for visual review on the same input.
+
 **Replay evidence.** The archived renderer reproduced 14 small PNGs byte for byte using the current environment. Each material ran once through each rendering path at a 192-pixel long edge. Each slide used the 81C filter. The older four-material study used the pre-slide-expansion source. Its integrity checks passed using that source. Keep those results separate from this baseline.
 
 ### Slide options and filter calibration

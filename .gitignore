@@ -1,5 +1,7 @@
 .work/
 /.stock-archive/
+/calibration-private/
+*.3[fF][rR]
 __pycache__/
 *.pyc
 .DS_Store

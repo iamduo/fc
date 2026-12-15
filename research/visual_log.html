@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>Stock comparisons · Film Computer</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f1eee7;--quiet:#aaa9a5;--line:#393937;--gold:#f5bb7c}
+body{background:#151515;color:var(--ink);font:14px/1.45 system-ui,sans-serif;margin:0}
+main{width:min(1380px,96%);margin:auto;padding:18px 0 32px}
+header,nav,.group,.bar,.caption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,nav,.caption{justify-content:space-between}
+header{padding:0 0 14px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:20px;letter-spacing:-.5px;font-weight:570}
+small,b,.tag{font:12px/1.4 ui-monospace,monospace;letter-spacing:.03em}
+b,a{color:var(--gold)}
+small,.caption{color:var(--quiet)}
+select,button{min-width:0;color:inherit;font:inherit;border:1px solid var(--line);border-radius:7px;background:#222;padding:7px 10px;cursor:pointer}
+button:hover,select:hover{border-color:#999}
+button[aria-pressed=true]{background:#ece7dc;color:#211f1d}
+button:disabled{opacity:.42;cursor:default}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.choices,.notes{display:grid;gap:16px;grid-template-columns:1fr 1fr;margin:14px 0}
+.bar{flex-wrap:nowrap}
+.bar select{flex:1;width:0}
+.bar select+select{flex:1.4}
+.bar b{font-size:16px}
+nav{margin:12px 0}
+#viewer{position:relative;display:grid;place-items:center;background:#0d0d0d;min-height:180px;overflow:hidden;border-radius:6px}
+#pair{width:min(100%,calc(max(42vh,100vh - 310px) * var(--ratio)));aspect-ratio:var(--ratio);position:relative}
+img{position:absolute;inset:0;width:100%;height:100%;display:block}
+#right{clip-path:inset(0 0 0 var(--split))}
+#proofs{position:absolute;inset:0;isolation:isolate}
+.difference #proofs{filter:brightness(4)}
+.difference #right{mix-blend-mode:difference;clip-path:none}
+.difference #slider,.difference #rule{display:none}
+#rule{position:absolute;top:0;bottom:0;left:var(--split);border-left:1px solid white;box-shadow:0 0 4px #0008;pointer-events:none}
+#rule span{position:absolute;top:50%;transform:translate(-50%,-50%);background:#141414cc;padding:5px 8px;border-radius:20px;border:1px solid white}
+#slider{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;touch-action:pan-y}
+#pair:focus-within{outline:2px solid var(--gold);outline-offset:-2px}
+.tag{position:absolute;background:#101010d9;border-radius:5px;padding:4px 9px;top:12px;pointer-events:none}
+#tagA{left:12px} #tagB{right:12px}
+#message{position:absolute;background:#171717;padding:8px 14px;border-radius:6px}
+.caption{font-size:13px;margin:10px 0}
+article{background:#202020;border-radius:9px;padding:14px;min-width:0;overflow-wrap:anywhere}
+article p{margin:5px 0 9px}
+article small{display:block}
+details{margin:22px 0 0;border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;color:var(--gold)}
+section{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:12px 0}
+section div{flex:1;min-width:0;overflow-wrap:anywhere}
+section p{margin:4px 0}
+a{text-underline-offset:3px}
+@media(max-width:780px){
+ .choices,.notes{grid-template-columns:1fr;gap:8px}
+ main{width:94%;padding-top:12px}button,select{padding:6px 7px;font-size:13px}
+ .tag{max-width:44%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px}
+ nav,.group{gap:5px}
+}
+</style>
+<main>
+<header><h1>Film Computer &nbsp; / &nbsp; Stock comparisons</h1><small id="summary"></small></header>
+<div class="choices">
+ <div class="bar"><b>A</b><select id="runA" aria-label="Run A"></select><select id="stockA" aria-label="Stock A"></select></div>
+ <div class="bar"><b>B</b><select id="runB" aria-label="Run B"></select><select id="stockB" aria-label="Stock B"></select></div>
+</div>
+<nav aria-label="Comparison tools">
+ <div class="group" id="views"></div>
+ <div class="group" id="modes"></div>
+ <div class="group"><button id="match">Match B stock</button><button id="swap">Swap A/B</button></div>
+</nav>
+<div id="viewer">
+ <div id="pair">
+  <div id="proofs"><img id="left" alt="A"><img id="right" alt="B"></div>
+  <div id="rule"><span>↔</span></div>
+  <div id="tagA" class="tag"></div><div id="tagB" class="tag"></div>
+  <input id="slider" aria-label="Percentage showing A" type="range" min="0" max="100" value="50">
+ </div>
+ <div id="message" role="status">Loading proofs…</div>
+</div>
+<div class="caption">
+ <span id="description"></span>
+ <div class="group"><button id="a">A only</button><button id="split">Split</button><button id="b">B only</button><button id="diff">Difference ×4</button></div>
+</div>
+<div class="notes" id="notes"></div>
+<small id="settings"></small>
+<details open><summary>Run history</summary><div id="history"></div></details>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {plan,runs} = JSON.parse($('data').textContent);
+const sides = ['A','B'];
+const last = runs.length-1;
+const run = side => runs[$('run'+side).value];
+const stock = side => $('stock'+side).value;
+const option = (element,name,key) => element.add(new Option(name,key));
+const pad = id => '#' + String(Number(id)).padStart(2,'0');
+const title = r => pad(r.id)+' · '+r.label;
+let region = -1, mode = '90', request = 0;
+$('summary').textContent = 'LOCAL  /  '+runs.length+(last?' runs':' run')+'  /  '+plan.source.native_width+' × '+plan.source.native_height;
+const f = plan.finishes['90'];
+$('settings').textContent = 'Fixed exposure · Lab Tech and 81C off · Grain '+f.grain+' · Halation '+f.halation+' · Diffusion '+f.diffusion+' · Seed '+f.seed+' · Reference renderer · 16-bit sRGB PNG';
+function populate(side, preferred) {
+ const menu = $('stock'+side);
+ menu.replaceChildren();
+ for (const [id,item] of Object.entries(run(side).stocks)) option(menu,item.name,id);
+ if (run(side).stocks[preferred]) menu.value = preferred;
+}
+for (const side of sides) {
+ const menu = $('run'+side);
+ runs.forEach((r,i)=>option(menu,title(r),i));
+ menu.value = side==='A'?Math.max(0,last-1):last;
+ populate(side,!last && side==='A'?'neutral':'reversal');
+ menu.onchange = ()=>{populate(side,stock(side)); show()};
+ $('stock'+side).onchange = show;
+}
+function button(group,label,action) {
+ const element = document.createElement('button');
+ element.textContent = label;
+ element.onclick = action;
+ $(group).append(element);
+ return element;
+}
+const views = ['Full frame',...plan.crops.map(c=>c.name)].map((name,i)=>
+ button('views',name,()=>{region=i-1; show()}));
+const modes = ['plain','56','90'].map(key=>
+ button('modes',key==='plain'?'Effects off':key+' mm',()=>{mode=key; show()}));
+function split(percent,difference=false) {
+ $('pair').classList.toggle('difference',difference);
+ $('diff').setAttribute('aria-pressed',difference);
+ $('slider').value = percent;
+ $('pair').style.setProperty('--split',percent+'%');
+ $('rule').hidden = percent===0 || percent===100;
+ $('tagA').hidden = percent===0;
+ $('tagB').hidden = percent===100;
+ for(const [id,value] of [['a',100],['split',50],['b',0]]) $(id).setAttribute('aria-pressed',!difference && percent===value);
+ describe();
+}
+$('slider').oninput = e=>split(Number(e.target.value));
+$('a').onclick = ()=>split(100);
+$('split').onclick = ()=>split(50);
+$('b').onclick = ()=>split(0);
+$('diff').onclick = ()=>split(50,true);
+$('match').onclick = ()=>{$('stockA').value=stock('B'); show()};
+$('swap').onclick = ()=>{
+ const [a,b] = sides.map(s=>[$('run'+s).value,stock(s)]);
+ for(const [side,[index,id]] of [['A',b],['B',a]]) { $('run'+side).value=index; populate(side,id) }
+ show();
+};
+function line(card,tag,text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  card.append(node);
+  return node;
+}
+function details(side,r,item,url) {
+ const card = document.createElement('article');
+ line(card,'b',side+'   '+item.revision);
+ line(card,'p',title(r)+' — '+r.note);
+ line(card,'small',new Date(r.created).toLocaleString()+' · '+r.head.slice(0,9)+(r.modified?' + local changes':''));
+ line(card,'small','Renderer '+item.recipes.plain.renderer_sha256.slice(0,12));
+ line(card,'a','Open PNG').href = url;
+ $('notes').append(card);
+}
+for(let i=last;i>=0;i--) {
+ const r=runs[i], prev=runs[i-1];
+ const row=line($('history'),'section',''), text=line(row,'div','');
+ line(text,'b',title(r)+' · '+new Date(r.created).toLocaleDateString());
+ line(text,'p',r.note);
+ if(prev) {
+  const changed = Object.values(r.stocks).filter(item=>
+    Object.values(item.views).some(file=>r.files[file]!==prev.files[file]));
+  line(text,'small','PNG changes since '+pad(prev.id)+' · '+(changed.map(item=>item.name).join(', ')||'None'));
+ } else line(text,'small','Initial baseline');
+ for(const side of sides) line(row,'button','Load '+side).onclick=()=>{
+  $('run'+side).value=i;
+  populate(side,stock(side));
+  show();
+  window.scrollTo(0,0);
+ };
+}
+let caption='', identical=false;
+function describe() {
+ const hint = $('pair').classList.contains('difference')?'Amplified display difference · black means no visible change':'Drag the divider to compare';
+ $('description').textContent = caption + (identical?'Identical PNGs':hint);
+}
+async function show() {
+ const token = ++request;
+ const frame = region===-1;
+ const active = frame?'plain':mode;
+ const {width,height} = plan.source;
+ const [,,w,h] = frame?[0,0,width,height]:plan.crops[region].box;
+ $('pair').style.setProperty('--ratio',w/h);
+ $('match').disabled = stock('A')===stock('B') || !run('A').stocks[stock('B')];
+ views.forEach((el,i)=>el.setAttribute('aria-pressed',region===i-1));
+ modes.forEach((el,i)=>{
+  el.disabled = frame;
+  el.setAttribute('aria-pressed',['plain','56','90'][i]===active);
+ });
+ $('message').hidden = false;
+ $('message').textContent = 'Loading proofs…';
+ $('pair').style.visibility = 'hidden';
+ $('notes').replaceChildren();
+ const hashes = [];
+ try {
+  await Promise.all(sides.map((side,i)=>{
+   const r = run(side), id = stock(side), item = r.stocks[id];
+   const key = frame?'frame':region+'-'+(id==='neutral'?'plain':active);
+   const src = item.views[key], url = 'runs/'+r.id+'/'+src;
+   const image = $(i?'right':'left');
+   $('tag'+side).textContent = side+'  '+item.name+'  '+pad(r.id);
+   image.alt = side+' '+item.name+' '+item.revision;
+   image.src = url;
+   hashes.push(r.files[src]);
+   details(side,r,item,url);
+   return image.decode().then(()=>{
+    if(image.naturalWidth!==w || image.naturalHeight!==h) throw Error('size');
+   });
+  }));
+  if(token!==request) return;
+  const effect = active==='plain'?'effects off':active+' mm'+(sides.some(s=>stock(s)==='neutral')?' · Neutral untextured':'');
+  caption = (frame?'Full frame':'Native crop')+' · '+effect+' · '+w+' × '+h+' · ';
+  identical = hashes[0]===hashes[1];
+  describe();
+  $('pair').style.visibility = 'visible';
+  $('message').hidden = true;
+ } catch {
+  if(token===request) $('message').textContent = 'Proof missing or mismatched. Verify the local log.';
+ }
+}
+split(50);
+show();
+</script>
+</html>
