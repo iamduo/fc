@@ -84,7 +84,6 @@ struct Studio: View {
                         .background(GeometryReader { canvas in
                             Color.clear.onChange(of: canvas.size, initial: true) { _, size in
                                 viewport = size
-                                if zoom.showingPixels { zoom = Zoom() }
                             }
                         })
                         .padding(.horizontal, immersive ? 0 : layout.margin)

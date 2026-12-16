@@ -45,7 +45,7 @@ struct Wipe: View {
     }
 
     func withAssist(_ enabled: Bool) -> Edit {
-        var edit = session.edit
+        var edit = session.live
         edit.assisted = enabled
         return edit
     }

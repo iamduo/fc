@@ -9,6 +9,13 @@ void pad_close(void *stock);
 // controls = film EV, print EV, warmth, tint, grain, halation, diffusion, gate mm
 int pad_render(void *stock, const float *rgb, int w, int h, const double *controls,
                uint32_t seed, int filter, float *linear_srgb);
+// A preview owns one immutable input. The returned shared Metal buffer
+// stays alive independently until Core Graphics releases its provider.
+void *pad_gpu_create(const float *rgb, int w, int h);
+void pad_gpu_close(void *preview);
+void *pad_gpu_render(void *preview, void *stock, const double *controls, uint32_t seed,
+                     int filter, const uint16_t **rgba);
+void pad_gpu_release(void *surface);
 // Boxes are normalized x, y, width, height, confidence. count = -1 for a user ROI.
 // result = four deltas, gain, risk, source (scene / user / faces), status.
 int pad_meter(void *stock, const float *rgb, int w, int h, const char *intent, int locks,

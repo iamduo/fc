@@ -111,10 +111,10 @@ extension Darkroom {
         return try JSONDecoder().decode(Recipe.self, from: data).replay(on: frame)
     }
 
-    func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool) throws -> [URL] {
+    func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool) async throws -> [URL] {
         guard try Raster.digest(frame.url) == frame.id else { throw Failure("The original changed since import.") }
         let decision = try resolve(frame, edit)
-        let image = try develop(frame, edit, native: true)
+        let image = try await develop(frame, edit, resolution: .native)
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)

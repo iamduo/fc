@@ -2,60 +2,157 @@ import SwiftUI
 
 struct FinishPanel: View {
     let session: Session
-    @State private var draft: Finish?
-    var value: Finish { draft ?? session.edit.finish }
+    private var value: Finish { session.finishPreview ?? session.edit.finish }
+    private let gates = [16, 24, 36, 56, 69, 90, 120]
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
+        ViewThatFits(in: .vertical) {
+            panel.fixedSize(horizontal: false, vertical: true)
+            ScrollView { panel }
+        }
+        .frame(idealWidth: 370)
+        .presentationBackground(Color(white: 0.09))
+        .tint(.marker)
+        .buttonStyle(.plain)
+        .onDisappear { session.finishPreview = nil }
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("Film finish").font(.title3.weight(.semibold))
-                    Spacer()
-                    Button("Reset") { session.update { $0.finish = Finish(); $0.filter = false } }
-                        .foregroundStyle(Color.marker)
+                    Text(session.stock.name).font(.subheadline).foregroundStyle(Color.silver)
                 }
-                if session.stock.id == "neutral" {
-                    Text("Neutral shows the source with a display shoulder. Select a film to adjust its physical finish.")
-                        .foregroundStyle(Color.silver)
-                } else {
+                Spacer()
+                if session.stock.id != "neutral" {
+                    Button("Reset") { session.update { $0.finish = Finish(); $0.filter = false } }
+                        .frame(minHeight: 44).foregroundStyle(Color.marker)
+                        .disabled(value == Finish() && !session.edit.filter)
+                }
+            }
+            if session.stock.id == "neutral" {
+                Text("Select a film to adjust grain, halation and diffusion.")
+                    .foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
+            } else {
+                GeometryReader { geo in
+                    let port = Viewport(size: geo.size, aspect: session.frame.aspect)
+                    let crop = port.crop(point: session.point, tileAspect: geo.size.width / geo.size.height)
+                    session.printView(crop: crop).allowsHitTesting(false)
+                }.frame(height: 86)
+                VStack(spacing: 3) {
                     HStack {
                         Text("Film long edge")
                         Spacer()
-                        Menu(String(format: "%.0f mm", value.gate_mm)) {
-                            ForEach([16, 24, 36, 56, 69, 90, 120], id: \.self) { mm in
-                                Button("\(mm) mm") { session.update { $0.finish.gate_mm = Double(mm) } }
-                            }
-                        }.foregroundStyle(Color.marker)
+                        Text(String(format: "%g mm", value.gate_mm))
+                            .font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.marker)
                     }
-                    Divider()
+                    HStack(spacing: 0) {
+                        ForEach(gates, id: \.self) { mm in
+                            let selected = Double(mm) == value.gate_mm
+                            Button { session.update { $0.finish.gate_mm = Double(mm) } } label: {
+                                Text("\(mm)").font(.system(size: 15, weight: selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? Color.white : .silver)
+                                    .frame(maxWidth: .infinity).frame(height: 44)
+                                    .contentShape(Rectangle())
+                                    .overlay(alignment: .bottom) {
+                                        Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
+                                    }
+                            }
+                            .accessibilityLabel("\(mm) mm")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                }
+                VStack(spacing: 2) {
                     effect("Grain", \.grain)
                     effect("Halation", \.halation)
                     effect("Diffusion", \.diffusion)
-                    if session.stock.slide {
-                        Divider()
-                        Toggle("81C warming filter", isOn: .init(get: { session.edit.filter }, set: { enabled in
-                            session.update { $0.filter = enabled }
-                        }))
-                        Text("Lab Tech meters the scene before the filter.").font(.caption).foregroundStyle(Color.silver)
-                    }
                 }
-                Text(session.stock.revision).font(.caption.monospaced()).foregroundStyle(Color.silver)
-            }.padding(22)
-        }.frame(idealWidth: 330, idealHeight: session.stock.slide ? 486 : 408).tint(.marker)
+                if session.stock.slide {
+                    Divider()
+                    Toggle("81C warming filter", isOn: .init(get: { session.edit.filter }, set: { enabled in
+                        session.update { $0.filter = enabled }
+                    }))
+                    Text("Lab Tech meters before the filter.").font(.caption).foregroundStyle(Color.silver)
+                }
+            }
+        }.font(.system(size: 16, weight: .medium)).padding(20)
     }
-    func effect(_ title: String, _ path: WritableKeyPath<Finish, Double>) -> some View {
-        VStack(spacing: 5) {
+
+    private func effect(_ title: String, _ path: WritableKeyPath<Finish, Double>) -> some View {
+        let amount = value[keyPath: path]
+        let standard = Finish()[keyPath: path]
+        let changed = abs(amount - standard) > 0.001
+        return VStack(spacing: -5) {
             HStack {
                 Text(title)
                 Spacer()
-                Text(value[keyPath: path], format: .number.precision(.fractionLength(2))).monospacedDigit()
+                Button {
+                    session.update { $0.finish[keyPath: path] = standard }
+                } label: {
+                    HStack(spacing: 8) {
+                        if changed { Image(systemName: "arrow.counterclockwise").font(.caption) }
+                        Text(String(format: "%.2f×", amount)).font(.system(.subheadline, design: .monospaced))
+                    }
+                    .frame(minWidth: 72, minHeight: 38, alignment: .trailing).contentShape(Rectangle())
+                    .foregroundStyle(changed ? Color.marker : .silver)
+                }.accessibilityLabel("Reset " + title)
             }
-            Slider(value: Binding(get: { value[keyPath: path] }, set: { n in
-                var next = value
-                next[keyPath: path] = n
-                draft = next
-            }), in: 0...2, step: 0.05) { editing in
-                if !editing, let draft { session.update { $0.finish = draft }; self.draft = nil }
-            }.accessibilityLabel(title)
+            FinishScale(amount: amount, standard: standard) { next in
+                var draft = value
+                draft[keyPath: path] = next
+                session.finishPreview = draft
+            } commit: {
+                session.commitFinish()
+            } cancel: {
+                session.finishPreview = nil
+            }
+            .accessibilityLabel(title + " amount")
+            .accessibilityIdentifier("finish-" + title)
+        }
+    }
+}
+
+private struct FinishScale: View {
+    let amount: Double
+    let standard: Double
+    let preview: (Double) -> Void
+    let commit: () -> Void
+    let cancel: () -> Void
+    @GestureState private var dragging = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let length = max(1, geo.size.width - 12)
+            Canvas { ctx, _ in
+                for i in 0...40 {
+                    let x = 6 + length * CGFloat(i) / 40
+                    let h: CGFloat = i.isMultiple(of: 10) ? 17 : i.isMultiple(of: 5) ? 12 : 7
+                    ctx.fill(Path(CGRect(x: x - 0.5, y: 21 - h / 2, width: 1, height: h)),
+                             with: .color(.white.opacity(Double(i) <= amount * 20 ? 0.86 : 0.35)))
+                }
+                let reference = 6 + length * standard / 2
+                ctx.fill(Path(ellipseIn: CGRect(x: reference - 1.5, y: 34, width: 3, height: 3)), with: .color(.silver))
+                let x = 6 + length * amount / 2
+                ctx.fill(Path(CGRect(x: x - 1.5, y: 7, width: 3, height: 28)), with: .color(.marker))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($dragging) { _, active, _ in active = true }
+                .onChanged { gesture in
+                    let n = (40 * (gesture.location.x - 6) / length).rounded() / 20
+                    preview(min(2, max(0, n)))
+                }
+                .onEnded { _ in commit() })
+            .onChange(of: dragging) { _, active in if !active { cancel() } }
+        }
+        .frame(height: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue(String(format: "%.2f", amount))
+        .accessibilityAdjustableAction { direction in
+            preview(min(2, max(0, amount + (direction == .increment ? 0.05 : -0.05))))
+            commit()
         }
     }
 }

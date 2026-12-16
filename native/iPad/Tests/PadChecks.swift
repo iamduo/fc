@@ -17,6 +17,140 @@ import XCTest
         return try await Darkroom.shared.importPhoto(url)
     }
 
+    func testStripPerformance() async throws {
+        let frame = try await fixture()
+        for backend: PreviewBackend in [.cpu, .metal] {
+            let room = Darkroom(backend: backend)
+            let session = Session(frame)
+            let original = try await room.develop(frame, session.edit)
+            func populate() async throws {
+                for value in session.choices {
+                    let trial = session.variant(value, axis: session.axis)
+                    let image = try await room.develop(frame, trial.edit)
+                    if value == 0 { XCTAssertTrue(image === original) }
+                }
+            }
+            let clock = ContinuousClock()
+            let initial = try await clock.measure { try await populate() }
+            let taps = try await clock.measure {
+                for ev in [0.5, 1, 0, -0.5, -1, 0.5] {
+                    session.preview(ev)
+                    session.apply()
+                    _ = try await room.develop(frame, session.edit)
+                    try await populate()
+                }
+            }
+            // Compare the same pixels. Keep the CPU at proof resolution
+            // instead of using its low-resolution gesture fallback.
+            let sweep = try await clock.measure {
+                for i in 1...10 {
+                    session.preview(Double(i) * 0.04)
+                    let image = try await room.develop(frame, session.live,
+                                                       resolution: backend == .metal ? .interactive : .proof)
+                    XCTAssertEqual(image.width, original.width)
+                    XCTAssertEqual(image.height, original.height)
+                }
+            }
+            print("Strip benchmark \(backend) \(original.width)×\(original.height) populate \(initial), six taps \(taps), ten drag samples \(sweep)")
+            if backend == .metal {
+                let sample = try await room.develop(frame, session.live, resolution: .interactive)
+                session.apply()
+                let proof = try await room.develop(frame, session.edit)
+                XCTAssertTrue(sample === proof)
+            }
+        }
+    }
+
+    func testMetalParity() async throws {
+        let frame = try await fixture()
+        // Force each backend so silent fallback cannot pass this test.
+        let cpu = Darkroom(backend: .cpu), gpu = Darkroom(backend: .metal)
+        for index in frame.stocks.indices {
+            let stock = frame.stocks[index]
+            var trial = Edit(index: index, assisted: false)
+            var variants = [trial]
+            trial.manual = [.exposure: 0.42, .paper: -0.1, .warmth: 0.07, .tint: -0.04]
+            variants.append(trial)
+            trial.finish = Finish(grain: 1.9, halation: 2, diffusion: 1.6, gate_mm: 16, seed: 834)
+            trial.filter = stock.slide
+            variants.append(trial)
+            trial.finish = Finish(grain: 0, halation: 0, diffusion: 0, gate_mm: 120)
+            variants.append(trial)
+            var worst = 0, sum = 0, count = 0
+            for edit in variants {
+                let reference = try await cpu.develop(frame, edit)
+                let result = try await gpu.develop(frame, edit)
+                XCTAssertEqual(reference.width, result.width)
+                XCTAssertEqual(reference.height, result.height)
+                XCTAssertEqual(result.bitsPerComponent, 16)
+                let a = try XCTUnwrap(reference.dataProvider?.data)
+                let b = try XCTUnwrap(result.dataProvider?.data)
+                XCTAssertEqual(CFDataGetLength(a), CFDataGetLength(b))
+                let x = try XCTUnwrap(CFDataGetBytePtr(a))
+                let y = try XCTUnwrap(CFDataGetBytePtr(b))
+                for i in stride(from: 0, to: CFDataGetLength(a), by: 8 * 37) {
+                    for channel in [0, 2, 4] {
+                        let j = i + channel
+                        let delta = abs(Int(x[j]) - Int(y[j]) + 256 * (Int(x[j+1]) - Int(y[j+1])))
+                        worst = max(worst, delta)
+                        sum += delta
+                        count += 1
+                    }
+                }
+            }
+            let mean = Double(sum) / Double(count)
+            print("Metal parity \(stock.id) mean \(mean) max \(worst) over \(count) 16-bit samples")
+            XCTAssertLessThan(mean, 0.1, stock.id)
+            XCTAssertLessThanOrEqual(worst, 4, stock.id)
+        }
+    }
+
+    func testSteadyStripAndFinish() async throws {
+        let s = Session(try await fixture())
+        for c in Control.allCases {
+            s.activate(c)
+            let stops = s.choices
+            s.nudge(c.step)
+            XCTAssertEqual(s.choices, stops)
+            s.nudge(-0.01)
+            XCTAssertEqual(s.choices, stops)
+            s.nudge(2*c.step)
+            XCTAssertEqual(s.choices[0], stops[1], accuracy: 1e-7)
+            for _ in 0...20 { s.nudge(-c.step) }
+            XCTAssertEqual(s.current, -c.limit, accuracy: 1e-7)
+            XCTAssertEqual(s.choices.first!, -c.limit, accuracy: 1e-7)
+            for _ in 0...20 { s.nudge(c.step) }
+            XCTAssertEqual(s.current, c.limit, accuracy: 1e-7)
+            XCTAssertEqual(s.choices.last!, c.limit, accuracy: 1e-7)
+        }
+        let before = s.edit
+        s.finishPreview = Finish(grain: 1.5)
+        s.finishPreview = Finish(grain: 1.6)
+        XCTAssertEqual(s.live.finish.grain, 1.6)
+        XCTAssertEqual(s.edit, before)
+        s.commitFinish()
+        XCTAssertEqual(s.edit.finish.grain, 1.6)
+        s.undo()
+        XCTAssertEqual(s.edit, before)
+        XCTAssertFalse(s.adjusting)
+    }
+
+    func testDeepInspection() {
+        let port = Viewport(size: CGSize(width: 1150, height: 530), aspect: 1.85)
+        XCTAssertEqual(port.split(nil), .none)
+        XCTAssertEqual(port.split(true), .trailing)
+        let main = port.primary(.trailing)
+        var zoom = Zoom()
+        zoom.center(CGPoint(x: 0.6, y: 0.4), in: main, factor: 40)
+        XCTAssertEqual(zoom.factor, 16)
+        let size = CGSize(width: 420, height: 440)
+        let point = CGPoint(x: 0.25, y: 0.6)
+        let crop = main.detailCrop(point, size: size, power: 16)
+        let moved = main.detailCrop(point, size: size, power: 16, drag: CGSize(width: 42, height: -44))
+        XCTAssertEqual(moved.midX, point.x - crop.width / 10, accuracy: 1e-7)
+        XCTAssertEqual(moved.midY, point.y + crop.height / 10, accuracy: 1e-7)
+    }
+
     func testRealStockRender() async throws {
         let frame = try await fixture()
         XCTAssertEqual(frame.stocks.count, 7)

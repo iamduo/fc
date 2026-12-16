@@ -31,10 +31,106 @@ private final class Film {
     deinit { pad_close(pointer) }
 }
 
+enum Resolution: Hashable {
+    case interactive, proof, native
+}
+
 struct PrintKey: Hashable {
     let id: String
     let edit: Edit
-    var native = false
+    var resolution: Resolution
+
+    init(_ frame: Frame, _ edit: Edit, _ resolution: Resolution) {
+        id = frame.id
+        // An untouched offset and a zero on the strip give identical prints.
+        var canonical = edit
+        canonical.manual = edit.manual.filter { $0.value != 0 }
+        self.edit = canonical
+        self.resolution = resolution
+    }
+}
+
+enum PreviewBackend { case automatic, metal, cpu }
+
+private final class MetalPreview {
+    private let pointer: UnsafeMutableRawPointer
+    private let w: Int
+    private let h: Int
+
+    init?(_ raster: Raster) {
+        guard let pointer = pad_gpu_create(raster.data, Int32(raster.w), Int32(raster.h)) else { return nil }
+        self.pointer = pointer
+        w = raster.w
+        h = raster.h
+    }
+
+    deinit { pad_gpu_close(pointer) }
+
+    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32) -> CGImage? {
+        var bytes: UnsafePointer<UInt16>?
+        guard let surface = pad_gpu_render(pointer, film.pointer, controls, seed, filter, &bytes),
+              let bytes else { return nil }
+        guard let provider = CGDataProvider(dataInfo: surface, data: bytes, size: w * h * 8,
+                                            releaseData: { info, _, _ in pad_gpu_release(info) }) else {
+            pad_gpu_release(surface)
+            return nil
+        }
+        return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                       bytesPerRow: w * 8, space: Raster.srgb, bitmapInfo: .init(rawValue: Raster.info),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reuse: Bool = false,
+                    metal: MetalPreview? = nil, backend: PreviewBackend = .cpu) throws -> CGImage {
+    try Task.checkCancellation()
+    let finish = edit.finish
+    let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
+    let controls = values + [finish.grain, finish.halation, finish.diffusion, finish.gate_mm]
+    let filter: Int32 = stock.slide && edit.filter ? 1 : 0
+    if let image = metal?.image(process, controls: controls, seed: finish.seed, filter: filter) {
+        try Task.checkCancellation()
+        return image
+    }
+    if backend == .metal { throw Failure("Metal preview failed.") }
+    let result = reuse ? rgb : Raster(rgb.w, rgb.h)
+    guard pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
+                     finish.seed, filter, result.data) == 1 else {
+        throw Failure("The print could not be developed.")
+    }
+    try Task.checkCancellation()
+    let image = try result.image()
+    try Task.checkCancellation()
+    return image
+}
+
+// One native job at a time, independent of the interactive queue. A long
+// demosaic or print must never hold up the ruler. The two queues share no
+// mutable stock tables. A cached negative is only ever read.
+private actor NativePrinter {
+    private var full: (PrintKey, CGImage)?
+    private var material: (String, Film)?
+
+    func discard() {
+        full = nil
+        material = nil
+    }
+
+    func develop(_ frame: Frame, stock: Stock, key: PrintKey, cached: Raster?) throws -> CGImage {
+        try Task.checkCancellation()
+        if let (last, image) = full, key == last { return image }
+        full = nil
+        if material?.0 != stock.id { material = (stock.id, try Film(stock)) }
+        let rgb = try cached ?? Raster.read(frame.url, anchor: frame.anchor)
+        guard rgb.w == frame.width, rgb.h == frame.height else {
+            throw Failure("Decoded dimensions differ from the imported photograph.")
+        }
+        // fc_neutral and fc_expose consume a pixel before writing it. Reuse
+        // only a freshly decoded native buffer, never a cached source.
+        let image = try render(rgb, stock: stock, process: material!.1, edit: key.edit, reuse: cached == nil)
+        full = (key, image)
+        return image
+    }
 }
 
 // Serialize the memory-heavy work off the main actor. All five crops and the
@@ -49,16 +145,23 @@ actor Darkroom {
     private var decisions: [MeterKey: Decision] = [:]
     private var prints: [PrintKey: CGImage] = [:]
     private var order: [PrintKey] = []
-    private var full: (PrintKey, CGImage)?
+    private var small: Raster?
+    private let printer = NativePrinter()
+    private var metal: MetalPreview?
+    private let backend: PreviewBackend
 
-    func discard() {
+    init(backend: PreviewBackend = .automatic) { self.backend = backend }
+
+    func discard() async {
         prints.removeAll()
         order.removeAll()
-        full = nil
+        metal = nil
+        small = nil
         working = nil
         negative = nil
         faces = nil
         films.removeAll()
+        await printer.discard()
     }
 
     private func film(_ stock: Stock) throws -> Film {
@@ -72,29 +175,24 @@ actor Darkroom {
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
         negative = original.isNative && original.count * 12 <= budget ? (frame.id, original) : nil
+        metal = nil
+        small = nil
         working = (frame.id, original.scaled(Int(previewEdge)))
         faces = nil
     }
-    private func source(_ frame: Frame, native: Bool = false) throws -> Raster {
-        if let (key, raster) = working, key == frame.id,
-           !native || (raster.w == frame.width && raster.h == frame.height) { return raster }
-        if native, let (key, pixels) = negative, key == frame.id { return pixels }
-        if negative?.0 != frame.id { negative = nil; full = nil }
-        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: native ? 0 : previewEdge)
-        if native {
-            guard original.w == frame.width, original.h == frame.height else {
-                throw Failure("Decoded dimensions differ from the imported photograph.")
-            }
-            return original
-        }
+    private func source(_ frame: Frame) throws -> Raster {
+        if let (key, raster) = working, key == frame.id { return raster }
+        negative = nil
+        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge)
         cache(frame, original)
         return working!.1
     }
 
-    func importPhoto(_ url: URL, name: String? = nil) throws -> Frame {
+    func importPhoto(_ url: URL, name: String? = nil) async throws -> Frame {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let id = try Raster.digest(url)
+        await printer.discard()
         if let frame = try Frame.load().first(where: { $0.id == id }) { return frame }
         let fm = FileManager.default
         let folder = Frame.root.appendingPathComponent(id)
@@ -106,7 +204,6 @@ actor Darkroom {
         try fm.copyItem(at: url, to: target)
         guard try Raster.digest(target) == id else { throw Failure("The original changed during import.") }
         negative = nil
-        full = nil
         let original = try Raster.read(target, previewEdge: previewEdge)
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false)
@@ -146,37 +243,52 @@ actor Darkroom {
         return d
     }
 
-    func develop(_ frame: Frame, _ edit: Edit, native: Bool = false) throws -> CGImage {
+    private func cached(_ key: PrintKey) -> CGImage? {
+        guard let image = prints[key] else { return nil }
+        if order.last != key {
+            order.removeAll { $0 == key }
+            order.append(key)
+        }
+        return image
+    }
+
+    func develop(_ frame: Frame, _ edit: Edit, resolution: Resolution = .proof) async throws -> CGImage {
         try Task.checkCancellation()
-        let key = PrintKey(id: frame.id, edit: edit, native: native)
-        if let image = prints[key] { return image }
-        if let (last, image) = full, key == last { return image }
-        if native { full = nil }
+        let key = PrintKey(frame, edit, resolution)
+        if resolution == .interactive, let image = cached(PrintKey(frame, edit, .proof)) { return image }
+        if let image = cached(key) { return image }
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let process = try film(stock)
-        let rgb = try source(frame, native: native)
-        // fc_neutral and fc_expose consume a pixel before writing it.
-        // Only reuse a freshly decoded native buffer, never a cached source.
-        let canReuse = native && rgb !== negative?.1 && rgb !== working?.1
-        let result = canReuse ? rgb : Raster(rgb.w, rgb.h)
-        let finish = edit.finish
-        let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
-        let controls = values + [finish.grain, finish.halation, finish.diffusion, finish.gate_mm]
-        try Task.checkCancellation()
-        guard pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
-                         finish.seed, stock.slide && edit.filter ? 1 : 0, result.data) == 1 else {
-            throw Failure("The print could not be developed.")
+        if resolution == .native {
+            let original = negative?.0 == frame.id ? negative?.1 : nil
+            return try await printer.develop(frame, stock: stock, key: key, cached: original)
         }
-        try Task.checkCancellation()
-        let image = try result.image()
-        if native {
-            full = (key, image)
+        let proof = try source(frame)
+        let image: CGImage
+        // Metal keeps the full proof sharp during a gesture. Promote the
+        // last sample directly on release, without another development.
+        if resolution == .proof, let sample = cached(PrintKey(frame, edit, .interactive)),
+           sample.width == proof.w, sample.height == proof.h {
+            image = sample
         } else {
-            if order.count >= 9 { prints.removeValue(forKey: order.removeFirst()) }
-            order.append(key)
-            prints[key] = image
+            if backend != .cpu && metal == nil { metal = MetalPreview(proof) }
+            var rgb = proof
+            if resolution == .interactive && metal == nil {
+                if small == nil { small = proof.scaled(640) }
+                rgb = small!
+            }
+            image = try render(rgb, stock: stock, process: film(stock), edit: edit,
+                               metal: metal, backend: backend)
         }
+        // Keep the five strip proofs warm while dragging through many values.
+        let limit = resolution == .interactive ? 2 : 9
+        let peers = order.filter { $0.resolution == resolution }
+        if peers.count >= limit, let oldest = peers.first {
+            prints.removeValue(forKey: oldest)
+            order.removeAll { $0 == oldest }
+        }
+        order.append(key)
+        prints[key] = image
         return image
     }
 }

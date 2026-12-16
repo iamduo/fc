@@ -62,23 +62,24 @@ struct VisualScale: View {
 
     var crops: some View {
         let choices = session.choices
-        let port = Viewport(size: .zero, aspect: session.printView().aspect)
+        let port = Viewport(size: .zero, aspect: session.frame.aspect)
         let crop = port.crop(point: session.point, tileAspect: layout.tileAspect)
         return HStack(spacing: 3) {
             ForEach(0..<5, id: \.self) { i in
                 let trial = session.variant(choices[i], axis: session.axis)
-                PrintView(frame: trial.frame, stock: trial.stock, edit: trial.edit, crop: crop)
+                let selected = abs((session.audition ?? session.current) - choices[i]) < 0.005
+                PrintView(frame: trial.frame, edit: trial.edit, crop: crop, secondary: true)
                     .frame(width: layout.tileWidth, height: layout.tileHeight)
                     .clipped()
                     .overlay {
-                        if let value = session.audition, abs(value - choices[i]) < 0.005 {
+                        if selected {
                             Rectangle().strokeBorder(Color.marker, lineWidth: 2)
                         }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("proof-\(i)")
                     .accessibilityLabel("\(session.axis.name) \(session.axis.label(choices[i], unit: true))")
-                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                     .accessibilityAction {
                         session.preview(choices[i])
                         session.apply()
@@ -94,10 +95,19 @@ struct VisualScale: View {
             })
     }
 
-    func caption(_ delta: Double, end: Bool) -> String {
-        if abs(delta) < 0.001 { return layout.compact ? "Now" : "Current" }
-        let text = String(format: "%+.2f", delta).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
-        return text + (end && session.axis.ev && !layout.compact ? " EV" : "")
+    func step(_ direction: Double) -> some View {
+        let axis = session.axis
+        let next = axis.bounded(session.current + direction * axis.step, from: session.current)
+        return Button {
+            session.nudge(direction * axis.step)
+        } label: {
+            Image(systemName: direction > 0 ? "chevron.right" : "chevron.left")
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.silver)
+                .frame(width: min(44, layout.tileWidth * 0.37), height: 50)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel((direction > 0 ? "Increase " : "Decrease ") + axis.name)
+        .disabled(abs(next - session.current) < 0.00001)
     }
 
     var ruler: some View {
@@ -105,25 +115,27 @@ struct VisualScale: View {
         let left = layout.tileWidth / 2
         let travel = layout.stripWidth - left * 2
         let span = choices[4] - choices[0]
-        let current = session.current
-        let active = session.audition ?? current
+        let active = session.audition ?? session.current
         let x = left + travel * ((active - choices[0]) / span)
         func value(_ gesture: DragGesture.Value) -> Double {
             let fraction = min(1, max(0, (gesture.location.x - left) / travel))
             return choices[0] + fraction * span
         }
         return Canvas { ctx, _ in
-            for i in -3...35 {
-                let position = left + travel * CGFloat(i) / 32
-                let major = i.isMultiple(of: 8)
-                let h: CGFloat = major ? 13 : (i.isMultiple(of: 4) ? 9 : 6)
+            for i in 0...40 {
+                let position = left + travel * CGFloat(i) / 40
+                let major = i.isMultiple(of: 10)
+                let h: CGFloat = major ? 13 : (i.isMultiple(of: 5) ? 9 : 5)
                 ctx.fill(Path(CGRect(x: position - 0.5, y: 9, width: 1, height: h)),
-                         with: .color(.white.opacity(major ? 0.94 : 0.5)))
+                         with: .color(.white.opacity(major ? 0.94 : 0.45)))
                 if major {
-                    let delta = choices[i / 8] - current
-                    let text = Text(caption(delta, end: i == 32))
-                        .font(.system(size: layout.compact ? 11 : 13, weight: abs(delta) < 0.001 ? .medium : .regular))
-                        .foregroundStyle(abs(delta) < 0.001 ? Color.white : .silver)
+                    let n = choices[i / 10]
+                    let selected = abs(n - active) < 0.005
+                    let label = session.axis.label(n)
+                    let text = Text(label)
+                        .font(.system(size: layout.compact ? 11 : 13, weight: selected ? .semibold : .regular,
+                                      design: .monospaced))
+                        .foregroundStyle(selected ? Color.marker : .silver)
                     ctx.draw(text, at: CGPoint(x: position, y: 37))
                 }
             }
@@ -139,9 +151,12 @@ struct VisualScale: View {
             .onChanged { session.preview(value($0)) }
             .onEnded { session.preview(value($0)); session.apply() })
         .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("ruler")
         .accessibilityLabel(session.axis.name + " ruler")
         .accessibilityValue(session.axis.label(active, unit: true))
         .accessibilityAdjustableAction { direction in session.nudge(direction == .increment ? 0.01 : -0.01) }
+        .overlay(alignment: .leading) { step(-1) }
+        .overlay(alignment: .trailing) { step(1) }
     }
 }
 

@@ -69,18 +69,30 @@ struct Deck: View {
     }
 
     var inspection: some View {
-        HStack(spacing: 8) {
+        let port = Viewport(size: viewport, aspect: session.frame.aspect)
+        let space = port.split(session.detailVisible)
+        return HStack(spacing: 4) {
             Button { zoom = Zoom() } label: {
                 Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
             Button {
-                let port = Viewport(size: viewport, aspect: session.printView().aspect)
-                zoom.actual(session.point, port: port, pixels: CGFloat(session.frame.width), scale: scale)
+                zoom.actual(session.point, port: port.primary(space), pixels: CGFloat(session.frame.width), scale: scale)
             } label: {
                 Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
-            if zoom.factor > 1 && !layout.stacked {
-                Text(String(format: "%.1f×", zoom.factor)).monospacedDigit().foregroundStyle(Color.silver)
+            if port.split(true) != .none {
+                Button { session.detailVisible = space == .none } label: {
+                    Image(systemName: "rectangle.split.2x1")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(space == .none ? Color.silver : .marker)
+                .accessibilityLabel("Detail")
+                .accessibilityAddTraits(space == .none ? [] : .isSelected)
+            }
+            if zoom.factor > 1 && !layout.stacked && layout.stock > 220 {
+                Text(String(format: "%.1f×", zoom.factor))
+                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
         }.font(.system(size: 15, weight: .medium))
     }

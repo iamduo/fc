@@ -149,7 +149,11 @@ struct Edit: Codable, Hashable {
     private var future: [Edit] = []
     var axis: Control = .exposure
     var point: CGPoint
-    var audition: Double?
+    var detailVisible: Bool?
+    private(set) var audition: Double?
+    var finishPreview: Finish?
+    var adjusting: Bool { audition != nil || finishPreview != nil }
+    private var stripCenters: [Control: Double] = [:]
     private var reading: (MeterKey, Decision)?
     var meterKey: MeterKey { MeterKey(frame, live) }
     var stock: Stock {
@@ -167,12 +171,42 @@ struct Edit: Codable, Hashable {
         update { $0.subject = [region.minX, region.minY, region.width, region.height] }
     }
     var current: Double { edit.offset(axis) }
-    var choices: [Double] { axis.steps(at: current) }
+    // The scale is in absolute manual units. Keep each axis still until
+    // its marker leaves the five stops, then move just enough to reveal it.
+    var choices: [Double] {
+        let stops = axis.steps(at: stripCenters[axis, default: 0])
+        if abs(current) > axis.limit { return stops }
+        return stops.map { axis.bounded($0, from: current) }
+    }
+
+    private func alignScales() {
+        for control in Control.allCases {
+            let value = edit.offset(control)
+            let center = stripCenters[control, default: 0]
+            let step = control.step
+            if abs(value) > control.limit {
+                stripCenters[control] = value
+            } else if abs(center) > control.limit || abs(value - center) > 2 * step + 1e-8 {
+                let anchor = abs(center) > control.limit ? 0 : center
+                let shift = max(0, ceil(abs(value - anchor) / step - 1e-8) - 2) * step
+                stripCenters[control] = anchor + (value < anchor ? -shift : shift)
+            }
+        }
+    }
+
+    func commitFinish() {
+        guard let finishPreview else { return }
+        update { $0.finish = finishPreview }
+    }
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !future.isEmpty }
     var live: Edit {
         var copy = edit
-        if let audition { copy.manual[axis] = audition; if copy.pins.contains(axis) { copy.frozen = nil } }
+        if let finishPreview { copy.finish = finishPreview }
+        if let audition, audition != current {
+            copy.manual[axis] = audition
+            if copy.pins.contains(axis) { copy.frozen = nil }
+        }
         return copy
     }
     init(_ frame: Frame) {
@@ -186,13 +220,16 @@ struct Edit: Codable, Hashable {
         case "Headland": point = CGPoint(x: 0.432, y: 0.438)
         default: point = CGPoint(x: 0.5, y: 0.5)
         }
+        alignScales()
     }
     static let testing = ProcessInfo.processInfo.arguments.contains("-Testing")
         || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         || NSClassFromString("XCTestCase") != nil
     private func restore(_ value: Edit) {
         audition = nil
+        finishPreview = nil
         edit = value
+        alignScales()
         if !Self.testing { UserDefaults.standard.set(try? JSONEncoder().encode(edit), forKey: frame.editKey) }
         if !stock.controls.contains(axis) { axis = .exposure }
     }
@@ -201,6 +238,7 @@ struct Edit: Codable, Hashable {
         change(&copy)
         if !replay && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
         audition = nil
+        finishPreview = nil
         guard copy != edit else { return }
         previous.append(edit)
         if previous.count > 80 { previous.removeFirst() }

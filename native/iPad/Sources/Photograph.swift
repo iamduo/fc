@@ -9,16 +9,15 @@ extension Color {
 
 struct PrintView: View {
     let frame: Frame
-    let stock: Stock
     var edit: Edit
     var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
-
-    var native = false
+    var resolution: Resolution = .proof
+    var secondary = false
     @State private var image: CGImage?
     @State private var error: String?
-    @State private var rendering = false
+    @State private var refining = false
     var aspect: CGFloat { frame.aspect }
-    var key: PrintKey { PrintKey(id: frame.id, edit: edit, native: native) }
+    var key: PrintKey { PrintKey(frame, edit, resolution) }
 
     var body: some View {
         ZStack {
@@ -31,44 +30,52 @@ struct PrintView: View {
             }
             if let error {
                 Text(error).font(.caption).padding().background(.black.opacity(0.8))
-            } else if image == nil || rendering {
+            } else if image == nil {
                 ProgressView().tint(.marker).controlSize(.small)
             }
         }
-        .task(id: key) {
+        .overlay(alignment: .topTrailing) {
+            if refining { ProgressView().controlSize(.small).padding(10) }
+        }
+        .task(id: key, priority: secondary ? .utility : .userInitiated) {
+            refining = false
             error = nil
             do {
-                if image == nil || native {
-                    let proof = try await Darkroom.shared.develop(frame, edit)
-                    try Task.checkCancellation()
-                    image = proof
-                    if !native { rendering = false; return }
-                }
-                rendering = true
-                if native { try await Task.sleep(for: .milliseconds(220)) }
-                let result = try await Darkroom.shared.develop(frame, edit, native: native)
+                // Leave the queue open for the active picture during edits.
+                if secondary { try await Task.sleep(for: .milliseconds(24)) }
+                let first: Resolution = resolution == .interactive ? .interactive : .proof
+                let proof = try await Darkroom.shared.develop(frame, edit, resolution: first)
+                try Task.checkCancellation()
+                image = proof
+                guard resolution == .native, frame.width > proof.width || frame.height > proof.height else { return }
+                try await Task.sleep(for: .milliseconds(650))
+                refining = true
+                let result = try await Darkroom.shared.develop(frame, edit, resolution: .native)
                 try Task.checkCancellation()
                 image = result
-                rendering = false
+                refining = false
             } catch is CancellationError {
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription; image = nil }
+                if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
             }
         }
     }
 }
 
 extension Session {
-    func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false) -> PrintView {
+    func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false,
+                   crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> PrintView {
         var value = custom ?? live
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index {
             value.index = index
             value.frozen = nil
         }
-        return PrintView(frame: frame, stock: frame.stocks[value.index], edit: value, native: native)
+        return PrintView(frame: frame, edit: value, crop: crop,
+                         resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof))
     }
     func variant(_ value: Double, axis: Control) -> PrintView {
         var trial = edit
+        if let finishPreview { trial.finish = finishPreview }
         trial.manual[axis] = value
         if trial.pins.contains(axis), value != edit.offset(axis) { trial.frozen = nil }
         return printView(edit: trial)
@@ -96,6 +103,35 @@ struct Viewport {
         }
         return .none
     }
+    func split(_ preference: Bool?) -> Space {
+        guard preference != false else { return .none }
+        if detailSpace != .none { return detailSpace }
+        guard preference == true else { return .none }
+        if size.width >= 660 && size.width > size.height { return .trailing }
+        if size.height >= 380 { return .below }
+        return .none
+    }
+
+    func primary(_ split: Space) -> Viewport {
+        var main = size
+        if split == .trailing {
+            main.width = min(fitted.width, (size.width - 16) * 0.60)
+        } else if split == .below {
+            main.height = min(fitted.height, (size.height - 16) * 0.58)
+        }
+        return Viewport(size: main, aspect: aspect)
+    }
+
+    func detailCrop(_ point: CGPoint, size: CGSize, power: CGFloat, drag: CGSize = .zero) -> CGRect {
+        let w = max(1, fitted.width * power), h = max(1, fitted.height * power)
+        let width = min(1, size.width / w), height = min(1, size.height / h)
+        func origin(_ position: CGFloat, _ length: CGFloat, _ shift: CGFloat) -> CGFloat {
+            let start = min(1 - length, max(0, position - length / 2))
+            return min(1 - length, max(0, start - shift))
+        }
+        return CGRect(x: origin(point.x, width, drag.width / w),
+                      y: origin(point.y, height, drag.height / h), width: width, height: height)
+    }
     func area(_ zoom: CGFloat, offset: CGSize) -> CGRect {
         let w = fitted.width * zoom, h = fitted.height * zoom
         func origin(_ side: CGFloat, _ available: CGFloat, _ displacement: CGFloat) -> CGFloat {
@@ -114,6 +150,7 @@ struct Viewport {
 }
 
 struct Zoom {
+    static let maximum: CGFloat = 16
     var factor: CGFloat = 1
     var offset: CGSize = .zero
     var showingPixels = false
@@ -127,7 +164,7 @@ struct Zoom {
     }
     mutating func center(_ p: CGPoint, in frame: Viewport, factor newValue: CGFloat) {
         showingPixels = false
-        factor = max(1, min(6, newValue))
+        factor = max(1, min(Self.maximum, newValue))
         offset = CGSize(width: (0.5 - p.x) * frame.fitted.width * factor,
                         height: (0.5 - p.y) * frame.fitted.height * factor)
         settle(in: frame)
@@ -136,67 +173,131 @@ struct Zoom {
         let r = frame.area(factor, offset: offset)
         offset = CGSize(width: r.midX - frame.size.width / 2, height: r.midY - frame.size.height / 2)
     }
+    func pinched(_ gesture: MagnifyGesture.Value?, in port: Viewport) -> Zoom {
+        guard let gesture else { return self }
+        let anchor = gesture.startLocation
+        let rect = port.area(factor, offset: offset)
+        let next = min(Self.maximum, max(1, factor * gesture.magnification))
+        let ratio = next / factor
+        // Preserve the point between the fingers as the magnification changes.
+        var result = Zoom(factor: next, offset: CGSize(
+            width: anchor.x + (rect.midX - anchor.x) * ratio - port.size.width / 2,
+            height: anchor.y + (rect.midY - anchor.y) * ratio - port.size.height / 2))
+        result.settle(in: port)
+        return result
+    }
 }
 
-// Rotation can leave a whole second working area beside the fitted photograph.
-// Both views use the same source point. The overview always keeps its framing.
 struct LightTable: View {
     let session: Session
     let layout: Layout
     let immersive: Bool
     @Binding var zoom: Zoom
-    @State private var showDetail = true
-    @State private var power = 3
+    @State private var power: CGFloat = 3
 
     var body: some View {
         GeometryReader { geo in
-            let port = Viewport(size: geo.size, aspect: session.printView().aspect)
-            let space = immersive || zoom.factor != 1 || zoom.showingPixels ? Viewport.Space.none : port.detailSpace
+            let port = Viewport(size: geo.size, aspect: session.frame.aspect)
+            let space = immersive ? Viewport.Space.none : port.split(session.detailVisible)
+            let main = port.primary(space)
             let direction = space == .below ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))
-            let detail = showDetail && space != .none
             direction {
                 Photograph(session: session, tileAspect: layout.tileAspect, immersive: immersive, zoom: $zoom)
-                    .frame(width: detail ? port.fitted.width : geo.size.width,
-                           height: detail ? port.fitted.height : geo.size.height)
-                if detail {
-                    VStack(spacing: 0) {
-                        GeometryReader { area in
-                            let factor = CGFloat(power)
-                            let width = min(1, area.size.width / (port.fitted.width * factor))
-                            let height = min(1, area.size.height / (port.fitted.height * factor))
-                            let crop = CGRect(x: min(1 - width, max(0, session.point.x - width / 2)),
-                                              y: min(1 - height, max(0, session.point.y - height / 2)),
-                                              width: width, height: height)
-                            PrintView(frame: session.frame, stock: session.stock, edit: session.live, crop: crop)
-                                .aspectRatio(width * port.aspect / height, contentMode: .fit)
-                                .frame(width: area.size.width, height: area.size.height)
-                                .accessibilityLabel("Linked detail at \(power) times fit")
-                        }
-                        HStack(spacing: 0) {
-                            Label("Detail", systemImage: "viewfinder").foregroundStyle(Color.silver)
-                            Spacer()
-                            ForEach([2, 3, 5], id: \.self) { level in
-                                Button { power = level } label: {
-                                    Text("\(level)×").foregroundStyle(level == power ? Color.marker : .silver)
-                                        .frame(width: 48, height: 44).contentShape(Rectangle())
-                                }.accessibilityAddTraits(level == power ? .isSelected : [])
-                            }
-                            Rectangle().fill(Color.rule).frame(width: 1, height: 17).padding(.horizontal, 7)
-                            Button { showDetail = false } label: {
-                                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.accessibilityLabel("Hide detail")
-                        }.font(.system(size: 15, weight: .medium)).padding(.top, 4)
-                    }
+                    .frame(width: main.size.width, height: main.size.height)
+                if space != .none {
+                    DetailView(session: session, main: main, power: $power)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if space != .none && !showDetail {
-                    Button { showDetail = true } label: {
+                if layout.compact && !immersive && space == .none && port.split(true) != .none {
+                    Button { session.detailVisible = true } label: {
                         Label("Detail", systemImage: "viewfinder").padding(12).contentShape(Rectangle())
-                    }.foregroundStyle(Color.silver)
+                    }.background(.black.opacity(0.7))
                 }
             }
         }
+    }
+}
+
+private struct DetailView: View {
+    let session: Session
+    let main: Viewport
+    @Binding var power: CGFloat
+    @GestureState private var pinch: CGFloat = 1
+    @GestureState private var dragging = false
+    @State private var origin: CGPoint?
+
+    var level: CGFloat { min(Zoom.maximum, max(1, power * pinch)) }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            GeometryReader { area in
+                let size = area.size
+                let crop = main.detailCrop(session.point, size: size, power: level)
+                session.printView(native: power > 3, crop: crop)
+                    .aspectRatio(crop.width * main.aspect / max(0.0001, crop.height), contentMode: .fit)
+                    .frame(width: size.width, height: size.height)
+                    .clipped().contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 3)
+                        .updating($dragging) { _, active, _ in active = true }
+                        .onChanged { gesture in
+                            guard pinch == 1 else { return }
+                            let start = origin ?? session.point
+                            if origin == nil { origin = start }
+                            let next = main.detailCrop(start, size: size, power: level, drag: gesture.translation)
+                            session.point = CGPoint(x: next.midX, y: next.midY)
+                        })
+                    .onChange(of: dragging) { _, active in if !active { origin = nil } }
+                    .simultaneousGesture(MagnifyGesture()
+                        .updating($pinch) { gesture, state, _ in state = gesture.magnification }
+                        .onEnded { gesture in power = min(Zoom.maximum, max(1, power * gesture.magnification)) })
+                    .simultaneousGesture(SpatialTapGesture(count: 2).exclusively(before: SpatialTapGesture())
+                        .onEnded { tap in
+                            switch tap {
+                            case .first:
+                                power = power >= Zoom.maximum ? 3 : min(Zoom.maximum, power * 2)
+                            case .second(let value):
+                                let dx = (value.location.x - size.width / 2) / max(1, main.fitted.width * level)
+                                let dy = (value.location.y - size.height / 2) / max(1, main.fitted.height * level)
+                                session.point = CGPoint(x: min(1, max(0, crop.midX + dx)),
+                                                        y: min(1, max(0, crop.midY + dy)))
+                            }
+                        })
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("detail")
+                    .accessibilityLabel("Linked detail")
+                    .accessibilityValue(String(format: "%.2f", power))
+                    .accessibilityHint("Drag to move the linked crops. Pinch or double-tap to magnify.")
+            }
+            ViewThatFits(in: .horizontal) {
+                controls([2, 3, 5, 8, 12, 16])
+                controls([2, 3, 5, 8, 16])
+                controls([2, 5, 8, 16])
+                controls([2, 8, 16])
+            }
+        }
+    }
+
+    func controls(_ stops: [Int]) -> some View {
+        HStack(spacing: 0) {
+            Text(String(format: "%.1f×", level))
+                .font(.system(size: 14, design: .monospaced)).foregroundStyle(Color.silver)
+                .fixedSize()
+            Spacer(minLength: 8)
+            ForEach(stops, id: \.self) { stop in
+                let selected = abs(level - CGFloat(stop)) < 0.05
+                Button { power = CGFloat(stop) } label: {
+                    Text("\(stop)×").foregroundStyle(selected ? Color.marker : .silver)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("detail-\(stop)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            Rectangle().fill(Color.rule).frame(width: 1, height: 17).padding(.horizontal, 6)
+            Button { session.detailVisible = false } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Hide detail")
+        }.font(.system(size: 15, weight: .medium))
     }
 }
 
@@ -220,67 +321,88 @@ private struct Brackets: View {
     }
 }
 
+private extension CGRect {
+    func relative(to rect: CGRect) -> CGRect {
+        CGRect(x: (minX - rect.minX) / rect.width, y: (minY - rect.minY) / rect.height,
+               width: width / rect.width, height: height / rect.height)
+    }
+}
+
 struct Photograph: View {
     let session: Session
     let tileAspect: CGFloat
     let immersive: Bool
     @Binding var zoom: Zoom
-    @GestureState private var pinch: CGFloat = 1
+    @GestureState private var pinch: MagnifyGesture.Value?
     @GestureState private var motion: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
         GeometryReader { proxy in
-            let print = session.printView(native: zoom.showingPixels || zoom.factor > 1 || immersive)
-            let port = Viewport(size: proxy.size, aspect: print.aspect)
-            let offset = CGSize(width: zoom.offset.width + motion.width, height: zoom.offset.height + motion.height)
-            let rect = port.area(pinch == 1 ? zoom.factor : min(6, max(1, zoom.factor * pinch)), offset: offset)
+            let port = Viewport(size: proxy.size, aspect: session.frame.aspect)
+            let current = zoom.pinched(pinch, in: port)
+            let offset = CGSize(width: current.offset.width + motion.width, height: current.offset.height + motion.height)
+            let rect = port.area(current.factor, offset: offset)
+            let visible = rect.intersection(CGRect(origin: .zero, size: proxy.size))
             let crop = port.crop(point: session.point, tileAspect: tileAspect)
-            ZStack(alignment: .topLeading) {
-                print.overlay {
-                    if !immersive {
-                        Brackets(crop: crop)
-                        if let box = session.edit.subject, session.edit.assisted {
-                            Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                                .frame(width: rect.width * box[2], height: rect.height * box[3])
-                                .position(x: rect.width * (box[0] + box[2]/2), y: rect.height * (box[1] + box[3]/2))
+            // Bound the canvas to the physical viewport even at 16×. The
+            // source rectangle changes during a pan, not the developed image.
+            if !visible.isEmpty {
+                let region = visible.relative(to: rect)
+                session.printView(native: zoom.showingPixels || zoom.factor > 1 || immersive, crop: region)
+                    .frame(width: visible.width, height: visible.height)
+                    .overlay {
+                        if !immersive {
+                            Brackets(crop: crop.relative(to: region))
+                            if let box = session.edit.subject, session.edit.assisted {
+                                let subject = CGRect(x: box[0], y: box[1], width: box[2], height: box[3]).relative(to: region)
+                                Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                                    .frame(width: visible.width * subject.width, height: visible.height * subject.height)
+                                    .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
+                            }
                         }
                     }
-                }
-                    .frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            .clipped().contentShape(Rectangle())
-            .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
-                state = value.magnification
-            }.onEnded { gesture in
-                zoom.showingPixels = false
-                zoom.factor = min(6, max(1, zoom.factor * gesture.magnification))
-                zoom.settle(in: port)
-            }.exclusively(before: DragGesture(minimumDistance: 0).updating($motion) { value, state, _ in
-                if zoom.factor > 1 { state = value.translation }
-            }.onChanged { value in
-                guard zoom.factor <= 1, !immersive, rect.contains(value.startLocation) else { return }
-                session.point = normalized(value.location, rect)
-            }.onEnded { value in
-                if zoom.factor > 1 {
-                    if !immersive && hypot(value.translation.width, value.translation.height) < 5 {
+                    .clipped()
+                    .position(x: visible.midX, y: visible.midY)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .contentShape(Rectangle())
+                    .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
+                        state = value
+                    }.onEnded { gesture in
+                        zoom = zoom.pinched(gesture, in: port)
+                    })
+                    .simultaneousGesture(DragGesture(minimumDistance: 3).updating($motion) { value, state, _ in
+                        if zoom.factor > 1 && pinch == nil { state = value.translation }
+                    }.onChanged { value in
+                        guard pinch == nil, zoom.factor <= 1, !immersive, rect.contains(value.startLocation) else { return }
                         session.point = normalized(value.location, rect)
+                    }.onEnded { value in
+                        if pinch == nil && zoom.factor > 1 {
+                            zoom.offset.width += value.translation.width
+                            zoom.offset.height += value.translation.height
+                            zoom.settle(in: port)
+                        }
+                    })
+                    .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
+                        guard rect.contains(tap.location) else { return }
+                        withAnimation(reduce ? nil : .easeOut(duration: 0.18)) {
+                            zoom.center(normalized(tap.location, rect), in: port, factor: zoom.factor != 1 ? 1 : 2)
+                        }
+                    })
+                    .simultaneousGesture(SpatialTapGesture().onEnded { tap in
+                        if !immersive && rect.contains(tap.location) { session.point = normalized(tap.location, rect) }
+                    })
+                    .onChange(of: proxy.size) { _, _ in
+                        if zoom.showingPixels {
+                            zoom.actual(session.point, port: port, pixels: CGFloat(session.frame.width), scale: scale)
+                        } else {
+                            zoom.settle(in: port)
+                        }
                     }
-                    zoom.offset.width += value.translation.width
-                    zoom.offset.height += value.translation.height
-                    zoom.settle(in: port)
-                }
-            }))
-            .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
-                guard rect.contains(tap.location) else { return }
-                withAnimation(reduce ? nil : .easeOut(duration: 0.18)) {
-                    zoom.center(normalized(tap.location, rect), in: port, factor: zoom.factor != 1 ? 1 : 2)
-                }
-            })
-            .onChange(of: proxy.size) { _, _ in zoom.settle(in: port) }
+            }
         }
+        .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("photo")
         .accessibilityValue(String(format: "%.2f", zoom.factor))

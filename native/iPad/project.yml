@@ -31,11 +31,12 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: Core/Bridge.h
         CLANG_CXX_LANGUAGE_STANDARD: c++17
+        MTL_FAST_MATH: NO
         OTHER_CPLUSPLUSFLAGS: "$(inherited) -O3 -fno-math-errno -DUSE_ZLIB"
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../../.work/ipad/LibRaw-0.22.2"
         OTHER_LDFLAGS: "$(inherited) -lz"
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: 2
+        CURRENT_PROJECT_VERSION: 3
         MARKETING_VERSION: 1.0
         INFOPLIST_KEY_CFBundleDisplayName: Film Computer
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save your developed print to Photos when you choose Save Image.
@@ -73,3 +74,9 @@ schemes:
         FilmComputerPad: all
     test:
       targets: [PadChecks, PadGestures]
+  PadRendering:
+    build:
+      targets:
+        FilmComputerPad: all
+    test:
+      targets: [PadChecks]

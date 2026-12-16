@@ -9,7 +9,7 @@ extern "C" void *pad_stock(const char *path) {
 extern "C" void pad_close(void *p) { delete static_cast<pad::Material*>(p); }
 
 namespace pad {
-static const Texel *printerLUT(Material &m, Knobs x) {
+const Texel *printerLUT(Material &m, Knobs x) {
     if (!m.paper) return nullptr;
     Bias bias{x[2],x[3]};
     if (!m.light.empty() && m.cached==bias) return m.light.data();
@@ -28,7 +28,7 @@ static const Texel *printerLUT(Material &m, Knobs x) {
     return m.light.data();
 }
 
-static double gaussian(double s,vector<float> &taps) {
+double gaussian(double s,vector<float> &taps) {
     int r=int(4*s+.5);
     double sum=1, squares=1;
     taps.resize(r+1);
@@ -58,6 +58,32 @@ static array<uint64_t,2> philox(uint32_t seed) {
     k=0x8b51f9dd;
     for (auto &a:pool) a=scramble(a,0x58f38ded);
     return {pool[0]|(uint64_t(pool[1])<<32),pool[2]|(uint64_t(pool[3])<<32)};
+}
+
+// Reuse the release renderer's Philox sequence and filtering for a unit
+// grain field. It only changes with the source size, stock, seed or gate.
+double previewGrain(float *output,int w,int h,const Optics &o,double pitch,uint32_t seed) {
+    auto keys=philox(seed);
+    double t=pitch/(2*o.grain);
+    double rms=sqrt(acos(-1.))/t*erf(t)+expm1(-t*t)/(t*t);
+    vector<float> taps;
+    double gain=gaussian(sqrt(.25/(t*t)+1./12.),taps)*o.rms*rms;
+    int radius=int(taps.size())-1;
+    vector<Quad> raw(w*h);
+    parallel(w*h,16384,[&](int first,int end) {
+        for (int i=first;i<end;i++) raw[i]=noise(i,keys[0],keys[1]);
+    });
+    float corr=o.correlation,share=sqrt(corr),residual=sqrt(1.f-corr);
+    parallel(h,max(1,16384/w),[&](int first,int end) {
+        vector<Quad> row(w),filtered(w);
+        for (int y=first;y<end;y++) {
+            col_gauss(raw.data(),row.data(),h,w,y,radius,taps.data());
+            row_gauss(row.data(),filtered.data(),w,radius,taps.data());
+            for (int x=0;x<w;x++) for (int c=0;c<3;c++)
+                output[(y*w+x)*3+c]=filtered[x][3]*share+residual*filtered[x][c];
+        }
+    });
+    return gain;
 }
 
 static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
