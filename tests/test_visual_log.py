@@ -71,3 +71,62 @@ class VisualLogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different source'):
             log.record(self.root, 'Retry', 'Original changed')
         self.assertFalse((self.root / 'index.html').exists())
+
+    def test_exposure_experiment_keeps_the_original_and_copies_only_the_pin(self):
+        from research import slide_character as study
+        log.record(self.root, 'Replay', 'Hold revision 1')
+        path = self.root / 'runs/000001/manifest.json'
+        before = path.read_bytes()
+        plan, _ = log.catalog(self.root)
+        pinned = photo.load(self.root / 'anchor/source.png', edge=plan['edge'])
+        folder = self.base / 'study'
+        folder.mkdir()
+        row = dict(id='pin', **study.sweep(folder, 1, pinned))
+        data = dict(rows=[dict(id='unrelated'), row], edge=study.EDGE, stocks=study.reference())
+        record = folder / 'measurements.json'
+        log.save(record, data)
+        for key in ('source', 'pixels', 'anchor'):
+            with patch.dict(row, {key: 'changed'}):
+                log.save(record, data)
+                with self.assertRaisesRegex(ValueError, 'different pinned input'):
+                    log.attach_sweep(self.root, '000001', folder)
+        with patch.dict(data['stocks']['ektachrome100'], {'revision': 'unregistered'}):
+            log.save(record, data)
+            with self.assertRaisesRegex(ValueError, 'stock revision'):
+                log.attach_sweep(self.root, '000001', folder)
+        log.save(record, data)
+        page = log.attach_sweep(self.root, '000001', folder)
+        self.assertEqual(before, path.read_bytes())
+        with self.assertRaises(FileExistsError):
+            log.attach_sweep(self.root, '000001', folder)
+        runs = log.catalog(self.root, verify=True)[1]
+        self.assertTrue(runs[0]['experiment'])
+        self.assertEqual(len(runs[0]['sweep']['frames']), 10)
+        saved = list((self.root / 'experiments/000001').glob('*.png'))
+        self.assertEqual(len(saved), 20)
+        self.assertNotIn('unrelated', page.read_text())
+        saved[0].chmod(0o600)
+        saved[0].write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'experiment proof'):
+            log.rebuild(self.root, verify=True)
+
+    def test_isolation_keeps_the_standard_proofs_and_recipe_settings(self):
+        log.record(self.root, 'Baseline', 'Before')
+        log.record(self.root, 'Effects', 'One at a time', isolate=True)
+        plan, (before, run) = log.catalog(self.root, verify=True)
+        self.assertTrue(run['experiment'] and run['isolated'])
+        self.assertTrue(before['files'].items() <= run['files'].items())
+        self.assertEqual(run['stocks']['neutral'], before['stocks']['neutral'])
+        for name in STOCKS - {'neutral'}:
+            item = run['stocks'][name]
+            for gate in ('56', '90'):
+                original = plan['finishes'][gate]
+                for effect in ('grain', 'diffusion', 'halation'):
+                    mode = gate + '-' + effect
+                    recipe = Recipe.parse(item['recipes'][mode])
+                    self.assertIn('0-' + mode, item['views'])
+                    self.assertEqual(recipe.settings.finish.seed, original['seed'])
+                    self.assertEqual(recipe.settings.finish.gate_mm, int(gate))
+                    for k in ('grain', 'diffusion', 'halation'):
+                        self.assertEqual(getattr(recipe.settings.finish, k),
+                                         original[k] if k == effect else 0.)

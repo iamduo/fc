@@ -78,6 +78,10 @@ source env.sh
 
 ### Private visual log
 
+**Experiment history.** Add `--experiment` to label an unreleased capture. Add `--isolate` to record native crops of grain, diffusion and halation one at a time alongside every standard proof. In **Run history**, choose **Inspect effects** to compare a plain crop with grain alone. Both sides have a separate effect selector at 56 and 90 mm. The test uses the same seed and the existing control values.
+
+For an existing [slide comparison](research/Slide-character.md), run `"$PY" -m research.visual_log attach-sweep RUN_ID STUDY_DIRECTORY` with the six-digit replay number and the directory containing `measurements.json`. This attaches the pinned pairs to the run and tags it **Experiment**. **View exposure proofs** shows both slides at five exposure offsets with the Lab Tech off and on. The attachment checks the input and stock versions and stores the 20 proofs separately so the original log entry stays intact.
+
 Open `calibration-private/index.html` in a browser. It works offline. Drag the divider or switch between **A only** and **B only**. Choose any two runs and stocks. **Match B stock** sets A to the same stock as B. With one run, the viewer starts on Neutral and E100. With multiple runs it starts on the previous and newest captures of E100. Run numbers identify comparisons. Stock revisions identify renderer versions, including unregistered experiments.
 
 **Run history** lists change notes and stocks whose PNG checksums differ from the preceding run. Use **Load A** and **Load B** to recall a pair. **Difference ×4** magnifies differences between the displayed images so you can locate subtle changes. Its appearance depends on browser scaling and display conversion. Use the underlying files for quantitative measurements.

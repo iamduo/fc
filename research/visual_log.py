@@ -67,15 +67,75 @@ def catalog(root, verify=False):
     for directory in sorted((root / 'runs').glob('*')):
         if not directory.is_dir():
             continue
-        entry = json.loads((directory / 'manifest.json').read_text())
+        manifest = directory / 'manifest.json'
+        entry = json.loads(manifest.read_text())
         if entry['plan_sha256'] != digest or directory.name != entry['id']:
             raise ValueError('Comparison protocol changed. Preserve the original plan and captures.')
         if verify:
             for name, expected in entry['files'].items():
                 if photo.sha256(directory / name) != expected:
                     raise ValueError(f'Changed proof in {directory.name} / {name}')
+        extra = root / 'experiments' / entry['id']
+        if extra.exists():
+            sweep = json.loads((extra / 'sweep.json').read_text())
+            if sweep['manifest'] != photo.sha256(manifest):
+                raise ValueError('Exposure experiment belongs to another capture')
+            if verify:
+                for frame in sweep['frames']:
+                    for image in frame['images']:
+                        if photo.sha256(extra / image['file']) != image['sha256']:
+                            raise ValueError('Changed experiment proof')
+            entry.update(experiment=True, sweep=sweep)
         runs.append(entry)
     return plan, runs
+
+
+def attach_sweep(root, run_id, study):
+    """Archive just the pin from a completed E100 / Provia sweep. Preserve the run."""
+    from research.slide_character import STEPS, STOCKS
+    plan, runs = catalog(root, verify=True)
+    run = next((r for r in runs if r['id'] == run_id), None)
+    if run is None:
+        raise ValueError('Unknown run')
+    target = root / 'experiments' / run_id
+    if target.exists():
+        raise FileExistsError('This run already has an exposure experiment')
+    data = json.loads((study / 'measurements.json').read_text())
+    pins = [row for row in data['rows'] if row['id'] == 'pin']
+    if (len(pins) != 1 or pins[0]['source'] != plan['source']['sha256']
+            or pins[0]['pixels'] != plan['overview'] or pins[0]['anchor'] != plan['source']['anchor_ev']):
+        raise ValueError('Exposure study uses a different pinned input')
+    for key in STOCKS:
+        item = run['stocks'][SLIDES[key]]
+        if data['stocks'][key] != dict(revision=item['revision'],
+                                       renderer=item['recipes']['plain']['renderer_sha256']):
+            raise ValueError('Exposure experiment does not match this stock revision')
+    frames = []
+    target.parent.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        folder = Path(tmp)
+        for mode in ('manual', 'assisted'):
+            for ev, pair in zip(STEPS, pins[0][mode], strict=True):
+                if pair['ev'] != ev or len(pair['images']) != len(STOCKS):
+                    raise ValueError('Incomplete exposure pair')
+                images = []
+                for key, image in zip(STOCKS, pair['images']):
+                    src = Path(image['file'])
+                    if src.name != str(src) or src.suffix != '.png':
+                        raise ValueError('Expected a local PNG')
+                    name = f'{key}-{mode}-{ev:+d}.png'
+                    shutil.copyfile(study / src, folder / name)
+                    if photo.sha256(folder / name) != image['sha256']:
+                        raise ValueError('Changed experiment proof')
+                    images.append(dict(image, file=name, stock=SLIDES[key]))
+                frames.append(dict(mode=mode, ev=ev, images=images))
+        save(folder / 'sweep.json', dict(frames=frames, edge=data['edge'],
+             created=datetime.now(timezone.utc).isoformat(),
+             manifest=photo.sha256(root / 'runs' / run_id / 'manifest.json')))
+        for path in folder.iterdir():
+            path.chmod(0o400)
+        folder.rename(target)
+    return rebuild(root, verify=True)
 
 
 def rebuild(root, verify=False):
@@ -101,7 +161,7 @@ def materials():
             yield dict(material=name)
 
 
-def capture(folder, room, native, plan, params):
+def capture(folder, room, native, plan, params, *, isolate=False):
     def proof(key, rgb):
         filename = f'{stock}-{key}.png'
         photo.write_image(folder / filename, rgb)
@@ -109,7 +169,14 @@ def capture(folder, room, native, plan, params):
 
     stock = Settings(**params).stock
     recipes, views = {}, {}
-    for mode, finish in plan['finishes'].items():
+    finishes = dict(plan['finishes'])
+    if isolate and stock != 'neutral':
+        effects = ('grain', 'diffusion', 'halation')
+        for gate in ('56', '90'):
+            for effect in effects:
+                finishes[f'{gate}-{effect}'] = dict(finishes[gate], **{
+                    other: 0. for other in effects if other != effect})
+    for mode, finish in finishes.items():
         if stock == 'neutral' and mode != 'plain':
             continue  # Neutral has no spatial model.
         recipe = room.resolve(Settings(**params, assist=False, finish=Finish(**finish)))
@@ -128,7 +195,7 @@ def capture(folder, room, native, plan, params):
                        profiles=profiles, register=entry)
 
 
-def record(root, label, note):
+def record(root, label, note, *, experiment=False, isolate=False):
     if not label.strip() or not note.strip():
         raise ValueError('Supply a label and a change note')
     plan, previous = catalog(root)
@@ -145,12 +212,14 @@ def record(root, label, note):
     run = dict(id=run_id, label=label, note=note, created=datetime.now(timezone.utc).isoformat(),
                head=git('rev-parse', 'HEAD'), modified=bool(git('status', '--porcelain', '--', 'filmcomputer')),
                plan_sha256=photo.sha256(anchor / 'plan.json'), stocks={})
+    if experiment or isolate:
+        run.update(experiment=True, isolated=isolate)
     runs = root / 'runs'
     runs.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
         for params in materials():
-            stock, item = capture(folder, room, native, plan, params)
+            stock, item = capture(folder, room, native, plan, params, isolate=isolate)
             run['stocks'][stock] = item
             print(run_id, item['revision'], flush=True)
         run['files'] = {p.name: photo.sha256(p) for p in sorted(folder.glob('*.png'))}
@@ -171,12 +240,19 @@ def main():
     add = commands.add_parser('record', help='Append all current materials using the pinned original')
     add.add_argument('--label', required=True)
     add.add_argument('--note', required=True)
+    add.add_argument('--experiment', action='store_true', help='Label an unreleased comparison')
+    add.add_argument('--isolate', action='store_true', help='Include separate effect crops as an experiment')
+    sweep = commands.add_parser('attach-sweep', help='Archive pinned exposure pairs on a previous run')
+    sweep.add_argument('run_id')
+    sweep.add_argument('study', type=Path)
     commands.add_parser('verify', help='Check the pinned file and proofs, then rebuild the viewer')
     args = parser.parse_args()
     if args.command == 'pin':
         pin(PRIVATE, args.file, args.crop)
     elif args.command == 'record':
-        print(record(PRIVATE, args.label, args.note))
+        print(record(PRIVATE, args.label, args.note, experiment=args.experiment, isolate=args.isolate))
+    elif args.command == 'attach-sweep':
+        print(attach_sweep(PRIVATE, args.run_id, args.study))
     else:
         print(rebuild(PRIVATE, verify=True))
 

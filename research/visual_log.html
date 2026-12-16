@@ -26,6 +26,13 @@ button:disabled{opacity:.42;cursor:default}
 .bar select{flex:1;width:0}
 .bar select+select{flex:1.4}
 .bar b{font-size:16px}
+.effects{display:flex;flex-wrap:wrap;gap:12px}
+.effects label{color:var(--gold)}
+.sweep{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sweep figure{margin:0}
+.sweep img{position:static;height:auto;margin-top:5px}
+.sweep figcaption{font-size:13px}
+.sweep h3{grid-column:1/-1;margin:10px 0 0}
 nav{margin:12px 0}
 #viewer{position:relative;display:grid;place-items:center;background:#0d0d0d;min-height:180px;overflow:hidden;border-radius:6px}
 #pair{width:min(100%,calc(max(42vh,100vh - 310px) * var(--ratio)));aspect-ratio:var(--ratio);position:relative}
@@ -70,6 +77,10 @@ a{text-underline-offset:3px}
  <div class="group" id="modes"></div>
  <div class="group"><button id="match">Match B stock</button><button id="swap">Swap A/B</button></div>
 </nav>
+<div class="effects">
+ <label hidden>A <select id="effectA" aria-label="Effect A"></select></label>
+ <label hidden>B <select id="effectB" aria-label="Effect B"></select></label>
+</div>
 <div id="viewer">
  <div id="pair">
   <div id="proofs"><img id="left" alt="A"><img id="right" alt="B"></div>
@@ -85,6 +96,7 @@ a{text-underline-offset:3px}
 </div>
 <div class="notes" id="notes"></div>
 <small id="settings"></small>
+<div id="sweeps"></div>
 <details open><summary>Run history</summary><div id="history"></div></details>
 </main>
 <script type="application/json" id="data"><!--DATA--></script>
@@ -98,7 +110,13 @@ const run = side => runs[$('run'+side).value];
 const stock = side => $('stock'+side).value;
 const option = (element,name,key) => element.add(new Option(name,key));
 const pad = id => '#' + String(Number(id)).padStart(2,'0');
-const title = r => pad(r.id)+' · '+r.label;
+const title = r => pad(r.id)+(r.experiment?' · Experiment':'')+' · '+r.label;
+const effects = {all:'All effects',plain:'Effects off',grain:'Grain only',diffusion:'Diffusion only',halation:'Halation only'};
+for(const side of sides) {
+ const menu=$('effect'+side);
+ for(const [key,label] of Object.entries(effects)) option(menu,label,key);
+ menu.onchange=show;
+}
 let region = -1, mode = '90', request = 0;
 $('summary').textContent = 'LOCAL  /  '+runs.length+(last?' runs':' run')+'  /  '+plan.source.native_width+' × '+plan.source.native_height;
 const f = plan.finishes['90'];
@@ -114,7 +132,7 @@ for (const side of sides) {
  runs.forEach((r,i)=>option(menu,title(r),i));
  menu.value = side==='A'?Math.max(0,last-1):last;
  populate(side,!last && side==='A'?'neutral':'reversal');
- menu.onchange = ()=>{populate(side,stock(side)); show()};
+ menu.onchange = ()=>{populate(side,stock(side)); $('effect'+side).value='all'; show()};
  $('stock'+side).onchange = show;
 }
 function button(group,label,action) {
@@ -127,7 +145,10 @@ function button(group,label,action) {
 const views = ['Full frame',...plan.crops.map(c=>c.name)].map((name,i)=>
  button('views',name,()=>{region=i-1; show()}));
 const modes = ['plain','56','90'].map(key=>
- button('modes',key==='plain'?'Effects off':key+' mm',()=>{mode=key; show()}));
+ button('modes',key==='plain'?'Effects off':key+' mm',()=>{
+  if(mode==='plain') for(const s of sides) $('effect'+s).value='all';
+  mode=key; show();
+ }));
 function split(percent,difference=false) {
  $('pair').classList.toggle('difference',difference);
  $('diff').setAttribute('aria-pressed',difference);
@@ -146,6 +167,9 @@ $('b').onclick = ()=>split(0);
 $('diff').onclick = ()=>split(50,true);
 $('match').onclick = ()=>{$('stockA').value=stock('B'); show()};
 $('swap').onclick = ()=>{
+ const left=$('effectA').value;
+ $('effectA').value=$('effectB').value;
+ $('effectB').value=left;
  const [a,b] = sides.map(s=>[$('run'+s).value,stock(s)]);
  for(const [side,[index,id]] of [['A',b],['B',a]]) { $('run'+side).value=index; populate(side,id) }
  show();
@@ -155,6 +179,29 @@ function line(card,tag,text) {
   node.textContent = text;
   card.append(node);
   return node;
+}
+function exposureStudy(r) {
+ const panel=line($('sweeps'),'details','');
+ line(panel,'summary',title(r)+' · Exposure proofs');
+ line(panel,'p','Archived experiment · No release change. E100 on the left, Provia 100F on the right. Each pair uses the same manual exposure offset. Open a proof for the original '+r.sweep.edge+' px PNG.');
+ const grid=line(panel,'div','');
+ grid.className='sweep';
+ for(const frame of r.sweep.frames) {
+  const offset=(frame.ev>0?'+':'')+frame.ev+' EV';
+  line(grid,'h3',offset+' · Lab Tech '+(frame.mode==='manual'?'off':'on'));
+  for(const item of frame.images) {
+   const figure=line(grid,'figure','');
+   const name=r.stocks[item.stock].name;
+   line(figure,'figcaption',name+' · '+item.controls.film_ev.toFixed(2)+' EV total');
+   const link=line(figure,'a','');
+   link.href='experiments/'+r.id+'/'+item.file;
+   const img=line(link,'img','');
+   img.alt=name+' at '+offset+' · '+frame.mode;
+   img.loading='lazy';
+   img.src=link.href;
+  }
+ }
+ return panel;
 }
 function details(side,r,item,url) {
  const card = document.createElement('article');
@@ -170,13 +217,24 @@ for(let i=last;i>=0;i--) {
  const row=line($('history'),'section',''), text=line(row,'div','');
  line(text,'b',title(r)+' · '+new Date(r.created).toLocaleDateString());
  line(text,'p',r.note);
+ if(r.sweep) {
+  const panel=exposureStudy(r);
+  line(text,'button','View exposure proofs').onclick=()=>{panel.open=true; panel.scrollIntoView()};
+ }
+ if(r.isolated) line(text,'button','Inspect effects').onclick=()=>{
+  const selected=stock('B')==='neutral'?'reversal':stock('B');
+  for(const side of sides){$('run'+side).value=i; populate(side,selected)}
+  $('effectA').value='plain'; $('effectB').value='grain';
+  region=0; mode='56'; split(50); show(); window.scrollTo(0,0);
+ };
  if(prev) {
   const changed = Object.values(r.stocks).filter(item=>
-    Object.values(item.views).some(file=>r.files[file]!==prev.files[file]));
+    Object.values(item.views).some(file=>file in prev.files && r.files[file]!==prev.files[file]));
   line(text,'small','PNG changes since '+pad(prev.id)+' · '+(changed.map(item=>item.name).join(', ')||'None'));
  } else line(text,'small','Initial baseline');
  for(const side of sides) line(row,'button','Load '+side).onclick=()=>{
   $('run'+side).value=i;
+  $('effect'+side).value='all';
   populate(side,stock(side));
   show();
   window.scrollTo(0,0);
@@ -204,11 +262,17 @@ async function show() {
  $('message').textContent = 'Loading proofs…';
  $('pair').style.visibility = 'hidden';
  $('notes').replaceChildren();
- const hashes = [];
+ const hashes = [], labels=[];
  try {
   await Promise.all(sides.map((side,i)=>{
    const r = run(side), id = stock(side), item = r.stocks[id];
-   const key = frame?'frame':region+'-'+(id==='neutral'?'plain':active);
+   const menu=$('effect'+side);
+   const selectable=r.isolated && active!=='plain' && id!=='neutral';
+   menu.parentElement.hidden=!selectable;
+   const choice=selectable?menu.value:'all';
+   const setting=id==='neutral' || choice==='plain'?'plain':choice==='all'?active:active+'-'+choice;
+   const key = frame?'frame':region+'-'+setting;
+   labels.push(setting==='plain'?'Effects off':effects[choice]);
    const src = item.views[key], url = 'runs/'+r.id+'/'+src;
    const image = $(i?'right':'left');
    $('tag'+side).textContent = side+'  '+item.name+'  '+pad(r.id);
@@ -221,7 +285,7 @@ async function show() {
    });
   }));
   if(token!==request) return;
-  const effect = active==='plain'?'effects off':active+' mm'+(sides.some(s=>stock(s)==='neutral')?' · Neutral untextured':'');
+  const effect = active==='plain'?'effects off':active+' mm · A '+labels[0]+' / B '+labels[1];
   caption = (frame?'Full frame':'Native crop')+' · '+effect+' · '+w+' × '+h+' · ';
   identical = hashes[0]===hashes[1];
   describe();
