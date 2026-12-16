@@ -33,7 +33,7 @@ import XCTest
             let clock = ContinuousClock()
             let initial = try await clock.measure { try await populate() }
             let taps = try await clock.measure {
-                for ev in [0.5, 1, 0, -0.5, -1, 0.5] {
+                for ev in [1.5, 3, 0, -1.5, -3, 1.5] {
                     session.preview(ev)
                     session.apply()
                     _ = try await room.develop(frame, session.edit)
@@ -105,10 +105,52 @@ import XCTest
         }
     }
 
+    func testFullRangeAndRuler() async throws {
+        let s = Session(try await fixture())
+        for c in Control.allCases {
+            s.activate(c)
+            XCTAssertFalse(s.fine)
+            let stops = s.choices
+            XCTAssertEqual(stops.count, 5)
+            XCTAssertEqual(stops[2], 0)
+            XCTAssertEqual(stops.first, -c.limit)
+            XCTAssertEqual(stops.last, c.limit)
+            let ruler = Ruler(stops: stops)
+            for i in stops.indices {
+                XCTAssertEqual(ruler.value(at: Double(i)/4), stops[i], accuracy: 1e-8)
+                XCTAssertEqual(ruler.position(of: stops[i]), Double(i)/4, accuracy: 1e-8)
+            }
+            for i in -100...100 {
+                let value = Double(i)/100 * c.limit
+                XCTAssertEqual(ruler.value(at: ruler.position(of: value)), value, accuracy: 1e-8)
+            }
+            s.preview(c.limit)
+            s.apply()
+            XCTAssertEqual(s.choices, stops)
+            s.setFine(true)
+            XCTAssertEqual(s.choices.last!, c.limit, accuracy: 1e-8)
+            XCTAssertEqual(s.choices.last! - s.choices.first!, c.step * 4, accuracy: 1e-8)
+            s.undo()
+            XCTAssertEqual(s.current, 0)
+            XCTAssertFalse(s.canUndo)
+            for value in [c.limit + 0.07, -c.limit - 0.07] {
+                let pinned = Ruler(stops: c.fullStops(at: value))
+                XCTAssertTrue(pinned.stops.contains(value))
+                XCTAssertEqual(pinned.position(of: 0), 0.5)
+            }
+        }
+        s.activate(.warmth)
+        XCTAssertTrue(s.fine)
+        s.setFine(false)
+        s.activate(.exposure)
+        XCTAssertTrue(s.fine)
+    }
+
     func testSteadyStripAndFinish() async throws {
         let s = Session(try await fixture())
         for c in Control.allCases {
             s.activate(c)
+            s.setFine(true)
             let stops = s.choices
             s.nudge(c.step)
             XCTAssertEqual(s.choices, stops)

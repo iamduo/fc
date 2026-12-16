@@ -64,7 +64,6 @@ struct Deck: View {
         .accessibilityIdentifier("stocks")
         .popover(isPresented: $films) {
             StockList(session: session)
-                .presentationCompactAdaptation(.popover)
         }
     }
 
@@ -129,7 +128,7 @@ struct Deck: View {
         .padding(.trailing, layout.stacked ? 0 : layout.gutter)
         .padding(.bottom, layout.stacked ? 0 : 18)
         .popover(isPresented: $lab) {
-            LabPanel(session: session).presentationCompactAdaptation(.popover)
+            LabPanel(session: session)
         }
     }
 
@@ -149,90 +148,162 @@ struct Deck: View {
 
 struct LabPanel: View {
     let session: Session
+
+    private var source: String {
+        if session.edit.subject != nil { return "Selected area" }
+        return session.stock.decision?.source == "face" ? "Faces" : "Whole frame"
+    }
+
     var body: some View {
-        ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle("Lab Tech", isOn: Binding(get: { session.edit.assisted }, set: { enabled in
-                session.update { $0.assisted = enabled }
-            })).font(.title3.weight(.semibold))
-            Text(session.edit.assisted ? session.stock.reason : "Only your manual settings are active.")
-                .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
-            Divider()
-            Picker("Intent", selection: Binding(get: { session.edit.intent }, set: { intent in
-                session.update { $0.intent = intent; $0.assisted = true }
-            })) {
-                ForEach(Intent.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.pickerStyle(.menu).labelsHidden()
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .overlay(alignment: .leading) { Text("Intent") }
-            HStack {
-                Text(session.stock.decision?.source == "face" ? "Faces" :
-                        (session.edit.subject == nil ? "Scene" : "Selected area"))
-                Spacer()
-                Button(session.edit.subject == nil ? "Meter at brackets" : "Clear selection") {
-                    if session.edit.subject == nil { session.selectSubject() }
-                    else { session.update { $0.subject = nil } }
-                }.foregroundStyle(Color.marker).frame(minHeight: 40)
-            }.disabled(!session.edit.assisted)
-            Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
-                GridRow {
-                    Text("Setting").gridColumnAlignment(.leading)
-                    Text("Manual")
-                    Text("Lab")
-                    Text("Total")
-                    Color.clear.frame(width: 44, height: 1)
-                }.foregroundStyle(Color.silver).font(.caption)
-                ForEach(session.stock.controls) { c in
-                    let active = session.axis == c
-                    let locked = session.edit.pins.contains(c)
-                    GridRow {
-                        Text(c.name).foregroundStyle(active ? Color.marker : .white)
-                        Text(c.label(session.edit.offset(c)))
-                        Text(c.label(session.edit.contribution(c, session.stock)))
-                        Text(c.label(session.edit.total(c, session.stock))).bold()
-                        Button { session.pin(c) } label: {
-                            Image(systemName: locked ? "lock.fill" : "lock.open")
-                                .foregroundStyle(locked ? Color.marker : .silver)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.disabled(session.edit.assisted && session.stock.decision == nil)
-                        .accessibilityLabel("\(locked ? "Unlock" : "Lock") \(c.name) total")
-                    }.font(.system(size: 14).monospacedDigit())
+        ToolPanel(width: 410) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    PanelHeading(title: "Lab Tech", caption: session.stock.name)
+                    PanelSwitch(label: "Lab Tech", enabled: Binding(get: { session.edit.assisted }, set: { enabled in
+                        session.update { $0.assisted = enabled }
+                    }))
                 }
-            }.lineLimit(1).minimumScaleFactor(0.72)
-            Divider()
-            Text("Lock a total to keep it when you change film.").font(.footnote).foregroundStyle(Color.silver)
+                if session.edit.assisted {
+                    Text(session.stock.reason)
+                        .font(.system(size: 15)).foregroundStyle(Color.silver)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        SectionCaption("Intent")
+                        ForEach(0..<2) { row in
+                            HStack(spacing: 0) {
+                                ForEach(Intent.allCases.dropFirst(row * 3).prefix(3), id: \.self) { intent in
+                                    PanelOption(title: intent.title, selected: session.edit.intent == intent) {
+                                        session.update { $0.intent = intent }
+                                    }.accessibilityIdentifier("intent-" + intent.rawValue)
+                                }
+                            }
+                        }
+                    }
+                    HStack {
+                        Label(source, systemImage: "viewfinder").foregroundStyle(Color.silver)
+                        Spacer()
+                        Button(session.edit.subject == nil ? "Meter at brackets" : "Clear selection") {
+                            if session.edit.subject == nil { session.selectSubject() }
+                            else { session.update { $0.subject = nil } }
+                        }.foregroundStyle(Color.marker).frame(minHeight: 44)
+                    }.font(.system(size: 15, weight: .medium))
+                } else {
+                    Text("Only your manual settings are active.").font(.subheadline).foregroundStyle(Color.silver)
+                }
+                readings
+                Text("Lock a total to keep it when changing film.")
+                    .font(.footnote).foregroundStyle(Color.silver)
+            }.padding(20)
         }
-        .padding(22)
-        }.frame(idealWidth: 390, idealHeight: session.stock.paper ? 512 : 470)
-        .tint(.marker)
+    }
+
+    private var readings: some View {
+        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
+            GridRow {
+                SectionCaption("Control").frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
+                SectionCaption("Manual")
+                SectionCaption("Lab")
+                SectionCaption("Total")
+                Color.clear.frame(width: 44, height: 24)
+            }
+            ForEach(session.stock.controls) { c in
+                let active = session.axis == c
+                let locked = session.edit.pins.contains(c)
+                let reading = session.edit.assisted && session.stock.decision == nil
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    Button { session.activate(c) } label: {
+                        Text(c.name).frame(minHeight: 44)
+                    }.foregroundStyle(active ? Color.marker : .white)
+                    Text(c.label(session.edit.offset(c)))
+                    Text(reading && !locked ? "…" : c.label(session.edit.contribution(c, session.stock)))
+                        .foregroundStyle(Color.silver)
+                    Text(reading && !locked ? "…" : c.label(session.edit.total(c, session.stock))).bold()
+                    Button { session.pin(c) } label: {
+                        Image(systemName: locked ? "lock.fill" : "lock.open")
+                            .foregroundStyle(locked ? Color.marker : .silver)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.disabled(reading)
+                    .accessibilityLabel("\(locked ? "Unlock" : "Lock") \(c.name) total")
+                }.font(.system(size: 15).monospacedDigit())
+            }
+        }.lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity)
     }
 }
 
 private struct StockList: View {
     let session: Session
     @Environment(\.dismiss) private var dismiss
+    @State private var detail = false
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Film stock").font(.title3.weight(.semibold)).padding(.bottom, 8)
-                ForEach(Array(session.frame.stocks.enumerated()), id: \.offset) { index, item in
-                    Button {
-                        session.update { $0.index = index }
-                        dismiss()
-                    } label: {
+        ToolPanel(width: 436) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    PanelHeading(title: "Film stock", caption: session.stock.name + " · " + session.stock.family)
+                    HStack(spacing: 0) {
+                        PanelOption(title: "Frame", selected: !detail) { detail = false }
+                        PanelOption(title: "Detail", selected: detail) { detail = true }
+                            .accessibilityIdentifier("stock-detail")
+                    }.frame(width: 152)
+                }
+                let stocks = session.frame.stocks
+                let wide = session.frame.aspect >= 1.55
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
+                LazyVGrid(columns: columns, spacing: 13) {
+                    ForEach(stocks.indices.filter { stocks[$0].id != "neutral" }, id: \.self) { index in
+                        let item = stocks[index]
+                        let active = session.edit.index == index
+                        Button { choose(index) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                GeometryReader { geo in
+                                    thumbnail(item, size: geo.size, active: active)
+                                }.frame(height: wide ? 98 : min(158, max(92, 125 / session.frame.aspect)))
+                                HStack(spacing: 4) {
+                                    Text(item.name).font(.system(size: 15, weight: .medium))
+                                    Spacer(minLength: 0)
+                                    if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                                }
+                                .foregroundStyle(active ? Color.marker : .white)
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                            }.contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(item.name + ", " + item.family)
+                        .accessibilityIdentifier(item.id)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
+                    let active = session.edit.index == index
+                    Divider()
+                    Button { choose(index) } label: {
                         HStack(spacing: 14) {
-                            session.printView(stock: item).aspectRatio(session.printView().aspect, contentMode: .fill)
-                                .frame(width: 82, height: 56).clipped()
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name).font(.body.weight(.medium))
-                                Text(item.family).font(.caption).foregroundStyle(Color.silver)
-                            }
+                            thumbnail(stocks[index], size: CGSize(width: 78, height: 48), active: active)
+                            Text("Neutral").font(.system(size: 15, weight: .medium))
+                            Text("sRGB").font(.caption.monospaced()).foregroundStyle(Color.silver)
                             Spacer()
-                            if session.edit.index == index { Image(systemName: "checkmark").foregroundStyle(Color.marker) }
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier(item.id)
+                            if active { Image(systemName: "checkmark") }
+                        }.foregroundStyle(active ? Color.marker : .white).contentShape(Rectangle())
+                    }.accessibilityIdentifier("neutral")
+                        .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }.padding(20)
-        }.frame(idealWidth: 332, idealHeight: 538)
+        }
+    }
+
+    func thumbnail(_ item: Stock, size: CGSize, active: Bool) -> some View {
+        let port = Viewport(size: size, aspect: session.frame.aspect)
+        let region = port.crop(point: session.point, tileAspect: size.width / max(1, size.height))
+        let print = detail ? session.printView(stock: item, crop: region) : session.printView(stock: item)
+        return print.aspectRatio(detail ? size.width / max(1, size.height) : print.aspect, contentMode: .fit)
+            .frame(width: size.width, height: size.height).clipped()
+            .background(Color.surround)
+            .overlay { if active { Rectangle().strokeBorder(Color.marker, lineWidth: 2) } }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func choose(_ index: Int) {
+        session.update { $0.index = index }
+        dismiss()
     }
 }

@@ -1,5 +1,24 @@
 import SwiftUI
 
+// Interpolate stop by stop so that every proof sits on its actual tick,
+// including half-cent rounding in Tint and out-of-range locked totals.
+struct Ruler {
+    let stops: [Double]
+
+    func value(at fraction: Double) -> Double {
+        let x = min(1, max(0, fraction)) * Double(stops.count - 1)
+        let index = min(Int(x), stops.count - 2)
+        return stops[index] + (stops[index + 1] - stops[index]) * (x - Double(index))
+    }
+
+    func position(of value: Double) -> Double {
+        guard let i = stops.firstIndex(where: { $0 >= value }) else { return 1 }
+        if i == 0 { return 0 }
+        let fraction = (value - stops[i - 1]) / (stops[i] - stops[i - 1])
+        return (Double(i - 1) + fraction) / Double(stops.count - 1)
+    }
+}
+
 struct VisualScale: View {
     let session: Session
     let layout: Layout
@@ -20,7 +39,6 @@ struct VisualScale: View {
         }
         .popover(item: $precise) { axis in
             Precision(session: session, axis: axis)
-                .presentationCompactAdaptation(.popover)
         }
     }
 
@@ -28,7 +46,7 @@ struct VisualScale: View {
         HStack(spacing: 0) {
             ForEach(session.stock.controls) { c in
                 let active = c == session.axis
-                let stacked = layout.stripWidth < 535
+                let stacked = layout.stripWidth < 626
                 let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
                 Button {
                     if active { precise = c } else { session.activate(c) }
@@ -40,7 +58,7 @@ struct VisualScale: View {
                             if session.edit.pins.contains(c) {
                                 Image(systemName: "lock.fill").font(.caption2)
                             }
-                            Text(c.label(session.live.offset(c), unit: c == .exposure && layout.stripWidth > 612))
+                            Text(c.label(session.live.offset(c), unit: c == .exposure && layout.stripWidth > 720))
                                 .monospacedDigit()
                         }.foregroundStyle(active ? Color.marker : .silver)
                     }
@@ -51,6 +69,24 @@ struct VisualScale: View {
                 .accessibilityIdentifier(c.id)
                 .accessibilityHint(active ? "Enter a precise value" : "Select this scale")
                 .accessibilityAddTraits(active ? .isSelected : [])
+            }
+            Rectangle().fill(Color.rule).frame(width: 1, height: 22).padding(.horizontal, layout.compact ? 2 : 6)
+            let narrow = layout.stripWidth < 500
+            if narrow {
+                Button { session.setFine(!session.fine) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: session.fine ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                        Text(session.fine ? "Fine" : "Full").font(.caption.weight(.medium))
+                    }.frame(width: 48, height: 52).contentShape(Rectangle())
+                }.accessibilityHint(session.fine ? "Show full range" : "Show fine steps")
+            } else {
+                HStack(spacing: 0) {
+                    ForEach([false, true], id: \.self) { fine in
+                        PanelOption(title: fine ? "Fine" : "Full", selected: session.fine == fine) {
+                            session.setFine(fine)
+                        }.accessibilityLabel(fine ? "Fine range" : "Full range")
+                    }
+                }.frame(width: 96).padding(.bottom, 5)
             }
         }
     }
@@ -114,12 +150,12 @@ struct VisualScale: View {
         let choices = session.choices
         let left = layout.tileWidth / 2
         let travel = layout.stripWidth - left * 2
-        let span = choices[4] - choices[0]
+        let scale = Ruler(stops: choices)
         let active = session.audition ?? session.current
-        let x = left + travel * ((active - choices[0]) / span)
+        let x = left + travel * scale.position(of: active)
         func value(_ gesture: DragGesture.Value) -> Double {
             let fraction = min(1, max(0, (gesture.location.x - left) / travel))
-            return choices[0] + fraction * span
+            return scale.value(at: fraction)
         }
         return Canvas { ctx, _ in
             for i in 0...40 {
@@ -167,49 +203,82 @@ private struct Precision: View {
     @State private var entry = ""
 
     var numeric: Double? {
-        guard let n = Double(entry.replacingOccurrences(of: ",", with: ".")),
-              n.isFinite, abs(n) <= axis.limit else { return nil }
+        guard let n = Double(entry.replacingOccurrences(of: ",", with: ".")), n.isFinite else { return nil }
+        // Opening a locked reading must not round the underlying Lab total.
+        if n == Double(String(format: "%.2f", session.current)) { return session.current }
+        guard n >= min(-axis.limit, session.current), n <= max(axis.limit, session.current) else { return nil }
         return n
     }
+
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text(axis.name).font(.headline)
-                Spacer()
-                Button("Apply") {
-                    guard let numeric else { return }
-                    session.activate(axis)
-                    session.preview(numeric)
-                    session.apply()
-                    dismiss()
-                }.disabled(numeric == nil)
-            }
-            HStack {
-                step(-1)
-                TextField("Offset", text: $entry)
-                    .font(.title2.monospacedDigit()).multilineTextAlignment(.center)
-                    .keyboardType(.numbersAndPunctuation)
-                step(1)
-            }
-            if axis == .paper { Text("More exposure darkens the print.").font(.caption) }
-            Divider()
-            HStack {
-                Button("Zero") { entry = "0.00" }
-                Spacer()
-                Button(session.edit.pins.contains(axis) ? "Unlock total" : "Lock total") {
-                    session.pin(axis)
-                    dismiss()
+        ToolPanel(width: 360) {
+            VStack(spacing: 12) {
+                HStack {
+                    PanelHeading(title: axis.name, caption: axis.ev ? "Manual offset in EV" : "Manual offset")
+                    Button("Apply") { apply() }
+                        .font(.body.weight(.semibold)).foregroundStyle(Color.marker)
+                        .frame(minWidth: 56, minHeight: 44)
+                        .disabled(numeric == nil)
                 }
-            }
-        }.frame(width: 248).padding(22)
-            .onAppear { entry = String(format: "%.2f", session.edit.offset(axis)) }
+                HStack {
+                    step(-1)
+                    TextField("Offset", text: $entry)
+                        .font(.system(size: 34, weight: .medium, design: .monospaced))
+                        .multilineTextAlignment(.center)
+                        .keyboardType(.numbersAndPunctuation)
+                        .submitLabel(.done).onSubmit { apply() }
+                    step(1)
+                }.padding(.vertical, 4)
+                HStack(spacing: 0) {
+                    let stops = axis.fullStops(at: session.current)
+                    ForEach(stops, id: \.self) { n in
+                        PanelOption(title: axis.label(n), selected: numeric == n) { set(n) }
+                            .accessibilityLabel(n == 0 ? "Zero" : axis.label(n, unit: true))
+                    }
+                }
+                if numeric == nil {
+                    Text("Enter a value from \(axis.label(-axis.limit)) to \(axis.label(axis.limit)).")
+                        .font(.footnote).foregroundStyle(Color.marker)
+                }
+                HStack {
+                    Button { session.pin(axis); dismiss() } label: {
+                        let locked = session.edit.pins.contains(axis)
+                        Label(locked ? "Unlock total" : "Lock total", systemImage: locked ? "lock.fill" : "lock.open")
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(numeric != session.current || (session.edit.assisted && session.stock.decision == nil))
+                    Spacer()
+                    Text("Step  0.01").monospacedDigit().foregroundStyle(Color.silver)
+                }.font(.system(size: 14))
+                if axis == .paper {
+                    Text("More exposure darkens the print.").font(.caption).foregroundStyle(Color.silver)
+                }
+            }.padding(20)
+        }
+        .onAppear { set(session.current) }
+        .onChange(of: entry) { _, _ in
+            session.preview(numeric == session.current ? nil : numeric)
+        }
+        .onDisappear { session.preview(nil) }
     }
-    func step(_ direction: Double) -> some View {
+
+    private func set(_ n: Double) { entry = String(format: "%.2f", n) }
+
+    private func apply() {
+        guard let numeric else { return }
+        if numeric != session.current {
+            session.preview(numeric)
+            session.apply()
+        }
+        dismiss()
+    }
+
+    private func step(_ direction: Double) -> some View {
         Button {
-            let next = axis.bounded((numeric ?? 0) + direction * 0.01, from: session.edit.offset(axis))
-            entry = String(format: "%.2f", next)
+            set(axis.bounded((numeric ?? 0) + direction * 0.01, from: session.current))
         } label: {
-            Image(systemName: direction > 0 ? "plus" : "minus").frame(width: 44, height: 44)
+            Image(systemName: direction > 0 ? "plus" : "minus")
+                .frame(width: 48, height: 48).background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
         }.accessibilityLabel(direction > 0 ? "Add one hundredth" : "Subtract one hundredth")
     }
 }

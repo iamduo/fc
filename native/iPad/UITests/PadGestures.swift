@@ -62,6 +62,35 @@ import XCTest
         XCTAssertEqual(photo.value as? String, "1.00")
     }
 
+    func testFullRange() throws {
+        app.launch()
+        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
+        let far = app.buttons["proof-4"]
+        XCTAssertTrue(far.waitForExistence(timeout: 6))
+        for (axis, limit) in [("film_ev","3.00"), ("print_ev","2.00"), ("warmth","0.60"), ("tint","0.45")] {
+            if !app.buttons[axis].isSelected { app.buttons[axis].tap() }
+            XCTAssertTrue(app.buttons["Full range"].isSelected)
+            XCTAssertTrue(far.label.contains("+" + limit))
+            XCTAssertTrue(app.buttons["proof-0"].label.contains("-" + limit))
+            far.tap()
+            XCTAssertTrue(app.buttons[axis].label.contains("+" + limit))
+            XCTAssertTrue(far.isSelected)
+            if axis == "warmth" {
+                capture("Warmth")
+                app.buttons["Fine range"].tap()
+                XCTAssertTrue(app.buttons["proof-0"].label.contains("+0.20"))
+                XCTAssertTrue(far.isSelected)
+            }
+            app.buttons["Undo"].tap()
+            XCTAssertTrue(app.buttons[axis].label.contains("0.00"))
+        }
+        app.buttons["warmth"].tap()
+        XCTAssertTrue(app.buttons["Fine range"].isSelected)
+        app.buttons["Full range"].tap()
+        XCTAssertTrue(far.label.contains("+0.60"))
+        XCTAssertFalse(app.buttons["Undo"].isEnabled)
+    }
+
     func testInspect() throws {
         app.launch()
         try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
@@ -81,6 +110,7 @@ import XCTest
         app.buttons["Fit"].tap()
         app.buttons["film_ev"].tap()
         app.buttons["Add one hundredth"].tap()
+        capture("Precision")
         app.buttons["Apply"].tap()
         XCTAssertTrue(app.buttons["film_ev"].label.contains("0.01"))
         app.buttons["Film finish"].tap()
@@ -101,6 +131,11 @@ import XCTest
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).tap()
         app.buttons["Export"].tap()
         XCTAssertTrue(app.buttons["Save or share"].waitForExistence(timeout: 3))
+        app.buttons["format-JPEG"].tap()
+        XCTAssertTrue(app.staticTexts["8-bit sRGB"].exists)
+        app.buttons["Recipe off"].tap()
+        XCTAssertTrue(app.buttons["Recipe off"].isSelected)
+        capture("Export")
     }
 
     func testTouchWorkflow() throws {
@@ -116,6 +151,7 @@ import XCTest
         let exposure = app.buttons["film_ev"]
         let undo = app.buttons["Undo"]
         XCTAssertFalse(undo.isEnabled)
+        app.buttons["Fine range"].tap()
         let brighter = app.buttons["proof-3"]
         brighter.tap()
         XCTAssertTrue(exposure.label.contains("0.50"))
@@ -145,19 +181,37 @@ import XCTest
         XCTAssertFalse(undo.isEnabled)
         app.buttons["warmth"].tap()
         XCTAssertTrue(app.buttons["warmth"].isSelected)
+        app.buttons["Fine range"].tap()
         app.buttons["proof-3"].tap()
         XCTAssertTrue(app.buttons["warmth"].label.contains("0.10"))
         app.buttons["lab"].tap()
         let lock = app.buttons["Lock Exposure total"]
         XCTAssertTrue(lock.waitForExistence(timeout: 2))
+        app.buttons["Lab Tech off"].tap()
+        XCTAssertFalse(app.buttons["intent-portrait"].exists)
+        app.buttons["Lab Tech on"].tap()
+        app.buttons["intent-portrait"].tap()
+        XCTAssertTrue(app.buttons["intent-portrait"].isSelected)
+        app.buttons["Meter at brackets"].tap()
+        XCTAssertTrue(app.buttons["Clear selection"].exists)
+        app.buttons["Clear selection"].tap()
+        app.buttons["intent-auto"].tap()
         capture("Readings")
         lock.tap()
         XCTAssertTrue(app.buttons["Unlock Exposure total"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).tap()
+        app.buttons["film_ev"].tap()
+        app.buttons["film_ev"].tap()
+        XCTAssertTrue(app.buttons["Unlock total"].isEnabled)
+        app.buttons["Apply"].tap()
+        app.buttons["warmth"].tap()
         app.buttons["stocks"].tap()
         let slide = app.buttons["ektachrome100"]
         XCTAssertTrue(slide.waitForExistence(timeout: 2))
         capture("Films")
+        app.buttons["stock-detail"].tap()
+        XCTAssertTrue(app.buttons["stock-detail"].isSelected)
+        capture("StockDetail")
         slide.tap()
         XCTAssertFalse(app.buttons["print_ev"].exists)
         app.buttons["Compare"].tap()
@@ -178,11 +232,19 @@ import XCTest
             XCTAssertTrue(app.buttons["Hide detail"].exists)
         }
         app.buttons["Photographs"].tap()
+        capture("Roll")
+        app.buttons["actions-0"].tap()
+        XCTAssertTrue(app.buttons["Reset edits"].exists)
+        app.buttons["actions-0"].tap()
         let second = app.buttons["frame-1"]
         if second.exists {
             second.tap()
             XCTAssertFalse(undo.isEnabled)
             capture("PortraitTouch")
+            app.buttons["stocks"].tap()
+            XCTAssertTrue(app.buttons["ektachrome100"].waitForExistence(timeout: 3))
+            capture("PortraitStock")
+            app.buttons["negative"].tap()
             app.buttons["Photographs"].tap()
             app.buttons["frame-0"].tap()
             XCTAssertTrue(undo.isEnabled)

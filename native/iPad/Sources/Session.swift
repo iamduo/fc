@@ -35,6 +35,12 @@ enum Control: String, Codable, CaseIterable, Identifiable {
     func bounded(_ n: Double, from old: Double) -> Double {
         min(max(old, limit), max(min(old, -limit), (n * 100).rounded() / 100))
     }
+    // Full always shows both limits. Keep a locked or replayed total that
+    // exceeds normal travel reachable without extending the opposite end.
+    func fullStops(at value: Double) -> [Double] {
+        let half = bounded(limit / 2, from: 0)
+        return [min(-limit, value), -half, 0, half, max(limit, value)]
+    }
     func steps(at value: Double) -> [Double] {
         // Keep five different choices, including a pinned total outside normal travel.
         let below = Int(max(0, (value + limit) / step + 1e-7))
@@ -171,16 +177,33 @@ struct Edit: Codable, Hashable {
         update { $0.subject = [region.minX, region.minY, region.width, region.height] }
     }
     var current: Double { edit.offset(axis) }
-    // The scale is in absolute manual units. Keep each axis still until
-    // its marker leaves the five stops, then move just enough to reveal it.
+    private var fineAxes: Set<Control> = []
+    var fine: Bool { fineAxes.contains(axis) }
+
+    // Deliberately switching to Fine centers the window once. Lifting a
+    // finger or moving to another stop never pulls the ruler back to center.
+    func setFine(_ enabled: Bool) {
+        guard enabled != fine else { return }
+        audition = nil
+        if enabled {
+            fineAxes.insert(axis)
+            let travel = axis.limit - 2 * axis.step
+            let center = (current / axis.step).rounded() * axis.step
+            stripCenters[axis] = abs(current) > axis.limit ? current : min(travel, max(-travel, center))
+        } else {
+            fineAxes.remove(axis)
+        }
+    }
+
     var choices: [Double] {
+        guard fine else { return axis.fullStops(at: current) }
         let stops = axis.steps(at: stripCenters[axis, default: 0])
         if abs(current) > axis.limit { return stops }
         return stops.map { axis.bounded($0, from: current) }
     }
 
     private func alignScales() {
-        for control in Control.allCases {
+        for control in fineAxes {
             let value = edit.offset(control)
             let center = stripCenters[control, default: 0]
             let step = control.step

@@ -22,13 +22,12 @@ private struct Library: View {
                 Studio(session: session) { roll = true }
                     .id(session.id)
                     .popover(isPresented: $roll, attachmentAnchor: .point(UnitPoint(x: 0.13, y: 0.04))) {
-                        collection.frame(idealWidth: 385, idealHeight: 500)
-                            .presentationCompactAdaptation(.popover)
+                        collection
                     }
             } else if loaded {
                 VStack(spacing: 32) {
                     HStack { Mark(); Text("Film Computer").font(.title.weight(.semibold)) }
-                    collection.frame(maxWidth: 420, maxHeight: 330)
+                    collection.frame(maxWidth: 420)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.surround)
             } else { ProgressView() }
         }
@@ -148,11 +147,11 @@ struct Studio: View {
                         }
                         symbol("slider.horizontal.3", "Film finish") { finish = true }
                             .popover(isPresented: $finish) {
-                                FinishPanel(session: session).presentationCompactAdaptation(.popover)
+                                FinishPanel(session: session)
                             }
                         symbol("square.and.arrow.up", "Export") { share = true }
                             .popover(isPresented: $share) {
-                                ExportPanel(session: session).presentationCompactAdaptation(.popover)
+                                ExportPanel(session: session)
                             }
                     }
                 }
@@ -232,48 +231,49 @@ private struct Roll: View {
     @State private var error: String?
     @State private var removing: Session?
     @State private var notices = false
+    @State private var actions: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                Text("Photographs").font(.title3.weight(.semibold))
+        ToolPanel(width: 412) {
+            VStack(alignment: .leading, spacing: 13) {
                 HStack {
+                    PanelHeading(title: "Photographs")
+                    if working { ProgressView().controlSize(.small) }
+                    Button { notices = true } label: {
+                        Image(systemName: "info.circle").font(.system(size: 18))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.foregroundStyle(Color.silver).accessibilityLabel("Software credits")
+                }
+                HStack(spacing: 10) {
                     PhotosPicker(selection: $photos, matching: .images, preferredItemEncoding: .current) {
-                        Label("Photos", systemImage: "photo")
+                        importAction("Photos", symbol: "photo")
                     }
-                    Button { files = true } label: { Label("Files", systemImage: "folder") }
-                    if working { ProgressView() }
-                }.buttonStyle(.bordered).controlSize(.large).disabled(working)
-                if let error { Text(error).foregroundStyle(.orange) }
-                ForEach(Array(sessions.enumerated()), id: \.element.id) { position, s in
-                    Button { pick(s) } label: {
-                        HStack(spacing: 14) {
-                            s.printView().aspectRatio(s.frame.aspect, contentMode: .fill)
-                                .frame(width: 92, height: 64).clipped()
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(s.frame.name).fontWeight(.medium).lineLimit(1)
-                                Text(s.stock.name).foregroundStyle(Color.silver)
-                                Text("\(s.frame.width) × \(s.frame.height)  ·  \(s.frame.raw ? "RAW" : "SDR")")
-                                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
+                    Button { files = true } label: { importAction("Files", symbol: "folder") }
+                }.disabled(working)
+                if let error { Text(error).font(.footnote).foregroundStyle(Color.marker) }
+                if sessions.isEmpty {
+                    Text("Choose an image from Photos or open a camera RAW from Files.")
+                        .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    HStack {
+                        SectionCaption("On this iPad")
+                        Spacer()
+                        Text("\(sessions.count)").font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
+                    }.padding(.top, 6)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(sessions.enumerated()), id: \.element.id) { position, s in
+                                Divider()
+                                row(s, position: position)
                             }
-                            Spacer()
-                            if s.id == selected?.id { Image(systemName: "checkmark").foregroundStyle(Color.marker) }
-                        }.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).accessibilityIdentifier("frame-\(position)")
-                    .contextMenu {
-                        Button("Reset edits") { s.update { $0 = Edit() } }
-                        if !s.frame.example {
-                            Button("Remove from roll", role: .destructive) { removing = s }
                         }
                     }
+                    .frame(height: min(352, CGFloat(sessions.count) * 85 + (actions == nil ? 0 : 46)))
+                    .scrollBounceBehavior(.basedOnSize)
+                    Text("To restore a recipe, select its original and open the .film.json in Files.")
+                        .font(.footnote).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
                 }
-                Divider()
-                Text("Import originals from Photos or Files. Open a .film.json from Files with its original selected.")
-                Text("Drag the brackets to inspect an area. Sweep the five crops and lift to apply. Slide away to cancel.")
-                    .foregroundStyle(Color.silver)
-                Button("Software credits") { notices = true }
-            }.font(.subheadline).padding(22)
+            }.padding(20)
         }
         .fileImporter(isPresented: $files, allowedContentTypes: [.image, .rawImage, .json, .data], allowsMultipleSelection: true) { result in
             perform {
@@ -314,6 +314,7 @@ private struct Roll: View {
                     try FileManager.default.removeItem(at: s.frame.folder)
                     UserDefaults.standard.removeObject(forKey: s.frame.editKey)
                     sessions.removeAll { $0.id == s.id }
+                    actions = nil
                 } catch { self.error = error.localizedDescription }
             }
         }
@@ -330,6 +331,60 @@ private struct Roll: View {
             }
         }
     }
+    private func importAction(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(Color.marker)
+            Text(title)
+        }.font(.system(size: 16, weight: .medium))
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore).accessibilityLabel(title)
+    }
+
+    private func row(_ s: Session, position: Int) -> some View {
+        let active = s.id == selected?.id
+        let showingActions = actions == s.id
+        return VStack(spacing: 0) {
+            HStack(spacing: 2) {
+                Button { pick(s) } label: {
+                    HStack(spacing: 12) {
+                        PrintThumbnail(print: s.printView(), width: 86, height: 60, selected: active)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(s.frame.name).font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(active ? Color.marker : .white)
+                            Text(s.stock.name).font(.subheadline)
+                            Text("\(s.frame.width) × \(s.frame.height)  ·  \(s.frame.raw ? "RAW" : "SDR")")
+                                .font(.caption.monospacedDigit())
+                        }.lineLimit(1).truncationMode(.middle).foregroundStyle(Color.silver)
+                        Spacer(minLength: 0)
+                    }.frame(height: 84).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("frame-\(position)")
+                .accessibilityAddTraits(active ? .isSelected : [])
+                Button { actions = showingActions ? nil : s.id } label: {
+                    Image(systemName: showingActions ? "xmark" : "ellipsis")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(showingActions ? Color.marker : .silver)
+                .accessibilityLabel("Actions for " + s.frame.name)
+                .accessibilityIdentifier("actions-\(position)")
+            }
+            if showingActions {
+                HStack(spacing: 20) {
+                    Button("Reset edits") {
+                        s.update { $0 = Edit() }
+                        actions = nil
+                    }.frame(minHeight: 44)
+                    Spacer()
+                    if !s.frame.example {
+                        Button("Remove from roll", role: .destructive) { removing = s }
+                            .foregroundStyle(Color.red).frame(minHeight: 44)
+                    }
+                }.font(.subheadline.weight(.medium))
+            }
+        }
+    }
+
     func add(_ frame: Frame) -> Session {
         if let s = sessions.first(where: { $0.id == frame.id }) { return s }
         let s = Session(frame)

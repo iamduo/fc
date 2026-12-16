@@ -6,25 +6,14 @@ struct FinishPanel: View {
     private let gates = [16, 24, 36, 56, 69, 90, 120]
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            panel.fixedSize(horizontal: false, vertical: true)
-            ScrollView { panel }
-        }
-        .frame(idealWidth: 370)
-        .presentationBackground(Color(white: 0.09))
-        .tint(.marker)
-        .buttonStyle(.plain)
-        .onDisappear { session.finishPreview = nil }
+        ToolPanel { panel }
+            .onDisappear { session.finishPreview = nil }
     }
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Film finish").font(.title3.weight(.semibold))
-                    Text(session.stock.name).font(.subheadline).foregroundStyle(Color.silver)
-                }
-                Spacer()
+                PanelHeading(title: "Film finish", caption: session.stock.name)
                 if session.stock.id != "neutral" {
                     Button("Reset") { session.update { $0.finish = Finish(); $0.filter = false } }
                         .frame(minHeight: 44).foregroundStyle(Color.marker)
@@ -71,9 +60,13 @@ struct FinishPanel: View {
                 }
                 if session.stock.slide {
                     Divider()
-                    Toggle("81C warming filter", isOn: .init(get: { session.edit.filter }, set: { enabled in
-                        session.update { $0.filter = enabled }
-                    }))
+                    HStack {
+                        Text("81C warming filter")
+                        Spacer()
+                        PanelSwitch(label: "81C warming filter", enabled: .init(get: { session.edit.filter }, set: { enabled in
+                            session.update { $0.filter = enabled }
+                        }))
+                    }
                     Text("Lab Tech meters before the filter.").font(.caption).foregroundStyle(Color.silver)
                 }
             }
@@ -165,32 +158,59 @@ struct ExportPanel: View {
     @State private var error: String?
     @State private var output: [URL] = []
     var body: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            Text("Export print").font(.title3.weight(.semibold))
-            Text("\(session.frame.width) × \(session.frame.height)  ·  \(format == .jpeg ? 8 : 16)-bit sRGB")
-                .font(.subheadline.monospacedDigit()).foregroundStyle(Color.silver)
-            Picker("File format", selection: $format) {
-                ForEach(Format.allCases, id: \.self) { Text($0.rawValue) }
-            }.pickerStyle(.segmented).disabled(pending)
-            Toggle("Include .film.json recipe", isOn: $sidecar).disabled(pending)
-            if let error { Text(error).font(.footnote).foregroundStyle(.orange) }
-            if pending {
-                HStack { ProgressView(); Text("Developing full resolution…") }.frame(height: 44)
-            } else {
-                Button {
-                    pending = true
-                    error = nil
-                    Task {
-                        do { output = try await Darkroom.shared.export(session.frame, session.edit, format: format, sidecar: sidecar) }
-                        catch { self.error = error.localizedDescription }
-                        pending = false
+        ToolPanel(width: 386) {
+            VStack(alignment: .leading, spacing: 18) {
+                PanelHeading(title: "Export print", caption: session.frame.name)
+                HStack(spacing: 14) {
+                    PrintThumbnail(print: session.printView(), width: 106, height: 74)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(session.stock.name).font(.body.weight(.medium))
+                        Text("\(session.frame.width) × \(session.frame.height) px").monospacedDigit()
+                        Text("\(format == .jpeg ? 8 : 16)-bit sRGB").foregroundStyle(Color.silver)
+                    }.font(.subheadline)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    SectionCaption("File format")
+                    HStack(spacing: 0) {
+                        ForEach(Format.allCases, id: \.self) { item in
+                            PanelOption(title: item.rawValue, selected: format == item,
+                                        detail: item == .jpeg ? "8-bit" : "16-bit") {
+                                format = item
+                            }.accessibilityIdentifier("format-" + item.rawValue)
+                        }
                     }
-                } label: {
-                    Label("Save or share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large).tint(.marker).foregroundStyle(.black)
-            }
+                }.disabled(pending)
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Include recipe").font(.body.weight(.medium))
+                        Text(".film.json").font(.footnote.monospaced()).foregroundStyle(Color.silver)
+                    }
+                    Spacer()
+                    PanelSwitch(label: "Recipe", enabled: $sidecar)
+                }.disabled(pending)
+                if let error { Text(error).font(.footnote).foregroundStyle(Color.marker) }
+                if pending {
+                    HStack { ProgressView(); Text("Developing full resolution…") }
+                        .frame(maxWidth: .infinity).frame(height: 50)
+                } else {
+                    Button {
+                        pending = true
+                        error = nil
+                        Task {
+                            do { output = try await Darkroom.shared.export(session.frame, session.edit, format: format, sidecar: sidecar) }
+                            catch { self.error = error.localizedDescription }
+                            pending = false
+                        }
+                    } label: {
+                        Label("Save or share", systemImage: "square.and.arrow.up")
+                            .font(.body.weight(.semibold)).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                            .background(Color.marker, in: RoundedRectangle(cornerRadius: 9))
+                    }
+                }
+            }.padding(20)
         }
-        .padding(22).frame(idealWidth: 330)
+        .interactiveDismissDisabled(pending)
         .sheet(isPresented: Binding(get: { !output.isEmpty }, set: { if !$0 { output = [] } })) {
             ActivitySheet(urls: output)
         }
