@@ -49,7 +49,7 @@ def prepare(recipe):
     grid = 81 if cfg.filtered or name not in MATERIALS else fast._GRID_VIEW
     base = fast._prepared(name, grid) if grid != fast._GRID_VIEW else fast._prepared(name)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
-    if cfg.filtered:
+    if cfg.filtered and not cfg.extra_filter:
         exposure = fast._filtered_table(name)
     light = None
     variation = getattr(cfg, 'virtual', None)
@@ -58,7 +58,8 @@ def prepare(recipe):
         # sensitometry, interlayer interaction and dye data, never a parent fit.
         from . import stock_lab
         p = stock_lab.process(variation)
-        exposure = fast._quad(spectra.exposure_table(p.film.sensitivity, 0, cfg.filtered))
+        if not cfg.extra_filter:
+            exposure = fast._quad(spectra.exposure_table(p.film.sensitivity, 0, cfg.filtered))
         film, maximum = fast._curves(p.film)
         if np.any(maximum <= 0):
             raise RuntimeError('Invalid preview density range')
@@ -69,6 +70,9 @@ def prepare(recipe):
                 light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias))
             else:
                 view = _variation_grid(name, dye, tuple(maximum), grid, ())
+    if cfg.extra_filter:
+        from . import filters
+        exposure = fast._quad(filters.exposure(p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
         light = fast._print_lut(name, *bias)
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))

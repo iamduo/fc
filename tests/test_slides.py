@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from filmcomputer import material, spectra as sp
+from filmcomputer import filters, material, spectra as sp
 from filmcomputer.darkroom import Settings, Darkroom, Recipe, Finish, PLAIN, export
 from filmcomputer.worker import Workspace
 from filmcomputer.photo import load, write_image
@@ -36,6 +36,51 @@ class SlideTests(unittest.TestCase):
             i,j,_,s=sp.reconstruction(k)
             expected=((s*t)@weights)/weights.sum(axis=0)*2**(1/3)
             np.testing.assert_allclose(material._table('reversal',k,True)[i,j],expected,rtol=2e-12)
+
+    def test_slide_glass(self):
+        # Backlit glass uses the uncompensated D55 observer response.
+        swatches = (0xEADAC9, 0xF0E9DF, 0xFDB47C, 0xD6DEEA, 0xC3D1E5, 0x6998DD)
+        observer = sp.observer(sp._cie()[1], sp.SRGB_TO_XYZ)
+        for code, thirds, swatch in zip(filters.CODES, (1,1,2,1,2,6), swatches, strict=True):
+            t = filters.transmission(code, compensated=False)
+            self.assertTrue(np.all((t>0)&(t<1)))
+            np.testing.assert_allclose(filters.transmission(code), t*2**(thirds/3.))
+            rgb = np.rint(255*(1.055*(t@observer)**(1/2.4)-.055)).astype('uint8')
+            self.assertEqual(int.from_bytes(rgb.tobytes(), 'big'), swatch)
+        for name in SLIDES:
+            clear = replace(self.cfg, slide_stock=name, filter_81c=False)
+            base = self.room.resolve(clear)
+            for code in filters.CODES[1:]:
+                cfg = replace(clear, lens_filter=code)
+                r = self.room.resolve(cfg)
+                self.assertEqual(base.suggested, r.suggested)
+                self.assertEqual(Recipe.parse(r.as_dict()), r)
+                self.assertEqual(base.as_dict()['stock_revision'], r.as_dict()['stock_revision'])
+                self.assertNotEqual(base.model, r.model)
+                proof = r.render(self.photo, edge=96)
+                np.testing.assert_allclose(proof, r.render(self.photo, edge=96, accelerated=True), atol=.003)
+                self.assertFalse(replace(cfg, material='negative').filtered)
+        with self.assertRaises(ValueError):
+            replace(self.cfg, lens_filter='82A')
+        with self.assertRaises(ValueError):
+            replace(clear, lens_filter='85Z')
+        with self.assertRaises(ValueError):
+            Recipe.parse(dict(r.as_dict(), renderer_sha256=base.model))
+
+    def test_filter_on_frozen_recipe(self):
+        base = self.room.resolve(self.cfg)
+        cfg = replace(self.cfg, filter_81c=False, lens_filter='82A')
+        desk = Workspace(self.folder)
+        reply = desk.execute(dict(source=str(self.src), settings=self.room.resolve(cfg).as_dict()['settings'],
+                                  frozen=base.as_dict(), mode='current', edge=128))
+        self.assertEqual(reply['resolved'], base.final.as_dict())
+        self.assertEqual(reply['settings']['lens_filter'], '82A')
+        r = desk.last
+        frame = r.render(self.photo)
+        np.testing.assert_array_equal(frame[12:43,17:70], native_crop(self.photo,r,17,12,53,31))
+        out = self.folder/'filter.tif'
+        export(r,self.photo,out,accelerated=True)
+        self.assertEqual(Recipe.parse(json.loads(Path(str(out)+'.film.json').read_text())), r)
 
     def test_slide_variants(self):
         colors=[]

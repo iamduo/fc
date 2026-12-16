@@ -21,11 +21,12 @@ static void customize(Material &m,const char *path,const double *changes,double 
     if (m.neutral) throw runtime_error("Choose a film");
     Reader reader(path);
     reader.input.seekg(m.draftOffset);
-    Band sensitivity[3],base,white,filter;
+    Band sensitivity[3],base,white;
+    vector<Band> filters;
     Spectrum observer;
     vector<Band> mesh;
     reader.read(sensitivity); reader.read(base); reader.read(observer);
-    reader.read(mesh,tableSize); reader.read(white); reader.read(filter);
+    reader.read(mesh,tableSize); reader.read(white); reader.read(filters,m.filtered.size());
     auto &film=m.film;
     m.strength+=changes[24];
     const double lo=film.x.front(), hi=film.x.back();
@@ -47,14 +48,17 @@ static void customize(Material &m,const char *path,const double *changes,double 
         }
         if (p[0] || p[1]) {
             if (!(norm>0)) throw runtime_error("Invalid response");
+            vector<double> b(filters.size());
             for (int i=0;i<tableSize;i++) {
-                double a=0,b=0;
+                double a=0;
+                fill(b.begin(),b.end(),0.);
                 for (int j=0;j<81;j++) {
                     double t=mesh[i][j]*white[j]*s[j];
-                    a+=t; b+=t*filter[j];
+                    a+=t;
+                    for (size_t k=0;k<b.size();k++) b[k]+=t*filters[k][j];
                 }
                 m.table[i][c]=a/norm;
-                if (m.slide) m.filtered[i][c]=b/norm;
+                for (size_t k=0;k<b.size();k++) m.filtered[k][i][c]=b[k]/norm;
             }
         }
         rebuild |= p[5] || p[6] || p[7];

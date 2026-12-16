@@ -10,6 +10,8 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+Both editors share [Spectral filters](native/SpectralFilters.swift). On Mac open the film name. On iPad open **Film finish**. Both use the same compensated transmission tables, including for Stock Lab. Tap, drag, exchange and removal were exercised in iPad Simulator. Physical iPad gestures remain unverified.
+
 **Crop** is beside Fit on Mac and Film finish on iPad. Drag a corner to resize or drag inside to move. Choose Free, Original ratio or a preset, and use the arrows to swap width and height. For supported RAWs choose **As shot · RAW** to restore the embedded camera frame. The editor prefers LibRaw’s user crop over the default inset and accounts for orientation. The Mac metadata reader targets the lab’s LibRaw 0.22.2 wheel. If no distinct framing is available, use a preset. Reset restores the full decoded image. Apply saves one undo step per photograph.
 
 Crops are optional normalized rectangles in the recipe, applied after development. New RAW imports start with the embedded camera frame when available. Other imports start full-frame. Reopening or importing an existing photograph preserves its edit, including a full-frame reset. Metering and grain stay anchored to the original. Previews, inspection and exports show the selected area. The original RAW is never rewritten. RAW import and reset checks cover Mac and iPad Simulator. Build 7 was installed and launched on an 11-inch iPad Pro. Crop gestures on physical hardware remain unverified.
@@ -69,7 +71,20 @@ The film picker offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velv
 
 **Stock grain · Experimental** appears beside Grain on both platforms when a slide is selected. It applies a separate strength estimate for that slide. Leave the switch off for the standard rendering. Use Grain 0.70 and inspect a smooth area at 1:1 to compare. The CLI equivalent is `--stock-grain`. Earlier recipes retain their original sampling and calibration, including the combined experiment. The separate iPad renderer still uses revision 1.
 
-Try **81C warming filter** on a slide. A spectral lens filter attenuates more blue than red before the stock responds. The app includes a fixed +⅓ stop of exposure compensation and holds Lab Tech's recommendation constant when comparing on and off. RAW starts with camera white balance. D55 supplies a reference for estimating spectra, and a D50 lightbox illuminates the finished slide. Neither imposes a Kelvin setting on the photograph. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant outside Reversal.
+### Spectral filters
+
+Choose slide film. Drag a filter onto the round lens or tap its code. Tap **Remove** or the lens to put the glass back. Drop outside the lens to cancel. Each swap is one undo step. The glass shows its estimated tint against white. The main photograph reveals the new render as the ring seats. Reduce Motion skips the transition.
+
+| Filter | Effect | Included exposure |
+|---|---|---|
+| 81A | Light warming | +⅓ stop |
+| 81C | Warming | +⅓ stop |
+| 85B | Strong amber conversion | +⅔ stop |
+| 82A | Light cooling | +⅓ stop |
+| 82B | Cooling | +⅔ stop |
+| 80A | Strong blue conversion | +2 stops |
+
+Lab Tech meters the unfiltered slide. Swapping glass preserves the recommendation and manual exposure. The [estimated curves](research/Materials.md#lens-filters) act on the reconstructed light before it reaches film. RAW starts with camera white balance. D55 supplies a reference for estimating spectra, and a D50 lightbox illuminates the finished slide. Neither imposes a Kelvin setting on the photograph. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant outside Reversal.
 
 [90 mm Ektachrome example with and without the filter](output/Ektachrome-81C.png) · [Greek fishing boats by TerryD](https://discuss.pixls.us/t/greek-fishing-boats/60317) · [Original and adaptations under CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
@@ -138,7 +153,7 @@ source env.sh
 "$PY" -m research.visual_log verify
 ```
 
-The recorder checks the original and decoded pixels, fixes the input exposure, disables automatic adjustments and the 81C filter, and reuses the same crop geometry, spatial settings and seed. Each numbered folder holds its own change note, timestamp, Git base, stock revisions, exact recipes, profile and renderer hashes, PNGs and checksums. The viewer can show a rejected version after its code is gone. To reproduce or restore it, retain the matching code, profiles and environment as described under [rollback](#stock-history-and-rollback). For uncommitted experiments the Git base alone cannot reproduce the local changes.
+The standard recorder checks the original and decoded pixels, fixes the input exposure, disables automatic adjustments and the 81C filter, and reuses the same crop geometry, spatial settings and seed. Each numbered folder holds its own change note, timestamp, Git base, stock revisions, exact recipes, profile and renderer hashes, PNGs and checksums. The viewer can show a rejected version after its code is gone. To reproduce or restore it, retain the matching code, profiles and environment as described under [rollback](#stock-history-and-rollback). For uncommitted experiments the Git base alone cannot reproduce the local changes.
 
 On a **new installation only**, initialize a private log once before recording the baseline. Use the decoded image's top-left origin. Repeat `--crop` for each region, with a name, x, y, width and height in native pixels.
 
@@ -157,7 +172,7 @@ Run these from the project folder, substituting your own photo. Use `./film --he
 ./film photo.raf print.tif --accelerated
 ./film photo.raf copy.tif --replay print.tif.film.json
 ./film photo.raf slide.png --material reversal --manual --film-ev -0.25
-./film photo.raf slide.png --material reversal --slide-stock ektachrome100 --filter-81c --gate 90
+./film photo.raf slide.png --material reversal --slide-stock ektachrome100 --filter 81C --gate 90
 ./film photo.raf portrait.png --intent portrait --subject 0.36 0.12 0.22 0.24 --lock warmth
 ./film photo.raf study --compare --edge 1440
 ```
@@ -192,12 +207,12 @@ export FC_DETECTOR=cascade
 "$PY" -m unittest discover -s tests -v
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
     native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
-    native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift \
+    native/Engine.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/VisualScale.swift \
     native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/ScaleChecks.swift -o .work/scale-test
 .work/scale-test "$FC_LAB/FilmComputerPublicRAWs/p02.raf" "$FC_LAB/FilmComputerPublicRAWs/p09.cr3"
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
     native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
-    native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift \
+    native/Engine.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/VisualScale.swift \
     native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/StockLabChecks.swift -o .work/stock-lab-check
 .work/stock-lab-check "$PWD/results/study/p02/A.jpg"
 swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.work/swift" native/FilmModel.swift native/MacLibrary.swift native/Engine.swift tests/Bridge.swift -o .work/bridge-test

@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra
+from filmcomputer import filters, grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -37,7 +37,7 @@ def pack(path, key):
 
         slide = key in SLIDES.values()
         grid = 49 if key in MATERIALS else 81
-        write(0x46435001, key == "negative", slide, grid, key == "neutral", dtype="<i4")
+        write(0x46435002, key == "negative", slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -55,7 +55,9 @@ def pack(path, key):
               o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
         write(table, curve, inv, paper, pinv, view, matrix, dtype="<f4")
         if slide:
-            write(fast._filtered_table(key), dtype="<f4")
+            write(len(filters.CODES), dtype="<i4")
+            for code in filters.CODES:
+                write(fast._quad(filters.exposure(p.film.sensitivity, code)), dtype="<f4")
             if grid != 81:
                 write(fast._prepared(key, 81)[8], dtype="<f4")
 
@@ -65,7 +67,10 @@ def pack(path, key):
         i, j, _, basis = spectra.reconstruction(0)
         mesh = np.zeros((38, 38, 81))
         mesh[i, j] = basis
-        write(mesh, spectra._cie()[1], spectra.wratten_81c()*np.exp2(1./3.))
+        write(mesh, spectra._cie()[1])
+        if slide:
+            for code in filters.CODES:
+                write(filters.transmission(code))
 
 
 def main():
@@ -100,7 +105,7 @@ def main():
                                  width=src.info["native_width"], height=src.info["native_height"],
                                  anchor=src.anchor))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
-        catalog = dict(compatible=compatible, transform=stock_lab.implementation(), stocks=stocks, examples=examples, raw=sorted(photo.RAWS),
+        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), compatible=compatible, transform=stock_lab.implementation(), stocks=stocks, examples=examples, raw=sorted(photo.RAWS),
                        inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(catalog, indent=2))
         for file in ("COPYRIGHT", "LICENSE.CDDL"):

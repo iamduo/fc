@@ -107,7 +107,10 @@ class Workspace:
             if recipe.source!=photo.digest or recipe.anchor!=photo.anchor:
                 raise ValueError('Open the photo that belongs to this recipe first.')
             if mode!='load' and recipe.settings != cfg:
-                raise ValueError('Settings differ from the saved decision.')
+                # Metering precedes glass. Keep a replayed decision intact on lens changes.
+                if replace(recipe.settings, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter) != cfg:
+                    raise ValueError('Settings differ from the saved decision.')
+                recipe=replace(recipe,settings=cfg,model=cfg.renderer)
             cfg=recipe.settings
         elif self.last is not None and self.last.settings==cfg and not request.get('resolve'):
             recipe=self.last

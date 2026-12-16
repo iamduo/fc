@@ -27,8 +27,8 @@ struct FilmControl: View {
     var description: String {
         if m.edit.material == "neutral" { return "sRGB" }
         let family = ["negative": "Negative", "reversal": "Reversal", "original": "Positive"][m.edit.material] ?? ""
-        let filter = m.edit.material == "reversal" && m.edit.filter_81c
-        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + (filter ? " · 81C" : "")
+        let lens = m.edit.material == "reversal" ? m.edit.lens : nil
+        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + (lens.map { " · " + $0.rawValue } ?? "")
     }
     func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
         Binding(get: { m.edit.finish[keyPath: property] }, set: {
@@ -100,22 +100,26 @@ struct FilmControl: View {
                 Spacer()
                 Button("Reset") {
                     m.edit.finish = Edit.Finish()
-                    m.edit.filter_81c = false
+                    m.edit.lens = nil
                     m.edit.stock_grain = nil
                     m.changed()
                 }
             }
             if m.edit.material == "reversal" {
-                Toggle("81C warming filter · +⅓ stop", isOn: Binding(get: { m.edit.filter_81c }, set: {
-                    m.edit.filter_81c = $0
+                SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
+                    m.edit.lens = $0
                     m.changed()
-                })).help("Applies a spectral lens filter while retaining the Lab Tech recommendation.")
+                })) {
+                    if let photo = m.filterProof {
+                        LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
+                    }
+                }
             }
             if m.edit.material != "neutral" {
                 Divider()
                 Picker("Film format", selection: effect(\.gate_mm)) {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
-                }.pickerStyle(.segmented).help("Larger formats give finer grain and narrower halos.")
+                }.labelsHidden().pickerStyle(.segmented).frame(height: 26).help("Larger formats give finer grain and narrower halos.")
                 MeterSlider(label: "Grain", value: effect(\.grain), range: 0...2, editing: m.groupDrag)
                 if m.edit.material == "reversal" && m.edit.virtual == nil {
                     Toggle("Stock grain · Experimental", isOn: Binding(get: { m.edit.stock_grain == true }, set: {

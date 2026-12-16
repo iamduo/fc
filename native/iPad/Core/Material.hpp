@@ -75,7 +75,11 @@ struct Material {
     vector<double> transmission;
     vector<V> spectral[3];
     Optics optic;
-    vector<Texel> table,filtered,display,fine,light;
+    vector<Texel> table,display,fine,light;
+    vector<vector<Texel>> filtered;
+    const vector<Texel>& exposure(int index) const {
+        return index ? filtered.at(index-1) : table;
+    }
     vector<float> filmCurve,paperCurve;
     float finv[3],pinv[3],matrix[9];
     Bias cached{};
@@ -83,7 +87,7 @@ struct Material {
     streamoff draftOffset = 0;
     explicit Material(const char *path) {
         Reader r(path);
-        if (r.integer()!=0x46435001) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435002) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -101,7 +105,10 @@ struct Material {
         r.read(paperCurve,3*16385); r.read(pinv);
         r.read(display,grid*grid*grid); r.read(matrix);
         if (slide) {
-            r.read(filtered,tableSize);
+            int count=r.integer();
+            if (count<1 || count>64) throw runtime_error("Lens catalog");
+            filtered.resize(count);
+            for (auto &t:filtered) r.read(t,tableSize);
             if (grid!=81) r.read(fine,81*81*81);
         }
         draftOffset = r.input.tellg();

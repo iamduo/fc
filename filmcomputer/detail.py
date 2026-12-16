@@ -56,7 +56,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         raise ValueError('A crop must be inside the frame')
     ctl=recipe.final
     spatial=bool(f.grain or f.diffusion or f.halation)
-    if film=='neutral' or (not spatial and not cfg.virtual):
+    if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
         return material.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
     pitch=f.gate_mm*1000/max(h,w)
     optic=optics.PROPERTIES[film]
@@ -64,7 +64,11 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
-    if cfg.virtual:
+    if cfg.extra_filter:
+        from . import stock_lab, filters
+        process=stock_lab.process(cfg.virtual) if cfg.virtual else material._process(film)
+        exposure=filters.exposure(process.film.sensitivity,cfg.extra_filter)
+    elif cfg.virtual:
         from . import stock_lab
         process=stock_lab.process(cfg.virtual)
         exposure=spectra.exposure_table(process.film.sensitivity,0,cfg.filtered)

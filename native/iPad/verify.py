@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, types
+from filmcomputer import filters, grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, types
 from filmcomputer.types import Controls, SLIDES, STOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,6 +80,18 @@ def compare(lib):
                                               137, filt, actual.ctypes.data)
                         print(key, "Stock Lab" if custom else "film", area, experiment, np.max(abs(ref-actual)), flush=True)
                         np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                    if filt:
+                        for index, lens in enumerate(filters.CODES[1:], start=2):
+                            for target, variation in [(film, None), (draft, stock_lab.VirtualStock.draft(key, changes))]:
+                                s = darkroom.Settings(material='reversal', slide_stock=code, lens_filter=lens,
+                                    finish=settings.finish, manual=cfg, virtual=variation)
+                                job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                                xs[8] = 1.
+                                ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                                assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                      137, index, actual.ctypes.data)
+                                np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                        print(key, "lens filters OK", flush=True)
                 finally:
                     lib.pad_close(draft)
             check_lab(lib,film,key)

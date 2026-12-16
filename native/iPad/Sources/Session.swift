@@ -71,6 +71,8 @@ struct Catalog: Decodable {
     let examples: [Frame]
     let raw: Set<String>
     let compatible: [String]
+    let lenses: [LensFilter]
+    let lensModel: String
     let inputVersion, transform: String
     static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
     static let shared: Catalog = {
@@ -150,6 +152,14 @@ struct Edit: Codable, Hashable {
     var subject: [Double]?
     var finish = Finish()
     var filter = false
+    var lens_filter: LensFilter?
+    var lens: LensFilter? {
+        get { filter ? .warm : lens_filter }
+        set {
+            filter = newValue == .warm
+            lens_filter = filter ? nil : newValue
+        }
+    }
     // Missing in pre-v2 saved edits. Only freshly created edits default to area sampling.
     var areaGrain: Bool? = true
     var wideTIFF: Bool? = true

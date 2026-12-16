@@ -12,7 +12,10 @@ def main():
     parser.add_argument('output',type=Path,help='New .png, .tif or .jpg, or a folder with --compare')
     parser.add_argument('--material',choices=MATERIALS,default='negative')
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
-    parser.add_argument('--filter-81c',action='store_true',help='Wratten 81C with +1/3 stop on slides')
+    from .filters import CODES
+    glass=parser.add_mutually_exclusive_group()
+    glass.add_argument('--filter',type=str.upper,choices=CODES,help='Compensated lens filter on slides')
+    glass.add_argument('--filter-81c',dest='filter',action='store_const',const='81C')
     parser.add_argument('--intent',choices=INTENTS,default='auto')
     parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
     parser.add_argument('--manual',action='store_true',help='Use only manual adjustments')
@@ -48,8 +51,8 @@ def main():
             photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff)
             jobs=[(args.output,recipe)]
         else:
-            if args.material!='reversal' and (args.filter_81c or args.slide_stock!='ektachrome100'):
-                parser.error('Use --material reversal for slides and 81C')
+            if args.material!='reversal' and (args.filter or args.slide_stock!='ektachrome100'):
+                parser.error('Use --material reversal for slides and lens filters')
             edge=args.edge or 0
             working,photo=load(args.source,with_native=True) if edge==0 else (load(args.source),None)
             if photo is None:photo=working
@@ -57,7 +60,8 @@ def main():
             settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
-                args.slide_stock,args.filter_81c,stock_grain=args.stock_grain)
+                args.slide_stock,args.filter=='81C',stock_grain=args.stock_grain,
+                lens_filter=None if args.filter=='81C' else args.filter)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

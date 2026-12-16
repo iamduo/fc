@@ -15,6 +15,7 @@ struct Recipe: Codable {
         let finish: Finish
         let slide_stock: String
         let filter_81c: Bool
+        let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff: Bool?
         let virtual: VirtualStock?
     }
@@ -48,7 +49,7 @@ struct Recipe: Codable {
         settings = Settings(material: stock.slide ? "reversal" : stock.id, assist: edit.assisted,
                             intent: edit.intent, crop: edit.crop, subject: edit.subject, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
-                            slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter,
+                            slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter, lens_filter: edit.lens_filter,
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
@@ -70,6 +71,7 @@ struct Recipe: Codable {
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
+        guard s.lens_filter != .warm, !s.filter_81c || s.lens_filter == nil else { throw invalid }
         guard (8...200).contains(f.gate_mm), [f.grain, f.diffusion, f.halation].allSatisfy({ (0...2).contains($0) }),
               s.locks.allSatisfy({ Control(rawValue: $0) != nil }) else { throw invalid }
         if let b = s.subject {
@@ -77,7 +79,7 @@ struct Recipe: Codable {
                   b[0]+b[2] <= 1.0000001, b[1]+b[3] <= 1.0000001 else { throw invalid }
         }
         if let crop = s.crop, !Framing.valid(crop) { throw invalid }
-        var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c,
+        var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
         guard edit.model(frame.stocks[index]) == renderer_sha256,

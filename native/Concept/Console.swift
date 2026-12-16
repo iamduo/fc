@@ -18,8 +18,8 @@ struct StockBay: View {
                     if m.edit.material == "neutral" {
                         Text("sRGB").font(Field.data)
                     } else {
-                        let filter = m.edit.material == "reversal" && m.edit.filter_81c
-                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter ? " · 81C" : ""))
+                        let filter = m.edit.material == "reversal" ? m.edit.lens : nil
+                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? ""))
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
                     }
@@ -64,10 +64,16 @@ struct StockBay: View {
                         .help("Larger formats make the grain finer and narrow the halos.")
                 }
                 if m.edit.material == "reversal" {
-                    Toggle("81C warming filter   ·   +⅓ stop", isOn: Binding(get: { m.edit.filter_81c }, set: {
-                        m.edit.filter_81c = $0
+                    SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
+                        m.edit.lens = $0
                         m.changed()
-                    }))
+                    })) {
+                        if let photo = m.filterProof {
+                            Image(nsImage: photo).resizable().scaledToFill()
+                        }
+                    }
+                    .padding(10).background(Field.glass, in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
                 HStack {
                     Text(["negative": "Portra Endura paper", "reversal": "D50 lightbox",

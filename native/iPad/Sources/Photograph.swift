@@ -13,6 +13,7 @@ struct PrintView: View {
     var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
     var resolution: Resolution = .proof
     var secondary = false
+    var revealLens = false
     @State private var image: CGImage?
     @State private var error: String?
     @State private var refining = false
@@ -20,16 +21,24 @@ struct PrintView: View {
         let size = Framing(edit.crop).pixels(frame.size).size
         return size.width / size.height
     }
+    private func surface(_ image: CGImage) -> some View {
+        Canvas { context, size in
+            let w = size.width / crop.width, h = size.height / crop.height
+            context.draw(Image(decorative: image, scale: 1),
+                         in: CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h))
+        }.clipped()
+    }
+
     var key: PrintKey { PrintKey(frame, edit, resolution) }
 
     var body: some View {
         ZStack {
             if let image {
-                Canvas { context, size in
-                    let w = size.width / crop.width, h = size.height / crop.height
-                    context.draw(Image(decorative: image, scale: 1),
-                                 in: CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h))
-                }.clipped()
+                if revealLens {
+                    LensReveal(image: image, edit: edit, source: frame.id) { surface($0) }
+                } else {
+                    surface(image)
+                }
             }
             if let error {
                 Text(error).font(.caption).padding().background(.black.opacity(0.8))
@@ -67,7 +76,7 @@ struct PrintView: View {
 
 extension Session {
     func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false,
-                   crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> PrintView {
+                   revealLens: Bool = false, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> PrintView {
         var value = custom ?? live
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
             value.virtual = nil
@@ -75,7 +84,7 @@ extension Session {
             value.frozen = nil
         }
         return PrintView(frame: frame, edit: value, crop: crop,
-                         resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof))
+                         resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof), revealLens: revealLens)
     }
     func variant(_ value: Double, axis: Control) -> PrintView {
         var trial = edit
@@ -356,7 +365,7 @@ struct Photograph: View {
             // source rectangle changes during a pan, not the developed image.
             if !visible.isEmpty {
                 let region = visible.relative(to: rect)
-                session.printView(native: zoom.showingPixels || zoom.factor > 1 || immersive, crop: region)
+                session.printView(native: zoom.showingPixels || zoom.factor > 1 || immersive, revealLens: true, crop: region)
                     .frame(width: visible.width, height: visible.height)
                     .overlay {
                         if !immersive {

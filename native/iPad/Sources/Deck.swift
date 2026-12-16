@@ -59,6 +59,15 @@ struct Deck: View {
         Rectangle().fill(Color.rule).frame(width: 1, height: layout.stacked ? 52 : min(138, layout.tileHeight + 58))
     }
 
+    private var stockDetail: String {
+        let lens = session.stock.slide ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
+        if let roll = library.editorRoll {
+            return (roll.follows(session) ? "Following roll" : "This frame only") + lens
+        }
+        if session.stock.id == "neutral" { return "sRGB" }
+        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + lens
+    }
+
     var stock: some View {
         Button { films = true } label: {
             HStack(spacing: 11) {
@@ -70,7 +79,7 @@ struct Deck: View {
                             .tracking(-0.55)
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
                     }
-                    Text(library.editorRoll.map { $0.follows(session) ? "Following roll" : "This frame only" } ?? (session.stock.id == "neutral" ? "sRGB" : session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + (session.stock.slide && session.edit.filter ? "  81C" : "")))
+                    Text(stockDetail)
                         .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
                         .foregroundStyle(Color.silver)
                 }

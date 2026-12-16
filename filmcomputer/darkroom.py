@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import material
+from . import material, filters
 from .types import MATERIALS, SLIDES, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -77,6 +77,12 @@ class Settings:
     area_grain: bool=True
     wide_tiff: bool=True
     crop: tuple | None=None
+    lens_filter: str | None=None
+
+    @property
+    def extra_filter(self):
+        # 81C stays on its original path and retains its recipe identity.
+        return self.lens_filter if self.material == 'reversal' else None
 
     @property
     def use_area_grain(self):
@@ -93,6 +99,10 @@ class Settings:
 
     @property
     def implementation(self):
+        return filters.model(self.base_implementation, self.extra_filter)
+
+    @property
+    def base_implementation(self):
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock, accelerated=True)
         from . import fast
@@ -100,6 +110,10 @@ class Settings:
 
     @property
     def renderer(self):
+        return filters.model(self.base_renderer, self.extra_filter)
+
+    @property
+    def base_renderer(self):
         if self.virtual:
             if not self.use_area_grain:
                 return self.virtual.fingerprint
@@ -112,7 +126,7 @@ class Settings:
     def revision(self, model):
         if self.virtual:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
-        return stock_revision(self.stock, model)
+        return stock_revision(self.stock, self.base_renderer if self.extra_filter else model)
 
     @property
     def stock(self):
@@ -120,11 +134,13 @@ class Settings:
 
     @property
     def filtered(self):
-        return self.material=='reversal' and self.filter_81c
+        return self.material=='reversal' and (self.filter_81c or self.lens_filter is not None)
 
     def __post_init__(self):
         _check(self.material in MATERIALS and self.intent in INTENTS,'Unknown film or intent')
         _check(self.slide_stock in SLIDES and type(self.filter_81c) is bool,'Invalid slide or filter')
+        _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
+               'Unknown or conflicting lens filter')
         if self.virtual is not None:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
                    'The virtual stock belongs to a different film.')
@@ -171,6 +187,7 @@ class Recipe:
 
     def as_dict(self):
         settings=asdict(self.settings)
+        if self.settings.lens_filter is None:settings.pop('lens_filter')
         if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
         if self.settings.virtual is None:settings.pop('virtual')
@@ -211,12 +228,15 @@ class Recipe:
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.settings.renderer==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        if self.settings.use_area_grain and self.settings.finish.grain and not self.settings.virtual:
+        if self.settings.extra_filter and accelerated:
+            from . import preview
+            return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
+        if self.settings.use_area_grain and self.settings.finish.grain and not (self.settings.virtual or self.settings.extra_filter):
             if accelerated:
                 return self.settings.grain_renderer.accelerated(rgb,self)
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
-        if self.settings.virtual:
+        if self.settings.virtual or self.settings.extra_filter:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if accelerated:

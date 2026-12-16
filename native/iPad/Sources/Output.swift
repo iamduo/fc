@@ -15,15 +15,24 @@ struct FinishPanel: View {
             HStack {
                 PanelHeading(title: "Film finish", caption: session.filmName)
                 if session.stock.id != "neutral" {
-                    Button("Reset") { session.update { $0.finish = Finish(); $0.filter = false; $0.stockGrain = nil } }
+                    Button("Reset") { session.update { $0.finish = Finish(); $0.lens = nil; $0.stockGrain = nil } }
                         .frame(minHeight: 44).foregroundStyle(Color.marker)
-                        .disabled(value == Finish() && !session.edit.filter && session.edit.stockGrain != true)
+                        .disabled(value == Finish() && session.edit.lens == nil && session.edit.stockGrain != true)
                 }
             }
             if session.stock.id == "neutral" {
                 Text("Select a film to adjust grain, halation and diffusion.")
                     .foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
             } else {
+                if session.stock.slide {
+                    SpectralFilters(mounted: Binding(get: { session.edit.lens }, set: { lens in
+                        session.update { $0.lens = lens }
+                    })) {
+                        let port = Viewport(size: .zero, aspect: session.aspect)
+                        session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                    }
+                    Divider()
+                }
                 GeometryReader { geo in
                     let port = Viewport(size: geo.size, aspect: session.aspect)
                     let crop = port.crop(point: session.point, tileAspect: geo.size.width / geo.size.height)
@@ -65,17 +74,6 @@ struct FinishPanel: View {
                         PanelSwitch(label: "Stock grain", enabled: .init(get: { session.edit.stockGrain == true },
                             set: { on in session.update { $0.stockGrain = on ? true : nil } }))
                     }
-                }
-                if session.stock.slide {
-                    Divider()
-                    HStack {
-                        Text("81C warming filter")
-                        Spacer()
-                        PanelSwitch(label: "81C warming filter", enabled: .init(get: { session.edit.filter }, set: { enabled in
-                            session.update { $0.filter = enabled }
-                        }))
-                    }
-                    Text("Lab Tech meters before the filter.").font(.caption).foregroundStyle(Color.silver)
                 }
             }
         }.font(.system(size: 16, weight: .medium)).padding(20)

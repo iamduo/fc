@@ -29,6 +29,38 @@ import XCTest
         first.tap()
     }
 
+    func testLensMount() throws {
+        app.launch()
+        try openExample()
+        app.buttons["stocks"].tap()
+        app.buttons["ektachrome100"].tap()
+        app.buttons["Film finish"].tap()
+        let amber = app.buttons["filter-85B"]
+        XCTAssertTrue(amber.waitForExistence(timeout: 5))
+        capture("Bare lens")
+        amber.tap()
+        XCTAssertTrue(amber.isSelected)
+        let blue = app.buttons["filter-80A"]
+        let lens = app.buttons["filter-81A"].coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: -0.8))
+        blue.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            .press(forDuration: 0.15, thenDragTo: lens)
+        XCTAssertTrue(blue.isSelected)
+        let miss = app.buttons["filter-82A"]
+        miss.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            .press(forDuration: 0.1, thenDragTo: app.staticTexts["SPECTRAL FILTERS"]
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(blue.isSelected)
+        capture("Blue conversion")
+        app.buttons["remove-filter"].tap()
+        XCTAssertFalse(blue.isSelected)
+        XCTAssertTrue(app.staticTexts["Bare lens"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(app.buttons["stocks"].label.contains("80A"))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(app.buttons["stocks"].label.contains("85B"))
+    }
+
     func testCrop() throws {
         app.launch()
         try openExample()

@@ -119,7 +119,11 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
         grain = min(2, grain * gain)
     }
     let controls = values + [grain, finish.halation, finish.diffusion, finish.gate_mm, edit.areaScale(stock)]
-    let filter: Int32 = stock.slide && edit.filter ? 1 : 0
+    var filter: Int32 = 0
+    if stock.slide, let lens = edit.lens {
+        guard let index = Catalog.shared.lenses.firstIndex(of: lens) else { throw Failure("Missing lens filter.") }
+        filter = Int32(index + 1)
+    }
     if let image = metal?.image(process, controls: controls, seed: finish.seed, filter: filter) {
         try Task.checkCancellation()
         return try framed(image, edit)

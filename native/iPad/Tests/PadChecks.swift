@@ -252,6 +252,34 @@ import XCTest
         XCTAssertEqual(s.filmName, "Test film")
     }
 
+    func testLensFilters() async throws {
+        let frame = try await fixture()
+        let room = Darkroom(backend: .cpu)
+        let edit = Edit(index: 1)
+        let meter = try await room.resolve(frame, edit)
+        var proofs = Set<Data>()
+        XCTAssertEqual(Set(Catalog.shared.lenses), Set(LensFilter.allCases))
+        for lens in LensFilter.allCases {
+            var trial = edit
+            trial.lens = lens
+            XCTAssertEqual(MeterKey(frame, trial), MeterKey(frame, edit))
+            let recipe = Recipe(frame, edit: trial, decision: meter)
+            let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+            let saved = try decoded.replay(on: frame)
+            XCTAssertEqual(saved.lens, lens)
+            XCTAssertEqual(saved.frozen, meter)
+            let result = try await room.develop(frame, saved)
+            proofs.insert(try XCTUnwrap(result.dataProvider?.data) as Data)
+            if frame.example {
+                let artifact = XCTAttachment(data: try JSONEncoder().encode(recipe), uniformTypeIdentifier: "public.json")
+                artifact.name = "LensRecipe-" + lens.rawValue
+                artifact.lifetime = .keepAlways
+                add(artifact)
+            }
+        }
+        XCTAssertEqual(proofs.count, LensFilter.allCases.count)
+    }
+
     func testMetalParity() async throws {
         let frame = try await fixture()
         // Force each backend so silent fallback cannot pass this test.
@@ -276,6 +304,12 @@ import XCTest
                 trial.virtual = VirtualStock(name: "Test", parent: stock.parent, revision: stock.revision,
                     renderer: stock.model, transform: Catalog.shared.transform, changes: ["r.peak": -5])
                 variants.append(trial)
+            }
+            if stock.slide {
+                for lens in LensFilter.allCases {
+                    trial.lens = lens
+                    variants.append(trial)
+                }
             }
             var worst = 0, sum = 0, count = 0
             for edit in variants {

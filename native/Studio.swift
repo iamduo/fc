@@ -72,7 +72,9 @@ struct Picture:View {
         GeometryReader { geo in
             let fit=min(geo.size.width/image.size.width,geo.size.height/image.size.height)
             let w=fit*image.size.width,h=fit*image.size.height
-            Image(nsImage:image).resizable().interpolation(.high).frame(width:w,height:h)
+            LensReveal(image: image, edit: m.edit, source: m.source?.path ?? "") { frame in
+                Image(nsImage: frame).resizable().interpolation(.high).frame(width: w, height: h)
+            }
                 .overlay {
                     if let aspect = linkAspect, let point = m.scalePoint, !m.picking {
                         LinkedTarget(point: point, image: image.size, aspect: aspect)

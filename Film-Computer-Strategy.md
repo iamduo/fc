@@ -317,7 +317,7 @@ Run the three workstreams together. The first shared milestone is a reproducible
 | 1 · Stock character | [E100 and Provia revision 1 compared](research/Slide-character.md). Keep the gray anchor. Check reds, skin and bright texture on fresh scenes before changing calibration. |
 | 2 · Grain, diffusion and halation | [Revision 2 sampling](research/Stock-texture.md#revision-2-default) is standard for new Mac and CLI edits. It passed exposure, resolution, preview and replay checks with the original strengths. Slide-specific strength fits remain opt-in pending independent evidence. Diffusion and halation remain unchanged. |
 | 3 · Sensitivity and development | Next, separate rated speed, metering exposure index and processing. Audit the available stock data and test exposure changes against documented push or pull curves before changing controls. |
-| 4 · Spectral filters | Check the 81C transmission and exposure compensation. Verify the assistant preserves intentional filtration. |
+| 4 · Spectral filters | [Six optional filters](research/Materials.md#lens-filters) use chart estimates. Checks cover 81C, exposure compensation, unchanged Lab Tech recommendations and both editors. |
 | 5 · Native detail | Compare native crops with Grain, Diffusion and Halation at zero against the same recipe with effects enabled. |
 
 ### Nice to have

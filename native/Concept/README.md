@@ -20,7 +20,7 @@ Choose the folder or drop a photograph into the window. If a local `.work/Breakw
 
 ## Develop one frame
 
-1. Open the cartridge. Choose a stock and format. Reversal also offers the 81C warming filter. The stock name and number identify the material even without color.
+1. Open the cartridge. Choose a stock and format. Reversal also offers six spectral filters. The stock name and number identify the material even without color.
 2. Select **Exposure** and drag the dial up or right. Scroll over it or drag the scale for direct placement. Shift-drag gives five times finer movement. The arrow keys nudge the value. Shift with an arrow moves 0.01. Double-click the dial to restore just that setting.
 3. Open **Lab Tech** for intent, subject selection and the decision. When it adjusts the image, the table separates your offset, its contribution and the total. Use the lock beside the reading to pin the total. The switch takes assistance out of the edit.
 4. Try the left rail. **Without assist** inspects the manual version while retaining the active recipe. **Four views** separates film and assistance. **Test strips** brackets film exposure. Turn on the 2× loupe and move over a strip to compare the same detail. W and B estimate the fractions near display white and black. Click a strip to adopt it.
@@ -52,7 +52,7 @@ With the same lab available, run these commands from the root. The [Mac check](.
 ```bash
 mkdir -p .work/swift
 swiftc -swift-version 5 -parse-as-library -D FIELD -D FIELD_TEST \
-  -module-cache-path "$PWD/.work/swift" native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift \
+  -module-cache-path "$PWD/.work/swift" native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift native/SpectralFilters.swift \
   native/Concept/*.swift tests/Field.swift -o .work/field-test
 .work/field-test
 ```

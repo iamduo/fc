@@ -14,6 +14,14 @@ struct Edit: Codable, Equatable {
     var material = "negative", assist = true, intent = "auto"
     var slide_stock = "ektachrome100"
     var filter_81c = false
+    var lens_filter: LensFilter?
+    var lens: LensFilter? {
+        get { filter_81c ? .warm : lens_filter }
+        set {
+            filter_81c = newValue == .warm
+            lens_filter = filter_81c ? nil : newValue
+        }
+    }
     var stock_grain: Bool?
     var area_grain: Bool? = true
     var wide_tiff: Bool? = true
@@ -525,7 +533,10 @@ struct Inspection {
         guard edit.crop != crop else { return }
         edit.crop = crop
         var saved = active.frozen
-        saved?["settings"] = edit.json
+        if var settings = saved?["settings"] as? Object {
+            settings["crop"] = crop
+            saved?["settings"] = settings
+        }
         remember(frozen: saved)
         scalePoint = nil
         fileSaved = nil
@@ -533,6 +544,12 @@ struct Inspection {
         setMode("current")
     }
     var overview:NSImage?
+    var filterProof: NSImage? {
+        let items = presentation.items
+        if items.count == 4 { return items[edit.assist ? 3 : 1].image }
+        if items.count == 3 { return items.first { $0.metadata["delta"] == 0 }?.image }
+        return items.first?.image ?? overview
+    }
     var inspection:Inspection { Inspection(source:nativeSize,viewport:viewport,zoom:zoom) }
     var hasImage:Bool { !browsing && !presentation.items.isEmpty }
     @Published var name="No photograph"
@@ -677,7 +694,9 @@ struct Inspection {
         picking=false;mode=value;update()
     }
     func changed(slow:Bool=false){
-        remember()
+        var previous = active.edit
+        previous.lens = edit.lens
+        remember(frozen: previous == edit ? active.frozen : nil)
         fileSaved=nil
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
         if mode=="unassisted" && edit.assist {mode="current"}

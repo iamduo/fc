@@ -120,7 +120,7 @@ double previewGrain(float *output,int w,int h,const Optics &o,double pitch,uint3
 }
 
 static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
-                   double grain,double halation,double diffusion,double gate,uint32_t seed,bool filter,double scale) {
+                   double grain,double halation,double diffusion,double gate,uint32_t seed,int filter,double scale) {
     int n=w*h;
     if (m.neutral) {
         float gain[3],screen[9];
@@ -134,7 +134,7 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
     const Optics &o=m.optic;
     double pitch=gate*1000/max(h,w);
     auto field=reinterpret_cast<float*>(out);
-    fc_expose(n,in,out,36,(filter?m.filtered:m.table).data());
+    fc_expose(n,in,out,36,m.exposure(filter).data());
     {
         vector<float> plane,temp,taps;
         if (diffusion || halation) { plane.resize(n); temp.resize(n); }
@@ -216,7 +216,7 @@ extern "C" int pad_render(void *ptr,const float *rgb,int w,int h,const double *x
     try {
         auto &m=*static_cast<pad::Material*>(ptr);
         pad::render(m,reinterpret_cast<const Pixel*>(rgb),reinterpret_cast<Pixel*>(dst),
-                    w,h,{x[0],x[1],x[2],x[3]},x[4],x[5],x[6],x[7],seed,filter && m.slide,x[8]);
+                    w,h,{x[0],x[1],x[2],x[3]},x[4],x[5],x[6],x[7],seed,m.slide ? filter : 0,x[8]);
         return 1;
     } catch (...) { return 0; }
 }

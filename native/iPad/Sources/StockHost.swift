@@ -42,6 +42,12 @@ extension Edit {
         return areaGrain == true && stock.areaModel != nil ? 1 : 0
     }
     func model(_ stock: Stock) -> String {
+        let base = baseModel(stock)
+        guard stock.slide, let lens_filter else { return base }
+        return SHA256.hash(data: Data((base + Catalog.shared.lensModel + lens_filter.rawValue).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+    private func baseModel(_ stock: Stock) -> String {
         if let virtual {
             guard areaGrain == true, let area = stock.areaModel else { return virtual.fingerprint }
             return SHA256.hash(data: Data((virtual.fingerprint + area).utf8))

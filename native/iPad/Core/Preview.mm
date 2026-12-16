@@ -38,7 +38,7 @@ struct Preview {
     int w, h;
     Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve;
     Material *stock = nullptr;
-    bool filtered = false;
+    int filtered = 0;
     double gate = 0, diffusion = 0, halation = 0, grainGate = 0, grainScale = 0, areaScale = 0;
     uint32_t grainSeed = 0;
 
@@ -100,7 +100,7 @@ struct Preview {
         }
     }
 
-    Buffer render(Material &m,const double *x,uint32_t seed,bool filter) {
+    Buffer render(Material &m,const double *x,uint32_t seed,int filter) {
         PrintParameters p{};
         p.width=w; p.height=h; p.paper=m.paper; p.grid=filter?81:m.grid;
         Knobs controls{x[0],x[1],x[2],x[3]};
@@ -149,7 +149,7 @@ struct Preview {
             // EV and printer adjustments happen after the optical exposure.
             // Preserve that plane across all five steps and subsequent drags.
             if (changed || gate!=x[7] || diffusion!=x[6] || halation!=x[5]) {
-                [e setBuffer:upload(filter ? m.filtered : m.table) offset:0 atIndex:3];
+                [e setBuffer:upload(m.exposure(filter)) offset:0 atIndex:3];
                 launch(e,kernels.expose,input,exposure);
                 V scatter{},tail{},near{},far{};
                 for (int c=0;c<3;c++) {
@@ -212,7 +212,7 @@ extern "C" void *pad_gpu_render(void *preview,void *stock,const double *x,uint32
     @autoreleasepool {
         try {
             auto &m=*static_cast<pad::Material *>(stock);
-            auto result=gpu.render(m,x,seed,filter && m.slide);
+            auto result=gpu.render(m,x,seed,m.slide ? filter : 0);
             if (!result) { gpu.stock=nullptr; return nullptr; }
             *rgba=static_cast<const uint16_t *>(result.contents);
             return (__bridge_retained void *)result;
