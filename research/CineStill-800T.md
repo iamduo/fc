@@ -1,0 +1,108 @@
+# How closely can we simulate CineStill 800T from published data?
+
+**Evidence review · 16 December 2026 · No stock or renderer changes**
+
+We can build an 800T model with a measured basis for the way a neutral subject records as exposure changes. CineStill published three density curves for the actual film. Those curves leave several plausible answers for the color of a neon sign, the width of its red halo and the texture of the wall beside it. No defensible percentage describes the accuracy of the whole photograph.
+
+Use **35 mm, 3200 K tungsten, EI 800, normal C-41** as the first target. [CineStill recommends EI 800 for this process](https://help.cinestillfilm.com/hc/en-us/articles/360028874632-How-do-I-rate-CineStill-800Tungsten). Its [stock guide](https://cinestillfilm.com/blogs/news/cinestill-film-stock-primer) describes tungsten balance and the red glow around bright, focused highlights. The published test below uses CineStill's Cs41 chemistry. Other C-41 labs and current batches may differ.
+
+## What the chart buys us
+
+[CineStill's process comparison](https://cinestillfilm.com/collections/cinestill-processing-supplies/products/cs2-cine-simplified-ecn-2-bath-kit-low-contrast-motion-picture-color-negatives-for-ecp-scanning) includes a **21-step test at 3200 K and 1/50 s**. The two upper panels plot red, green and blue optical density against log exposure for 800T developed in Cs41 and in the lower-contrast Cs2 process. The [2020 article](https://emulsive.org/articles/a-deeper-dive-into-cinestill-simplified-cs2-chemistry-ecn-2-cinestill) reproduces the same comparison. Count it once.
+
+For example, across a 100-fold increase in exposure (−2.5 to −0.5 on the upper axis), I read the following increases in density. Higher density means the negative transmits less light.
+
+| 800T process | Red | Green | Blue |
+|---|---:|---:|---:|
+| Cs41 | 1.12 | 1.17 | 1.24 |
+| Cs2 | 0.99 | 1.08 | 0.95 |
+
+The difference varies by channel. A single change to exposure or contrast would miss part of that behavior. CineStill's quoted gamma ranges are process targets. The numbers above are changes in density over one interval.
+
+### How much does using the 800T curves help?
+
+I compared [Jan Lohse's digitization of Kodak 5219](https://github.com/JanLohse/spectral_film_lut/blob/9245e7fb83e3fdf01a755369e55f25dfc1cd0e5d/src/spectral_film_lut/data/negative_film/kodak_5219.py) with the published 800T graphs. For each graph I used eight equally spaced exposure positions for fitting and checked the seven midpoints between them. Each score combines the 21 midpoint readings across the three channels.
+
+| Prediction | Cs41 RMS error | Cs2 RMS error |
+|---|---:|---:|
+| 5219 on the printed log exposure scale | 0.177 D | 0.044 D |
+| 5219 with one fitted exposure offset shared by the three channels | 0.063 D | 0.041 D |
+| Smooth interpolation of the eight readings per channel from the corresponding 800T panel | 0.008 D | 0.008 D |
+
+**These errors describe agreement with a printed graph.** The largest interpolation discrepancy was about 0.02 D. Moving the sampling position by two pixels and varying the color cutoff changed individual readings by up to about 0.02 D. Further decimal places would give a false sense of precision. The smaller error shows we can preserve the published curve shape. The midpoint readings come from the same drawn lines, with no independent negative or photograph involved.
+
+The 5219 file specifies Status M densitometry. The upper 800T panels do not specify the reader response. Differences in measurement, curve digitization, exposure origin and processing can all contribute to the comparison. The fitted shift has no direct interpretation as film speed. I found no original numeric step table, repeat runs or batch variation for the chart.
+
+<details>
+<summary>Reproduce the chart comparison</summary>
+
+Use the [1,200 × 1,200 chart](https://i0.wp.com/emulsive.org/wp-content/uploads/2020/12/06-21-step-Sensitometric-Characteristic-Curves-.jpg?resize=1200%2C1200&ssl=1) from the article above. Set `CHART` to the local file path. With the research data installed, source `env.sh` from the project root in Bash and run the following with `"$PY"`. The WebP used here has SHA-256 `5685fdb78240c8b8e3a25d2a9f182d472b1c1b45d4dc99634e7d70d7d1d15e12`. Image servers may return a different encoding.
+
+Read the top log exposure axis from −4 to +1. The vertical axis spans 0 to 3.5 D. Use the median height of each colored line in a three-pixel strip. Discard the legend below the first group of colored pixels.
+
+```python
+import os
+import numpy as np
+from PIL import Image
+from scipy.interpolate import PchipInterpolator
+from scipy.optimize import minimize_scalar
+from research.check_material import external
+
+image = np.asarray(Image.open(os.environ["CHART"]).convert("RGB"), dtype=float)
+assert image.shape == (1200, 1200, 3)
+curves = external("negative_film/kodak_5219", "sensiometric_curve")
+
+def kodak(x):
+    return np.column_stack([np.interp(x, list(c), list(c.values())) for c in curves])
+
+def read_panel(left, right, log_h, shift=0, cutoff=40):
+    x = round(left + (log_h + 4) * (right - left) / 5) + shift
+    strip = image[:545, x-1:x+2]
+    density = []
+    for i in range(3):
+        others = np.delete(strip, i, axis=2).max(axis=2)
+        y = np.nonzero(strip[:, :, i] - others > cutoff)[0]
+        center = np.median(y[y < y.min() + 16])
+        density.append((541.6 - center) * 3.5 / 484.4)
+    return np.array(density)
+
+for label, left, right in [("Cs41", 86.6, 563.9), ("Cs2", 666.3, 1141.6)]:
+    x = np.arange(-3.25, 0.26, 0.25)
+    d = np.array([read_panel(left, right, h) for h in x])
+    fit, test = slice(None, None, 2), slice(1, None, 2)
+    def loss(offset):
+        return np.mean((kodak(x[fit] + offset) - d[fit]) ** 2)
+    offset = minimize_scalar(loss, bounds=(-0.5, 0.5), method="bounded").x
+    smooth = PchipInterpolator(x[fit], d[fit])
+    print(label, "density rise", d[x == -0.5] - d[x == -2.5])
+    for prediction in (kodak(x[test]), kodak(x[test] + offset), smooth(x[test])):
+        err = prediction - d[test]
+        print("RMS", np.sqrt(np.mean(err**2)), "peak", np.abs(err).max())
+    print("sampling sensitivity", max(
+        np.max(np.abs(read_panel(left, right, h, dx, cutoff) - row))
+        for h, row in zip(x, d) for dx in (-2, 0, 2) for cutoff in (30, 50, 70)))
+```
+
+</details>
+
+## What each source can support
+
+| Property | Available evidence | Confidence and limit |
+|---|---|---|
+| Neutral tones and channel balance through exposure | The two 800T graphs above, including their shadow floor and highlight flattening | Strong for the shapes shown in that test. The three readings include the mask and overlapping dye absorption. They cannot be used directly as three independent dye quantities. |
+| Color under other lights | [Kodak's 5219 sheet, pp. 3–4](https://www.kodak.com/content/products-brochures/motion-picture/KODAK-VISION3-5219-7219-technical-information.pdf#page=3) gives spectral sensitivities and normalized dye spectra for the related motion picture material. | A useful starting assumption. I found no equivalent 800T-specific sensitivity, mask and Cs41 dye spectra. A gray wedge under tungsten cannot predict saturated LED colors uniquely. |
+| Grain and fine detail | The same Kodak sheet gives contrast transfer by spatial frequency and RMS granularity measured through a 48 µm aperture. | A reference for scale. I found no corresponding 800T Cs41 measurements of grain strength by density, spatial frequency and channel correlation. One aperture cannot determine grain size and shape. |
+| Halation | [CineStill describes light returning from the base or pressure plate](https://help.cinestillfilm.com/hc/en-us/articles/360029185291-What-is-Halation). Its examples show the color and conditions. | The mechanism and qualitative behavior are well supported. The fraction returned and its distribution by distance and wavelength remain estimates. Kodak's current 5219 sheet describes an anti-halation undercoat, so copying its optical response would be especially uncertain. |
+
+Two reference libraries in our study data illustrate the distinction. [Spektrafilm](https://github.com/andreavolpato/spektrafilm) 0.3.3 includes a 500T profile. In [Fotufilm's stock files](https://github.com/DhaliwalX/fotufilm-engine/tree/042e6055ac5a8db8ed690f99490fc9a409be573b/Sources/FotufilmCore/Stocks), the 800T and 500T entries have identical spectral arrays, top-level curves, grain size, grain strength and grain density profiles. They differ in development and halation settings. The [optical construction is explicitly inferred](https://github.com/DhaliwalX/fotufilm-engine/blob/042e6055ac5a8db8ed690f99490fc9a409be573b/docs/layered-transport.md). Counting these as separate measurements of 800T would overstate the evidence.
+
+## Checks we can make without shooting film
+
+1. **Test the negative before the finish.** Compare the existing 5219 reference, a shared exposure shift and an 800T-specific development curve. Predict what a densitometer would read through the modeled base and dyes using the approach in [our material checks](check_material.py). State any assumed reader response. Check the toe, midtones and shoulder separately. Reserve Cs2 as a process comparison. Keep push and pull curves open.
+2. **Preserve the difference between tungsten and daylight.** [RAW import](../filmcomputer/photo.py) uses camera white balance. [Spectral exposure](../filmcomputer/spectra.py) uses D55 normalization, and the 3200 K source in [the negative path](../filmcomputer/material.py) illuminates the enlarger. Explicitly model the light at capture. Check a neutral card under tungsten and daylight with the same print settings. Once a file has been white-balanced or a lamp has clipped, the original spectrum or intensity may be unrecoverable.
+3. **Check real scenes separately.** The [CS-413 project](https://github.com/cs-413-cinestill/800t-emulation) links a [public folder](https://drive.google.com/drive/folders/1o8s59JwpYBfTTskVF3c7DCLGVQAuGsFa?usp=drive_link) with 36 film TIFFs and 47 Panasonic RAWs. I verified the file counts only. Confirm scene matches, exposure, processing, scanner settings and reuse terms before fitting. The project's [halo code](https://github.com/cs-413-cinestill/800t-emulation/blob/main/halo.py) applies a chosen tint. Use the originals for comparisons. A [second study](https://arxiv.org/abs/2411.15967) reports 41 raw pairs, but [its repository](https://github.com/mikasenghaas/sillystill) marks the dataset download as pending.
+4. **Separate texture from the scan.** [Analog.Cafe's comparison](https://www.analog.cafe/r/the-biggest-film-test-and-a-new-film-inversion-app-h4w9) includes a color chart at −2, 0 and +2 stops. Gray and brightness corrections limit what it tells us about absolute balance. Its [16-bit 800T scan](https://www.analog.cafe/r/sample-35mm-film-scan-tiff-file-sfqt) requires a free account and samples about 18 µm per pixel at 1,408 dpi. Use it for large-scale appearance. For better documented scans, compare channel profiles around isolated lamps, edge contrast and noise in flat areas of matched density. Keep scanner blur, sharpening, lens flare and inversion in the uncertainty estimate.
+
+For a future candidate, reserve whole scenes and lighting conditions before fitting. Fix the print or scan conversion across those scenes. Report density errors, color differences on matched patches, halo profiles and grain statistics separately. Agreement with one scanner supports a claim about that workflow. An independent documented dataset could support stronger claims without our own camera.
+
+This study informs [stock priorities 1–3](../Film-Computer-Strategy.md#film-stock-priorities) and the [grain and halation proposal](Grain-and-halation.md). E100 and Provia remain first. No 800T profile was created. Physical validation and Adaptive detail preservation remain [deferred](../Film-Computer-Strategy.md#nice-to-have).
