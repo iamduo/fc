@@ -147,6 +147,7 @@ struct Edit: Codable, Hashable {
     var filter = false
     // Missing in pre-v2 saved edits. Only freshly created edits default to area sampling.
     var areaGrain: Bool? = true
+    var wideTIFF: Bool? = true
     var stockGrain: Bool?
     var virtual: VirtualStock?
     var frozen: Decision?

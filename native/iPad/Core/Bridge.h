@@ -27,6 +27,8 @@ int pad_meter(void *stock, const float *rgb, int w, int h, const char *intent, i
               const double *manual, const double *boxes, int count, int limited,
               double *result, char *reason, int capacity);
 int pad_face_input(const float *src,int n,uint8_t *out);
+int fc_tiff(const char *path, int edge, float **out, int *w, int *h, int *nw, int *nh, double *peak);
+void fc_tiff_free(float *data);
 void pad_sdr(const uint16_t *rgba, int pixels, float *rgb);
 void pad_encode(const float *linear, int pixels, uint16_t *rgba);
 // Zero on success. A zero preview edge always requests native resolution.

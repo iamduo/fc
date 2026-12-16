@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 
 struct MeterKey: Hashable {
+    let wideTIFF: Bool
     let frame: String
     let index: Int
     let intent: Intent
@@ -11,6 +12,7 @@ struct MeterKey: Hashable {
     let frozen: Decision?
 
     init(_ frame: Frame, _ edit: Edit) {
+        wideTIFF = edit.wideTIFF == true
         self.frame = frame.id
         index = edit.index
         intent = edit.intent
@@ -145,7 +147,7 @@ private actor NativePrinter {
         full = nil
         let model = key.edit.model(stock)
         if material?.0 != model { material = (model, try Film(stock, draft: key.edit.virtual)) }
-        let rgb = try cached ?? Raster.read(frame.url, anchor: frame.anchor)
+        let rgb = try cached ?? Raster.read(frame.url, anchor: frame.anchor, wideTIFF: key.edit.wideTIFF == true)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -164,6 +166,7 @@ actor Darkroom {
     private let previewEdge: Int32 = 1440
     private var variation: (VirtualStock, Film)?
     private var films: [String: Film] = [:]
+    private var wideTIFF = true
     private var working: (String, Raster)?
     private var negative: (String, Raster)?
     private var faces: [Double]?
@@ -208,7 +211,8 @@ actor Darkroom {
         films[stock.id] = result
         return result
     }
-    private func cache(_ frame: Frame, _ original: Raster) {
+    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true) {
+        self.wideTIFF = wideTIFF
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
@@ -218,11 +222,12 @@ actor Darkroom {
         working = (frame.id, original.scaled(Int(previewEdge)))
         faces = nil
     }
-    private func source(_ frame: Frame) throws -> Raster {
-        if let (key, raster) = working, key == frame.id { return raster }
+    private func source(_ frame: Frame, _ edit: Edit) throws -> Raster {
+        let wide = edit.wideTIFF == true
+        if let (key, raster) = working, key == frame.id, wide == wideTIFF { return raster }
         negative = nil
-        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge)
-        cache(frame, original)
+        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge, wideTIFF: wide)
+        cache(frame, original, wideTIFF: wide)
         return working!.1
     }
 
@@ -260,7 +265,7 @@ actor Darkroom {
         if let frozen = edit.frozen { return frozen }
         let key = MeterKey(frame, edit)
         if let d = decisions[key] { return d }
-        let rgb = try source(frame)
+        let rgb = try source(frame, edit)
         let stock = try film(frame.stocks[edit.index])
         if faces == nil && edit.subject == nil { faces = rgb.faces() }
         let boxes = edit.subject.map { $0 + [1] } ?? faces ?? []
@@ -297,7 +302,7 @@ actor Darkroom {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let rgb = try source(frame).scaled(720)
+        let rgb = try source(frame, edit).scaled(720)
         return try render(rgb, stock: stock, process: film(stock, edit.virtual), edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
     }
 
@@ -305,7 +310,7 @@ actor Darkroom {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let rgb = try source(frame).scaled(680)
+        let rgb = try source(frame, edit).scaled(680)
         let material = try film(stock, edit.virtual)
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
         let result = try render(rgb, stock: stock, process: material, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
@@ -329,10 +334,10 @@ actor Darkroom {
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
         if resolution == .native {
-            let original = negative?.0 == frame.id ? negative?.1 : nil
+            let original = negative?.0 == frame.id && wideTIFF == (edit.wideTIFF == true) ? negative?.1 : nil
             return try await printer.develop(frame, stock: stock, key: key, cached: original)
         }
-        let proof = try source(frame)
+        let proof = try source(frame, edit)
         let image: CGImage
         // Metal keeps the full proof sharp during a gesture. Promote the
         // last sample directly on release, without another development.

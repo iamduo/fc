@@ -3,6 +3,37 @@ import XCTest
 @testable import FilmComputerPad
 
 @MainActor final class PadChecks: XCTestCase {
+    func testWideTIFF() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var samples = [UInt16]()
+        for value in UInt16.min...UInt16.max {
+            samples.append(contentsOf: [value, value, value, UInt16.max])
+        }
+        samples[0] = 65535
+        let provider = try XCTUnwrap(CGDataProvider(data: samples.withUnsafeBytes { Data($0) } as CFData))
+        let image = try XCTUnwrap(CGImage(width: 256, height: 256, bitsPerComponent: 16, bitsPerPixel: 64,
+            bytesPerRow: 2048, space: CGColorSpace(name: CGColorSpace.displayP3)!,
+            bitmapInfo: .init(rawValue: Raster.info), provider: provider, decode: nil,
+            shouldInterpolate: false, intent: .defaultIntent))
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.tiff" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let full = try Raster.read(url)
+        XCTAssertEqual(full.data[0], 0.7641, accuracy: 0.001)
+        var sum = Double(full.data[0])
+        for i in 1..<65536 {
+            if i > 1 && full.data[3*i] <= full.data[3*i-3] {
+                XCTFail("Lost adjacent TIFF levels at \(i)")
+                break
+            }
+            sum += Double(full.data[3*i])
+        }
+        let small = try Raster.read(url, previewEdge: 1)
+        XCTAssertEqual(small.nativeWidth, 256)
+        XCTAssertEqual(small.w, 1)
+        XCTAssertEqual(small.data[0], Float(sum/65536), accuracy: 0.0001)
+    }
     private func fixture() async throws -> Frame {
         if let frame = try Frame.load().first { return frame }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")

@@ -45,7 +45,7 @@ def main():
                 if not matching_renderer(data['export']['implementation_sha256'],recipe.settings.implementation,recipe.settings):
                     raise ValueError('The CPU accelerator differs from this recipe')
             edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
-            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source)
+            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff)
             jobs=[(args.output,recipe)]
         else:
             if args.material!='reversal' and (args.filter_81c or args.slide_stock!='ektachrome100'):

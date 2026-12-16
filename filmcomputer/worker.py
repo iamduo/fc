@@ -43,7 +43,7 @@ class Workspace:
         return self._native.photo
 
     @staticmethod
-    def _sample_or_decode(p):
+    def _sample_or_decode(p,wide_tiff):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
@@ -54,14 +54,14 @@ class Workspace:
                 entry=json.loads(path.read_text())['p02']
                 if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
                     return cached(entry,1440),None
-        return load(p,with_native=True)
+        return load(p,with_native=True,wide_tiff=wide_tiff)
 
-    def _open(self,source):
+    def _open(self,source,wide_tiff=True):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
-        key=(p,stat.st_mtime_ns,stat.st_size)
+        key=(p,stat.st_mtime_ns,stat.st_size,wide_tiff)
         if key!=self.key:
-            working,full=self._sample_or_decode(p)
+            working,full=self._sample_or_decode(p,wide_tiff)
             self._native=NativeSource(full)
             self.sizes.clear()
             self.room=Darkroom(working)
@@ -75,13 +75,16 @@ class Workspace:
         mode=request.get('mode','current')
         if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films'):
             raise ValueError('Unknown workbench command')
-        room=self._open(request['source'])
-        photo=room.photo
         cfg=Settings.parse(request.get('settings',{}))
         replay=request.get('recipe')
         if mode=='load' or 'frozen' in request:
             saved = json.loads(Path(replay).read_text()) if mode=='load' else request['frozen']
             recipe=Recipe.parse(saved)
+            if mode=='load' or 'wide_tiff' not in request.get('settings',{}):
+                cfg=replace(cfg,wide_tiff=recipe.settings.wide_tiff)
+        room=self._open(request['source'],cfg.wide_tiff)
+        photo=room.photo
+        if mode=='load' or 'frozen' in request:
             if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
                 # Frozen pre-v2 edits have no sampling field on either side.
                 cfg=replace(cfg,area_grain=recipe.settings.area_grain)
@@ -130,7 +133,7 @@ class Workspace:
             if self.full is None:
                 with self._native.lock:
                     if self.full is None:
-                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest)
+                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff)
             return self.full
         backends=set()
         def preview(item,edge,*,settled=False):

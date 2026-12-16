@@ -129,7 +129,7 @@ class Photo:
         return {**self.info,'name':self.path.name,'sha256':self.digest,'anchor_ev':self.anchor,
                 'width':self.rgb.shape[1],'height':self.rgb.shape[0],'version':INPUT_VERSION}
 
-def load(path, *, edge=1440, anchor=None, expected=None, with_native=False):
+def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True):
     """Optionally return (working photo, native photo) from one decode and meter."""
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
@@ -150,7 +150,11 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False):
             step=max(1,round(max(a.shape[:2])/512))
             anchor=meter_ev(a[::step,::step].astype('f')/65535)
     else:
-        a,info=_rendered(path)
+        if wide_tiff and path.suffix.lower() in ('.tif','.tiff'):
+            from .tiff import read
+            a,info=read(path)
+        else:
+            a,info=_rendered(path)
         if anchor is None:anchor=0.
     if not math.isfinite(anchor) or not -8<=anchor<=8:raise ValueError('Invalid input anchor')
     h,w=a.shape[:2]

@@ -45,7 +45,7 @@ final class Raster {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0) throws -> Raster {
+    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true) throws -> Raster {
         if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
@@ -56,6 +56,16 @@ final class Raster {
                 throw Failure("Could not develop the RAW. \(reason)")
             }
             return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)))
+        }
+        if wideTIFF && ["tif", "tiff"].contains(url.pathExtension.lowercased()) {
+            var pixels: UnsafeMutablePointer<Float>?
+            var w: Int32 = 0, h: Int32 = 0, nw: Int32 = 0, nh: Int32 = 0
+            var peak = 0.0
+            let status = fc_tiff(url.path, previewEdge, &pixels, &w, &h, &nw, &nh, &peak)
+            guard status == 0, let pixels else {
+                throw Failure(status == 2 ? "Choose a TIFF up to 128 MP." : "Could not decode the TIFF at full precision.")
+            }
+            return Raster(Int(w), Int(h), raw: pixels, nativeSize: (Int(nw), Int(nh)))
         }
         return try autoreleasepool {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),

@@ -75,6 +75,7 @@ class Settings:
     virtual: VirtualStock|None=None
     stock_grain: bool=False
     area_grain: bool=True
+    wide_tiff: bool=True
 
     @property
     def use_area_grain(self):
@@ -126,6 +127,7 @@ class Settings:
         if self.virtual is not None:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
                    'The virtual stock belongs to a different film.')
+        _check(type(self.wide_tiff) is bool,'Invalid TIFF decoder')
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
@@ -178,7 +180,7 @@ class Recipe:
         # Fresh settings default to area sampling. Before that change only
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
-        cfg=Settings.parse({'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
+        cfg=Settings.parse({'wide_tiff':False,'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         suggestion=Controls(**d['suggested'])
         _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
         _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
@@ -267,7 +269,7 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
     if sha256(photo.path)!=recipe.source: raise ValueError('Original changed since editing')
     if photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
             edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])):
-        photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source)
+        photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:
         raise ValueError('Use a reference export for a Stock Lab variation.')
