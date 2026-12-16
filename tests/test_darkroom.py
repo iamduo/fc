@@ -29,6 +29,34 @@ class Integration(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
+    def test_crop_replay_and_inspection(self):
+        crop=(.25,.125,.5,.5)
+        base=self.room.resolve(Settings(assist=False))
+        recipe=self.room.resolve(replace(base.settings,crop=crop))
+        replay=Recipe.parse(json.loads(freeze(recipe.as_dict())))
+        self.assertEqual(replay,recipe)
+        self.assertNotIn('crop',base.as_dict()['settings'])
+        for accelerated in (False,True):
+            full=base.render(self.photo,accelerated=accelerated)
+            result=replay.render(self.photo,accelerated=accelerated)
+            np.testing.assert_array_equal(result,full[40:199,121:363])
+        worker=Workspace(self.tmp)
+        req=dict(source=str(self.path),settings=recipe.as_dict()['settings'],linear_surface=True)
+        self.assertEqual(worker.execute(req)['surface_sizes'],[[242,159]])
+        self.assertEqual(worker.execute(dict(req,uncropped=True))['surface_sizes'],[[483,317]])
+        detail=worker.execute(dict(req,mode='detail',viewport=[40,30],point=[0,0]))
+        self.assertEqual(detail['region'],[0,0,40,30])
+        tile=np.fromfile(detail['paths'][0],dtype='<u2').reshape(30,40,4)
+        expected=recipe.render(self.photo)[:30,:40]
+        np.testing.assert_allclose(tile[:,:,:3],np.rint(np.clip(expected,0,1)*65535),atol=1)
+        path=self.tmp/'cropped.tif'
+        worker.execute(dict(req,mode='export',target=str(path)))
+        with Image.open(path) as image:self.assertEqual(image.size,(242,159))
+        loaded=worker.execute(dict(req,mode='load',recipe=str(path)+'.film.json'))
+        self.assertEqual(loaded['settings']['crop'],crop)
+        for bad in ([0,0,0,1],[0,0,1],[0.5,0,1,1],[0,0,True,1]):
+            with self.assertRaises(ValueError):Settings.parse(dict(crop=bad))
+
     def test_controls_round_trip(self):
         manual=Controls(.3,.24,.055,-.09)
         cfg=Settings(subject=(.4,.2,.25,.4),manual=manual,locks=('warmth','film_ev'))

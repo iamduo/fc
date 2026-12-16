@@ -147,6 +147,22 @@ extern "C" const char *pad_raw_error(int code) {
     return LibRaw::strerror(code);
 }
 
+extern "C" void pad_framing(const char *path, int *data) {
+    try {
+        auto raw = make_unique<LibRaw>();
+        if (raw->open_file(path)) return;
+        const auto &s = raw->imgdata.sizes;
+        int values[] = {s.height, s.width, s.top_margin, s.left_margin, s.flip, s.raw_aspect};
+        copy_n(values, 6, data);
+        data += 6;
+        for (const auto &box : s.raw_inset_crops) {
+            int inset[] = {box.cleft, box.ctop, box.cwidth, box.cheight};
+            copy_n(inset, 4, data);
+            data += 4;
+        }
+    } catch (...) { /* Optional metadata. Full negative remains available. */ }
+}
+
 extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,int *height,
                        int *nativeWidth,int *nativeHeight,double *anchor) {
     constexpr int64_t maxImage=128000000;

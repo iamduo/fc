@@ -10,6 +10,10 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**Crop** is beside Fit on Mac and Film finish on iPad. Drag a corner to resize or drag inside to move. Choose Free, Original ratio or a preset, and use the arrows to swap width and height. For supported RAWs choose **As shot · RAW** to restore the embedded camera frame. The editor prefers LibRaw’s user crop over the default inset and accounts for orientation. The Mac metadata reader targets the lab’s LibRaw 0.22.2 wheel. If no distinct framing is available, use a preset. Reset restores the full decoded image. Apply saves one undo step per photograph.
+
+Crops are optional normalized rectangles in the recipe, applied after development. Existing edits and new imports start full-frame. Metering and grain stay anchored to the original. Previews, inspection and exports show the selected area. The original RAW is never rewritten. Crop checks cover Mac and iPad Simulator. Physical iPad interaction remains unverified.
+
 One photograph opens directly in Develop. Several new photographs form a roll. The roll holds a default film. Frames keep independent edits, metering, picks and in-session undo history. Select frames to set film, group them into a new roll or return them to Singles. Changing the roll stock preserves individual overrides. On Mac, click the grid (⌘L) to return, the frame count to open the filmstrip, or the flag (⌘F) to pick. Option and the arrow keys move between frames.
 
 Both editors offer Stock Lab, Lab Tech, Full and Fine ranges, split detail, a comparison wipe, four-way comparison, exposure test strips and full-size JPEG, PNG and TIFF export. Each uses Metal previews with CPU fallback. Both apps use the same icon artwork and share Swift code for Stock Lab and roll records in [FilmModel](native/FilmModel.swift), [StockLab](native/StockLab.swift) and [StockFigures](native/StockFigures.swift).
@@ -187,12 +191,12 @@ source env.sh
 export FC_DETECTOR=cascade
 "$PY" -m unittest discover -s tests -v
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
-    native/FilmModel.swift native/MacLibrary.swift native/Gallery.swift \
+    native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
     native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift \
     native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/ScaleChecks.swift -o .work/scale-test
 .work/scale-test "$FC_LAB/FilmComputerPublicRAWs/p02.raf" "$FC_LAB/FilmComputerPublicRAWs/p09.cr3"
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
-    native/FilmModel.swift native/MacLibrary.swift native/Gallery.swift \
+    native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
     native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift \
     native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/StockLabChecks.swift -o .work/stock-lab-check
 .work/stock-lab-check "$PWD/results/study/p02/A.jpg"

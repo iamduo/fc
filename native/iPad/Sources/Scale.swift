@@ -98,7 +98,7 @@ struct VisualScale: View {
 
     var crops: some View {
         let choices = session.choices
-        let port = Viewport(size: .zero, aspect: session.frame.aspect)
+        let port = Viewport(size: .zero, aspect: session.aspect)
         let crop = port.crop(point: session.point, tileAspect: layout.tileAspect)
         return HStack(spacing: 3) {
             ForEach(0..<5, id: \.self) { i in

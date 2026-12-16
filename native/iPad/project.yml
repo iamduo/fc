@@ -18,6 +18,7 @@ targets:
     sources:
       - Sources
       - ../FilmModel.swift
+      - ../CropEditor.swift
       - ../StockLab.swift
       - ../StockFigures.swift
       - Core

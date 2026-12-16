@@ -16,7 +16,10 @@ struct PrintView: View {
     @State private var image: CGImage?
     @State private var error: String?
     @State private var refining = false
-    var aspect: CGFloat { frame.aspect }
+    var aspect: CGFloat {
+        let size = Framing(edit.crop).pixels(frame.size).size
+        return size.width / size.height
+    }
     var key: PrintKey { PrintKey(frame, edit, resolution) }
 
     var body: some View {
@@ -83,7 +86,7 @@ extension Session {
     }
     var baseline: PrintView {
         let neutral = frame.stocks.first { $0.id == "neutral" } ?? stock
-        return printView(edit: Edit(assisted: false), stock: neutral)
+        return printView(edit: Edit(crop: edit.crop, assisted: false), stock: neutral)
     }
 }
 
@@ -198,7 +201,7 @@ struct LightTable: View {
 
     var body: some View {
         GeometryReader { geo in
-            let port = Viewport(size: geo.size, aspect: session.frame.aspect)
+            let port = Viewport(size: geo.size, aspect: session.aspect)
             let space = immersive ? Viewport.Space.none : port.split(session.detailVisible)
             let main = port.primary(space)
             let direction = space == .below ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))
@@ -343,7 +346,7 @@ struct Photograph: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let port = Viewport(size: proxy.size, aspect: session.frame.aspect)
+            let port = Viewport(size: proxy.size, aspect: session.aspect)
             let current = zoom.pinched(pinch, in: port)
             let offset = CGSize(width: current.offset.width + motion.width, height: current.offset.height + motion.height)
             let rect = port.area(current.factor, offset: offset)
@@ -358,8 +361,8 @@ struct Photograph: View {
                     .overlay {
                         if !immersive {
                             Brackets(crop: crop.relative(to: region))
-                            if let box = session.edit.subject, session.edit.assisted {
-                                let subject = CGRect(x: box[0], y: box[1], width: box[2], height: box[3]).relative(to: region)
+                            if let box = Framing(session.edit.crop).visible(session.edit.subject), session.edit.assisted {
+                                let subject = box.relative(to: region)
                                 Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                                     .frame(width: visible.width * subject.width, height: visible.height * subject.height)
                                     .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
@@ -413,7 +416,7 @@ struct Photograph: View {
                     })
                     .onChange(of: proxy.size) { _, _ in
                         if zoom.showingPixels {
-                            zoom.actual(session.point, port: port, pixels: CGFloat(session.frame.width), scale: scale)
+                            zoom.actual(session.point, port: port, pixels: session.printSize.width, scale: scale)
                         } else {
                             zoom.settle(in: port)
                         }

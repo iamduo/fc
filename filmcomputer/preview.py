@@ -168,10 +168,10 @@ def render(recipe, display, settled, checkpoint, cache=None):
     if current != recipe.model:
         raise ValueError('Material changed since resolution')
     if cfg.stock == 'neutral':
-        return recipe.render(display, accelerated=True), 'cpu'
+        return recipe.full_frame(display, accelerated=True), 'cpu'
     device = metal.available()
     if not device and not settled and not variant:
-        return recipe.render(display, accelerated=True), 'cpu'
+        return recipe.full_frame(display, accelerated=True), 'cpu'
     tables = prepare(recipe)
     checkpoint()
     if device:

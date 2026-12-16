@@ -112,6 +112,7 @@ private struct CommandBar: View {
 }
 
 private struct MagnificationBar: View {
+    @ViewState private var cropping = false
     @ObservedObject var m: Studio
     let font: CGFloat
 
@@ -121,6 +122,13 @@ private struct MagnificationBar: View {
     var body: some View {
         let detail = m.mode == "detail"
         HStack(spacing: 10) {
+            Button { cropping = true } label: { Image(systemName: "crop") }
+                .help("Crop").accessibilityLabel("Crop").disabled(!m.hasImage || m.exporting)
+                .foregroundStyle(m.edit.crop == nil ? silver : accent)
+                .sheet(isPresented: $cropping) {
+                    CropEditor(size: m.originalSize, current: m.edit.crop, load: m.cropProof, apply: m.setCrop)
+                        .frame(width: 720, height: 560)
+                }
             Button { m.splitDetail.toggle() } label: { Image(systemName: "rectangle.split.2x1") }
                 .foregroundStyle(m.splitDetail ? accent : silver).help("Split detail").disabled(m.mode != "current")
             zoom("Fit") { m.fitPhoto() }.keyboardShortcut("0").help("Fit (⌘0)")

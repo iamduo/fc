@@ -93,6 +93,7 @@ struct Frame: Codable, Identifiable {
     var url: URL { folder.appendingPathComponent(file) }
     var raw: Bool { Catalog.shared.raw.contains(url.pathExtension.lowercased()) }
     var editKey: String { "filmcomputer.photo.1." + id }
+    var size: CGSize { CGSize(width: width, height: height) }
     var aspect: CGFloat { CGFloat(width) / CGFloat(height) }
 
     static func localFrame(_ id: String) -> Frame? {
@@ -141,6 +142,7 @@ enum Intent: String, Codable, CaseIterable {
 }
 
 struct Edit: Codable, Hashable {
+    var crop: [Double]?
     var intent: Intent = .auto
     var subject: [Double]?
     var finish = Finish()
@@ -190,9 +192,11 @@ struct Edit: Codable, Hashable {
         let value = try await Darkroom.shared.resolve(frame, live)
         if key == meterKey { reading = (key, value) }
     }
+    var printSize: CGSize { Framing(edit.crop).pixels(frame.size).size }
+    var aspect: CGFloat { printSize.width / printSize.height }
     func selectSubject() {
-        let region = Viewport(size: .zero, aspect: frame.aspect).crop(point: point, tileAspect: 1)
-        update { $0.subject = [region.minX, region.minY, region.width, region.height] }
+        let region = Viewport(size: .zero, aspect: aspect).crop(point: point, tileAspect: 1)
+        update { $0.subject = Framing($0.crop).source(region) }
     }
     var filmName: String { edit.virtual?.name ?? stock.name }
     var current: Double { edit.offset(axis) }

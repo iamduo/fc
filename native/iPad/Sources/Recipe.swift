@@ -9,7 +9,7 @@ struct Recipe: Codable {
         let material: String
         let assist: Bool
         let intent: Intent
-        let subject: [Double]?
+        let crop, subject: [Double]?
         let manual: [String: Double]
         let locks: [String]
         let finish: Finish
@@ -46,7 +46,7 @@ struct Recipe: Codable {
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
         settings = Settings(material: stock.slide ? "reversal" : stock.id, assist: edit.assisted,
-                            intent: edit.intent, subject: edit.subject, manual: manual,
+                            intent: edit.intent, crop: edit.crop, subject: edit.subject, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
                             slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter,
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, virtual: edit.virtual)
@@ -76,7 +76,8 @@ struct Recipe: Codable {
             guard b.count == 4, b[0] >= 0, b[1] >= 0, b[2] > 0, b[3] > 0,
                   b[0]+b[2] <= 1.0000001, b[1]+b[3] <= 1.0000001 else { throw invalid }
         }
-        var edit = Edit(intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c,
+        if let crop = s.crop, !Framing.valid(crop) { throw invalid }
+        var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
         guard edit.model(frame.stocks[index]) == renderer_sha256,

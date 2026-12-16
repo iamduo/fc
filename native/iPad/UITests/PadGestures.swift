@@ -29,6 +29,21 @@ import XCTest
         first.tap()
     }
 
+    func testCrop() throws {
+        app.launch()
+        try openExample()
+        app.buttons["Crop"].tap()
+        let apply = app.buttons["Apply"]
+        XCTAssertTrue(apply.wait(for: \.isEnabled, toEqual: true, timeout: 15))
+        app.buttons["Free"].tap()
+        app.buttons["1:1"].tap()
+        capture("Square crop")
+        apply.tap()
+        XCTAssertTrue(app.buttons["Undo"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(app.buttons["Redo"].isEnabled)
+    }
+
     func testStockLab() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()

@@ -101,6 +101,13 @@ private final class MetalPreview {
     }
 }
 
+private func framed(_ image: CGImage, _ edit: Edit) throws -> CGImage {
+    guard let crop = edit.crop else { return image }
+    let pixels = Framing(crop).pixels(CGSize(width: image.width, height: image.height))
+    guard let result = image.cropping(to: pixels) else { throw Failure("Could not crop the print.") }
+    return result
+}
+
 private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reuse: Bool = false,
                     metal: MetalPreview? = nil, backend: PreviewBackend = .cpu, sourceEdge: Int = 0) throws -> CGImage {
     try Task.checkCancellation()
@@ -115,7 +122,7 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
     let filter: Int32 = stock.slide && edit.filter ? 1 : 0
     if let image = metal?.image(process, controls: controls, seed: finish.seed, filter: filter) {
         try Task.checkCancellation()
-        return image
+        return try framed(image, edit)
     }
     if backend == .metal { throw Failure("Metal preview failed.") }
     let result = reuse ? rgb : Raster(rgb.w, rgb.h)
@@ -126,7 +133,7 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
     try Task.checkCancellation()
     let image = try result.image()
     try Task.checkCancellation()
-    return image
+    return try framed(image, edit)
 }
 
 // One native job at a time, independent of the interactive queue. A long
@@ -326,6 +333,15 @@ actor Darkroom {
         return image
     }
 
+    func cropProof(_ frame: Frame, _ edit: Edit) async throws -> (CGImage, CGRect?) {
+        var full = edit
+        full.crop = nil
+        let image = try await develop(frame, full)
+        var data = [Int32](repeating: 0, count: 14)
+        if frame.raw { pad_framing(frame.url.path, &data) }
+        return (image, Framing.camera(data.map(Int.init)))
+    }
+
     func develop(_ frame: Frame, _ edit: Edit, resolution: Resolution = .proof) async throws -> CGImage {
         try Task.checkCancellation()
         let key = PrintKey(frame, edit, resolution)
@@ -342,7 +358,7 @@ actor Darkroom {
         // Metal keeps the full proof sharp during a gesture. Promote the
         // last sample directly on release, without another development.
         if resolution == .proof, let sample = cached(PrintKey(frame, edit, .interactive)),
-           sample.width == proof.w, sample.height == proof.h {
+           CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
             image = sample
         } else {
             let process = try film(stock, edit.virtual)

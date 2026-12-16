@@ -16,6 +16,7 @@ struct Studio: View {
     @State private var zoom = Zoom()
     @State private var immersive = false
     @State private var finish = false
+    @State private var cropping = false
     @State private var share = false
     @State private var viewport: CGSize = .zero
     @State private var problem: String?
@@ -134,6 +135,13 @@ struct Studio: View {
                         if layout.stacked && library.editorRoll == nil {
                             symbol("plus.square.on.square", "Add to roll") { grouping = GroupRequest(photos: [session]) }
                         }
+                        symbol("crop", "Crop") { cropping = true }
+                            .fullScreenCover(isPresented: $cropping) {
+                                CropEditor(size: session.frame.size, current: session.edit.crop, load: {
+                                    try await Darkroom.shared.cropProof(session.frame, session.edit)
+                                }, apply: { crop in session.update { $0.crop = crop } })
+                            }
+                            .onChange(of: session.edit.crop) { zoom = Zoom() }
                         symbol("slider.horizontal.3", "Film finish") { finish = true }
                             .popover(isPresented: $finish) {
                                 FinishPanel(session: session)

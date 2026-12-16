@@ -4,7 +4,14 @@ import AppKit
 @main struct BridgeChecks {
     @MainActor static func checkInspection(_ single:Presentation) {
         let studio=Studio()
-        studio.nativeSize=CGSize(width:11656,height:8742)
+        studio.originalSize=CGSize(width:11656,height:8742)
+        studio.setCrop([0.25, 0, 0.5, 1])
+        precondition(studio.nativeSize == CGSize(width: 5828, height: 8742))
+        studio.undo()
+        precondition(studio.edit.crop == nil)
+        studio.undo(true)
+        precondition(studio.edit.crop != nil)
+        studio.undo()
         studio.presentation=single
         let edit=studio.edit
         for backing in [1.0,2.0] {
@@ -47,7 +54,7 @@ import AppKit
         precondition(studio.zoom==0.5)
         studio.stepZoom(inward:false)
         precondition(studio.mode=="current")
-        studio.nativeSize=CGSize(width:360,height:240)
+        studio.originalSize=CGSize(width:360,height:240)
         studio.magnify(1)
         studio.stepZoom(inward:true)
         studio.stepZoom(inward:false)

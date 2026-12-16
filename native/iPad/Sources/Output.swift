@@ -25,7 +25,7 @@ struct FinishPanel: View {
                     .foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
             } else {
                 GeometryReader { geo in
-                    let port = Viewport(size: geo.size, aspect: session.frame.aspect)
+                    let port = Viewport(size: geo.size, aspect: session.aspect)
                     let crop = port.crop(point: session.point, tileAspect: geo.size.width / geo.size.height)
                     session.printView(crop: crop).allowsHitTesting(false)
                 }.frame(height: 86)
@@ -173,7 +173,7 @@ struct ExportPanel: View {
                     PrintThumbnail(print: session.printView(), width: 106, height: 74)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(session.filmName).font(.body.weight(.medium))
-                        Text("\(session.frame.width) × \(session.frame.height) px").monospacedDigit()
+                        Text("\(Int(session.printSize.width)) × \(Int(session.printSize.height)) px").monospacedDigit()
                         Text("\(format == .jpeg ? 8 : 16)-bit sRGB").foregroundStyle(Color.silver)
                     }.font(.subheadline)
                 }

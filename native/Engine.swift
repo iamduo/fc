@@ -17,6 +17,7 @@ struct Edit: Codable, Equatable {
     var stock_grain: Bool?
     var area_grain: Bool? = true
     var wide_tiff: Bool? = true
+    var crop: [Double]?
     var subject: [Double]?
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]
     var locks: [String] = []
@@ -493,7 +494,31 @@ struct Inspection {
     @Published var zoom=1.0
     @Published var viewport=CGSize(width:1024,height:768)
     private(set) var detailOrigin="current"
-    var nativeSize=CGSize(width:1,height:1)
+    var originalSize = CGSize(width: 1, height: 1)
+    var nativeSize: CGSize { Framing(edit.crop).pixels(originalSize).size }
+
+    func cropProof() async throws -> (CGImage, CGRect?) {
+        guard let source else { throw Problem("No photograph.") }
+        var request: Object = ["source": source.path, "mode": "current", "settings": edit.json,
+                               "linear_surface": true, "uncropped": true, "edge": 1440]
+        request["frozen"] = active.frozen
+        let (reply, frames) = try await requestFrames(request)
+        guard let data = frames.first, let sizes = reply["surface_sizes"] as? [[Int]],
+              let size = sizes.first, let image = surface(data, size) else { throw Problem("Missing crop proof.") }
+        return (image, Framing.camera(reply["camera_metadata"] as? [Int] ?? []))
+    }
+
+    func setCrop(_ crop: [Double]?) {
+        guard edit.crop != crop else { return }
+        edit.crop = crop
+        var saved = active.frozen
+        saved?["settings"] = edit.json
+        remember(frozen: saved)
+        scalePoint = nil
+        fileSaved = nil
+        session += 1
+        setMode("current")
+    }
     var overview:NSImage?
     var inspection:Inspection { Inspection(source:nativeSize,viewport:viewport,zoom:zoom) }
     var hasImage:Bool { !browsing && !presentation.items.isEmpty }
@@ -663,7 +688,8 @@ struct Inspection {
         point=[x,y]
         if picking {
             let w=0.16,h=0.16
-            edit.subject=[min(max(x-w/2,0),1-w),min(max(y-h/2,0),1-h),w,h]
+            edit.subject = Framing(edit.crop).source(CGRect(x: min(max(x-w/2,0),1-w),
+                                                           y: min(max(y-h/2,0),1-h), width: w, height: h))
             picking=false;edit.assist=true;changed()
         }else{magnify(1)}
     }
@@ -740,7 +766,7 @@ struct Inspection {
                     self.session += 1; self.fileSaved = nil; self.picking = false
                 }
                 if let p=reply["photo"] as? Object,let w=p["native_width"] as? Int,let h=p["native_height"] as? Int,w>0,h>0 {
-                    self.nativeSize=CGSize(width:w,height:h)
+                    self.originalSize=CGSize(width:w,height:h)
                 }
                 if proofs.count==1 && shown.region==nil { self.overview=proofs.first }
                 self.presentation=shown
@@ -762,13 +788,13 @@ struct Inspection {
                 let kind=scene["subject_source"] as? String ?? ""
                 if self.scalePoint == nil {
                     let face = (scene["faces"] as? [[Double]])?.first
-                    if let box = self.edit.subject ?? face, box.count >= 4 {
-                        self.placeScale(CGPoint(x: box[0]+box[2]/2, y: box[1]+box[3]/2))
+                    if let box = Framing(self.edit.crop).visible(self.edit.subject ?? face) {
+                        self.placeScale(CGPoint(x: box.midX, y: box.midY))
                     } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
                 }
                 self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
                 let latitude=p["latitude"] as? String=="raw" ? "RAW":"SDR · limited latitude"
-                self.meta="\(p["native_width"] as? Int ?? 0) × \(p["native_height"] as? Int ?? 0)    \(latitude)"
+                self.meta="\(Int(self.nativeSize.width)) × \(Int(self.nativeSize.height))    \(latitude)"
                 let backends = reply["preview_backends"] as? [String] ?? ["reference"]
                 let label = backends.map { ["cpu":"CPU", "metal":"Metal", "reference":"Reference"][$0] ?? $0 }
                     .joined(separator: " + ")

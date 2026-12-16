@@ -428,6 +428,12 @@ import XCTest
             $0.id == frame.id && $0.width == frame.width && $0.height == frame.height
         })
         let saved = try recipe.replay(on: frame)
+        let metadata = folder.appendingPathComponent("framing.json")
+        if FileManager.default.fileExists(atPath: metadata.path) {
+            let mac = try JSONDecoder().decode([Int].self, from: Data(contentsOf: metadata))
+            let (_, camera) = try await room.cropProof(frame, saved)
+            XCTAssertEqual(camera, Framing.camera(mac))
+        }
         var fresh = saved
         fresh.frozen = nil
         let d = try await room.resolve(frame, fresh)
@@ -454,10 +460,58 @@ import XCTest
                 XCTAssertEqual(value, sample[c+2], accuracy: 32)
             }
         }
+        let croppedURL = folder.appendingPathComponent("cropped.film.json")
+        if FileManager.default.fileExists(atPath: croppedURL.path) {
+            let cropped = try await room.readRecipe(croppedURL, for: frame)
+            let files = try await room.export(frame, cropped, format: .tiff, sidecar: false)
+            defer { try? FileManager.default.removeItem(at: files[0].deletingLastPathComponent()) }
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(files[0] as CFURL, nil))
+            let print = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            XCTAssertEqual(print.width, (frame.width + 1) / 2)
+            XCTAssertEqual(print.height, (frame.height + 1) / 2)
+            let bytes = try XCTUnwrap(print.dataProvider?.data)
+            let base = try XCTUnwrap(CFDataGetBytePtr(bytes))
+            let x = (frame.width + 2) / 4, y = (frame.height + 4) / 8
+            for row in stride(from: 0, to: print.height, by: 127) {
+                let expected = pixels + (row + y) * image.bytesPerRow + x * image.bitsPerPixel / 8
+                XCTAssertEqual(memcmp(base + row * print.bytesPerRow, expected, print.width * print.bitsPerPixel / 8), 0)
+            }
+        }
         let attachment = XCTAttachment(data: try Data(contentsOf: urls[1]), uniformTypeIdentifier: "public.json")
         attachment.name = "Replay"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testCrop() async throws {
+        let metadata = [3000,4000,12,24,6,0,24,12,4000,3000,424,612,2000,1500]
+        let camera = try XCTUnwrap(Framing.camera(metadata))
+        XCTAssertEqual(camera.minX, 0.3, accuracy: 1e-8)
+        XCTAssertEqual(camera.minY, 0.1, accuracy: 1e-8)
+        XCTAssertEqual(camera.width, 0.5, accuracy: 1e-8)
+        XCTAssertNil(Framing.camera(Array(repeating: 0, count: 14)))
+        let frame = try await fixture()
+        let session = Session(frame)
+        let key = session.meterKey
+        session.update { $0.crop = [0.25,0,0.5,0.5] }
+        XCTAssertEqual(session.meterKey, key)
+        let room = Darkroom.shared
+        let proof = try await room.develop(frame, session.edit)
+        let full = try await room.develop(frame, Edit())
+        XCTAssertEqual(proof.width, (full.width+1)/2)
+        XCTAssertEqual(proof.height, (full.height+1)/2)
+        let urls = try await room.export(frame, session.edit, format: .png, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
+        let src = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        XCTAssertEqual(image.width, (frame.width+1)/2)
+        XCTAssertEqual(image.height, (frame.height+1)/2)
+        let replay = try await room.readRecipe(urls[1], for: frame)
+        XCTAssertEqual(replay.crop, session.edit.crop)
+        session.undo()
+        XCTAssertNil(session.edit.crop)
+        session.redo()
+        XCTAssertEqual(session.edit.crop, replay.crop)
     }
 
     func testFilesRoundTrip() async throws {

@@ -76,6 +76,7 @@ class Settings:
     stock_grain: bool=False
     area_grain: bool=True
     wide_tiff: bool=True
+    crop: tuple | None=None
 
     @property
     def use_area_grain(self):
@@ -133,6 +134,10 @@ class Settings:
         _check(type(self.assist) is bool,'Assistance must be on or off')
         _check(not set(self.locks)-set(FIELDS),'Unknown control lock')
         _check(all(abs(x)<=limit for x,limit in zip(self.manual.vector(),(6,4,2,2))),'Control outside adjustment range')
+        if self.crop is not None:
+            _check(len(self.crop)==4 and all(type(v) in (float,int) for v in self.crop),'Invalid crop')
+            x,y,w,h=self.crop
+            _check(0<=x<x+w<=1.0000001 and 0<=y<y+h<=1.0000001,'Invalid crop')
         if self.subject is not None:
             x,y,w,h=self.subject
             _check(0<=x<x+w<=1.0000001 and 0<=y<y+h<=1.0000001,'Select part of the photograph')
@@ -143,7 +148,7 @@ class Settings:
         if src.get('virtual') is not None:src['virtual']=VirtualStock(**src['virtual'])
         if 'manual' in src:src['manual']=Controls(**src['manual'])
         if 'finish' in src:src['finish']=Finish(**src['finish'])
-        for k in ('subject','locks'):
+        for k in ('subject','locks','crop'):
             if src.get(k) is not None:src[k]=tuple(src[k])
         return cls(**src)
 
@@ -166,6 +171,7 @@ class Recipe:
 
     def as_dict(self):
         settings=asdict(self.settings)
+        if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
         if self.settings.virtual is None:settings.pop('virtual')
         return dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
@@ -197,6 +203,10 @@ class Recipe:
         return replace(r,model=current)
 
     def render(self,photo: Photo,edge=None,*,accelerated=False):
+        from .framing import frame
+        return frame(self.full_frame(photo,edge,accelerated=accelerated),self.settings.crop)
+
+    def full_frame(self,photo,edge=None,*,accelerated=False):
         _check(photo.digest==self.source,'Recipe belongs to another original')
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.settings.renderer==self.model,'Material changed since resolution')

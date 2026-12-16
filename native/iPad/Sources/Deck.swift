@@ -85,14 +85,14 @@ struct Deck: View {
     }
 
     var inspection: some View {
-        let port = Viewport(size: viewport, aspect: session.frame.aspect)
+        let port = Viewport(size: viewport, aspect: session.aspect)
         let space = port.split(session.detailVisible)
         return HStack(spacing: 4) {
             Button { zoom = Zoom() } label: {
                 Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
             Button {
-                zoom.actual(session.point, port: port.primary(space), pixels: CGFloat(session.frame.width), scale: scale)
+                zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
             } label: {
                 Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
@@ -322,7 +322,7 @@ struct StockList: View {
                         }
                     }
                 }
-                let wide = session.frame.aspect >= 1.55
+                let wide = session.aspect >= 1.55
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
                 LazyVGrid(columns: columns, spacing: 13) {
                     ForEach(stocks.indices.filter { stocks[$0].id != "neutral" }, id: \.self) { index in
@@ -332,7 +332,7 @@ struct StockList: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 GeometryReader { geo in
                                     thumbnail(item, size: geo.size, active: active)
-                                }.frame(height: wide ? 98 : min(158, max(92, 125 / session.frame.aspect)))
+                                }.frame(height: wide ? 98 : min(158, max(92, 125 / session.aspect)))
                                 HStack(spacing: 4) {
                                     Text(item.name).font(.system(size: 15, weight: .medium))
                                     Spacer(minLength: 0)
@@ -366,7 +366,7 @@ struct StockList: View {
     }
 
     func thumbnail(_ item: Stock, size: CGSize, active: Bool) -> some View {
-        let port = Viewport(size: size, aspect: session.frame.aspect)
+        let port = Viewport(size: size, aspect: session.aspect)
         let region = port.crop(point: session.point, tileAspect: size.width / max(1, size.height))
         let print = detail ? session.printView(stock: item, crop: region) : session.printView(stock: item)
         return print.aspectRatio(detail ? size.width / max(1, size.height) : print.aspect, contentMode: .fit)

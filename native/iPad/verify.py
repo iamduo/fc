@@ -120,8 +120,15 @@ def reference(path):
     from filmcomputer import darkroom, photo
     folder = ROOT / ".work/ipad/Reference"
     folder.mkdir(exist_ok=True)
+    from filmcomputer.framing import camera_metadata
+    metadata = camera_metadata(path)
+    if metadata:
+        (folder/"framing.json").write_text(json.dumps(metadata))
     original = photo.load(path, edge=0)
     recipe = darkroom.Darkroom(photo.load(path)).resolve(darkroom.Settings(subject=(.24,.22,.42,.38)))
+    from dataclasses import replace
+    cropped = replace(recipe, settings=replace(recipe.settings, crop=(0.25, 0.125, 0.5, 0.5)))
+    (folder/"cropped.film.json").write_text(darkroom.freeze(cropped.as_dict()))
     result = recipe.render(original,accelerated=True)
     height,width = result.shape[:2]
     samples = []

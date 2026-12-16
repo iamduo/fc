@@ -13,6 +13,7 @@ import traceback
 import numpy as np
 from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
+from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
 from . import preview as renderer
 from .strips import exposure_choices, scale_choices, warning
@@ -109,6 +110,8 @@ class Workspace:
         evidence=state['evidence']
         reply=dict(ok=True,mode=mode,photo=photo.summary(),settings=state['settings'],
                    decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict())
+        if request.get('uncropped') and photo.info['latitude']=='raw':
+            reply['camera_metadata']=camera_metadata(photo.path)
         if mode=='load':
             reply['frozen']=state
         def emit(frames):
@@ -156,9 +159,11 @@ class Workspace:
                     frame,backend=renderer.render(item,display,settled,checkpoint,self._native.exposure)
                 except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                     self.preview_accelerated=False
-            if frame is None:frame=item.render(display)
+            if frame is None:frame=item.full_frame(display)
             backends.add(backend)
             checkpoint()
+            if not request.get('uncropped'):
+                frame=framed(frame,item.settings.crop)
             return resize(frame,edge) if settled else frame
         if mode=='export':
             reply['export']=export(recipe,self.full or photo,request['target'],
@@ -216,6 +221,7 @@ class Workspace:
         elif mode in ('detail','proof'):
             h,w=original().rgb.shape[:2]
             if mode=='detail':
+                left,top,w,h=bounds(cfg.crop,w,h)
                 x,y=request.get('point',[.5,.5])
                 vw,vh=request.get('viewport',[1024,768])
                 if not all(type(v) is int and 1<=v<=4096 for v in (vw,vh)):
@@ -227,7 +233,7 @@ class Workspace:
                 # Inspect the same version as the fitted view. Keep the active
                 # recipe intact so inspecting Without assist never alters export.
                 inspected=room.resolve(replace(cfg,assist=False)) if request.get('unassisted') else recipe
-                emit([native_crop(self.full,inspected,x0,y0,cw,ch)])
+                emit([native_crop(self.full,inspected,left+x0,top+y0,cw,ch)])
             else:emit([resize(recipe.render(self.full),2000)])
         else:
             edge=max(240,min(1440,int(request.get('edge',1160))))
