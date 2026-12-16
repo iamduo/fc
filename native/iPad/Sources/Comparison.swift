@@ -1,0 +1,110 @@
+import SwiftUI
+
+struct Wipe: View {
+    let session: Session
+    let layout: Layout
+    @State private var split = 0.44
+    @State private var compareLab = false
+
+    var body: some View {
+        let manual = session.printView(edit: withAssist(false))
+        let left = compareLab ? manual : session.baseline
+        let right = compareLab ? session.printView(edit: withAssist(true)) : session.printView()
+        VStack(spacing: 12) {
+            GeometryReader { proxy in
+                let size = Viewport(size: proxy.size, aspect: left.aspect).fitted
+                ZStack(alignment: .leading) {
+                    right
+                    left.mask(alignment: .leading) { Rectangle().frame(width: size.width * split) }
+                    Rectangle().fill(.white).frame(width: 1.5).offset(x: size.width * split - 0.75)
+                    Image(systemName: "arrow.left.and.right")
+                        .font(.system(size: 16, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.76), in: Circle())
+                        .overlay(Circle().stroke(.white, lineWidth: 1.3))
+                        .offset(x: size.width * split - 22)
+                }
+                .frame(width: size.width, height: size.height)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { split = min(1, max(0, $0.location.x / size.width)) })
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Comparison divider")
+                .accessibilityValue("\(Int(split * 100)) percent")
+                .accessibilityAdjustableAction { direction in
+                    split = min(1, max(0, split + (direction == .increment ? 0.05 : -0.05)))
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            HStack {
+                Text(compareLab ? "Lab off" : "Neutral")
+                Spacer()
+                Text(compareLab ? "Lab on" : session.stock.name).fontWeight(.semibold)
+            }.font(.system(size: 15)).foregroundStyle(Color.silver)
+            ChoiceBar(items: [("Film", false), ("Lab Tech", true)], selected: $compareLab)
+        }.padding(.horizontal, layout.margin).padding(.vertical, 18)
+    }
+
+    func withAssist(_ enabled: Bool) -> Edit {
+        var edit = session.edit
+        edit.assisted = enabled
+        return edit
+    }
+}
+
+struct Strips: View {
+    let session: Session
+    let layout: Layout
+    @Binding var mode: Mode
+    @State private var interval = 0.5
+
+    var body: some View {
+        let portrait = layout.size.height > layout.width
+        let vertical = portrait && session.printView().aspect > 1
+        let arrangement = vertical ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 10))
+        let base = session.edit.offset(.exposure)
+        let center = base < -3 + interval ? 0 : (base > 3 - interval ? 2 : 1)
+        VStack(spacing: 18) {
+            Text("Select a frame to apply its exposure.").font(.subheadline).foregroundStyle(Color.silver)
+            arrangement {
+                ForEach(0..<3, id: \.self) { i in
+                    let delta = interval * Double(i - center)
+                    let trial = session.variant(base + delta, axis: .exposure)
+                    Button {
+                        session.activate(.exposure)
+                        if delta != 0 { session.nudge(delta) }
+                        mode = .develop
+                    } label: {
+                        VStack(spacing: 10) {
+                            trial.aspectRatio(trial.aspect, contentMode: .fit)
+                            Text(delta == 0 ? "Current" : Control.exposure.label(delta, unit: true))
+                                .font(.system(size: layout.compact ? 13 : 17, weight: .medium).monospacedDigit())
+                                .foregroundStyle(delta == 0 ? Color.marker : .white)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                    }.accessibilityIdentifier("trial-\(i)")
+                }
+            }
+            ChoiceBar(items: [("⅓ EV", 1.0 / 3), ("½ EV", 0.5), ("1 EV", 1.0)], selected: $interval)
+        }.padding(.horizontal, layout.margin).padding(.vertical, 24)
+    }
+}
+
+private struct ChoiceBar<Value: Hashable>: View {
+    let items: [(String, Value)]
+    @Binding var selected: Value
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items, id: \.1) { title, value in
+                Button { selected = value } label: {
+                    Text(title).font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(selected == value ? Color.white : .silver)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(selected == value ? Color.marker : .rule)
+                                .frame(height: selected == value ? 2.5 : 0.5)
+                        }
+                }.accessibilityAddTraits(selected == value ? .isSelected : [])
+            }
+        }.frame(maxWidth: 276)
+    }
+}

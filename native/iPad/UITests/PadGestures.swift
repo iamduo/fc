@@ -1,0 +1,107 @@
+import XCTest
+
+@MainActor final class PadGestures: XCTestCase {
+    let app = XCUIApplication()
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func capture(_ title: String) {
+        let frame = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        frame.name = title
+        frame.lifetime = .keepAlways
+        add(frame)
+    }
+
+    func testInspect() {
+        app.launch()
+        let photo = app.descendants(matching: .any)["photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        let frame = app.buttons["Actual proof pixels"]
+        if frame.exists {
+            frame.tap()
+            app.buttons["Fit"].tap()
+        }
+        photo.doubleTap()
+        XCTAssertEqual(photo.value as? String, "2.00")
+        photo.doubleTap()
+        XCTAssertEqual(photo.value as? String, "1.00")
+        photo.pinch(withScale: 1.8, velocity: 1.0)
+        XCTAssertNotEqual(photo.value as? String, "1.00")
+        app.buttons["Fit"].tap()
+        app.buttons["film_ev"].tap()
+        app.buttons["Add one hundredth"].tap()
+        app.buttons["Apply"].tap()
+        XCTAssertTrue(app.buttons["film_ev"].label.contains("0.01"))
+        app.buttons["Share preview"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Working preview'")).firstMatch.waitForExistence(timeout: 3))
+    }
+
+    func testTouchWorkflow() {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        let photo = app.descendants(matching: .any)["photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        capture("Touch")
+        let exposure = app.buttons["film_ev"]
+        let undo = app.buttons["Undo"]
+        XCTAssertFalse(undo.isEnabled)
+        let brighter = app.buttons["proof-3"]
+        brighter.tap()
+        XCTAssertTrue(exposure.label.contains("0.50"))
+        undo.tap()
+        XCTAssertTrue(exposure.label.contains("0.00"))
+        let dark = app.buttons["proof-1"]
+        dark.press(forDuration: 0.25, thenDragTo: brighter)
+        XCTAssertTrue(exposure.label.contains("+0.50"))
+        undo.tap()
+        dark.press(forDuration: 0.25, thenDragTo: photo)
+        XCTAssertFalse(undo.isEnabled)
+        app.buttons["warmth"].tap()
+        XCTAssertTrue(app.buttons["warmth"].isSelected)
+        app.buttons["proof-3"].tap()
+        XCTAssertTrue(app.buttons["warmth"].label.contains("0.10"))
+        app.buttons["lab"].tap()
+        let lock = app.buttons["Lock Exposure total"]
+        XCTAssertTrue(lock.waitForExistence(timeout: 2))
+        capture("Readings")
+        lock.tap()
+        XCTAssertTrue(app.buttons["Unlock Exposure total"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).tap()
+        app.buttons["stocks"].tap()
+        let slide = app.buttons["ektachrome100"]
+        XCTAssertTrue(slide.waitForExistence(timeout: 2))
+        capture("Films")
+        slide.tap()
+        XCTAssertFalse(app.buttons["print_ev"].exists)
+        app.buttons["Compare"].tap()
+        app.buttons["Lab Tech"].tap()
+        app.buttons["Test strips"].tap()
+        app.buttons["trial-2"].tap()
+        XCTAssertTrue(app.buttons["Develop"].isSelected)
+        XCUIDevice.shared.orientation = .portrait
+        app.buttons["Hide tools"].tap()
+        XCTAssertTrue(app.buttons["Show tools"].exists)
+        app.buttons["Show tools"].tap()
+        XCTAssertTrue(app.buttons["film_ev"].exists)
+        capture("Rotated")
+        if app.buttons["Hide detail"].exists {
+            app.buttons["Hide detail"].tap()
+            app.buttons["Detail"].tap()
+            XCTAssertTrue(app.buttons["Hide detail"].exists)
+        }
+        app.buttons["Photographs"].tap()
+        let second = app.buttons["frame-1"]
+        if second.exists {
+            second.tap()
+            XCTAssertFalse(undo.isEnabled)
+            capture("PortraitTouch")
+            app.buttons["Photographs"].tap()
+            app.buttons["frame-0"].tap()
+            XCTAssertTrue(undo.isEnabled)
+        }
+    }
+}
