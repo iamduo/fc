@@ -12,10 +12,10 @@ fi
 echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $archive" | shasum -a 256 -c -
 tar -xzf "$archive" -C "$root"
 "$PY" native/iPad/prepare.py "$@"
-# Use the same Film Computer icon as the Mac target.
+# Render the full-bleed iPad mark before compiling the asset catalog.
 icons="$root/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"
-sips -s format png native/Icon.icns --out "$icons/FilmComputer.png" >/dev/null
+xcrun --sdk macosx swift native/iPad/Icon.swift "$icons/FilmComputer.png"
 cat > "$icons/Contents.json" <<'JSON'
 {
   "images": [
