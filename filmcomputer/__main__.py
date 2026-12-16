@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--tint',type=float,default=0.)
     parser.add_argument('--gate',type=float,default=36.,help='Long edge of film in mm')
     parser.add_argument('--seed',type=int,default=137)
+    parser.add_argument('--stock-grain',action='store_true',help='Use experimental pixel-area grain and slide calibration')
     parser.add_argument('--grain',type=float,default=.7)
     parser.add_argument('--halation',type=float,default=.7)
     parser.add_argument('--diffusion',type=float,default=1.)
@@ -41,8 +42,7 @@ def main():
             recipe=Recipe.parse(data)
             accelerated=data.get('export',{}).get('accelerated',False)
             if accelerated:
-                from .fast import fingerprint
-                if not matching_renderer(data['export']['implementation_sha256'],fingerprint(recipe.settings.stock),recipe.settings):
+                if not matching_renderer(data['export']['implementation_sha256'],recipe.settings.implementation,recipe.settings):
                     raise ValueError('The CPU accelerator differs from this recipe')
             edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
             photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source)
@@ -57,7 +57,7 @@ def main():
             settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
-                args.slide_stock,args.filter_81c)
+                args.slide_stock,args.filter_81c,stock_grain=args.stock_grain)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

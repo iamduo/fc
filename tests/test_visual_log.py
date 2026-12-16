@@ -21,6 +21,21 @@ class VisualLogTests(unittest.TestCase):
         photo.write_image(self.source, np.random.default_rng(31).uniform(.03,.7,(62,74,3)).astype('f'))
         log.pin(self.root, self.source, [('Center', 14, 8, 36, 28)])
 
+    def test_stock_grain_experiment(self):
+        log.record(self.root, 'Baseline', 'v1')
+        log.record(self.root, 'Stock grain', 'Same slider', stock_grain=True)
+        _, (original, trial) = log.catalog(self.root, verify=True)
+        self.assertTrue(trial['experiment'] and trial['stock_grain'])
+        for stock, item in trial['stocks'].items():
+            for mode, data in item['recipes'].items():
+                recipe = Recipe.parse(data)
+                previous = Recipe.parse(original['stocks'][stock]['recipes'][mode])
+                self.assertEqual(recipe.settings.finish, previous.settings.finish)
+                self.assertEqual(recipe.settings.use_stock_grain, stock != 'neutral')
+            for key, file in item['views'].items():
+                self.assertEqual(original['files'][file] == trial['files'][file],
+                                 stock == 'neutral' or key in ('frame', '0-plain'))
+
     def test_repeatable_captures_and_offline_index(self):
         with self.assertRaises(FileExistsError):
             log.pin(self.root, self.source, [])

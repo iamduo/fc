@@ -50,6 +50,14 @@ def check():
             raise ValueError(f'{stock} uses different profile data from {active["revision"]}')
         if active['accelerated_sha256']!=fast.fingerprint(stock):
             raise ValueError(f'{stock} renderer differs from {active["revision"]}')
+        # Older archived packages predate the optional renderer.
+        if stock != 'neutral' and Path(material.__file__).with_name('grain_v2.py').exists():
+            from filmcomputer import grain_v2
+            reference = grain_v2.fingerprint(stock)
+            experiment = next((r for r in entries if r['reference_sha256'] == reference), None)
+            if (not experiment or experiment['profiles'] != active['profiles']
+                    or experiment['accelerated_sha256'] != grain_v2.fingerprint(stock, accelerated=True)):
+                raise ValueError(f'{stock} stock grain differs from its registered experiment')
         profiles.update(paths)
     return profiles
 

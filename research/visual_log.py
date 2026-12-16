@@ -161,13 +161,15 @@ def materials():
             yield dict(material=name)
 
 
-def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=None):
+def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=None, stock_grain=False):
     def proof(key, rgb):
         filename = f'{stock}-{key}.png'
         photo.write_image(folder / filename, rgb)
         return filename
 
     stock = Settings(**params).stock
+    if stock_grain and stock != 'neutral':
+        params = dict(params, stock_grain=True)
     recipes, views = {}, {}
     finishes = dict(plan['finishes'])
     if grain_trial and stock in grain_trial:
@@ -198,7 +200,7 @@ def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=No
                        profiles=profiles, register=entry)
 
 
-def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None):
+def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None, stock_grain=False):
     if not label.strip() or not note.strip():
         raise ValueError('Supply a label and a change note')
     plan, previous = catalog(root)
@@ -215,7 +217,11 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
     run = dict(id=run_id, label=label, note=note, created=datetime.now(timezone.utc).isoformat(),
                head=git('rev-parse', 'HEAD'), modified=bool(git('status', '--porcelain', '--', 'filmcomputer')),
                plan_sha256=photo.sha256(anchor / 'plan.json'), stocks={})
-    if experiment or isolate or grain_trial:
+    if stock_grain:
+        if grain_trial:
+            raise ValueError('Keep the legacy slider experiment separate from stock grain')
+        run['stock_grain'] = True
+    if experiment or isolate or grain_trial or stock_grain:
         run.update(experiment=True, isolated=isolate)
     if grain_trial:
         if set(grain_trial) != set(SLIDES.values()) or isolate:
@@ -227,7 +233,7 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
         folder = Path(tmp)
         for params in materials():
             stock, item = capture(folder, room, native, plan, params,
-                                  isolate=isolate, grain_trial=grain_trial)
+                                  isolate=isolate, grain_trial=grain_trial, stock_grain=stock_grain)
             run['stocks'][stock] = item
             print(run_id, item['revision'], flush=True)
         run['files'] = {p.name: photo.sha256(p) for p in sorted(folder.glob('*.png'))}
@@ -249,6 +255,7 @@ def main():
     add.add_argument('--label', required=True)
     add.add_argument('--note', required=True)
     add.add_argument('--experiment', action='store_true', help='Label an unreleased comparison')
+    add.add_argument('--stock-grain', action='store_true', help='Compare experimental stock grain at the pinned settings')
     add.add_argument('--isolate', action='store_true', help='Include separate effect crops as an experiment')
     sweep = commands.add_parser('attach-sweep', help='Archive pinned exposure pairs on a previous run')
     sweep.add_argument('run_id')
@@ -258,7 +265,8 @@ def main():
     if args.command == 'pin':
         pin(PRIVATE, args.file, args.crop)
     elif args.command == 'record':
-        print(record(PRIVATE, args.label, args.note, experiment=args.experiment, isolate=args.isolate))
+        print(record(PRIVATE, args.label, args.note, experiment=args.experiment, isolate=args.isolate,
+                     stock_grain=args.stock_grain))
     elif args.command == 'attach-sweep':
         print(attach_sweep(PRIVATE, args.run_id, args.study))
     else:

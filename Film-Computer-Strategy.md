@@ -315,7 +315,7 @@ Run the three workstreams together. The first shared milestone is a reproducible
 | Priority | What we will do |
 |---|---|
 | 1 · Stock character | [E100 and Provia revision 1 compared](research/Slide-character.md). Keep the gray anchor. Check reds, skin and bright texture on fresh scenes before changing calibration. |
-| 2 · Grain, diffusion and halation | [First spatial comparison and grain trial](research/Stock-texture.md) recorded. Keep stock settings unchanged. Check grain across pixel pitches and densities. Require independent evidence before changing diffusion or halation. |
+| 2 · Grain, diffusion and halation | [Opt-in grain experiment](research/Stock-texture.md#pixel-area-grain-experiment) passed sampling, density and preview checks. Review the 56 and 90 mm native crops, especially Kodachrome 64. Keep revision 1 as default pending independent evidence. Leave diffusion and halation unchanged. |
 | 3 · Sensitivity and development | Separate rated speed, exposure index and processing. Distinguish exposure changes from documented push or pull curves. |
 | 4 · Spectral filters | Check the 81C transmission and exposure compensation. Verify the assistant preserves intentional filtration. |
 | 5 · Native detail | Compare native crops with Grain, Diffusion and Halation at zero against the same recipe with effects enabled. |

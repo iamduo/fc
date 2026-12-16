@@ -71,6 +71,26 @@ class Settings:
     finish: Finish=Finish()
     slide_stock: str='ektachrome100'
     filter_81c: bool=False
+    stock_grain: bool=False
+
+    @property
+    def use_stock_grain(self):
+        return self.stock_grain and self.stock!='neutral'
+
+    @property
+    def implementation(self):
+        if self.use_stock_grain:
+            from . import grain_v2
+            return grain_v2.fingerprint(self.stock, accelerated=True)
+        from . import fast
+        return fast.fingerprint(self.stock)
+
+    @property
+    def renderer(self):
+        if self.use_stock_grain:
+            from . import grain_v2
+            return grain_v2.fingerprint(self.stock)
+        return material.fingerprint(self.stock)
 
     @property
     def stock(self):
@@ -83,6 +103,7 @@ class Settings:
     def __post_init__(self):
         _check(self.material in MATERIALS and self.intent in INTENTS,'Unknown film or intent')
         _check(self.slide_stock in SLIDES and type(self.filter_81c) is bool,'Invalid slide or filter')
+        _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
         _check(not set(self.locks)-set(FIELDS),'Unknown control lock')
         _check(all(abs(x)<=limit for x,limit in zip(self.manual.vector(),(6,4,2,2))),'Control outside adjustment range')
@@ -117,10 +138,12 @@ class Recipe:
         return self.settings.active_manual+self.suggested
 
     def as_dict(self):
+        settings=asdict(self.settings)
+        if not self.settings.stock_grain:settings.pop('stock_grain')
         return dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
                     stock_revision=stock_revision(self.settings.stock,self.model),
                     input_version=INPUT_VERSION,anchor_ev=self.anchor,
-                    settings=asdict(self.settings),suggested=self.suggested.as_dict(),
+                    settings=settings,suggested=self.suggested.as_dict(),
                     resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
 
     @classmethod
@@ -134,7 +157,7 @@ class Recipe:
         _check(all(abs(x)<=m for x,m in zip(suggestion.vector(),(1.01,.5,.13,.10))),'Unsafe recommendation')
         r=cls(d['source_sha256'],d['renderer_sha256'],d['anchor_ev'],cfg,suggestion,freeze(d['evidence']))
         _check(d['resolved']==r.final.as_dict(),'Inconsistent recipe')
-        current=material.fingerprint(cfg.stock)
+        current=cfg.renderer
         required=d.get('stock_revision')
         _check(isinstance(r.model,str) and matching_renderer(r.model,current,cfg),
                f'This recipe requires a different material version ({required or str(r.model)[:12]})')
@@ -145,8 +168,14 @@ class Recipe:
     def render(self,photo: Photo,edge=None,*,accelerated=False):
         _check(photo.digest==self.source,'Recipe belongs to another original')
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
-        _check(material.fingerprint(self.settings.stock)==self.model,'Material changed since resolution')
+        _check(self.settings.renderer==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
+        if self.settings.use_stock_grain and self.settings.finish.grain:
+            if accelerated:
+                from .grain_v2 import accelerated as render_grain
+                return render_grain(rgb,self)
+            from .detail import native_crop
+            return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if accelerated:
             from .fast import render as display
         else:
@@ -186,7 +215,7 @@ class Darkroom:
             decision=dict(status='manual',reason='Only your settings are active.',delta=delta.as_dict())
             analysis=None
         evidence=freeze(dict(scene=analysis,decision=decision,input=self.photo.summary()))
-        return Recipe(self.photo.digest,material.fingerprint(name),self.photo.anchor,settings,delta,evidence)
+        return Recipe(self.photo.digest,settings.renderer,self.photo.anchor,settings,delta,evidence)
 
     def comparisons(self,cfg):
         for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
@@ -209,8 +238,7 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source)
     implementation=recipe.model
     if accelerated:
-        from .fast import fingerprint
-        implementation=fingerprint(recipe.settings.stock)
+        implementation=recipe.settings.implementation
     out=recipe.render(photo,edge=edge or None,accelerated=accelerated)
     dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as d:

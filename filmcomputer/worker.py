@@ -116,6 +116,9 @@ class Workspace:
                     if len(self.sizes)>=4:self.sizes.pop(next(iter(self.sizes)))
                     self.sizes[edge]=replace(photo,rgb=resize(photo.rgb,edge))
                 display=self.sizes[edge]
+                if item.settings.use_stock_grain:
+                    from .grain_preview import for_display
+                    item=for_display(item,display)
             frame=None
             if self.preview_accelerated:
                 try:

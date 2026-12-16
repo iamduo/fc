@@ -35,7 +35,9 @@ Double-click or choose **Fit** (⌘0) to return to the view you started in. Insp
 
 Click the stock name to change the format, grain, halation and diffusion. **Film format** sets the long edge of the simulated film frame, in millimeters. At the same picture size, a 90 mm frame gives grain and halos 40% of their linear scale on a 36 mm frame. Grain also becomes less visible as individual grains get smaller than a display pixel. Halation spreads the same fraction of light over a narrower area at a fixed slider setting. Diffusion softens a narrower area too. The setting leaves framing and export dimensions unchanged.
 
-**Reversal → Stock** offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velvia 100 and Kodak Kodachrome 64. The four research profiles have separate color and density data. They share an experimental slide grain, halation and diffusion model.
+**Reversal → Stock** offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velvia 100 and Kodak Kodachrome 64. The four research profiles have separate color and density data. The default rendering shares grain, halation and diffusion settings across the slides.
+
+**Stock grain · Experimental** is beside Grain on Mac. Turn it on to try [pixel-area grain](research/Stock-texture.md#pixel-area-grain-experiment) on the six built-in films. Leave Grain at 0.70 for comparison. The four slides also use individual strength estimates. Look at smooth areas at 1:1. A reduced preview can show different individual specks. Turn the switch off to return to revision 1. The CLI option is `--stock-grain`. Recipes remember the choice.
 
 Try **81C warming filter** on a slide. A spectral lens filter attenuates more blue than red before the stock responds. The app includes a fixed +⅓ stop of exposure compensation and holds Lab Tech's recommendation constant when comparing on and off. RAW starts with camera white balance. D55 supplies a reference for estimating spectra, and a D50 lightbox illuminates the finished slide. Neither imposes a Kelvin setting on the photograph. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant outside Reversal.
 
@@ -78,13 +80,15 @@ source env.sh
 
 ### Private visual log
 
-**Stock-specific grain trial.** The [Priority 2 study](research/Stock-texture.md) records a second set of crop recipes for the four slides. Choose **Compare grain** in the run history for the standard and trial settings. Both settings use the same registered renderer. Change the crop or film gate to check another part of the frame. The full frame keeps effects disabled.
+**Compare stock grain** loads the last accepted run and the new grain experiment at the same slider setting. Record this comparison with `--stock-grain`. It opens at a 56 mm native crop. The full frame has effects off.
+
+**Earlier slider trial.** The [Priority 2 study](research/Stock-texture.md) records a second set of crop recipes for the four slides. Choose **Compare grain** in the run history for the standard and trial settings. Both settings use the same registered renderer. Change the crop or film gate to check another part of the frame. The full frame keeps effects disabled.
 
 **Experiment history.** Add `--experiment` to label an unreleased capture. Add `--isolate` to record native crops of grain, diffusion and halation one at a time alongside every standard proof. In **Run history**, choose **Inspect effects** to compare a plain crop with grain alone. Both sides have a separate effect selector at 56 and 90 mm. The test uses the same seed and the existing control values.
 
 For an existing [slide comparison](research/Slide-character.md), run `"$PY" -m research.visual_log attach-sweep RUN_ID STUDY_DIRECTORY` with the six-digit replay number and the directory containing `measurements.json`. This attaches the pinned pairs to the run and tags it **Experiment**. **View exposure proofs** shows both slides at five exposure offsets with the Lab Tech off and on. The attachment checks the input and stock versions and stores the 20 proofs separately so the original log entry stays intact.
 
-Open `calibration-private/index.html` in a browser. It works offline. Drag the divider or switch between **A only** and **B only**. Choose any two runs and stocks. **Match B stock** sets A to the same stock as B. With one run, the viewer starts on Neutral and E100. With multiple runs it starts on the previous and newest captures of E100. Run numbers identify comparisons. Stock revisions identify renderer versions, including unregistered experiments.
+Open `calibration-private/index.html` in a browser. It works offline. Drag the divider or switch between **A only** and **B only**. Choose any two runs and stocks. **Match B stock** sets A to the same stock as B. With one run, the viewer starts on Neutral and E100. With multiple runs it normally starts on the previous and newest captures of E100. Grain experiments open their own comparison. Run numbers identify comparisons. Stock revisions identify renderer versions, including unregistered experiments.
 
 **Run history** lists change notes and stocks whose PNG checksums differ from the preceding run. Use **Load A** and **Load B** to recall a pair. **Difference ×4** magnifies differences between the displayed images so you can locate subtle changes. Its appearance depends on browser scaling and display conversion. Use the underlying files for quantitative measurements.
 

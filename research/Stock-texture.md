@@ -1,6 +1,8 @@
 # Stock-specific grain, diffusion and halation
 
-**Priority 2 · 16 December 2026 · Revision 1 · Experiment**
+**Priority 2 · 16 December 2026 · Revision 1 and opt-in grain experiment**
+
+The [pixel-area grain experiment](#pixel-area-grain-experiment) follows the original slider trial below.
 
 Keep the released profiles and spatial settings. The four slides share spatial parameters, yet the same amount of dye variation produces different visible grain after development and viewing. A test with each slide's existing **Grain** control brings the simulated granularity closer to a working target. The result still depends on pixel pitch. A universal change to grain strength would hide that problem.
 
@@ -36,6 +38,37 @@ Assume that Grain 1 corresponds to the published number and that the slider scal
 
 Both checks use seed 140, reserved from fitting. All four moved closer to the working target at both pitches. At 6 µm the trial values still fall about 13% short. Aperture sampling and the renderer's discrete grain field both contribute uncertainty. This is a change of sampling and random seed within one simulation. It supplies no independent film validation. The remaining work is to compare a single fine realization averaged down against direct rendering at each pitch, then repeat across densities before considering a different grain model.
 
+## Pixel-area grain experiment
+
+**16 December 2026 · Opt-in on Mac and in the CLI.** In the private log, **Compare stock grain** opens a native crop with the last accepted rendering on A and the experiment on B. Both use Grain 0.70. The earlier **Compare grain** experiment changes slider values on revision 1 and remains available separately.
+
+At one third the width and height, one pixel covers the film area of nine finer pixels. A clump of dye can overlap adjacent pixels. Their brightness fluctuations are partly shared, so the nine samples average out less than nine independent samples would. Revision 1 computes the variance at one pixel correctly but approximates the correlation between neighbors. That can make an area of smooth sky look quieter or rougher depending on render size.
+
+[The new filter](../filmcomputer/grain_v2.py) averages the model's Gaussian covariance over both pixel footprints at every separation. Taking the square root of that covariance's Fourier spectrum gives a filter for the seeded noise. Two passes, one per axis, account for both grain strength and the correlation between pixels. A crop at native size uses the original coordinates. Changing resolution preserves statistics, while individual specks can move.
+
+### Results at fixed film area
+
+Fit the slide multipliers at 3 µm using 6,400 apertures per seed and seeds 137–139. Hold out seeds 141–143 and measure 2,304 apertures per seed at 2 and 6 µm. Bin fine **transmission** onto the 6 µm grid first so both measurements use the same 48 µm circular mask. The figures below are means over seeds. The old and new columns both use Grain 0.70. The last column tests the separate full-strength convention.
+
+| Stock | Strength multiplier | Revision 1, 2 → 6 µm | Experiment, 2 → 6 µm | Experiment at Grain 1, 2 → 6 µm |
+|---|---:|---:|---:|---:|
+| E100 | 1.16147 | 4.83 → 4.27 | 5.61 → 5.55 | 8.02 → 7.93 |
+| Provia 100F | 1.10270 | 5.09 → 4.50 | 5.61 → 5.55 | 8.02 → 7.93 |
+| Velvia 100 | 1.33603 | 4.20 → 3.71 | 5.61 → 5.55 | 8.02 → 7.93 |
+| Kodachrome 64 | 1.69589 | 4.14 → 3.66 | 7.02 → 6.95 | 10.04 → 9.93 |
+
+The slide sampling discrepancy fell from about 11.5% to about 1.1%. At Grain 0.70 the sweep also covered densities 0.4 and 2.0 on each slide. Portra and Original kept their prior strength and received the sampling correction only. At density 1 their respective measurements were 6.78 → 6.71 and 9.01 → 8.94. Across these checks the worst sampling discrepancy was 1.10%, maximum absolute mean density drift was below 0.003 and no concentrations clipped. All four slides passed the 5% checks for absolute and relative granularity at the reference density. Only that reference density has a published target here.
+
+### Preview, color and release decision
+
+The Mac window resizes a native render with Lanczos3. It weights neighbors differently from area averaging. The [interactive preview](../filmcomputer/grain_preview.py) predicts its effect on grain contrast using the native pixel pitch and filter weights. This correction applies only to a temporary preview copy, respects the maximum slider value of 2 and leaves the image resizer, native proof, export and saved controls untouched. At the upper limit there may be less room for compensation.
+
+- On a middle-gray patch 6,000 pixels wide, the largest luminance RMS difference between a quick preview and a resized native render was 1.56% across six films, five gate widths and two display sizes. This tests a uniform tone. Fine subject detail, clipped highlights and nonlinear transforms can produce larger differences.
+- Across 60 development images at 960 pixels, all six films, gates of 8 and 36 mm and automatic adjustments off, the largest shift in frame-average linear luminance was 0.00019 on a 0–1 scale. The maximum shift of a channel mean was below 0.00028. These checks use the compiled renderer.
+- The pinned comparison changed all 48 film crops with effects active. The 35 plain and Neutral proofs matched the baseline exactly. The strongest visible difference was the extra texture on Kodachrome 64.
+
+**Keep revision 1 as the default.** The sampling checks pass. The four strength fits depend on a simulated densitometer, a chosen slider convention and assumed grain size and color correlation. They do not establish physical fidelity across exposure or independently identify silver-halide crystals. Reconsider the default when independent evidence supports the stock response and the regression checks still pass. Keep physical photographic validation deferred. Diffusion, halation and spectral profiles are unchanged.
+
 ## Diffusion and halation
 
 Run every material on a 36 mm gate at 6 µm per pixel, seed 137, no filter or automation. Measure the response to a neutral step ±8% about 18% gray with Diffusion 1 alone. Report the fraction of the total display luminance step between the two samples straddling its center. This includes the renderer's adjacency effect. A larger fraction indicates a steeper edge in this test.
@@ -61,8 +94,12 @@ From Bash in the project root, the first command after setup prints the syntheti
 ```bash
 source env.sh
 "$PY" -m research.stock_texture
+"$PY" -m research.grain_resolution --fit
+"$PY" -m research.grain_resolution
+"$PY" -m research.grain_resolution --previews
 "$PY" -m research.visual_log record --isolate --label "Separate effects" --note "Revision 1, same seed and gates."
 "$PY" -m research.stock_texture --record-trial
+"$PY" -m research.visual_log record --stock-grain --label "Pixel-area grain" --note "Fixed Grain 0.70 at both gates."
 "$PY" -m research.visual_log verify
 ```
 

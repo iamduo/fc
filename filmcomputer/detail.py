@@ -50,7 +50,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     f=cfg.finish
     a=photo.rgb
     h,w=a.shape[:2]
-    if photo.digest!=recipe.source or photo.anchor!=recipe.anchor or material.fingerprint(film)!=recipe.model:
+    if photo.digest!=recipe.source or photo.anchor!=recipe.anchor or cfg.renderer!=recipe.model:
         raise ValueError('The source and material must match the recipe')
     if not (0<=x<x+width<=w and 0<=y<y+height<=h):
         raise ValueError('A crop must be inside the frame')
@@ -77,9 +77,13 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         cell=field[start:start+step].reshape(-1,3)
         cell[:]=material._density(cell.astype(float),process,ctl,bias)
     if f.diffusion:optics._adjacency(field,pitch,optic,f.diffusion,temp)
-    central=field[y-top:y-top+height,x-left:x-left+width].copy()
+    del temp
+    central=field if field.shape[:2]==(height,width) else field[y-top:y-top+height,x-left:x-left+width].copy()
     maximum=process.film.develop(np.full((1,3),process.film.hi if process.paper else process.film.lo))[0]
-    if f.grain:
+    if f.grain and cfg.use_stock_grain:
+        from . import grain_v2
+        grain_v2.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
+    elif f.grain:
         _add_noise(central,(y,x),(h,w),optic,f,pitch,maximum)
     pixels=central.reshape(-1,3)
     for start in range(0,len(pixels),material._TILE):

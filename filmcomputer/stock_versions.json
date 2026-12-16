@@ -12,6 +12,20 @@
         "kodak_portra_400": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d",
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       }
+    },
+    {
+      "revision": "portra400-endura-v2-grain-experiment-1",
+      "name": "Portra 400 with Portra Endura",
+      "date": "2026-12-16",
+      "change": "Opt-in pixel-area covariance for grain. Keep revision 1 dye noise strength.",
+      "evidence": "Sampling check only. No new film-specific measurement. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "reference_sha256": "7f58da64014307323cd715255db7101462e32c808e94885c3332b31bf94c75bf",
+      "accelerated_sha256": "08569e8094197566d9b07fb96d05facdb44fe3adf32c80b9164d211fd95c4437",
+      "profiles": {
+        "kodak_portra_400": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
     }
   ],
   "reversal": [
@@ -26,6 +40,19 @@
       "profiles": {
         "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
       }
+    },
+    {
+      "revision": "ektachrome100-v2-grain-experiment-1",
+      "name": "Ektachrome E100",
+      "date": "2026-12-16",
+      "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.16147 at the same Grain setting.",
+      "evidence": "Fit to published 48 µm RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "reference_sha256": "af4fd2a7d7e712557b89ca9ebd64dbc4623c6d825f8f64942c368cf4ba658326",
+      "accelerated_sha256": "26fe328f014c2cf29a6c0d7913d4785206e51148b5b0205209f464bf5f9cb698",
+      "profiles": {
+        "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
+      },
+      "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
     }
   ],
   "provia100f": [
@@ -40,6 +67,19 @@
       "profiles": {
         "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
       }
+    },
+    {
+      "revision": "provia100f-v2-grain-experiment-1",
+      "name": "Provia 100F",
+      "date": "2026-12-16",
+      "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.10270 at the same Grain setting.",
+      "evidence": "Fit to published 48 µm RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "reference_sha256": "76f48754d0652fd2bbce5da940a8fdbbdbaaa7f0be666a0cf61cf597f5b4b7a8",
+      "accelerated_sha256": "fdd04f5eb84a915336995d59fb9d5691c5508f1d19234b4474b4f451bbd81fa0",
+      "profiles": {
+        "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
+      },
+      "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
     }
   ],
   "velvia100": [
@@ -54,6 +94,19 @@
       "profiles": {
         "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
       }
+    },
+    {
+      "revision": "velvia100-v2-grain-experiment-1",
+      "name": "Velvia 100",
+      "date": "2026-12-16",
+      "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.33603 at the same Grain setting.",
+      "evidence": "Fit to published 48 µm RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "reference_sha256": "d5832874f13375002ae722498d7dcf0f7ede58203a03f179f5a7a25aa96e2189",
+      "accelerated_sha256": "fb0196351805dcdc556e729b6a680c684511e35ac373a02680ae1e6913eb2164",
+      "profiles": {
+        "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
+      },
+      "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
     }
   ],
   "kodachrome64": [
@@ -68,6 +121,19 @@
       "profiles": {
         "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
       }
+    },
+    {
+      "revision": "kodachrome64-v2-grain-experiment-1",
+      "name": "Kodachrome 64",
+      "date": "2026-12-16",
+      "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.69589 at the same Grain setting.",
+      "evidence": "Fit to published 48 µm RMS granularity 10 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "reference_sha256": "80104cf4fbc684f9b164278ae87e70f9bfe1c74711e61eb2902fa31a129ccfd3",
+      "accelerated_sha256": "c5fdd2ff0c253706a29d6046f249edc7ae3bf04191cac6689dffbb2e4e0e4861",
+      "profiles": {
+        "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
+      },
+      "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
     }
   ],
   "original": [
@@ -80,6 +146,17 @@
       "reference_sha256": "98a2fd5bed5072c902e82f83b539ef50a0731c231f57a432e7cac8103e2d7640",
       "accelerated_sha256": "311a7cb5d555a860347f144f14a9f99f2cab9282553d6be8f565e6b6261e742e",
       "profiles": {}
+    },
+    {
+      "revision": "original01-v2-grain-experiment-1",
+      "name": "Original 01",
+      "date": "2026-12-16",
+      "change": "Opt-in pixel-area covariance for grain. Keep revision 1 dye noise strength.",
+      "evidence": "Sampling check only. No new film-specific measurement. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "reference_sha256": "915716970a04abe9cd7c06137e3856d96395ec4571d5ee801eb57e539ce5aa67",
+      "accelerated_sha256": "af017ccd46238dda102dcf0b9823178a0d815a402be32d100e91ac058f18b43a",
+      "profiles": {},
+      "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
     }
   ],
   "neutral": [

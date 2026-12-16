@@ -70,6 +70,10 @@ struct FilmControl: View {
                     ForEach([16, 36, 56, 90], id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                 }.pickerStyle(.segmented).help("Larger formats give finer grain and narrower halos.")
                 MeterSlider(label: "Grain", value: effect(\.grain), range: 0...2, editing: m.groupDrag)
+                Toggle("Stock grain · Experimental", isOn: Binding(get: { m.edit.stock_grain == true }, set: {
+                    m.edit.stock_grain = $0 ? true : nil
+                    m.changed(slow: true)
+                })).help("Average grain over each pixel’s film area. Slide stocks also use individual grain strengths.")
                 MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
                 MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
             }
