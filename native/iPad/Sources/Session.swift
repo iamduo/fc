@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-enum Control: String, CaseIterable, Identifiable {
+enum Control: String, Codable, CaseIterable, Identifiable {
     case exposure = "film_ev", paper = "print_ev", warmth, tint
     var id: String { rawValue }
     var name: String {
@@ -45,43 +45,90 @@ enum Control: String, CaseIterable, Identifiable {
 }
 
 struct Stock: Decodable, Identifiable {
-    let id, name, family: String
-    let lab: [String: Double]
-    let reason: String
+    let id, name, family, model, fast, revision: String
+    var decision: Decision?
     var paper: Bool { id == "negative" }
+    var slide: Bool { family == "Reversal" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
+    var lab: [String: Double] { decision?.delta ?? [:] }
+    var reason: String { decision?.reason ?? "Reading the photograph…" }
 }
 
-struct Frame: Decodable, Identifiable {
-    let id: Int
-    let name: String
-    let credit: String?
+struct Catalog: Decodable {
     let stocks: [Stock]
+    let examples: [Frame]
+    let raw: Set<String>
+    let inputVersion: String
+    static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
+    static let shared: Catalog = {
+        // These are required, signed application resources.
+        let data = try! Data(contentsOf: folder.appendingPathComponent("catalog.json"))
+        return try! JSONDecoder().decode(Catalog.self, from: data)
+    }()
+}
+
+struct Frame: Codable, Identifiable {
+    let id, name, file: String
+    let width, height: Int
+    let anchor: Double
+    let example: Bool
+    var stocks: [Stock] { Catalog.shared.stocks }
+    static let root: URL = Session.testing
+        ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        : URL.applicationSupportDirectory.appendingPathComponent("FilmComputer/Roll")
+    var folder: URL { example ? Catalog.folder : Self.root.appendingPathComponent(id) }
+    var url: URL { folder.appendingPathComponent(file) }
+    var raw: Bool { Catalog.shared.raw.contains(url.pathExtension.lowercased()) }
+    var editKey: String { "filmcomputer.photo.1." + id }
+    var aspect: CGFloat { CGFloat(width) / CGFloat(height) }
 
     static func load() throws -> [Frame] {
-        guard let url = Bundle.main.url(forResource: "roll", withExtension: "json", subdirectory: "Proofs")
-        else { throw CocoaError(.fileNoSuchFile) }
-        let frames = try JSONDecoder().decode([Frame].self, from: Data(contentsOf: url))
-        guard !frames.isEmpty, frames.allSatisfy({ !$0.stocks.isEmpty && $0.stocks.contains { $0.id == "neutral" } })
-        else { throw CocoaError(.fileReadCorruptFile) }
-        return frames
-    }
-    private static let cache: NSCache<NSString, UIImage> = {
-        let images = NSCache<NSString, UIImage>()
-        images.totalCostLimit = 96 * 1024 * 1024
-        return images
-    }()
-    func printImage(_ stock: Stock, assisted: Bool) -> UIImage? {
-        let key = "\(id)-\(stock.id)" + (assisted ? "-lab" : "")
-        if let image = Self.cache.object(forKey: key as NSString) { return image }
-        guard let url = Bundle.main.url(forResource: key, withExtension: "jpg", subdirectory: "Proofs"),
-              let image = UIImage(contentsOfFile: url.path) else { return nil }
-        Self.cache.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * 4))
-        return image
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let dirs = try files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])
+        let local: [Frame] = dirs.sorted {
+            (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast >
+            ((try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast)
+        }.compactMap { dir in
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("frame.json")),
+                  let f = try? JSONDecoder().decode(Frame.self, from: data),
+                  f.id == dir.lastPathComponent, !f.example, files.fileExists(atPath: f.url.path)
+            else { return nil }
+            return f
+        }
+        if Session.testing && ProcessInfo.processInfo.arguments.contains("-EmptyRoll") { return local }
+        return local + Catalog.shared.examples.filter { sample in !local.contains { $0.id == sample.id } }
     }
 }
 
-struct Edit: Equatable {
+struct Decision: Codable, Hashable {
+    var delta: [String: Double] = [:]
+    var reason = "Only your settings are active."
+    var status = "manual"
+    var source = "scene"
+    var gain = 0.0
+    var risk = 0.0
+}
+
+struct Finish: Codable, Hashable {
+    var grain = 0.7
+    var halation = 0.7
+    var diffusion = 1.0
+    var gate_mm = 36.0
+    var seed: UInt32 = 137
+}
+
+enum Intent: String, Codable, CaseIterable {
+    case auto, preserve, portrait, lowKey = "low-key", highKey = "high-key", silhouette
+    var title: String { rawValue.replacingOccurrences(of: "-", with: " ").capitalized }
+}
+
+struct Edit: Codable, Hashable {
+    var intent: Intent = .auto
+    var subject: [Double]?
+    var finish = Finish()
+    var filter = false
+    var frozen: Decision?
     var index = 0
     var assisted = true
     var manual: [Control: Double] = [:]
@@ -96,40 +143,63 @@ struct Edit: Equatable {
 
 @Observable final class Session: Identifiable {
     let frame: Frame
-    var id: Int { frame.id }
+    var id: String { frame.id }
     private(set) var edit = Edit()
     private var previous: [Edit] = []
     private var future: [Edit] = []
     var axis: Control = .exposure
     var point: CGPoint
     var audition: Double?
-    var stock: Stock { frame.stocks[edit.index] }
+    private var reading: (MeterKey, Decision)?
+    var meterKey: MeterKey { MeterKey(frame, live) }
+    var stock: Stock {
+        var item = frame.stocks[edit.index]
+        if reading?.0 == meterKey { item.decision = reading?.1 }
+        return item
+    }
+    func meter() async throws {
+        let key = meterKey
+        let value = try await Darkroom.shared.resolve(frame, live)
+        if key == meterKey { reading = (key, value) }
+    }
+    func selectSubject() {
+        let region = Viewport(size: .zero, aspect: frame.aspect).crop(point: point, tileAspect: 1)
+        update { $0.subject = [region.minX, region.minY, region.width, region.height] }
+    }
     var current: Double { edit.offset(axis) }
     var choices: [Double] { axis.steps(at: current) }
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !future.isEmpty }
     var live: Edit {
         var copy = edit
-        if let audition { copy.manual[axis] = audition }
+        if let audition { copy.manual[axis] = audition; if copy.pins.contains(axis) { copy.frozen = nil } }
         return copy
     }
     init(_ frame: Frame) {
         self.frame = frame
-        // Initial loupe positions for the two study compositions.
+        if !Self.testing, let data = UserDefaults.standard.data(forKey: frame.editKey),
+           let saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
+            edit = saved
+        }
         switch frame.name {
         case "Breakwater": point = CGPoint(x: 0.665, y: 0.716)
         case "Headland": point = CGPoint(x: 0.432, y: 0.438)
         default: point = CGPoint(x: 0.5, y: 0.5)
         }
     }
+    static let testing = ProcessInfo.processInfo.arguments.contains("-Testing")
+        || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        || NSClassFromString("XCTestCase") != nil
     private func restore(_ value: Edit) {
         audition = nil
         edit = value
+        if !Self.testing { UserDefaults.standard.set(try? JSONEncoder().encode(edit), forKey: frame.editKey) }
         if !stock.controls.contains(axis) { axis = .exposure }
     }
-    func update(_ change: (inout Edit) -> Void) {
+    func update(replay: Bool = false, _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
+        if !replay && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
         audition = nil
         guard copy != edit else { return }
         previous.append(edit)

@@ -63,6 +63,12 @@ class Workspace:
         if mode=='load' or 'frozen' in request:
             saved = json.loads(Path(replay).read_text()) if mode=='load' else request['frozen']
             recipe=Recipe.parse(saved)
+            # The iPad's independent Rec.2020 dot products can differ by
+            # a few float32 rounding bits. Use the local anchor for replay
+            # only on the same original and within a sub-microstop.
+            if (saved.get('platform')=='ipad' and photo.info['latitude']=='raw'
+                    and recipe.source==photo.digest and abs(recipe.anchor-photo.anchor)<=1e-7):
+                recipe=replace(recipe,anchor=photo.anchor)
             if recipe.source!=photo.digest or recipe.anchor!=photo.anchor:
                 raise ValueError('Open the photo that belongs to this recipe first.')
             if mode!='load' and recipe.settings != cfg:

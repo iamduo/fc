@@ -73,6 +73,24 @@ class Integration(unittest.TestCase):
         self.assertEqual(saved['export']['sha256'],sha256(f))
         with Image.open(f) as proof:self.assertEqual(max(proof.size),113)
 
+    def test_ipad_raw_anchor_roundoff(self):
+        raw=replace(self.photo,info={**self.photo.info,'latitude':'raw'},anchor=.1)
+        workspace=Workspace(self.tmp)
+        saved=Darkroom(raw).resolve(Settings(assist=False)).as_dict()
+        saved.update(platform='ipad',anchor_ev=.1+1e-9)
+        side=self.tmp/'ipad.film.json'
+        def reopen():
+            side.write_text(freeze(saved))
+            with patch.object(workspace,'_open',return_value=Darkroom(raw)):
+                return workspace.execute(dict(mode='load',source=str(self.path),recipe=str(side)))
+        self.assertEqual(reopen()['frozen']['anchor_ev'],raw.anchor)
+        for key,val in [('source_sha256','wrong'),('platform','mac'),('anchor_ev',.1001)]:
+            previous=saved[key]
+            saved[key]=val
+            with self.assertRaises(ValueError):
+                reopen()
+            saved[key]=previous
+
     def test_invalid_and_unsafe_recipes(self):
         r=self.room.resolve(Settings(assist=False))
         for key,new in [('renderer_sha256','bad'),('input_version','fiction'),('schema','wrong')]:

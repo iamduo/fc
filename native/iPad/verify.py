@@ -1,0 +1,112 @@
+"""Cross-check the iPad C++ bridge against the Mac pipeline on generated inputs."""
+import argparse
+import json
+import shutil
+import ctypes as c
+from pathlib import Path
+import subprocess
+import tempfile
+
+import numpy as np
+
+from filmcomputer import fast, scene, assistant, types
+from filmcomputer.types import Controls, SLIDES, STOCKS
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / ".work/ipad/Materials"
+CORE = Path(__file__).parent / "Core"
+P, I, S = c.c_void_p, c.c_int, c.c_char_p
+
+
+def compare(lib):
+    lib.pad_stock.argtypes = [S]
+    lib.pad_stock.restype = P
+    lib.pad_close.argtypes = [P]
+    lib.pad_render.argtypes = [P, P, I, I, P, c.c_uint32, I, P]
+    lib.pad_meter.argtypes = [P,P,I,I,S,I,P,P,I,I,P,P,I]
+    rng = np.random.default_rng(391)
+    rgb = rng.lognormal(-2, 1.4, (95, 171, 3)).astype("f")
+    rgb[:8] = 0
+    for key in sorted(STOCKS):
+        code = "ektachrome100" if key == "reversal" else key
+        film = lib.pad_stock(bytes(DATA / (code + ".fcp")))
+        assert film
+        try:
+            for physical in (False, True):
+                cfg = Controls(.3, -.14 if key=="negative" else 0, .12, -.05)
+                effects = (1.,.75,1.1,36.) if physical else (0.,0.,0.,56.)
+                filt = physical and key in SLIDES.values()
+                xs = np.array((*cfg.vector(), *effects), "d")
+                actual = np.empty_like(rgb)
+                assert lib.pad_render(film, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                      137, filt, actual.ctypes.data)
+                ref = fast.render(rgb,key,cfg,seed=137,grain=effects[0],halation=effects[1],
+                                  diffusion=effects[2],gate_mm=effects[3],filter_81c=filt)
+                print(key, physical, "max error", np.max(abs(ref-actual)), flush=True)
+                np.testing.assert_allclose(actual, ref, atol=3e-6,rtol=0)
+            check_lab(lib,film,key)
+        finally:
+            lib.pad_close(film)
+
+
+def check_lab(lib,film,key):
+    rng = np.random.default_rng(813)
+    y,x = np.mgrid[:90,:140]
+    z = (x+2*y)/320
+    field = (.008*2**(z*8.5))[...,None]*rng.normal(1,.09,(*x.shape,1))
+    cast = np.where((y>60)[...,None],[1.6,.6,.4],[1.08,1.,.96])
+    roi = (.12,.1,.38,.51)
+    for i,intent in enumerate((*types.INTENTS,"portrait","auto","auto","auto")):
+        subject = roi if i%3!=1 else None
+        mask = 1 if i==6 else 0
+        manual = np.array([.26 if mask else 0.,0.,0.,0.])
+        rgb = np.ascontiguousarray(field*cast*([.015,1.,3.,.42][i%4]),dtype="f")
+        if i==8: rgb.fill(.3)
+        if i==9: rgb[:,:,:] = field*cast
+        evidence = scene.analyze(rgb,subject=subject)
+        rec = assistant.recommend(evidence,key,intent=intent,base=Controls(*manual),
+                                  locks=("film_ev",) if mask else ())
+        result = np.empty(8)
+        reason = c.create_string_buffer(256)
+        box = np.array([*roi,1.])
+        assert lib.pad_meter(film,rgb.ctypes.data,140,90,intent.encode(),mask,
+                             manual.ctypes.data,box.ctypes.data,-1 if subject else 0,0,
+                             result.ctypes.data,reason,256)
+        assert rec.reason == reason.value.decode(), (key,i,rec.reason,reason.value,result)
+        np.testing.assert_allclose(result[:4],rec.delta.vector(),atol=2e-5,rtol=0,
+                                   err_msg=f"{key} {intent} {i}")
+    print(key,"Lab Tech OK",flush=True)
+
+
+def reference(path):
+    from filmcomputer import darkroom, photo
+    folder = ROOT / ".work/ipad/Reference"
+    folder.mkdir(exist_ok=True)
+    original = photo.load(path, edge=0)
+    recipe = darkroom.Darkroom(photo.load(path)).resolve(darkroom.Settings(subject=(.24,.22,.42,.38)))
+    result = recipe.render(original,accelerated=True)
+    height,width = result.shape[:2]
+    samples = []
+    for y in range(20,height,max(1,height//8)):
+        for x in range(10,width,max(1,width//8)):
+            rgb = np.rint(65535*photo.encode_srgb(result[y,x])).astype(int)
+            samples.append([x,y,*rgb.tolist()])
+    print("Mac reference",width,height,recipe.anchor,recipe.suggested)
+    if path.suffix.lower()[1:] not in photo.RAWS:
+        raise ValueError("--raw expects a supported RAW original")
+    shutil.copyfile(path,folder/("source"+path.suffix.lower()))
+    (folder/"reference.film.json").write_text(darkroom.freeze(recipe.as_dict()))
+    (folder/"samples.json").write_text(json.dumps(samples))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw", type=Path)
+    args = parser.parse_args()
+    if args.raw:
+        reference(args.raw)
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = Path(tmp) / "test.dylib"
+        subprocess.run(["clang++","-O3","-fno-math-errno","-std=c++17","-dynamiclib",
+                        CORE/"Render.cpp",CORE/"Lab.cpp","-o",binary],check=True)
+        compare(c.CDLL(str(binary)))

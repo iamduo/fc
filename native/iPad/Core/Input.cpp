@@ -1,0 +1,133 @@
+#include "Scene.hpp"
+#include "libraw/libraw.h"
+#include <memory>
+
+using namespace pad;
+
+extern "C" void pad_sdr(const uint16_t *rgba,int n,float *dst) {
+    // photo._rendered after ColorSync conversion and compositing over white.
+    static const auto lut=[] {
+        array<float,65536> values{};
+        for (int i=0;i<65536;i++) {
+            float v=i/65535.f;
+            values[i]=v<=.04045f?v/12.92f:powf((v+.055f)/1.055f,2.4f);
+        }
+        return values;
+    }();
+    for (int i=0;i<n;i++,rgba+=4,dst+=3) {
+        float r=lut[rgba[0]],g=lut[rgba[1]],b=lut[rgba[2]];
+        float y=.2126f*r+.7152f*g+.0722f*b;
+        float s=y>.18f?(.18f+(y-.18f)*.82f/max(1-y,.14f))/y:1;
+        dst[0]=(.6274039f*r+.3292830f*g+.0433131f*b)*s;
+        dst[1]=(.0690973f*r+.9195404f*g+.0113623f*b)*s;
+        dst[2]=(.0163914f*r+.0880133f*g+.8955953f*b)*s;
+    }
+}
+
+extern "C" void pad_encode(const float *src,int n,uint16_t *rgba) {
+    for (int i=0;i<n;i++,src+=3,rgba+=4) {
+        for (int c=0;c<3;c++) {
+            float v=clamp(src[c],0.f,1.f);
+            float code=v<=.0031308f?12.92f*v:1.055f*powf(v,1.f/2.4f)-.055f;
+            rgba[c]=uint16_t(lrintf(code*65535));
+        }
+        rgba[3]=65535;
+    }
+}
+
+extern "C" int pad_face_input(const float *src,int n,uint8_t *out) {
+    Series lum(n);
+    for (int i=0;i<n;i++) lum[i]=.2627*src[3*i]+.678*src[3*i+1]+.0593*src[3*i+2];
+    double q=percentile(lum,.95);
+    if (q<1e-6) return 0;
+    for (int i=0;i<n;i++,src+=3,out+=3) {
+        double r=src[0],g=src[1],b=src[2];
+        auto encode=[&](double a){return uint8_t(255*pow(unit(a/q),.45));};
+        out[0]=encode(1.66049*r-.58764*g-.07285*b);
+        out[1]=encode(-.12455*r+1.13290*g-.00835*b);
+        out[2]=encode(-.01815*r-.10058*g+1.11873*b);
+    }
+    return 1;
+}
+
+// Same two-stage sample stride and clipped center weighting as photo.load.
+static double meter(const uint16_t *a,int w,int h) {
+    int step=max(1,int(lrint(max(w,h)/512.)));
+    step*=max(1,int(lrint(ceil(double(max(w,h))/step)/512.)));
+    Series luma;
+    int width=(w+step-1)/step,height=(h+step-1)/step;
+    for (int y=0;y<h;y+=step) for (int x=0;x<w;x+=step) {
+        auto p=a+3*(y*w+x);
+        luma.push_back(.2627f*(p[0]/65535.f)+.678f*(p[1]/65535.f)+.0593f*(p[2]/65535.f));
+    }
+    double high=percentile(luma,.995);
+    if (high<1e-5) return 0;
+    double mass=0,total=0;
+    for (int i=0;i<luma.size();i++) {
+        double d=sq((i%width+.5)/width-.5)+sq((i/width+.5)/height-.5);
+        double weight=.3+.7*exp(-6*d);
+        total+=min(luma[i],high)*weight;
+        mass+=weight;
+    }
+    return clamp(min(log2(.16/max(total/mass,1e-5)),log2(3.4/high)),-2.,6.);
+}
+
+extern "C" int pad_raw(const char *path,float **out,int *width,int *height,double *anchor) {
+    try {
+        auto raw=make_unique<LibRaw>();
+        auto &p=raw->imgdata.params;
+        p.use_camera_wb=1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
+        p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
+        if (raw->open_file(path)) return 0;
+        auto size=raw->imgdata.sizes;
+        if (int64_t(size.width)*size.height>64000000 || raw->unpack() || raw->dcraw_process()) return 0;
+        int error=0;
+        unique_ptr<libraw_processed_image_t,decltype(&LibRaw::dcraw_clear_mem)>
+            image(raw->dcraw_make_mem_image(&error),LibRaw::dcraw_clear_mem);
+        if (error || !image || image->colors!=3 || image->bits!=16 || image->type!=LIBRAW_IMAGE_BITMAP) return 0;
+        raw.reset();
+        int w=image->width,h=image->height;
+        if (!w || !h || int64_t(w)*h>64000000 || image->data_size<6*w*h) return 0;
+        auto pixels=reinterpret_cast<const uint16_t*>(image->data);
+        if (!isfinite(*anchor)) *anchor=meter(pixels,w,h);
+        float gain=float(exp2(*anchor));
+        auto result=make_unique<float[]>(3*w*h);
+        for (int i=0;i<3*w*h;i++) result[i]=(pixels[i]*(1.f/65535))*gain;
+        *out=result.release(); *width=w; *height=h;
+        return 1;
+    } catch (...) { return 0; }
+}
+extern "C" void pad_release(float *p) { delete[] p; }
+
+// Lanczos-3 in linear light. Resample the short working copy once per original.
+struct Tap { int index; float weight; };
+static vector<vector<Tap>> kernel(int src,int dst) {
+    vector<vector<Tap>> kernel(dst);
+    double s=double(src)/dst;
+    for (int i=0;i<dst;i++) {
+        double x=(float(i)+.5f)*(1.f/dst)*src-.5f,total=0;
+        // OpenImageIO repeats the outer sample for filter taps beyond the edge.
+        for (int j=int(ceil(x-3*s));j<=int(floor(x+3*s));j++) {
+            double d=(x-j)*acos(-1.)/s;
+            double value=abs(d)<1e-10 ? 1 : sin(d)*sin(d/3)*3/(d*d);
+            kernel[i].push_back({clamp(j,0,src-1),float(value)});
+            total+=value;
+        }
+        for (auto &tap:kernel[i]) tap.weight/=total;
+    }
+    return kernel;
+}
+extern "C" void pad_scale(const float *src,int w,int h,float *dst,int width,int height) {
+    auto kx=kernel(w,width),ky=kernel(h,height);
+    vector<float> mid(3*width*h);
+    for (int y=0;y<h;y++) for (int x=0;x<width;x++) {
+        float *p=&mid[3*(y*width+x)];
+        for (auto tap:kx[x]) for (int c=0;c<3;c++) p[c]+=src[3*(y*w+tap.index)+c]*tap.weight;
+    }
+    for (int y=0;y<height;y++) {
+        auto row=dst+3*width*y;
+        fill_n(row,3*width,0.f);
+        for (auto tap:ky[y]) for (int x=0;x<width*3;x++) row[x]+=mid[3*width*tap.index+x]*tap.weight;
+        for (int x=0;x<width*3;x++) row[x]=max(0.f,row[x]);
+    }
+}

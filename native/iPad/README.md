@@ -1,42 +1,52 @@
 # Film Computer for iPad
 
-A native SwiftUI design study of the Visual Scale editor. The photograph, the five linked crops and the Lab Tech arithmetic stay visible together. The iPad target lives here independently of the Mac editor.
+A native iPadOS 17+ darkroom. The iPad decodes, meters, develops and exports photographs locally. The Mac supplies the calibration data at build time. After installation the editor works offline with originals available on the device.
 
-## Open the study
+## Build
 
-If the local project has already been generated, open `FilmComputerPad.xcodeproj`, choose an iPad simulator and run the FilmComputerPad scheme. For a fresh checkout use Xcode, XcodeGen and the [Mac lab environment](../../README.md#installation-boundary). From the repository root, set `FC_LAB` to the absolute path of the existing `.pocketlab-local` directory if this checkout is in a worktree.
+Use Xcode, XcodeGen and the [Mac lab environment](../../README.md#installation-boundary). In a separate worktree, point `FC_LAB` at the existing `.pocketlab-local` directory. From the repository root run
 
 ```bash
 bash native/iPad/prepare.sh
 open native/iPad/FilmComputerPad.xcodeproj
 ```
 
-The default roll uses the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). To try a different roll, pass one or more photo paths to `prepare.sh`. For example, to recreate the local design review with the two synthetic studies present, use the command below.
+Select the FilmComputerPad scheme, choose the destination and run. For a physical iPad, select a development team in Signing & Capabilities. To preserve that choice when regenerating the project, set `FC_DEVELOPMENT_TEAM` during preparation. The choice goes into the ignored `.work/ipad/Signing.yml`. The bundle identifier is `studio.filmcomputer.ipad`.
 
-```bash
-bash native/iPad/prepare.sh .work/ipad/Breakwater.png .work/ipad/Headland.png
-```
+The first preparation downloads the [LibRaw 0.22.2 source](https://www.libraw.org/data/LibRaw-0.22.2.tar.gz) and checks its SHA-256. Later preparations reuse the archive. Xcode compiles the source directly. Copyright, CDDL and a link to the source are available under Photographs → Software credits. The stock profiles and Python environment stay external to the repository.
 
-Preparation replaces the generated roll in `.work/ipad/Proofs`. It puts the selected working prints and their names into the local app bundle. Simulator tests also capture screens in Xcode's test results. Use public or synthetic frames for a review you intend to share.
+A clean build opens the import screen. For local demonstrations, pass optional example paths to `prepare.sh`. This **copies those originals into the app bundle**. Use only originals you intend to include. Rebuilding with no arguments clears bundled examples. Example originals, the local reference, calibration tables, Xcode project and build products stay under ignored paths.
 
 ## Working with touch
 
-- **Develop** keeps the complete photograph in view. Place the white corners by tapping or dragging. They select the same area in all five crops without changing metering or framing.
-- **Visual Scale** lets you press and sweep across the crops. Lift on a crop to accept its offset or slide outside to cancel. The ruler is continuous. A gesture adds at most one undo step. Tap the selected parameter again for numeric entry and hundredth steps.
-- **Inspection** supports pinch, double-tap and panning. Fit restores the whole frame. 1:1 uses the pixels of the working proof. The expand icon hides the controls and selection marks.
-- **Film stock** opens a contact sheet made from this photograph. Switching stock retains offsets. Paper is available for negatives.
-- **Lab Tech** shows the selected control's manual offset, recommendation and total. Tap its name or readings for the whole table. Locking a total transfers it into the manual setting and excludes the recommendation for that axis.
-- **Compare** uses a draggable divider. Film compares the neutral baseline with the working print. Lab Tech compares the same film and offsets with assistance off and on. These comparisons leave the edit alone.
-- **Test strips** presents three full frames with a choice of exposure intervals. Tap a frame to return to Develop. Each photograph in the roll has independent editing history for this session.
+- **Photographs** opens the local roll. Import from Files or Photos. For camera RAW, Files lets you choose the exact original. Photos can deliver a rendered representation. The roll identifies RAW and SDR. The app keeps copies and edits in its sandbox. Long-press a frame to reset it or remove its local copy.
+- **Develop** keeps the photograph and five linked crops together. Drag the brackets to inspect a detail. Sweep across the crops, then lift to commit or slide away to cancel. Tap a selected setting for numeric entry. Undo and redo are per photo for the current session.
+- **Inspection** supports pinch, double-tap and pan. Fit restores the whole composition. 1:1, zoomed and immersive views request a full-resolution render after the preview.
+- **Film stock** opens a contact sheet of the current original. Paper appears on negatives. **Film finish** controls the film long edge, grain, halation, diffusion and the 81C filter for slide film.
+- **Lab Tech** shows manual offsets, suggestions and totals. Select an intent or meter at the brackets to mark a subject. Locking a total carries that value into the next metering pass. Unlocked offsets are added after metering. Clear the selection to return to automatic face or scene metering.
+- **Compare** provides a draggable wipe against neutral or Lab Tech off. **Test strips** offers three exposure variants. Tap one to apply it.
+- **Export** develops the full original as an 8-bit JPEG or a 16-bit PNG or TIFF in sRGB. Save or share the print, optionally with a `.film.json` recipe. To replay a recipe, select its original and open the JSON file from Files. Replay verifies the original hash, input version, meter, stock revision and resolved settings. New metering inputs release the saved recommendation.
 
-## Layout
+## Rendering and limits
 
-The wide layout places film and Lab Tech within thumb reach on either side of the scale. Portrait and narrower windows put them below the five previews. When enough space remains beside or below the fitted picture, a second view magnifies the selected detail. The fingertip can move the selection on the overview while the detail stays clear. The detail view can be hidden, and it yields to manual zoom.
+[prepare.py](prepare.py) serializes the same response curves, spectral data, interpolation grids and optical parameters used on Mac. [Render.cpp](Core/Render.cpp) compiles the shared [accelerated kernel](../../filmcomputer/fast_kernel.cpp). [Scene.hpp](Core/Scene.hpp) and [Lab.cpp](Core/Lab.cpp) implement the Mac region measurements and guarded test-strip solver using the double-precision pointwise material model. Vision supplies face rectangles. The three spectral assumptions, paper fallback, display-limited guard and filter-independent metering follow the Mac implementation.
 
-The orange marker identifies the current value. Weight, position, labels, the diamond and checkmarks carry selection as well. Controls use the system typeface with tabular numbers. Avoid overlaying controls on the picture while judging a print.
+The working image has a 1440-pixel long edge. Full-size processing uses memory proportional to the original and accepts up to 64 MP. Camera support depends on LibRaw and the codecs enabled here. The SDR path uses Image I/O and ColorSync. Decoder, resampling and Vision differences can change fresh decisions slightly across devices. Saved recipes preserve the chosen controls. The Mac worker accepts up to 0.0000001 EV of RAW meter rounding for a matching iPad recipe.
 
-## Scope and verification
+## Verification
 
-The [preparation step](prepare.py) runs the existing Mac renderer for seven stocks with Lab Tech on and off. It records the corresponding recommendations. The iPad displays those local JPEG proofs at up to 1700 pixels on the long edge. A display matrix approximates manual changes and locked offsets for immediate interaction. Lab Tech does not re-meter on the device. Share exports the current working preview. Native RAW development, persistent recipes and full-resolution export remain in the Mac workflow.
+Run from the repository root after preparation.
 
-Run **Product → Test** in the generated project. [PadChecks](Tests/PadChecks.swift) covers the prepared roll, bounds, undo, stock changes and layout captures. [PadGestures](UITests/PadGestures.swift) exercises touch and rotation in Simulator.
+```bash
+source env.sh
+FC_DETECTOR=cascade "$PY" native/iPad/verify.py
+```
+
+The bridge test compares generated inputs with the Mac renderer for all seven stock choices and compares Lab Tech decisions across multiple intents, masks and locks. To add a local RAW check, run
+
+```bash
+FC_DETECTOR=cascade "$PY" native/iPad/verify.py --raw "$FC_LAB/FilmComputerPublicRAWs/p02.raf"
+xcodegen generate --spec native/iPad/project.yml
+```
+
+The optional [portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178) is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The RAW, Mac recipe and sample values live under `.work/ipad/Reference`, included **only in the test bundle**. Use Product → Test on the iPad simulator. The RAW test checks metering, replays the Mac recipe and samples a native TIFF. Gesture and rotation tests use the optional example roll. Xcode keeps screenshot and recipe attachments locally.

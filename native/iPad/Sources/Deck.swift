@@ -54,7 +54,7 @@ struct Deck: View {
                             .tracking(-0.55)
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
                     }
-                    Text(session.stock.id == "neutral" ? "sRGB" : session.stock.family + "  /  36 mm")
+                    Text(session.stock.id == "neutral" ? "sRGB" : session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + (session.stock.slide && session.edit.filter ? "  81C" : ""))
                         .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
                         .foregroundStyle(Color.silver)
                 }
@@ -74,9 +74,8 @@ struct Deck: View {
                 Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
             Button {
-                guard let image = session.printView().image else { return }
                 let port = Viewport(size: viewport, aspect: session.printView().aspect)
-                zoom.actual(session.point, port: port, pixels: image.size.width, scale: scale)
+                zoom.actual(session.point, port: port, pixels: CGFloat(session.frame.width), scale: scale)
             } label: {
                 Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
@@ -139,13 +138,30 @@ struct Deck: View {
 struct LabPanel: View {
     let session: Session
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
             Toggle("Lab Tech", isOn: Binding(get: { session.edit.assisted }, set: { enabled in
                 session.update { $0.assisted = enabled }
             })).font(.title3.weight(.semibold))
             Text(session.edit.assisted ? session.stock.reason : "Only your manual settings are active.")
                 .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
             Divider()
+            Picker("Intent", selection: Binding(get: { session.edit.intent }, set: { intent in
+                session.update { $0.intent = intent; $0.assisted = true }
+            })) {
+                ForEach(Intent.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.pickerStyle(.menu).labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .overlay(alignment: .leading) { Text("Intent") }
+            HStack {
+                Text(session.stock.decision?.source == "face" ? "Faces" :
+                        (session.edit.subject == nil ? "Scene" : "Selected area"))
+                Spacer()
+                Button(session.edit.subject == nil ? "Meter at brackets" : "Clear selection") {
+                    if session.edit.subject == nil { session.selectSubject() }
+                    else { session.update { $0.subject = nil } }
+                }.foregroundStyle(Color.marker).frame(minHeight: 40)
+            }.disabled(!session.edit.assisted)
             Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
                 GridRow {
                     Text("Setting").gridColumnAlignment(.leading)
@@ -166,14 +182,16 @@ struct LabPanel: View {
                             Image(systemName: locked ? "lock.fill" : "lock.open")
                                 .foregroundStyle(locked ? Color.marker : .silver)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("\(locked ? "Unlock" : "Lock") \(c.name) total")
+                        }.disabled(session.edit.assisted && session.stock.decision == nil)
+                        .accessibilityLabel("\(locked ? "Unlock" : "Lock") \(c.name) total")
                     }.font(.system(size: 14).monospacedDigit())
                 }
             }.lineLimit(1).minimumScaleFactor(0.72)
             Divider()
             Text("Lock a total to keep it when you change film.").font(.footnote).foregroundStyle(Color.silver)
         }
-        .padding(22).frame(idealWidth: 390)
+        .padding(22)
+        }.frame(idealWidth: 390, idealHeight: session.stock.paper ? 512 : 470)
         .tint(.marker)
     }
 }

@@ -1,0 +1,131 @@
+#include "Material.hpp"
+// Compile the released CPU kernel directly. Only the host-side coordination
+// from fast.py lives here. No changes to the Mac renderer or its fingerprint.
+#include "../../../filmcomputer/fast_kernel.cpp"
+
+extern "C" void *pad_stock(const char *path) {
+    try { return new pad::Material(path); } catch (...) { return nullptr; }
+}
+extern "C" void pad_close(void *p) { delete static_cast<pad::Material*>(p); }
+
+namespace pad {
+static const Texel *printerLUT(Material &m, Knobs x) {
+    if (!m.paper) return nullptr;
+    Bias bias{x[2],x[3]};
+    if (!m.light.empty() && m.cached==bias) return m.light.data();
+    auto lamp=m.printer(x);
+    m.light.resize(lampSize);
+    parallel(lampSize,1024,[&](int first,int end) {
+        for (int i=first;i<end;i++) {
+            const double *t=&m.transmission[i*81];
+            V sum{};
+            for (int j=0;j<81;j++)
+                for (int c=0;c<3;c++) sum[c]+=lamp[j][c]*t[j];
+            for (int c=0;c<3;c++) m.light[i][c]=log10(max(sum[c],1e-15));
+        }
+    });
+    m.cached=bias;
+    return m.light.data();
+}
+
+static double gaussian(double s,vector<float> &taps) {
+    int r=int(4*s+.5);
+    double sum=1, squares=1;
+    taps.resize(r+1);
+    taps[0]=1;
+    for (int i=1;i<=r;i++) {
+        double v=exp(-.5*i*i/(s*s));
+        taps[i]=v; sum+=2*v; squares+=2*v*v;
+    }
+    for (int i=0;i<=r;i++) taps[i]=exp(-.5*i*i/(s*s))/sum;
+    return sum*sum/squares;
+}
+
+// NumPy's SeedSequence for the single unsigned 32-bit seed in a .film.json.
+static array<uint64_t,2> philox(uint32_t seed) {
+    using U=uint32_t;
+    U k=0x43b0d7e5;
+    auto scramble=[&](U v,U m) {
+        v^=k; k*=m; v*=k;
+        return v^(v>>16);
+    };
+    U pool[4]={seed};
+    for (auto &a:pool) a=scramble(a,0x931e8875);
+    for (int i=0;i<4;i++) for (int j=0;j<4;j++) if (i!=j) {
+        U v=0xca01f9dd*pool[j]-0x4973f715*scramble(pool[i],0x931e8875);
+        pool[j]=v^(v>>16);
+    }
+    k=0x8b51f9dd;
+    for (auto &a:pool) a=scramble(a,0x58f38ded);
+    return {pool[0]|(uint64_t(pool[1])<<32),pool[2]|(uint64_t(pool[3])<<32)};
+}
+
+static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
+                   double grain,double halation,double diffusion,double gate,uint32_t seed,bool filter) {
+    int n=w*h;
+    if (m.neutral) {
+        float gain[3],screen[9];
+        for (int i=0;i<3;i++) {
+            gain[i]=exp2(x[0]+m.bias(m.neutralBias[i],x));
+            for (int j=0;j<3;j++) screen[3*i+j]=m.screen[i][j];
+        }
+        fc_neutral(n,in,out,gain,screen);
+        return;
+    }
+    const Optics &o=m.optic;
+    double pitch=gate*1000/max(h,w);
+    auto field=reinterpret_cast<float*>(out);
+    fc_expose(n,in,out,36,(filter?m.filtered:m.table).data());
+    {
+        vector<float> plane,temp,taps;
+        if (diffusion || halation) { plane.resize(n); temp.resize(n); }
+        auto mix=[&](int c,double sigma,double amount,bool inhibit=false) {
+            if (!amount || (!inhibit && sigma<=.001)) return;
+            int r=1;
+            if (sigma<.65) taps={float(1-sigma*sigma),float(.5*sigma*sigma)};
+            else if (sigma<=6) { gaussian(sigma,taps); r=int(taps.size())-1; }
+            else {
+                double v=3*sigma*sigma+1;
+                int low=int((sqrt(v)-1)/2)*2+1;
+                int count=int(lrint(4*(v-low*low)/(4*low+4)));
+                taps.resize(4);
+                for (int i=0;i<4;i++) taps[i]=low/2+(i<count);
+                r=-1;
+            }
+            fc_mix(field,plane.data(),temp.data(),h,w,c,r,taps.data(),amount,inhibit);
+        };
+        float shift[3];
+        for (int c=0;c<3;c++) {
+            double breadth=sqrt(diffusion)/pitch;
+            mix(c,o.scatter[c]*breadth,1.);
+            mix(c,o.tail[c]*breadth,o.fraction[c]);
+            double energy=o.energy[c]*halation;
+            mix(c,o.back/pitch,.76*energy);
+            mix(c,o.back*2.6/pitch,.24*energy/(1-.76*energy));
+            shift[c]=m.offsets[c]+logTwo*x[0]+(m.paper?0:m.bias(m.correction[c],x));
+        }
+        fc_develop(n,out,shift,m.strength,m.filmCurve.data());
+        for (int c=0;c<3;c++) mix(c,o.local/pitch,o.inhibition[c]*diffusion,true);
+    }
+    if (grain) {
+        auto keys=philox(seed);
+        vector<float> taps;
+        double t=pitch/(2*o.grain);
+        double rms=sqrt(acos(-1.))/t*erf(t)+expm1(-t*t)/(t*t);
+        double gain=gaussian(sqrt(.25/(t*t)+1./12.),taps)*grain*o.rms*rms;
+        fc_grain(field,h,w,keys.data(),int(taps.size())-1,taps.data(),gain,o.correlation,m.finv);
+    }
+    fc_finish(n,out,m.finv,m.paper?33:0,printerLUT(m,x),logTwo*x[1],m.paperCurve.data(),
+              m.pinv,filter?81:m.grid,(filter&&!m.fine.empty()?m.fine:m.display).data(),m.matrix);
+}
+} // namespace pad
+
+extern "C" int pad_render(void *ptr,const float *rgb,int w,int h,const double *x,
+                          uint32_t seed,int filter,float *dst) {
+    try {
+        auto &m=*static_cast<pad::Material*>(ptr);
+        pad::render(m,reinterpret_cast<const Pixel*>(rgb),reinterpret_cast<Pixel*>(dst),
+                    w,h,{x[0],x[1],x[2],x[3]},x[4],x[5],x[6],x[7],seed,filter && m.slide);
+        return 1;
+    } catch (...) { return 0; }
+}

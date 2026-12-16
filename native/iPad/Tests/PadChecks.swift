@@ -3,20 +3,119 @@ import XCTest
 @testable import FilmComputerPad
 
 @MainActor final class PadChecks: XCTestCase {
-    func testPreparedRoll() throws {
-        for frame in try Frame.load() {
-            XCTAssertEqual(frame.stocks.count, 7)
-            for stock in frame.stocks {
-                let manual = try XCTUnwrap(frame.printImage(stock, assisted: false))
-                let lab = try XCTUnwrap(frame.printImage(stock, assisted: true))
-                XCTAssertEqual(manual.size, lab.size)
-                XCTAssertEqual(stock.lab.count, 4)
+    private func fixture() async throws -> Frame {
+        if let frame = try Frame.load().first { return frame }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let chart = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 90)).pngData { ctx in
+            for i in 0..<12 {
+                UIColor(red: CGFloat(i)/12, green: 0.5, blue: CGFloat(12-i)/12, alpha: 1).setFill()
+                ctx.fill(CGRect(x: i*10, y: 0, width: 10, height: 90))
+            }
+        }
+        try chart.write(to: url)
+        return try await Darkroom.shared.importPhoto(url)
+    }
+
+    func testRealStockRender() async throws {
+        let frame = try await fixture()
+        XCTAssertEqual(frame.stocks.count, 7)
+        var results: Set<Data> = []
+        for i in frame.stocks.indices {
+            let edit = Edit(index: i)
+            let decision = try await Darkroom.shared.resolve(frame, edit)
+            XCTAssertEqual(decision.delta.count, 4)
+            let image = try await Darkroom.shared.develop(frame, edit)
+            XCTAssertEqual(image.bitsPerComponent, 16)
+            XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
+            results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
+        }
+        XCTAssertEqual(results.count, 7)
+    }
+
+    func testReferenceRAW() async throws {
+        guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil),
+              let file = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .first(where: { Catalog.shared.raw.contains($0.pathExtension.lowercased()) })
+        else { throw XCTSkip("Run verify.py --raw to include a local reference.") }
+        let room = Darkroom.shared
+        let frame = try await room.importPhoto(file)
+        defer { if !frame.example && Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
+        let source = try Data(contentsOf: folder.appendingPathComponent("reference.film.json"))
+        let recipe = try JSONDecoder().decode(Recipe.self, from: source)
+        let saved = try recipe.replay(on: frame)
+        var fresh = saved
+        fresh.frozen = nil
+        let d = try await room.resolve(frame, fresh)
+        XCTAssertEqual(d.reason, recipe.evidence.decision.reason)
+        for c in Control.allCases {
+            XCTAssertEqual(d.delta[c.id] ?? 0, recipe.suggested[c.id] ?? 0, accuracy: 0.003)
+        }
+        let urls = try await room.export(frame, saved, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
+        let src = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        XCTAssertEqual(image.bitsPerComponent, 16)
+        let data = try XCTUnwrap(image.dataProvider?.data)
+        let pixels = try XCTUnwrap(CFDataGetBytePtr(data))
+        let samples = try JSONDecoder().decode([[Int]].self, from: Data(contentsOf: folder.appendingPathComponent("samples.json")))
+        for sample in samples {
+            let offset = image.bytesPerRow * sample[1] + image.bitsPerPixel / 8 * sample[0]
+            for c in 0..<3 {
+                let p = offset + c*2
+                let lo = Int(pixels[p]), hi = Int(pixels[p+1])
+                let value = image.bitmapInfo.contains(.byteOrder16Little) ? lo+256*hi : hi+256*lo
+                XCTAssertEqual(value, sample[c+2], accuracy: 32)
+            }
+        }
+        let attachment = XCTAttachment(data: try Data(contentsOf: urls[1]), uniformTypeIdentifier: "public.json")
+        attachment.name = "Replay"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testFilesRoundTrip() async throws {
+        let room = Darkroom.shared
+        let frame = try await fixture()
+        var edit = Edit(intent: .portrait, subject: [0.2,0.3,0.35,0.3], filter: true, index: 1)
+        edit.manual[.exposure] = 0.3
+        edit.pins.insert(.exposure)
+        let decision = try await room.resolve(frame, edit)
+        XCTAssertEqual(decision.source, "user")
+        XCTAssertEqual(decision.delta["film_ev"], 0)
+        var off = edit
+        off.filter = false
+        let same = try await room.resolve(frame, off)
+        XCTAssertEqual(same, decision)
+        for type in Format.allCases {
+            let urls = try await room.export(frame, edit, format: type, sidecar: true)
+            defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
+            let src = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
+            XCTAssertEqual(image.width, frame.width)
+            XCTAssertEqual(image.height, frame.height)
+            XCTAssertEqual(image.bitsPerComponent, type == .jpeg ? 8 : 16)
+            let replay = try await room.readRecipe(urls[1], for: frame)
+            XCTAssertEqual(replay.frozen, decision)
+            XCTAssertTrue(replay.filter)
+            XCTAssertEqual(replay.pins, edit.pins)
+            XCTAssertEqual(replay.offset(.exposure), 0.3)
+            if type == .png {
+                let copy = try await room.importPhoto(urls[0])
+                defer { if !copy.example && Session.testing { try? FileManager.default.removeItem(at: copy.folder) } }
+                XCTAssertNotEqual(copy.id, frame.id)
+                XCTAssertEqual(copy.width, image.width)
+                XCTAssertTrue(try Frame.load().contains { $0.id == copy.id })
+                do {
+                    _ = try await room.readRecipe(urls[1], for: copy)
+                    XCTFail("Allowed replay against another original")
+                } catch is Failure {}
             }
         }
     }
 
-    func testPreviewAndHistory() throws {
-        let s = Session(try XCTUnwrap(Frame.load().first))
+    func testPreviewAndHistory() async throws {
+        let s = Session(try await fixture())
         s.preview(0.5)
         XCTAssertEqual(s.live.offset(.exposure), 0.5)
         XCTAssertEqual(s.current, 0)
@@ -83,29 +182,11 @@ import XCTest
         }
     }
 
-    func testLayouts() throws {
-        let sessions = try Frame.load().map(Session.init)
-        let last = sessions.count - 1
-        func capture(_ name: String, _ w: CGFloat, _ h: CGFloat, _ i: Int, _ mode: Mode) throws {
-            let scene = Studio(sessions: sessions, index: i, mode: mode)
-                .frame(width: w, height: h).environment(\.colorScheme, .dark)
-            let renderer = ImageRenderer(content: scene)
-            renderer.scale = 2
-            let image = try XCTUnwrap(renderer.uiImage)
-            XCTAssertEqual(image.size, CGSize(width: w, height: h))
-            let attachment = XCTAttachment(image: image, quality: .original)
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
+    func testLayouts() {
+        for (w, h) in [(1210,834), (834,1210), (1376,1032), (375,810), (1133,744)] {
+            let layout = Layout(size: CGSize(width: w, height: h))
+            XCTAssertGreaterThan(layout.stripWidth, 220)
+            XCTAssertGreaterThan(layout.tileWidth, 44)
         }
-        sessions[0].nudge(0.2)
-        try capture("Develop", 1210, 834, 0, .develop)
-        try capture("Portrait", 834, 1210, last, .develop)
-        try capture("Side", 1210, 834, last, .develop)
-        try capture("Below", 834, 1210, 0, .develop)
-        try capture("Compare", 1210, 834, 0, .compare)
-        try capture("Strips", 1376, 1032, last, .strips)
-        try capture("Narrow", 375, 810, last, .develop)
-        try capture("Mini", 1133, 744, 0, .develop)
     }
 }

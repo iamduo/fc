@@ -13,51 +13,64 @@ struct PrintView: View {
     var edit: Edit
     var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
 
-    var image: UIImage? { frame.printImage(stock, assisted: edit.assisted) }
-    var aspect: CGFloat {
-        guard let size = image?.size else { return 1 }
-        return size.width / size.height
-    }
-
-    // The plates come from Film Computer. This lightweight matrix simulates
-    // the response to touch between them, solely for the interaction study.
-    private var preview: ColorMatrix {
-        func delta(_ c: Control) -> Double {
-            edit.total(c, stock) - (edit.assisted ? stock.lab[c.id, default: 0] : 0)
-        }
-        let ev = delta(.exposure) - (stock.paper ? delta(.paper) : 0)
-        let warmth = delta(.warmth), tint = delta(.tint)
-        var result = ColorMatrix()
-        let power = ev >= 0 ? 0.54 * log2(1 + ev * 0.65) : ev * 0.48
-        result.r1 = Float(exp2(power + warmth * 0.9 + tint * 0.35))
-        result.g2 = Float(exp2(power - tint * 0.95))
-        result.b3 = Float(exp2(power - warmth * 1.2 + tint * 0.35))
-        return result
-    }
+    var native = false
+    @State private var image: CGImage?
+    @State private var error: String?
+    @State private var rendering = false
+    var aspect: CGFloat { frame.aspect }
+    var key: PrintKey { PrintKey(id: frame.id, edit: edit, native: native) }
 
     var body: some View {
-        if let image {
-            let matrix = preview
-            Canvas { context, size in
-                context.clip(to: Path(CGRect(origin: .zero, size: size)))
-                let w = size.width / crop.width, h = size.height / crop.height
-                context.addFilter(.colorMatrix(matrix))
-                context.draw(Image(uiImage: image),
-                             in: CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h))
-            }.clipped()
-        } else {
-            ContentUnavailableView("Proof unavailable", systemImage: "photo")
+        ZStack {
+            if let image {
+                Canvas { context, size in
+                    let w = size.width / crop.width, h = size.height / crop.height
+                    context.draw(Image(decorative: image, scale: 1),
+                                 in: CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h))
+                }.clipped()
+            }
+            if let error {
+                Text(error).font(.caption).padding().background(.black.opacity(0.8))
+            } else if image == nil || rendering {
+                ProgressView().tint(.marker).controlSize(.small)
+            }
+        }
+        .task(id: key) {
+            error = nil
+            do {
+                if image == nil || native {
+                    let proof = try await Darkroom.shared.develop(frame, edit)
+                    try Task.checkCancellation()
+                    image = proof
+                    if !native { rendering = false; return }
+                }
+                rendering = true
+                if native { try await Task.sleep(for: .milliseconds(220)) }
+                let result = try await Darkroom.shared.develop(frame, edit, native: native)
+                try Task.checkCancellation()
+                image = result
+                rendering = false
+            } catch is CancellationError {
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription; image = nil }
+            }
         }
     }
 }
 
 extension Session {
-    func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil) -> PrintView {
-        PrintView(frame: frame, stock: alternate ?? stock, edit: custom ?? live)
+    func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false) -> PrintView {
+        var value = custom ?? live
+        if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index {
+            value.index = index
+            value.frozen = nil
+        }
+        return PrintView(frame: frame, stock: frame.stocks[value.index], edit: value, native: native)
     }
     func variant(_ value: Double, axis: Control) -> PrintView {
         var trial = edit
         trial.manual[axis] = value
+        if trial.pins.contains(axis), value != edit.offset(axis) { trial.frozen = nil }
         return printView(edit: trial)
     }
     var baseline: PrintView {
@@ -218,13 +231,22 @@ struct Photograph: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let print = session.printView()
+            let print = session.printView(native: zoom.showingPixels || zoom.factor > 1 || immersive)
             let port = Viewport(size: proxy.size, aspect: print.aspect)
             let offset = CGSize(width: zoom.offset.width + motion.width, height: zoom.offset.height + motion.height)
             let rect = port.area(pinch == 1 ? zoom.factor : min(6, max(1, zoom.factor * pinch)), offset: offset)
             let crop = port.crop(point: session.point, tileAspect: tileAspect)
             ZStack(alignment: .topLeading) {
-                print.overlay { if !immersive { Brackets(crop: crop) } }
+                print.overlay {
+                    if !immersive {
+                        Brackets(crop: crop)
+                        if let box = session.edit.subject, session.edit.assisted {
+                            Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                                .frame(width: rect.width * box[2], height: rect.height * box[3])
+                                .position(x: rect.width * (box[0] + box[2]/2), y: rect.height * (box[1] + box[3]/2))
+                        }
+                    }
+                }
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
             }

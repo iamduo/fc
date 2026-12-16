@@ -5,6 +5,7 @@ import XCTest
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+        app.launchArguments.append("-Testing")
     }
 
     func capture(_ title: String) {
@@ -14,8 +15,17 @@ import XCTest
         add(frame)
     }
 
-    func testInspect() {
+    func testEmptyRoll() {
+        app.launchArguments.append("-EmptyRoll")
         app.launch()
+        XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Photos"].exists)
+        capture("Import")
+    }
+
+    func testInspect() throws {
+        app.launch()
+        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
         let photo = app.descendants(matching: .any)["photo"]
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
         let frame = app.buttons["Actual proof pixels"]
@@ -34,17 +44,23 @@ import XCTest
         app.buttons["Add one hundredth"].tap()
         app.buttons["Apply"].tap()
         XCTAssertTrue(app.buttons["film_ev"].label.contains("0.01"))
-        app.buttons["Share preview"].tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Working preview'")).firstMatch.waitForExistence(timeout: 3))
+        app.buttons["Film finish"].tap()
+        XCTAssertTrue(app.staticTexts["Diffusion"].waitForExistence(timeout: 3))
+        capture("Finish")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).tap()
+        app.buttons["Export"].tap()
+        XCTAssertTrue(app.buttons["Save or share"].waitForExistence(timeout: 3))
     }
 
-    func testTouchWorkflow() {
+    func testTouchWorkflow() throws {
         let prior = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = prior }
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
+        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
         let photo = app.descendants(matching: .any)["photo"]
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["proof-2"].waitForExistence(timeout: 8))
         capture("Touch")
         let exposure = app.buttons["film_ev"]
         let undo = app.buttons["Undo"]
@@ -79,6 +95,7 @@ import XCTest
         XCTAssertFalse(app.buttons["print_ev"].exists)
         app.buttons["Compare"].tap()
         app.buttons["Lab Tech"].tap()
+        capture("Compare")
         app.buttons["Test strips"].tap()
         app.buttons["trial-2"].tap()
         XCTAssertTrue(app.buttons["Develop"].isSelected)

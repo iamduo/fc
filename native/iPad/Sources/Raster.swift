@@ -1,0 +1,132 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Vision
+import CoreML
+import CryptoKit
+
+struct Failure: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+// Owned by Darkroom. Work in linear Rec.2020 until the renderer returns linear sRGB.
+final class Raster {
+    let w, h: Int
+    let data: UnsafeMutablePointer<Float>
+    let anchor: Double
+    private let rawAllocation: Bool
+    var count: Int { w * h }
+    static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+
+    init(_ w: Int, _ h: Int, anchor: Double = 0, raw: UnsafeMutablePointer<Float>? = nil) {
+        self.w = w
+        self.h = h
+        self.anchor = anchor
+        rawAllocation = raw != nil
+        data = raw ?? .allocate(capacity: w * h * 3)
+    }
+    deinit {
+        if rawAllocation { pad_release(data) } else { data.deallocate() }
+    }
+
+    static func digest(_ url: URL) throws -> String {
+        let source = try FileHandle(forReadingFrom: url)
+        defer { try? source.close() }
+        var hash = SHA256()
+        while let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty { hash.update(data: bytes) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func read(_ url: URL, anchor: Double? = nil) throws -> Raster {
+        if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
+            var pixels: UnsafeMutablePointer<Float>?
+            var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
+            guard pad_raw(url.path, &pixels, &w, &h, &meter) == 1, let pixels else {
+                throw Failure("LibRaw could not develop this original. Check the camera format and 64 MP limit.")
+            }
+            return Raster(Int(w), Int(h), anchor: meter, raw: pixels)
+        }
+        return try autoreleasepool {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = props[kCGImagePropertyPixelWidth] as? Int,
+                  let height = props[kCGImagePropertyPixelHeight] as? Int,
+                  width > 0, height > 0, width <= 64000000 / height else {
+                throw Failure("Choose a supported photo up to 64 megapixels.")
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceShouldAllowFloat: true
+            ]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  image.width * image.height == width * height,
+                  let ctx = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 16, bytesPerRow: image.width * 8, space: srgb,
+                                      bitmapInfo: info), let bytes = ctx.data else {
+                throw Failure("The original could not be decoded at full resolution.")
+            }
+            let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(rect)
+            ctx.draw(image, in: rect)
+            let raster = Raster(image.width, image.height)
+            pad_sdr(bytes.assumingMemoryBound(to: UInt16.self), Int32(raster.count), raster.data)
+            return raster
+        }
+    }
+
+    func scaled(_ edge: Int) -> Raster {
+        let ratio = Double(edge) / Double(max(w, h))
+        if ratio >= 1 { return self }
+        let small = Raster(max(1, Int((Double(w)*ratio).rounded(.toNearestOrEven))),
+                           max(1, Int((Double(h)*ratio).rounded(.toNearestOrEven))), anchor: anchor)
+        pad_scale(data, Int32(w), Int32(h), small.data, Int32(small.w), Int32(small.h))
+        return small
+    }
+
+    func faces() -> [Double] {
+        let proxy = scaled(720)
+        guard min(proxy.w, proxy.h) >= 32 else { return [] }
+        var bytes = Data(count: proxy.count * 3)
+        let success = bytes.withUnsafeMutableBytes { p in
+            pad_face_input(proxy.data, Int32(proxy.count), p.bindMemory(to: UInt8.self).baseAddress)
+        }
+        guard success == 1, let provider = CGDataProvider(data: bytes as CFData),
+              let image = CGImage(width: proxy.w, height: proxy.h, bitsPerComponent: 8, bitsPerPixel: 24,
+                                  bytesPerRow: 3 * proxy.w, space: Self.srgb, bitmapInfo: [],
+                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return [] }
+        let request = VNDetectFaceRectanglesRequest()
+        if let cpu = MLComputeDevice.allComputeDevices.first(where: {
+            if case .cpu = $0 { return true }
+            return false
+        }) { request.setComputeDevice(cpu, for: .main) }
+        do { try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request]) }
+        catch { return [] }
+        let boxes = (request.results ?? []).map { observation -> [Double] in
+            let b = observation.boundingBox.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            return [b.minX, 1 - b.maxY, b.width, b.height, Double(observation.confidence)]
+        }.filter { $0[4] >= 0.65 && $0[2] > 0 && $0[3] > 0 }
+        func weight(_ b: [Double]) -> Double { b[4] * sqrt(b[2] * b[3]) }
+        return boxes.sorted { weight($0) > weight($1) }.flatMap { $0 }
+    }
+
+    func image() throws -> CGImage {
+        var bytes = Data(count: count * 8)
+        bytes.withUnsafeMutableBytes { p in
+            pad_encode(data, Int32(count), p.bindMemory(to: UInt16.self).baseAddress)
+        }
+        guard let provider = CGDataProvider(data: bytes as CFData),
+              let image = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                                  bytesPerRow: w * 8, space: Self.srgb, bitmapInfo: .init(rawValue: Self.info),
+                                  provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { throw Failure("Could not prepare the print.") }
+        return image
+    }
+}

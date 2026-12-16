@@ -6,7 +6,7 @@
 
 **[Field 01 · Mac design concept](native/Concept/README.md)** explores a portable darkroom with one dial, interchangeable film cartridges and a live design guide. It builds as a separate app alongside the editor.
 
-**[Film Computer for iPad](native/iPad/README.md)** is a separate SwiftUI design study. Sweep across five linked crops, inspect a detail while keeping the whole frame visible and drag the divider to compare proofs.
+**[Film Computer for iPad](native/iPad/README.md)** develops RAW and SDR originals on the device with the shared film renderer and Lab Tech. Sweep across five linked crops, compare prints and export full-resolution photographs with Mac-compatible recipes.
 
 A local macOS darkroom for existing photographs. Open [Film Computer.app](./Film%20Computer.app) in this folder. It starts with a [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drag a photograph onto the window to develop your own. The folder menu beside Film Computer holds sample, recipe, proof and reset actions.
 

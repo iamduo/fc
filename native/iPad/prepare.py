@@ -1,14 +1,16 @@
-"""Build a private set of reference prints for the iPad interaction study."""
+"""Pack the Mac renderer's calibration data, never developed photographs."""
 import argparse
 import json
-import os
 from pathlib import Path
+import shutil
 import re
 import tempfile
 
-from filmcomputer.darkroom import Darkroom, Settings
-from filmcomputer.photo import load, write_image
-from filmcomputer.types import SLIDES
+import numpy as np
+
+from filmcomputer import fast, material, optics, photo, spectra
+from filmcomputer.types import MATERIALS, SLIDES
+from filmcomputer.versions import stock_revision
 
 STOCKS = {
     "negative": ("Portra 400", "Negative"),
@@ -21,51 +23,82 @@ STOCKS = {
 }
 
 
-def prepare(path, folder, index, credit=None):
-    photo = load(path, edge=1700)
-    room = Darkroom(photo)
-    stocks = []
-    for key, (name, family) in STOCKS.items():
-        settings = dict(material="reversal", slide_stock=key) if key in SLIDES else dict(material=key)
-        prefix = f"{index}-{key}"
-        for assisted in (False, True):
-            recipe = room.resolve(Settings(**settings, assist=assisted))
-            filename = prefix + ("-lab.jpg" if assisted else ".jpg")
-            write_image(folder / filename, recipe.render(photo, accelerated=True))
-        decision = json.loads(recipe.evidence)["decision"]
-        stocks.append(dict(id=key, name=name, family=family,
-                           lab=recipe.suggested.as_dict(), reason=decision["reason"]))
-    name = path.stem if not credit else "Lamplit portrait"
-    print(name, stocks[0]["lab"], flush=True)
-    return dict(id=index, name=name, credit=credit, stocks=stocks)
+def pack(path, key):
+    # Wire format consumed by Material.hpp. Keep spectral matrices in double
+    # precision for the assistant and the fast path in its native precision.
+    with path.open("wb") as f:
+        def write(*arrays, dtype="<f8"):
+            for a in arrays:
+                np.asarray(a, dtype=dtype).tofile(f)
+
+        def layer(data):
+            write(len(data.curves[0].x), dtype="<i4")
+            write(data.curves[0].x, [c.c for c in data.curves], data.dye)
+
+        slide = key in SLIDES.values()
+        grid = 49 if key in MATERIALS else 81
+        write(0x46435001, key == "negative", slide, grid, key == "neutral", dtype="<i4")
+        write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
+              spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
+        if key == "neutral":
+            return
+        p, table, curve, inv, _, transmission, paper, pinv, view, matrix = fast._prepared(key, grid)
+        write(p.offsets, p.strength, p.correction, p.view)
+        layer(p.film)
+        if p.paper:
+            layer(p.paper)
+            write(p.lamp, p.filters, transmission)
+        for spectrum in range(3):
+            write(material._table(key, spectrum))
+        o = optics.PROPERTIES[key]
+        write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
+              o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
+        write(table, curve, inv, paper, pinv, view, matrix, dtype="<f4")
+        if slide:
+            write(fast._filtered_table(key), dtype="<f4")
+            if grid != 81:
+                write(fast._prepared(key, 81)[8], dtype="<f4")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("photos", type=Path, nargs="*")
+    parser.add_argument("photos", type=Path, nargs="*", help="Optional local example originals")
     args = parser.parse_args()
-    credit = None
-    if not args.photos:
-        args.photos = [Path(os.environ["FC_LAB"]) / "FilmComputerPublicRAWs/p02.raf"]
-        credit = "DanielLikesDT · PIXLS.US · CC BY-SA 4.0"
     root = Path(__file__).resolve().parents[2] / ".work/ipad"
     root.mkdir(parents=True, exist_ok=True)
-    # Only include the current selection in a build, even after switching rolls.
     with tempfile.TemporaryDirectory(dir=root) as temp:
-        folder = Path(temp) / "Proofs"
+        folder = Path(temp) / "Materials"
         folder.mkdir()
-        shots = [prepare(path, folder, i, credit) for i, path in enumerate(args.photos)]
-        (folder / "roll.json").write_text(json.dumps(shots, ensure_ascii=False, indent=2))
-        dest = root / "Proofs"
+        stocks, examples = [], []
+        for code, (name, family) in STOCKS.items():
+            key = SLIDES.get(code, code)
+            model = material.fingerprint(key)
+            stocks.append(dict(id=code, name=name, family=family, model=model,
+                               fast=fast.fingerprint(key), revision=stock_revision(key, model)))
+            pack(folder / (code + ".fcp"), key)
+            print(name, stocks[-1]["revision"], flush=True)
+        for i, path in enumerate(args.photos):
+            file = f"example-{i}{path.suffix.lower()}"
+            shutil.copyfile(path, folder / file)
+            src = photo.load(path, edge=32)
+            examples.append(dict(file=file, name=path.stem, id=src.digest, example=True,
+                                 width=src.info["native_width"], height=src.info["native_height"],
+                                 anchor=src.anchor))
+        catalog = dict(stocks=stocks, examples=examples, raw=sorted(photo.RAWS),
+                       inputVersion=photo.INPUT_VERSION)
+        (folder / "catalog.json").write_text(json.dumps(catalog, indent=2))
+        for file in ("COPYRIGHT", "LICENSE.CDDL"):
+            shutil.copyfile(root / "LibRaw-0.22.2" / file, folder / ("LibRaw-" + file + ".txt"))
+        dest = root / "Materials"
         if dest.exists():
-            # Replace only the files this builder owns. Do not retire a directory
-            # containing unrelated user material, even inside the ignored build tree.
-            if dest.is_symlink() or any(
-                not f.is_file() or not (f.name == "roll.json" or
-                    re.fullmatch(r"\d+-[a-z0-9]+(?:-lab)?\.jpg", f.name))
-                for f in dest.iterdir()
+            expected = {"catalog.json", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
+            expected.update(code + ".fcp" for code in STOCKS)
+            if dest.is_symlink() or not (dest / "catalog.json").is_file() or any(
+                item.is_symlink() or not item.is_file() or
+                (item.name not in expected and not re.fullmatch(r"example-\d+\.[a-z0-9]+", item.name))
+                for item in dest.iterdir()
             ):
-                raise ValueError("Unexpected files in the generated Proofs directory")
+                raise ValueError("Unexpected Materials directory")
             previous = dest.rename(Path(temp) / "previous")
             try:
                 folder.rename(dest)

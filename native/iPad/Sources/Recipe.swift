@@ -1,0 +1,142 @@
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+// The same filmcomputer.photo.1 document that Darkroom.Recipe.parse reads.
+// A replay keeps the saved decision until a metering input changes.
+struct Recipe: Codable {
+    struct Settings: Codable {
+        let material: String
+        let assist: Bool
+        let intent: Intent
+        let subject: [Double]?
+        let manual: [String: Double]
+        let locks: [String]
+        let finish: Finish
+        let slide_stock: String
+        let filter_81c: Bool
+    }
+    struct Evidence: Codable {
+        let decision: Report
+        struct Report: Codable {
+            let reason, status: String
+            let subject_source: String?
+            let gain, risk: Double?
+        }
+    }
+    let platform: String?
+    let schema, source_sha256, renderer_sha256, input_version: String
+    let stock_revision: String
+    let anchor_ev: Double
+    let settings: Settings
+    let suggested, resolved: [String: Double]
+    let evidence: Evidence
+
+    init(_ frame: Frame, edit: Edit, decision: Decision) {
+        let stock = frame.stocks[edit.index]
+        platform = "ipad"
+        schema = "filmcomputer.photo.1"
+        input_version = Catalog.shared.inputVersion
+        source_sha256 = frame.id
+        renderer_sha256 = stock.model
+        stock_revision = stock.revision
+        anchor_ev = frame.anchor
+        let axes = Control.allCases
+        let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
+        settings = Settings(material: stock.slide ? "reversal" : stock.id, assist: edit.assisted,
+                            intent: edit.intent, subject: edit.subject, manual: manual,
+                            locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
+                            slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter)
+        suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
+        resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
+            let value = !stock.paper && control == .paper ? 0 : edit.offset(control)
+            return (control.id, value + (decision.delta[control.id] ?? 0))
+        })
+        evidence = Evidence(decision: .init(reason: decision.reason, status: decision.status,
+                                            subject_source: decision.source, gain: decision.gain, risk: decision.risk))
+    }
+
+    func replay(on frame: Frame) throws -> Edit {
+        guard frame.id == source_sha256 else { throw Failure("Open the original that belongs to this recipe.") }
+        let s = settings, f = s.finish
+        let id = s.material == "reversal" ? s.slide_stock : s.material
+        guard schema == "filmcomputer.photo.1", input_version == Catalog.shared.inputVersion,
+              abs(anchor_ev - frame.anchor) <= 1e-7,
+              let index = frame.stocks.firstIndex(where: { $0.id == id }),
+              frame.stocks[index].slide == (s.material == "reversal"),
+              frame.stocks[index].model == renderer_sha256, frame.stocks[index].revision == stock_revision
+        else { throw Failure("The source meter or film revision differs from this recipe.") }
+        let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
+        guard (8...200).contains(f.gate_mm), [f.grain, f.diffusion, f.halation].allSatisfy({ (0...2).contains($0) }),
+              s.locks.allSatisfy({ Control(rawValue: $0) != nil }) else { throw invalid }
+        if let b = s.subject {
+            guard b.count == 4, b[0] >= 0, b[1] >= 0, b[2] > 0, b[3] > 0,
+                  b[0]+b[2] <= 1.0000001, b[1]+b[3] <= 1.0000001 else { throw invalid }
+        }
+        var edit = Edit(intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c,
+                        index: index, assisted: s.assist)
+        edit.pins = Set(s.locks.compactMap(Control.init(rawValue:)))
+        for (i, c) in Control.allCases.enumerated() {
+            let manual = s.manual[c.id] ?? 0
+            guard let delta = suggested[c.id], let total = resolved[c.id],
+                  abs(manual) <= [6,4,2,2][i], abs(delta) <= [1.01,0.5,0.13,0.1][i],
+                  delta == 0 || (s.assist && !edit.pins.contains(c) && frame.stocks[index].controls.contains(c)),
+                  abs(total - ((frame.stocks[index].controls.contains(c) ? manual : 0) + delta)) < 1e-10
+            else { throw invalid }
+            edit.manual[c] = manual
+        }
+        let d = evidence.decision
+        edit.frozen = Decision(delta: suggested, reason: d.reason, status: d.status, source: d.subject_source ?? "scene",
+                               gain: d.gain ?? 0, risk: d.risk ?? 0)
+        return edit
+    }
+}
+
+enum Format: String, CaseIterable {
+    case jpeg = "JPEG", png = "PNG", tiff = "TIFF"
+    var type: UTType {
+        switch self {
+        case .jpeg: .jpeg
+        case .png: .png
+        case .tiff: .tiff
+        }
+    }
+}
+
+extension Darkroom {
+    func readRecipe(_ url: URL, for frame: Frame) throws -> Edit {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        return try JSONDecoder().decode(Recipe.self, from: data).replay(on: frame)
+    }
+
+    func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool) throws -> [URL] {
+        guard try Raster.digest(frame.url) == frame.id else { throw Failure("The original changed since import.") }
+        let decision = try resolve(frame, edit)
+        let image = try develop(frame, edit, native: true)
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            let title = frame.name.replacingOccurrences(of: "/", with: "-")
+            let url = folder.appendingPathComponent("\(title) - \(frame.stocks[edit.index].name)")
+                .appendingPathExtension(format.type.preferredFilenameExtension ?? format.rawValue.lowercased())
+            guard let dst = CGImageDestinationCreateWithURL(url as CFURL, format.type.identifier as CFString, 1, nil)
+            else { throw Failure("Could not create the export.") }
+            let options: [CFString: Any] = format == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.96] : [:]
+            CGImageDestinationAddImage(dst, image, options as CFDictionary)
+            guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }
+            if !sidecar { return [url] }
+            let recipe = Recipe(frame, edit: edit, decision: decision)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let json = url.appendingPathExtension("film.json")
+            try encoder.encode(recipe).write(to: json, options: .atomic)
+            return [url, json]
+        } catch {
+            try? fm.removeItem(at: folder)
+            throw error
+        }
+    }
+}
