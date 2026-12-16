@@ -17,7 +17,7 @@ from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
 from . import preview as renderer
 from .strips import exposure_choices, scale_choices, warning
-from .photo import Photo,load,write_image,resize
+from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
 
 @dataclass
@@ -74,6 +74,15 @@ class Workspace:
         checkpoint()
         start=time.monotonic()
         mode=request.get('mode','current')
+        if mode=='framing':
+            # Inspect headers only. A roll can contain many large negatives.
+            crops={}
+            for name in request['sources']:
+                path=Path(name)
+                if path.suffix.lower()[1:] in RAWS:
+                    metadata=camera_metadata(path)
+                    if metadata is not None:crops[name]=metadata
+            return dict(ok=True,framing=crops)
         if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films'):
             raise ValueError('Unknown workbench command')
         cfg=Settings.parse(request.get('settings',{}))

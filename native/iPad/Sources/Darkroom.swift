@@ -258,8 +258,10 @@ actor Darkroom {
         guard try Raster.digest(target) == id else { throw Failure("The original changed during import.") }
         negative = nil
         let original = try Raster.read(target, previewEdge: previewEdge)
+        let crop = Catalog.shared.raw.contains(target.pathExtension.lowercased())
+            ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
-                          width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false)
+                          width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false, initialCrop: crop)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
         cache(frame, original)
@@ -333,13 +335,17 @@ actor Darkroom {
         return image
     }
 
+    private func cameraMetadata(_ url: URL) -> [Int] {
+        var data = [Int32](repeating: 0, count: 14)
+        pad_framing(url.path, &data)
+        return data.map(Int.init)
+    }
+
     func cropProof(_ frame: Frame, _ edit: Edit) async throws -> (CGImage, CGRect?) {
         var full = edit
         full.crop = nil
         let image = try await develop(frame, full)
-        var data = [Int32](repeating: 0, count: 14)
-        if frame.raw { pad_framing(frame.url.path, &data) }
-        return (image, Framing.camera(data.map(Int.init)))
+        return (image, frame.raw ? Framing.camera(cameraMetadata(frame.url)) : nil)
     }
 
     func develop(_ frame: Frame, _ edit: Edit, resolution: Resolution = .proof) async throws -> CGImage {

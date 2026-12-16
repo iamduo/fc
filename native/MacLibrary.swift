@@ -37,11 +37,12 @@ struct MacLibrary: Codable {
     func owner(_ id: String) -> FilmRoll? {
         index.rolls.first { $0.frames.contains(id) }
     }
-    mutating func add(_ urls: [URL]) -> [String] {
+    mutating func add(_ urls: [URL], framing: [String: [Int]]) -> [String] {
         var added: [String] = []
         for url in urls where url.isFileURL {
-            let frame = MacFrame(url: url.standardizedFileURL)
+            var frame = MacFrame(url: url.standardizedFileURL)
             guard frames[frame.id] == nil else { continue }
+            if let metadata = framing[frame.id] { frame.edit.crop = Framing.cameraCrop(metadata) }
             frames[frame.id] = frame
             added.append(frame.id)
         }
@@ -79,8 +80,21 @@ extension Studio {
         } catch { libraryIssue = "Could not save photographs. " + error.localizedDescription }
     }
     func intake(_ urls: [URL]) {
-        guard !exporting, !inStockLab, let first = urls.first else { return }
-        let added = library.add(urls)
+        guard !importing, !exporting, !inStockLab, let first = urls.first else { return }
+        let paths = Set(urls.filter { $0.isFileURL }.map { $0.standardizedFileURL.path })
+            .subtracting(library.frames.keys)
+        guard !paths.isEmpty else { develop(first.standardizedFileURL.path); return }
+        importing = true
+        Task {
+            defer { importing = false }
+            do {
+                let framing = try await importFraming(Array(paths))
+                finishIntake(urls, framing: framing)
+            } catch { libraryIssue = error.localizedDescription }
+        }
+    }
+    private func finishIntake(_ urls: [URL], framing: [String: [Int]]) {
+        let added = library.add(urls, framing: framing)
         if browsing, let roll = sheet, !added.isEmpty {
             for id in added { library.frames[id]?.edit.setStock(roll.stockID) }
             move(added, to: roll.id)
@@ -89,7 +103,7 @@ extension Studio {
             return
         }
         persist()
-        develop(added.first ?? first.standardizedFileURL.path)
+        if let id = added.first { develop(id) }
     }
     func createRoll(_ ids: [String]) {
         guard let first = ids.first, let frame = library.frames[first] else { return }

@@ -250,6 +250,19 @@ struct Inspection {
     var readOnly = false
     @Published var library = MacLibrary()
     @Published var libraryIssue = ""
+    @Published var importing = false
+
+    func importFraming(_ paths: [String]) async throws -> [String: [Int]] {
+        let transport = engine
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result {
+                    let (reply, _) = try transport.call(["mode": "framing", "sources": paths])
+                    return reply["framing"] as? [String: [Int]] ?? [:]
+                })
+            }
+        }
+    }
     @Published var browsing = false
     @Published var sheetID: String?
     @Published var tray = false

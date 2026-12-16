@@ -124,6 +124,11 @@ struct Framing {
         return r
     }
 
+    static func cameraCrop(_ data: [Int]) -> [Double]? {
+        guard let box = camera(data) else { return nil }
+        return [box.minX, box.minY, box.width, box.height]
+    }
+
     static func fitted(_ ratio: CGFloat) -> CGRect {
         let w = min(1, ratio), h = min(1, 1 / ratio)
         return CGRect(x: (1-w)/2, y: (1-h)/2, width: w, height: h)

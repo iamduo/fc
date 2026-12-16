@@ -150,6 +150,7 @@ import XCTest
         try await waitForImport()
         XCTAssertEqual(library.opened?.frame.name, "Shot 4")
         XCTAssertEqual(library.sessions.count, 12)
+        XCTAssertTrue(library.sessions.allSatisfy { $0.edit.crop == nil })
         XCTAssertEqual(library.editorRoll?.id, expanded.id)
     }
 
@@ -433,6 +434,23 @@ import XCTest
             let mac = try JSONDecoder().decode([Int].self, from: Data(contentsOf: metadata))
             let (_, camera) = try await room.cropProof(frame, saved)
             XCTAssertEqual(camera, Framing.camera(mac))
+            let session = Session(frame)
+            XCTAssertEqual(session.edit.crop, Framing.cameraCrop(mac))
+            XCTAssertFalse(session.canUndo)
+            let duplicate = try await room.importPhoto(file)
+            XCTAssertEqual(duplicate.initialCrop, frame.initialCrop)
+            session.update { $0.crop = nil }
+            let reset = try JSONEncoder().encode(session.edit)
+            XCTAssertNil(Session(duplicate, savedData: reset).edit.crop)
+            if camera != nil {
+                session.undo()
+                XCTAssertEqual(session.edit.crop, frame.initialCrop)
+            }
+            var manual = Edit(crop: [0.1,0.2,0.3,0.4])
+            manual.manual[.exposure] = 0.75
+            let previous = try JSONEncoder().encode(manual)
+            XCTAssertEqual(Session(duplicate, savedData: previous).edit, manual)
+            XCTAssertNil(saved.crop, "A full-frame recipe overrides camera framing")
         }
         var fresh = saved
         fresh.frozen = nil

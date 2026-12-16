@@ -85,6 +85,9 @@ struct Frame: Codable, Identifiable {
     let width, height: Int
     let anchor: Double
     let example: Bool
+    // Only new imports carry a starting crop. A saved edit always wins, even
+    // when it deliberately restores the full negative.
+    var initialCrop: [Double]?
     var stocks: [Stock] { Catalog.shared.stocks }
     static let root: URL = Session.testing
         ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -255,9 +258,14 @@ struct Edit: Codable, Hashable {
         }
         return copy
     }
-    init(_ frame: Frame) {
+    convenience init(_ frame: Frame) {
+        self.init(frame, savedData: Self.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey))
+    }
+
+    init(_ frame: Frame, savedData: Data?) {
         self.frame = frame
-        if !Self.testing, let data = UserDefaults.standard.data(forKey: frame.editKey),
+        edit = Edit(crop: frame.initialCrop)
+        if let data = savedData,
            var saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
             if saved.areaGrain == nil { saved.areaGrain = saved.stockGrain == true && saved.virtual == nil }
             edit = saved

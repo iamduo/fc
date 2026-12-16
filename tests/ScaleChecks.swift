@@ -119,8 +119,21 @@ import SwiftUI
         let library = Studio(libraryURL: catalog)
         let second = URL(fileURLWithPath: CommandLine.arguments[2])
         library.intake([url, second, url])
+        let deadline = Date().addingTimeInterval(30)
+        while library.importing && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        precondition(!library.importing && library.libraryIssue.isEmpty)
         let a = url.standardizedFileURL.path, b = second.standardizedFileURL.path
         precondition(library.browsing && library.sheet?.frames == [a,b])
+        let (metadata, _) = try PipeEngine().call(["mode": "framing", "sources": [a,b]])
+        let sizes = metadata["framing"] as! [String: [Int]]
+        for id in [a,b] {
+            precondition(library.library.frames[id]?.edit.crop == sizes[id].flatMap(Framing.cameraCrop))
+        }
+        var copy = library.library
+        copy.frames[a]?.edit.crop = nil
+        copy.frames[b]?.edit.crop = [0,0,0.5,0.5]
+        precondition(copy.add([url,second], framing: sizes).isEmpty)
+        precondition(copy.frames[a]?.edit.crop == nil && copy.frames[b]?.edit.crop == [0,0,0.5,0.5])
         library.pickFrames([a])
         let gallery = NSHostingView(rootView: Desktop(m: library, scale: VisualScale(), titleInset: 24))
         window.contentView = gallery
