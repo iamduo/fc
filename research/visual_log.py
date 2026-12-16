@@ -161,7 +161,7 @@ def materials():
             yield dict(material=name)
 
 
-def capture(folder, room, native, plan, params, *, isolate=False):
+def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=None):
     def proof(key, rgb):
         filename = f'{stock}-{key}.png'
         photo.write_image(folder / filename, rgb)
@@ -170,6 +170,9 @@ def capture(folder, room, native, plan, params, *, isolate=False):
     stock = Settings(**params).stock
     recipes, views = {}, {}
     finishes = dict(plan['finishes'])
+    if grain_trial and stock in grain_trial:
+        for gate in ('56', '90'):
+            finishes[f'{gate}-trial'] = dict(finishes[gate], grain=grain_trial[stock])
     if isolate and stock != 'neutral':
         effects = ('grain', 'diffusion', 'halation')
         for gate in ('56', '90'):
@@ -195,7 +198,7 @@ def capture(folder, room, native, plan, params, *, isolate=False):
                        profiles=profiles, register=entry)
 
 
-def record(root, label, note, *, experiment=False, isolate=False):
+def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None):
     if not label.strip() or not note.strip():
         raise ValueError('Supply a label and a change note')
     plan, previous = catalog(root)
@@ -212,14 +215,19 @@ def record(root, label, note, *, experiment=False, isolate=False):
     run = dict(id=run_id, label=label, note=note, created=datetime.now(timezone.utc).isoformat(),
                head=git('rev-parse', 'HEAD'), modified=bool(git('status', '--porcelain', '--', 'filmcomputer')),
                plan_sha256=photo.sha256(anchor / 'plan.json'), stocks={})
-    if experiment or isolate:
+    if experiment or isolate or grain_trial:
         run.update(experiment=True, isolated=isolate)
+    if grain_trial:
+        if set(grain_trial) != set(SLIDES.values()) or isolate:
+            raise ValueError('Record the four slide Grain settings as a separate experiment')
+        run['grain_trial'] = grain_trial
     runs = root / 'runs'
     runs.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
         for params in materials():
-            stock, item = capture(folder, room, native, plan, params, isolate=isolate)
+            stock, item = capture(folder, room, native, plan, params,
+                                  isolate=isolate, grain_trial=grain_trial)
             run['stocks'][stock] = item
             print(run_id, item['revision'], flush=True)
         run['files'] = {p.name: photo.sha256(p) for p in sorted(folder.glob('*.png'))}

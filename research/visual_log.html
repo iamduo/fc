@@ -111,7 +111,7 @@ const stock = side => $('stock'+side).value;
 const option = (element,name,key) => element.add(new Option(name,key));
 const pad = id => '#' + String(Number(id)).padStart(2,'0');
 const title = r => pad(r.id)+(r.experiment?' · Experiment':'')+' · '+r.label;
-const effects = {all:'All effects',plain:'Effects off',grain:'Grain only',diffusion:'Diffusion only',halation:'Halation only'};
+const effects = {all:'Standard',plain:'Effects off',grain:'Grain only',diffusion:'Diffusion only',halation:'Halation only',trial:'Grain trial'};
 for(const side of sides) {
  const menu=$('effect'+side);
  for(const [key,label] of Object.entries(effects)) option(menu,label,key);
@@ -120,7 +120,7 @@ for(const side of sides) {
 let region = -1, mode = '90', request = 0;
 $('summary').textContent = 'LOCAL  /  '+runs.length+(last?' runs':' run')+'  /  '+plan.source.native_width+' × '+plan.source.native_height;
 const f = plan.finishes['90'];
-$('settings').textContent = 'Fixed exposure · Lab Tech and 81C off · Grain '+f.grain+' · Halation '+f.halation+' · Diffusion '+f.diffusion+' · Seed '+f.seed+' · Reference renderer · 16-bit sRGB PNG';
+$('settings').textContent = 'Fixed exposure · Lab Tech and 81C off · Seed '+f.seed+' · Reference renderer · 16-bit sRGB PNG · Standard crop settings use Grain '+f.grain+', Halation '+f.halation+' and Diffusion '+f.diffusion;
 function populate(side, preferred) {
  const menu = $('stock'+side);
  menu.replaceChildren();
@@ -182,6 +182,7 @@ function line(card,tag,text) {
 }
 function exposureStudy(r) {
  const panel=line($('sweeps'),'details','');
+ panel.id='exposure-'+r.id;
  line(panel,'summary',title(r)+' · Exposure proofs');
  line(panel,'p','Archived experiment · No release change. E100 on the left, Provia 100F on the right. Each pair uses the same manual exposure offset. Open a proof for the original '+r.sweep.edge+' px PNG.');
  const grid=line(panel,'div','');
@@ -203,12 +204,20 @@ function exposureStudy(r) {
  }
  return panel;
 }
-function details(side,r,item,url) {
+function compareGrain(i) {
+ const selected=runs[i].grain_trial[stock('B')]!==undefined?stock('B'):'reversal';
+ for(const side of sides){$('run'+side).value=i; populate(side,selected)}
+ $('effectA').value='all'; $('effectB').value='trial';
+ region=0; mode='56'; split(50); show(); window.scrollTo(0,0);
+}
+function details(side,r,item,url,setting) {
  const card = document.createElement('article');
  line(card,'b',side+'   '+item.revision);
  line(card,'p',title(r)+' — '+r.note);
  line(card,'small',new Date(r.created).toLocaleString()+' · '+r.head.slice(0,9)+(r.modified?' + local changes':''));
  line(card,'small','Renderer '+item.recipes.plain.renderer_sha256.slice(0,12));
+ const f=item.recipes[setting].settings.finish;
+ line(card,'small','Grain '+f.grain+' · Diffusion '+f.diffusion+' · Halation '+f.halation);
  line(card,'a','Open PNG').href = url;
  $('notes').append(card);
 }
@@ -221,6 +230,7 @@ for(let i=last;i>=0;i--) {
   const panel=exposureStudy(r);
   line(text,'button','View exposure proofs').onclick=()=>{panel.open=true; panel.scrollIntoView()};
  }
+ if(r.grain_trial) line(text,'button','Compare grain').onclick=()=>compareGrain(i);
  if(r.isolated) line(text,'button','Inspect effects').onclick=()=>{
   const selected=stock('B')==='neutral'?'reversal':stock('B');
   for(const side of sides){$('run'+side).value=i; populate(side,selected)}
@@ -267,19 +277,25 @@ async function show() {
   await Promise.all(sides.map((side,i)=>{
    const r = run(side), id = stock(side), item = r.stocks[id];
    const menu=$('effect'+side);
-   const selectable=r.isolated && active!=='plain' && id!=='neutral';
+   const trial=r.grain_trial?.[id];
+   const selectable=(r.isolated || trial!==undefined) && active!=='plain' && id!=='neutral';
    menu.parentElement.hidden=!selectable;
-   const choice=selectable?menu.value:'all';
+   for(const opt of menu.options) {
+    opt.disabled=opt.value==='trial'?trial===undefined:!['all','plain'].includes(opt.value) && !r.isolated;
+    opt.hidden=opt.disabled;
+    if(opt.value==='trial' && trial!==undefined) opt.textContent='Trial · Grain '+trial;
+   }
+   const choice=selectable && menu.selectedOptions[0]?.disabled===false?menu.value:'all';
    const setting=id==='neutral' || choice==='plain'?'plain':choice==='all'?active:active+'-'+choice;
    const key = frame?'frame':region+'-'+setting;
-   labels.push(setting==='plain'?'Effects off':effects[choice]);
+   labels.push(setting==='plain'?'Effects off':choice==='trial'?'Grain '+trial:effects[choice]);
    const src = item.views[key], url = 'runs/'+r.id+'/'+src;
    const image = $(i?'right':'left');
    $('tag'+side).textContent = side+'  '+item.name+'  '+pad(r.id);
    image.alt = side+' '+item.name+' '+item.revision;
    image.src = url;
    hashes.push(r.files[src]);
-   details(side,r,item,url);
+   details(side,r,item,url,setting);
    return image.decode().then(()=>{
     if(image.naturalWidth!==w || image.naturalHeight!==h) throw Error('size');
    });
@@ -295,7 +311,13 @@ async function show() {
   if(token===request) $('message').textContent = 'Proof missing or mismatched. Verify the local log.';
  }
 }
-split(50);
-show();
+if(runs[last].grain_trial) compareGrain(last);
+else {split(50); show()}
+function linkedProofs() {
+ const section=$(location.hash.slice(1));
+ if(section?.parentElement===$('sweeps')) {section.open=true; section.scrollIntoView()}
+}
+window.addEventListener('hashchange',linkedProofs);
+linkedProofs();
 </script>
 </html>

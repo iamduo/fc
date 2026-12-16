@@ -130,3 +130,23 @@ class VisualLogTests(unittest.TestCase):
                     for k in ('grain', 'diffusion', 'halation'):
                         self.assertEqual(getattr(recipe.settings.finish, k),
                                          original[k] if k == effect else 0.)
+
+    def test_grain_trial_changes_only_the_slider_and_keeps_every_baseline_view(self):
+        from research.stock_texture import GRAIN_TRIAL
+        log.record(self.root, 'Reference', 'Unchanged')
+        log.record(self.root, 'Trial', 'Separate crop recipes', grain_trial=GRAIN_TRIAL)
+        _, (base, trial) = log.catalog(self.root, verify=True)
+        self.assertTrue(trial['experiment'])
+        self.assertTrue(base['files'].items() <= trial['files'].items())
+        self.assertEqual(len(trial['files']) - len(base['files']), 8)
+        for stock, item in trial['stocks'].items():
+            if stock not in GRAIN_TRIAL:
+                self.assertEqual(item, base['stocks'][stock])
+                continue
+            for gate in ('56', '90'):
+                data = item['recipes'][gate + '-trial']
+                settings = Recipe.parse(data).settings.finish
+                self.assertEqual(settings.grain, GRAIN_TRIAL[stock])
+                expected = base['stocks'][stock]['recipes'][gate]
+                expected['settings']['finish']['grain'] = GRAIN_TRIAL[stock]
+                self.assertEqual(data, expected)
