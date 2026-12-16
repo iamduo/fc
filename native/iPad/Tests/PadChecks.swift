@@ -34,15 +34,23 @@ import XCTest
     }
 
     func testReferenceRAW() async throws {
-        guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil),
-              let file = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                .first(where: { Catalog.shared.raw.contains($0.pathExtension.lowercased()) })
+        guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil)
         else { throw XCTSkip("Run verify.py --raw to include a local reference.") }
+        let source = try Data(contentsOf: folder.appendingPathComponent("reference.film.json"))
+        let recipe = try JSONDecoder().decode(Recipe.self, from: source)
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let file = try XCTUnwrap(files.filter { Catalog.shared.raw.contains($0.pathExtension.lowercased()) }
+            .first { try Raster.digest($0) == recipe.source_sha256 })
         let room = Darkroom.shared
         let frame = try await room.importPhoto(file)
         defer { if !frame.example && Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
-        let source = try Data(contentsOf: folder.appendingPathComponent("reference.film.json"))
-        let recipe = try JSONDecoder().decode(Recipe.self, from: source)
+        XCTAssertEqual(frame.anchor, recipe.anchor_ev, accuracy: 1e-7)
+        XCTAssertTrue(frame.raw)
+        let proof = try await room.develop(frame, Edit(assisted: false))
+        XCTAssertEqual(max(proof.width, proof.height), min(1440, max(frame.width, frame.height)))
+        XCTAssertTrue(try Frame.load().contains {
+            $0.id == frame.id && $0.width == frame.width && $0.height == frame.height
+        })
         let saved = try recipe.replay(on: frame)
         var fresh = saved
         fresh.frozen = nil
@@ -56,6 +64,8 @@ import XCTest
         let src = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
         XCTAssertEqual(image.bitsPerComponent, 16)
+        XCTAssertEqual(image.width, frame.width)
+        XCTAssertEqual(image.height, frame.height)
         let data = try XCTUnwrap(image.dataProvider?.data)
         let pixels = try XCTUnwrap(CFDataGetBytePtr(data))
         let samples = try JSONDecoder().decode([[Int]].self, from: Data(contentsOf: folder.appendingPathComponent("samples.json")))

@@ -41,6 +41,7 @@ struct PrintKey: Hashable {
 // loupe share the developed surface. Panning changes geometry only.
 actor Darkroom {
     static let shared = Darkroom()
+    private let previewEdge: Int32 = 1440
     private var films: [String: Film] = [:]
     private var working: (String, Raster)?
     private var negative: (String, Raster)?
@@ -70,8 +71,8 @@ actor Darkroom {
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
-        negative = original.count * 12 <= budget ? (frame.id, original) : nil
-        working = (frame.id, original.scaled(1440))
+        negative = original.isNative && original.count * 12 <= budget ? (frame.id, original) : nil
+        working = (frame.id, original.scaled(Int(previewEdge)))
         faces = nil
     }
     private func source(_ frame: Frame, native: Bool = false) throws -> Raster {
@@ -79,8 +80,13 @@ actor Darkroom {
            !native || (raster.w == frame.width && raster.h == frame.height) { return raster }
         if native, let (key, pixels) = negative, key == frame.id { return pixels }
         if negative?.0 != frame.id { negative = nil; full = nil }
-        let original = try Raster.read(frame.url, anchor: frame.anchor)
-        if native { return original }
+        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: native ? 0 : previewEdge)
+        if native {
+            guard original.w == frame.width, original.h == frame.height else {
+                throw Failure("Decoded dimensions differ from the imported photograph.")
+            }
+            return original
+        }
         cache(frame, original)
         return working!.1
     }
@@ -101,9 +107,9 @@ actor Darkroom {
         guard try Raster.digest(target) == id else { throw Failure("The original changed during import.") }
         negative = nil
         full = nil
-        let original = try Raster.read(target)
+        let original = try Raster.read(target, previewEdge: previewEdge)
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
-                          width: original.w, height: original.h, anchor: original.anchor, example: false)
+                          width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
         cache(frame, original)
@@ -150,7 +156,10 @@ actor Darkroom {
         stock.decision = try resolve(frame, edit)
         let process = try film(stock)
         let rgb = try source(frame, native: native)
-        let result = Raster(rgb.w, rgb.h)
+        // fc_neutral and fc_expose consume a pixel before writing it.
+        // Only reuse a freshly decoded native buffer, never a cached source.
+        let canReuse = native && rgb !== negative?.1 && rgb !== working?.1
+        let result = canReuse ? rgb : Raster(rgb.w, rgb.h)
         let finish = edit.finish
         let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
         let controls = values + [finish.grain, finish.halation, finish.diffusion, finish.gate_mm]

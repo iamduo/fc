@@ -211,12 +211,15 @@ private struct PickedPhoto: Transferable {
     let url: URL
     let name: String
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .image) { item in
-            let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(item.file.pathExtension)
-            try FileManager.default.copyItem(at: item.file, to: temp)
-            return PickedPhoto(url: temp, name: item.file.deletingPathExtension().lastPathComponent)
-        }
+        // Prefer the sensor file when Photos offers both a RAW and a rendered image.
+        FileRepresentation(importedContentType: .rawImage) { item in try copy(item.file) }
+        FileRepresentation(importedContentType: .image) { item in try copy(item.file) }
+    }
+    private static func copy(_ file: URL) throws -> PickedPhoto {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(file.pathExtension)
+        try FileManager.default.copyItem(at: file, to: temp)
+        return PickedPhoto(url: temp, name: file.deletingPathExtension().lastPathComponent)
     }
 }
 
@@ -296,7 +299,7 @@ private struct Roll: View {
                 var latest: Session?
                 for item in items {
                     guard let photo = try await item.loadTransferable(type: PickedPhoto.self) else {
-                        throw Failure("This original could not be retrieved from Photos.")
+                        throw Failure("Photos could not provide the original. Select the camera file in Files.")
                     }
                     defer { try? FileManager.default.removeItem(at: photo.url) }
                     latest = add(try await Darkroom.shared.importPhoto(photo.url, name: photo.name))

@@ -1,6 +1,10 @@
 #include "Scene.hpp"
 #include "libraw/libraw.h"
 #include <memory>
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+#include <os/proc.h>
+#endif
 
 using namespace pad;
 
@@ -50,14 +54,29 @@ extern "C" int pad_face_input(const float *src,int n,uint8_t *out) {
     return 1;
 }
 
+// A linear, unboosted 16-bit LibRaw output has an identity transfer
+// curve. Read those samples in display order directly from the developed
+// four-channel buffer, including the orientation used by copy_mem_image.
+struct RawView {
+    const libraw_data_t &image;
+
+    const uint16_t *operator()(int x,int y) const {
+        const auto &s=image.sizes;
+        if (s.flip&4) swap(x,y);
+        if (s.flip&2) y=s.height-1-y;
+        if (s.flip&1) x=s.width-1-x;
+        return image.image[y*s.width+x];
+    }
+};
+
 // Same two-stage sample stride and clipped center weighting as photo.load.
-static double meter(const uint16_t *a,int w,int h) {
+static double meter(RawView a,int w,int h) {
     int step=max(1,int(lrint(max(w,h)/512.)));
     step*=max(1,int(lrint(ceil(double(max(w,h))/step)/512.)));
     Series luma;
     int width=(w+step-1)/step,height=(h+step-1)/step;
     for (int y=0;y<h;y+=step) for (int x=0;x<w;x+=step) {
-        auto p=a+3*(y*w+x);
+        auto p=a(x,y);
         luma.push_back(.2627f*(p[0]/65535.f)+.678f*(p[1]/65535.f)+.0593f*(p[2]/65535.f));
     }
     double high=percentile(luma,.995);
@@ -71,33 +90,6 @@ static double meter(const uint16_t *a,int w,int h) {
     }
     return clamp(min(log2(.16/max(total/mass,1e-5)),log2(3.4/high)),-2.,6.);
 }
-
-extern "C" int pad_raw(const char *path,float **out,int *width,int *height,double *anchor) {
-    try {
-        auto raw=make_unique<LibRaw>();
-        auto &p=raw->imgdata.params;
-        p.use_camera_wb=1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
-        p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
-        if (raw->open_file(path)) return 0;
-        auto size=raw->imgdata.sizes;
-        if (int64_t(size.width)*size.height>64000000 || raw->unpack() || raw->dcraw_process()) return 0;
-        int error=0;
-        unique_ptr<libraw_processed_image_t,decltype(&LibRaw::dcraw_clear_mem)>
-            image(raw->dcraw_make_mem_image(&error),LibRaw::dcraw_clear_mem);
-        if (error || !image || image->colors!=3 || image->bits!=16 || image->type!=LIBRAW_IMAGE_BITMAP) return 0;
-        raw.reset();
-        int w=image->width,h=image->height;
-        if (!w || !h || int64_t(w)*h>64000000 || image->data_size<6*w*h) return 0;
-        auto pixels=reinterpret_cast<const uint16_t*>(image->data);
-        if (!isfinite(*anchor)) *anchor=meter(pixels,w,h);
-        float gain=float(exp2(*anchor));
-        auto result=make_unique<float[]>(3*w*h);
-        for (int i=0;i<3*w*h;i++) result[i]=(pixels[i]*(1.f/65535))*gain;
-        *out=result.release(); *width=w; *height=h;
-        return 1;
-    } catch (...) { return 0; }
-}
-extern "C" void pad_release(float *p) { delete[] p; }
 
 // Lanczos-3 in linear light. Resample the short working copy once per original.
 struct Tap { int index; float weight; };
@@ -117,17 +109,103 @@ static vector<vector<Tap>> kernel(int src,int dst) {
     }
     return kernel;
 }
-extern "C" void pad_scale(const float *src,int w,int h,float *dst,int width,int height) {
+// Preserve tap order and edge extension while retaining only rows that
+// can contribute to the next vertical filter. An import never needs a
+// second full-size float image just to obtain the working preview.
+template<class ReadRow>
+static void resizeRows(ReadRow read,int w,int h,float *dst,int width,int height) {
     auto kx=kernel(w,width),ky=kernel(h,height);
-    vector<float> mid(3*width*h);
-    for (int y=0;y<h;y++) for (int x=0;x<width;x++) {
-        float *p=&mid[3*(y*width+x)];
-        for (auto tap:kx[x]) for (int c=0;c<3;c++) p[c]+=src[3*(y*w+tap.index)+c]*tap.weight;
-    }
+    int capacity=0;
+    for (const auto &taps:ky) capacity=max(capacity,taps.back().index-taps.front().index+1);
+    vector<float> rows(3*width*capacity);
+    int next=0;
     for (int y=0;y<height;y++) {
+        for (;next<=ky[y].back().index;next++) {
+            const float *src=read(next);
+            auto mid=rows.data()+3*width*(next%capacity);
+            fill_n(mid,3*width,0.f);
+            for (int x=0;x<width;x++) for (auto tap:kx[x])
+                for (int c=0;c<3;c++) mid[3*x+c]+=src[3*tap.index+c]*tap.weight;
+        }
         auto row=dst+3*width*y;
         fill_n(row,3*width,0.f);
-        for (auto tap:ky[y]) for (int x=0;x<width*3;x++) row[x]+=mid[3*width*tap.index+x]*tap.weight;
+        for (auto tap:ky[y]) {
+            const float *mid=rows.data()+3*width*(tap.index%capacity);
+            for (int x=0;x<width*3;x++) row[x]+=mid[x]*tap.weight;
+        }
         for (int x=0;x<width*3;x++) row[x]=max(0.f,row[x]);
     }
 }
+
+extern "C" void pad_scale(const float *src,int w,int h,float *dst,int width,int height) {
+    resizeRows([&](int y){ return src+3*w*y; },w,h,dst,width,height);
+}
+
+extern "C" const char *pad_raw_error(int code) {
+    if (code==PAD_RAW_LIMIT) return "This RAW exceeds the 128 MP image or 160 MP sensor limit.";
+    if (code==LIBRAW_UNSUFFICIENT_MEMORY) return "There isn’t enough memory to develop this RAW. Close other apps and try again.";
+    return LibRaw::strerror(code);
+}
+
+extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,int *height,
+                       int *nativeWidth,int *nativeHeight,double *anchor) {
+    constexpr int64_t maxImage=128000000;
+    try {
+        auto raw=make_unique<LibRaw>();
+        if (int e=raw->open_file(path)) return e;
+        auto size=raw->imgdata.sizes;
+        int64_t pixels=int64_t(size.width)*size.height;
+        if (pixels>maxImage || int64_t(size.raw_width)*size.raw_height>160000000) return PAD_RAW_LIMIT;
+        // Retain the native negative for smaller files, where Swift can
+        // cache it. Large RAWs go straight to the working size on import.
+        bool compact=previewEdge>0 && pixels>40000000;
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+        auto available=os_proc_available_memory();
+        if (available && uint64_t(pixels)*(compact?12:23)>available)
+            return LIBRAW_UNSUFFICIENT_MEMORY;
+#endif
+        if (int e=raw->unpack()) return e;
+        // rawpy applies postprocessing options after identification and
+        // unpacking. Earlier camera-WB selection changes the input matrix
+        // on cameras with their own embedded matrix, including Hasselblad.
+        auto &p=raw->imgdata.params;
+        p.use_camera_wb=1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
+        p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
+        if (int e=raw->dcraw_process()) return e;
+
+        int w,h,colors,bits;
+        raw->get_mem_image_format(&w,&h,&colors,&bits);
+        const auto &s=raw->imgdata.sizes;
+        if (int64_t(w)*h>maxImage) return PAD_RAW_LIMIT;
+        if (!w || !h || colors!=3 || bits!=16 || !raw->imgdata.image ||
+            w!=((s.flip&4)?s.height:s.width) || h!=((s.flip&4)?s.width:s.height))
+            return LIBRAW_DATA_ERROR;
+        RawView view{raw->imgdata};
+        if (!isfinite(*anchor)) *anchor=meter(view,w,h);
+        float gain=float(exp2(*anchor));
+        auto convert=[&](int y,float *row) {
+            for (int x=0;x<w;x++) {
+                auto pixel=view(x,y);
+                for (int c=0;c<3;c++) row[3*x+c]=(pixel[c]*(1.f/65535))*gain;
+            }
+        };
+
+        double ratio=compact?min(1.,double(previewEdge)/max(w,h)):1.;
+        int dw=max(1,int(lrint(w*ratio))), dh=max(1,int(lrint(h*ratio)));
+        unique_ptr<float[]> result(new float[3*dw*dh]);
+        if (ratio<1) {
+            vector<float> row(3*w);
+            resizeRows([&](int y) {
+                convert(y,row.data());
+                return row.data();
+            },w,h,result.get(),dw,dh);
+        } else {
+            for (int y=0;y<h;y++) convert(y,result.get()+3*w*y);
+        }
+        *out=result.release(); *width=dw; *height=dh;
+        *nativeWidth=w; *nativeHeight=h;
+        return LIBRAW_SUCCESS;
+    } catch (const bad_alloc &) { return LIBRAW_UNSUFFICIENT_MEMORY; }
+    catch (...) { return LIBRAW_UNSPECIFIED_ERROR; }
+}
+extern "C" void pad_release(float *p) { delete[] p; }

@@ -14,6 +14,8 @@ struct Failure: LocalizedError {
 // Owned by Darkroom. Work in linear Rec.2020 until the renderer returns linear sRGB.
 final class Raster {
     let w, h: Int
+    let nativeWidth, nativeHeight: Int
+    var isNative: Bool { w == nativeWidth && h == nativeHeight }
     let data: UnsafeMutablePointer<Float>
     let anchor: Double
     private let rawAllocation: Bool
@@ -21,7 +23,10 @@ final class Raster {
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
     static let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
 
-    init(_ w: Int, _ h: Int, anchor: Double = 0, raw: UnsafeMutablePointer<Float>? = nil) {
+    init(_ w: Int, _ h: Int, anchor: Double = 0, raw: UnsafeMutablePointer<Float>? = nil,
+         nativeSize: (Int, Int)? = nil) {
+        nativeWidth = nativeSize?.0 ?? w
+        nativeHeight = nativeSize?.1 ?? h
         self.w = w
         self.h = h
         self.anchor = anchor
@@ -40,14 +45,17 @@ final class Raster {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func read(_ url: URL, anchor: Double? = nil) throws -> Raster {
+    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0) throws -> Raster {
         if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
-            guard pad_raw(url.path, &pixels, &w, &h, &meter) == 1, let pixels else {
-                throw Failure("LibRaw could not develop this original. Check the camera format and 64 MP limit.")
+            var nw: Int32 = 0, nh: Int32 = 0
+            let status = pad_raw(url.path, previewEdge, &pixels, &w, &h, &nw, &nh, &meter)
+            guard status == 0, let pixels else {
+                let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
+                throw Failure("Could not develop the RAW. \(reason)")
             }
-            return Raster(Int(w), Int(h), anchor: meter, raw: pixels)
+            return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)))
         }
         return try autoreleasepool {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -55,7 +63,7 @@ final class Raster {
                   let width = props[kCGImagePropertyPixelWidth] as? Int,
                   let height = props[kCGImagePropertyPixelHeight] as? Int,
                   width > 0, height > 0, width <= 64000000 / height else {
-                throw Failure("Choose a supported photo up to 64 megapixels.")
+                throw Failure("Choose a supported display image up to 64 MP or a camera RAW up to 128 MP.")
             }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -85,7 +93,8 @@ final class Raster {
         let ratio = Double(edge) / Double(max(w, h))
         if ratio >= 1 { return self }
         let small = Raster(max(1, Int((Double(w)*ratio).rounded(.toNearestOrEven))),
-                           max(1, Int((Double(h)*ratio).rounded(.toNearestOrEven))), anchor: anchor)
+                           max(1, Int((Double(h)*ratio).rounded(.toNearestOrEven))), anchor: anchor,
+                           nativeSize: (nativeWidth, nativeHeight))
         pad_scale(data, Int32(w), Int32(h), small.data, Int32(small.w), Int32(small.h))
         return small
     }
@@ -118,12 +127,18 @@ final class Raster {
     }
 
     func image() throws -> CGImage {
-        var bytes = Data(count: count * 8)
-        bytes.withUnsafeMutableBytes { p in
-            pad_encode(data, Int32(count), p.bindMemory(to: UInt16.self).baseAddress)
+        // Give Core Graphics ownership of the 16-bit surface directly.
+        // A second Data copy would cost another 816 MB at 102 MP.
+        let length = count * 8
+        guard let bytes = malloc(length) else { throw Failure("Insufficient memory for this print.") }
+        pad_encode(data, Int32(count), bytes.assumingMemoryBound(to: UInt16.self))
+        guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: length,
+                                            releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) })
+        else {
+            free(bytes)
+            throw Failure("Could not create the print surface.")
         }
-        guard let provider = CGDataProvider(data: bytes as CFData),
-              let image = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+        guard let image = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
                                   bytesPerRow: w * 8, space: Self.srgb, bitmapInfo: .init(rawValue: Self.info),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else { throw Failure("Could not prepare the print.") }
