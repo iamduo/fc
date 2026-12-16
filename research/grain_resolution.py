@@ -87,7 +87,7 @@ def check():
                 raise ValueError('Absolute or relative slide granularity misses its target')
 
 
-def compare_preview(stock_params, gate, edge):
+def compare_preview(stock_params, gate, edge, *, ev=0., seed=137, stock_grain=True):
     """Compare the interactive render to the same native patch resized for proof."""
     from dataclasses import replace
     from pathlib import Path
@@ -97,16 +97,23 @@ def compare_preview(stock_params, gate, edge):
     source = photo.Photo(Path('gray'), 'gray', np.full((180, 6000, 3), .18, dtype='f'),
                           dict(native_width=6000, native_height=180), 0.)
     small = replace(source, rgb=photo.resize(source.rgb, edge))
-    cfg = Settings(**stock_params, assist=False, stock_grain=True, finish=Finish(gate_mm=gate))
+    cfg = Settings(**stock_params, assist=False, stock_grain=stock_grain,
+                   manual=Controls(film_ev=ev), finish=Finish(gate_mm=gate, seed=seed))
     recipe = Darkroom(source).resolve(cfg)
     native = recipe.render(source, accelerated=True)
     proof = photo.resize(native, edge)
     preview = grain_preview.for_display(recipe, small).render(small, accelerated=True)
 
-    def rms(frame):
-        return float(np.std(frame[6:-6, 6:-6] @ spectra.SRGB_TO_XYZ[1]))
+    def luminance(frame):
+        return frame[6:-6, 6:-6] @ spectra.SRGB_TO_XYZ[1]
 
-    return dict(stock=cfg.stock, gate=gate, edge=edge, change=rms(preview)/rms(proof)-1.)
+    reference, quick = luminance(proof), luminance(preview)
+    rms = float(reference.std())
+    if not rms > 0 or not np.isfinite(reference).all() or not np.isfinite(quick).all():
+        raise ValueError('Cannot compare grain without a finite signal')
+    return dict(stock=cfg.stock, gate=gate, edge=edge, ev=ev, seed=seed, stock_grain=stock_grain,
+                proof_rms=rms, mean_shift=float(quick.mean()-reference.mean()),
+                change=float(quick.std())/rms-1.)
 
 
 def check_previews():
@@ -122,14 +129,34 @@ def check_previews():
                     raise ValueError('Preview RMS differs from resized proof by at least 5%')
 
 
+def check_exposures():
+    """Compare each preview with its own resized native render at the same exposure."""
+    from research.visual_log import materials
+    errors = {False: [], True: []}
+    for stock in materials():
+        if stock['material'] == 'neutral':
+            continue
+        for ev in (-2, -1, 0, 1, 2):
+            for enabled in (False, True):
+                for seed in (913, 2901, 11729):
+                    row = compare_preview(stock, 36., 2000, ev=ev, seed=seed, stock_grain=enabled)
+                    print(json.dumps(row), flush=True)
+                    errors[enabled].append(abs(row['change']))
+    if max(errors[True]) >= .05 or mean(errors[True]) >= mean(errors[False]):
+        raise ValueError('Stock grain must improve mean preview agreement and stay within 5% at every exposure')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument('--previews', action='store_true', help='Check interactive and resized native views')
+    actions.add_argument('--exposures', action='store_true', help='Compare both grain models from −2 to +2 EV')
     actions.add_argument('--fit', action='store_true', help='Reproduce full-strength coefficients')
     args = parser.parse_args()
     if args.previews:
         check_previews()
+    elif args.exposures:
+        check_exposures()
     elif args.fit:
         print(json.dumps(fit_scales(), indent=2))
     else:

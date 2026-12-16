@@ -97,6 +97,15 @@ class GrainResolution(unittest.TestCase):
         legacy = self.room.resolve(replace(cfg, stock_grain=False))
         self.assertIs(grain_preview.for_display(legacy, small), legacy)
 
+    def test_preview_at_different_film_exposures(self):
+        params = dict(material='reversal', slide_stock='kodachrome64')
+        low, high = [compare_preview(params, 36, 2000, ev=ev, seed=913) for ev in (-2, 2)]
+        self.assertNotAlmostEqual(low['proof_rms'], high['proof_rms'])
+        for result in (low, high):
+            self.assertLess(abs(result['change']), .05)
+        legacy = compare_preview(params, 36, 2000, ev=2, seed=913, stock_grain=False)
+        self.assertLess(abs(high['change']), abs(legacy['change']))
+
     def test_register_includes_opt_in_path(self):
         from unittest.mock import patch
         from filmcomputer.versions import history

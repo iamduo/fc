@@ -69,6 +69,21 @@ The Mac window resizes a native render with Lanczos3. It weights neighbors diffe
 
 **Keep revision 1 as the default.** The sampling checks pass. The four strength fits depend on a simulated densitometer, a chosen slider convention and assumed grain size and color correlation. They do not establish physical fidelity across exposure or independently identify silver-halide crystals. Reconsider the default when independent evidence supports the stock response and the regression checks still pass. Keep physical photographic validation deferred. Diffusion, halation and spectral profiles are unchanged.
 
+### Exposure check before publishing
+
+Exposure controls how much light the simulated film receives before development. On the same gray patch, −2 EV gives the film a quarter of the light, 0 EV keeps the starting amount and +2 EV gives it four times as much. The amount of dye formed changes with exposure. Density describes how much light the developed film blocks. The two quantities have different scales, and each stock has its own response curve.
+
+Grain can legitimately look different in a shadow and a highlight. At **each** exposure we want the quick preview to agree with the same recipe rendered at native size and then resized. Require the experimental renderer to stay within 5% in every case and reduce the mean absolute mismatch across the test. Measure grain contrast as the standard deviation of linear display luminance on a uniform patch, excluding borders.
+
+| 36 mm format, Grain 0.70 | Mean absolute mismatch | Worst mismatch |
+|---|---:|---:|
+| Revision 1 | 9.63% | 13.91% |
+| Stock grain experiment | 0.19% | 1.39% |
+
+The test used 18% gray, 6,000 pixels reduced to 2,000, Lab Tech off, and seeds 913, 2901 and 11729. Six films at five settings from −2 through +2 EV gave 90 comparisons per renderer. The four slides accounted for most of the improvement. Portra's worst mismatch changed from 1.38% to 1.39%. Both pass.
+
+**Publish the experiment and retain the current default.** These checks establish consistency across render sizes. The published granularity figures above each describe one developed density. An independent series of grain measurements at several exposure levels would let us test how well the simulated change in grain strength tracks each film.
+
 ## Diffusion and halation
 
 Run every material on a 36 mm gate at 6 µm per pixel, seed 137, no filter or automation. Measure the response to a neutral step ±8% about 18% gray with Diffusion 1 alone. Report the fraction of the total display luminance step between the two samples straddling its center. This includes the renderer's adjacency effect. A larger fraction indicates a steeper edge in this test.
@@ -97,6 +112,7 @@ source env.sh
 "$PY" -m research.grain_resolution --fit
 "$PY" -m research.grain_resolution
 "$PY" -m research.grain_resolution --previews
+"$PY" -m research.grain_resolution --exposures
 "$PY" -m research.visual_log record --isolate --label "Separate effects" --note "Revision 1, same seed and gates."
 "$PY" -m research.stock_texture --record-trial
 "$PY" -m research.visual_log record --stock-grain --label "Pixel-area grain" --note "Fixed Grain 0.70 at both gates."
