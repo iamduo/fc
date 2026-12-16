@@ -63,6 +63,9 @@ class Workspace:
         if mode=='load' or 'frozen' in request:
             saved = json.loads(Path(replay).read_text()) if mode=='load' else request['frozen']
             recipe=Recipe.parse(saved)
+            if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
+                # Frozen pre-v2 edits have no sampling field on either side.
+                cfg=replace(cfg,area_grain=recipe.settings.area_grain)
             # The iPad's independent Rec.2020 dot products can differ by
             # a few float32 rounding bits. Use the local anchor for replay
             # only on the same original and within a sub-microstop.
@@ -116,7 +119,7 @@ class Workspace:
                     if len(self.sizes)>=4:self.sizes.pop(next(iter(self.sizes)))
                     self.sizes[edge]=replace(photo,rgb=resize(photo.rgb,edge))
                 display=self.sizes[edge]
-                if item.settings.use_stock_grain:
+                if item.settings.use_area_grain:
                     from .grain_preview import for_display
                     item=for_display(item,display)
             frame=None

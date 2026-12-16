@@ -23,7 +23,7 @@ def main():
     parser.add_argument('--tint',type=float,default=0.)
     parser.add_argument('--gate',type=float,default=36.,help='Long edge of film in mm')
     parser.add_argument('--seed',type=int,default=137)
-    parser.add_argument('--stock-grain',action='store_true',help='Use experimental pixel-area grain and slide calibration')
+    parser.add_argument('--stock-grain',action='store_true',help='Try experimental slide-specific grain strengths. Pixel-area sampling is standard.')
     parser.add_argument('--grain',type=float,default=.7)
     parser.add_argument('--halation',type=float,default=.7)
     parser.add_argument('--diffusion',type=float,default=1.)

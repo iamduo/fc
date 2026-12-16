@@ -18,10 +18,18 @@ ROOT=Path(__file__).resolve().parents[1]
 ARCHIVE=ROOT/'.stock-archive'
 
 
+def default_renderer(stock):
+    # Snapshot verification also runs against earlier packages on sys.path.
+    if stock != 'neutral' and Path(material.__file__).with_name('grain_sampling.py').exists():
+        from filmcomputer import grain_sampling
+        return grain_sampling.fingerprint(stock), grain_sampling.fingerprint(stock, accelerated=True)
+    return material.fingerprint(stock), fast.fingerprint(stock)
+
+
 def active_entry(stock, entries):
     # A rollback can put an earlier revision back in service without deleting
     # later evidence. The installed renderer determines which entry is active.
-    renderer=material.fingerprint(stock)
+    renderer,_=default_renderer(stock)
     for record in entries:
         if record['reference_sha256']==renderer:
             return record
@@ -48,7 +56,10 @@ def check():
         paths={n:material._path(n) for n in material._PROFILES[stock]}
         if active['profiles']!={n:sha256(p.read_bytes()).hexdigest() for n,p in paths.items()}:
             raise ValueError(f'{stock} uses different profile data from {active["revision"]}')
-        if active['accelerated_sha256']!=fast.fingerprint(stock):
+        if active['accelerated_sha256']!=default_renderer(stock)[1]:
+            raise ValueError(f'{stock} renderer differs from {active["revision"]}')
+        original = next((r for r in entries if r['reference_sha256'] == material.fingerprint(stock)), None)
+        if not original or original['profiles'] != active['profiles'] or original['accelerated_sha256'] != fast.fingerprint(stock):
             raise ValueError(f'{stock} renderer differs from {active["revision"]}')
         # Older archived packages predate the optional renderer.
         if stock != 'neutral' and Path(material.__file__).with_name('grain_v2.py').exists():

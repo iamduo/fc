@@ -134,11 +134,13 @@ class StudioTest(TestCase):
             self.assertEqual(working is native,edge==1440)
 
     def test_no_compiler_fallback(self):
-        with patch('filmcomputer.fast.render',side_effect=RuntimeError("compiler unavailable")):
-            desk=Workspace(self.root)
-            d=desk.execute({'source':str(self.src),'settings':{'assist':False}})
-        self.assertFalse(d['preview_accelerated'])
-        self.assertTrue(Path(d['paths'][0]).exists())
+        for choice in ({}, {'area_grain':False}, {'stock_grain':True}):
+            with self.subTest(settings=choice), patch('filmcomputer.fast._library',side_effect=RuntimeError("compiler unavailable")):
+                desk=Workspace(self.root)
+                settings=dict(material='reversal',assist=False,**choice)
+                d=desk.execute({'source':str(self.src),'settings':settings})
+                self.assertFalse(d['preview_accelerated'])
+                self.assertTrue(Path(d['paths'][0]).exists())
 
     def test_fast_replay(self):
         out=self.root/'accelerated.png'

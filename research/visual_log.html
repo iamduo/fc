@@ -210,6 +210,9 @@ function compareGrain(i) {
  $('effectA').value='all'; $('effectB').value='trial';
  region=0; mode='56'; split(50); show(); window.scrollTo(0,0);
 }
+function areaSampling(r) {
+ return !r.experiment && r.stocks.reversal?.recipes.plain.settings.area_grain;
+}
 function compareStockGrain(i) {
  const selected=stock('B')==='neutral'?'reversal':stock('B');
  let prior=i-1;
@@ -240,7 +243,8 @@ for(let i=last;i>=0;i--) {
   const panel=exposureStudy(r);
   line(text,'button','View exposure proofs').onclick=()=>{panel.open=true; panel.scrollIntoView()};
  }
- if(r.stock_grain) line(text,'button','Compare stock grain').onclick=()=>compareStockGrain(i);
+ if(i && areaSampling(r)) line(text,'button','Compare sampling').onclick=()=>compareStockGrain(i);
+ if(i && r.stock_grain) line(text,'button','Compare stock grain').onclick=()=>compareStockGrain(i);
  if(r.grain_trial) line(text,'button','Compare grain').onclick=()=>compareGrain(i);
  if(r.isolated) line(text,'button','Inspect effects').onclick=()=>{
   const selected=stock('B')==='neutral'?'reversal':stock('B');
@@ -323,7 +327,7 @@ async function show() {
  }
 }
 if(runs[last].grain_trial) compareGrain(last);
-else if(runs[last].stock_grain) compareStockGrain(last);
+else if(last && (runs[last].stock_grain || areaSampling(runs[last]))) compareStockGrain(last);
 else {split(50); show()}
 function linkedProofs() {
  const section=$(location.hash.slice(1));

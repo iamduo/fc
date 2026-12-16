@@ -105,7 +105,7 @@ class Integration(unittest.TestCase):
         with self.assertRaises(ValueError):Controls(film_ev=float('nan'))
 
     def test_stock_revision_is_frozen_and_legacy_recipes_still_work(self):
-        cfg=Settings(material='reversal',assist=False,slide_stock='ektachrome100')
+        cfg=Settings(material='reversal',assist=False,slide_stock='ektachrome100',area_grain=False)
         recipe=self.room.resolve(cfg)
         data=recipe.as_dict()
         self.assertEqual(data['stock_revision'],'ektachrome100-v1')
@@ -114,7 +114,17 @@ class Integration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Stock revision'):
             Recipe.parse(dict(data,stock_revision='velvia100-v1'))
         data.pop('stock_revision')
+        data['settings'].pop('area_grain')
         self.assertEqual(Recipe.parse(data),recipe)
+
+    def test_frozen_legacy_sampling_is_preserved(self):
+        worker=Workspace(self.tmp)
+        prior=self.room.resolve(Settings(assist=False,area_grain=False)).as_dict()
+        prior['settings'].pop('area_grain')
+        request=dict(source=str(self.path),settings=prior['settings'],frozen=prior)
+        self.assertFalse(worker.execute(request)['settings']['area_grain'])
+        with self.assertRaisesRegex(ValueError,'Settings differ'):
+            worker.execute(dict(request,settings=dict(prior['settings'],area_grain=True)))
 
     def test_registered_profiles_and_compiled_renderer(self):
         from filmcomputer.versions import stock_revision

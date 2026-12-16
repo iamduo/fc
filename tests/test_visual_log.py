@@ -34,7 +34,7 @@ class VisualLogTests(unittest.TestCase):
                 self.assertEqual(recipe.settings.use_stock_grain, stock != 'neutral')
             for key, file in item['views'].items():
                 self.assertEqual(original['files'][file] == trial['files'][file],
-                                 stock == 'neutral' or key in ('frame', '0-plain'))
+                                 stock not in ('reversal', 'provia100f', 'velvia100', 'kodachrome64') or key in ('frame', '0-plain'))
 
     def test_repeatable_captures_and_offline_index(self):
         with self.assertRaises(FileExistsError):
@@ -89,7 +89,7 @@ class VisualLogTests(unittest.TestCase):
 
     def test_exposure_experiment_keeps_the_original_and_copies_only_the_pin(self):
         from research import slide_character as study
-        log.record(self.root, 'Replay', 'Hold revision 1')
+        log.record(self.root, 'Replay', 'Hold revision 1', legacy=True)
         path = self.root / 'runs/000001/manifest.json'
         before = path.read_bytes()
         plan, _ = log.catalog(self.root)
@@ -148,7 +148,7 @@ class VisualLogTests(unittest.TestCase):
 
     def test_grain_trial_changes_only_the_slider_and_keeps_every_baseline_view(self):
         from research.stock_texture import GRAIN_TRIAL
-        log.record(self.root, 'Reference', 'Unchanged')
+        log.record(self.root, 'Reference', 'Unchanged', legacy=True)
         log.record(self.root, 'Trial', 'Separate crop recipes', grain_trial=GRAIN_TRIAL)
         _, (base, trial) = log.catalog(self.root, verify=True)
         self.assertTrue(trial['experiment'])

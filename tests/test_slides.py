@@ -74,11 +74,12 @@ class SlideTests(unittest.TestCase):
             np.testing.assert_array_equal(restored.render(self.photo),r.render(self.photo))
 
     def test_legacy_settings(self):
-        data=self.room.resolve(Settings(material='reversal')).as_dict()
+        data=self.room.resolve(Settings(material='reversal',area_grain=False)).as_dict()
+        data['settings'].pop('area_grain')
         data['settings'].pop('filter_81c')
         data['settings'].pop('slide_stock')
         data['renderer_sha256']='ae9efaafb294d85e8afd8fbb6f0dd24154c41ba484421bc1cca0dcae88af4fbe'
-        self.assertEqual(Recipe.parse(data).settings,Settings(material='reversal'))
+        self.assertEqual(Recipe.parse(data).settings,Settings(material='reversal',area_grain=False))
         data['settings']['filter_81c']=True
         with self.assertRaises(ValueError):Recipe.parse(data)
 

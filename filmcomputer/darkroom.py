@@ -72,24 +72,32 @@ class Settings:
     slide_stock: str='ektachrome100'
     filter_81c: bool=False
     stock_grain: bool=False
+    area_grain: bool=True
+
+    @property
+    def use_area_grain(self):
+        return (self.area_grain or self.stock_grain) and self.stock!='neutral'
 
     @property
     def use_stock_grain(self):
-        return self.stock_grain and self.stock!='neutral'
+        return self.use_area_grain and self.stock_grain
+
+    @property
+    def grain_renderer(self):
+        from . import grain_sampling, grain_v2
+        return grain_v2 if self.use_stock_grain else grain_sampling
 
     @property
     def implementation(self):
-        if self.use_stock_grain:
-            from . import grain_v2
-            return grain_v2.fingerprint(self.stock, accelerated=True)
+        if self.use_area_grain:
+            return self.grain_renderer.fingerprint(self.stock, accelerated=True)
         from . import fast
         return fast.fingerprint(self.stock)
 
     @property
     def renderer(self):
-        if self.use_stock_grain:
-            from . import grain_v2
-            return grain_v2.fingerprint(self.stock)
+        if self.use_area_grain:
+            return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
 
     @property
@@ -103,6 +111,7 @@ class Settings:
     def __post_init__(self):
         _check(self.material in MATERIALS and self.intent in INTENTS,'Unknown film or intent')
         _check(self.slide_stock in SLIDES and type(self.filter_81c) is bool,'Invalid slide or filter')
+        _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
         _check(not set(self.locks)-set(FIELDS),'Unknown control lock')
@@ -149,7 +158,10 @@ class Recipe:
     @classmethod
     def parse(cls,d):
         _check(d['schema']==SCHEMA and d['input_version']==INPUT_VERSION,'Unsupported recipe version')
-        cfg=Settings.parse(d['settings'])
+        # Fresh settings default to area sampling. Before that change only
+        # the opt-in calibration used it. Preserve the original recipe path.
+        saved=d['settings']
+        cfg=Settings.parse({'area_grain':saved.get('stock_grain',False),**saved})
         suggestion=Controls(**d['suggested'])
         _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
         _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
@@ -170,10 +182,9 @@ class Recipe:
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.settings.renderer==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        if self.settings.use_stock_grain and self.settings.finish.grain:
+        if self.settings.use_area_grain and self.settings.finish.grain:
             if accelerated:
-                from .grain_v2 import accelerated as render_grain
-                return render_grain(rgb,self)
+                return self.settings.grain_renderer.accelerated(rgb,self)
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if accelerated:

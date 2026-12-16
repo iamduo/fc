@@ -1,8 +1,16 @@
 # Stock-specific grain, diffusion and halation
 
-**Priority 2 · 16 December 2026 · Revision 1 and opt-in grain experiment**
+**Priority 2 · 16 December 2026 · Revision 2 sampling and experimental slide calibration**
 
-The [pixel-area grain experiment](#pixel-area-grain-experiment) follows the original slider trial below.
+## Revision 2 default
+
+New edits on Mac and the CLI use area-averaged grain at the original strength on all six films. The control stays at 0.70. Neutral is unchanged. Sampling and the Mac preview correction are automatic. Only the four slide strength estimates remain experimental. Old recipes without an explicit sampling choice follow their original renderer. The iPad renderer remains on revision 1.
+
+The check isolated sampling by holding the original strength fixed, with no fitted slide multiplier. At the reference density, E100 granularity at 2 and 6 µm changed from 4.83 and 4.27 on revision 1 to 4.83 and 4.78 on revision 2. Across 14 flat-field comparisons including additional slide densities, the worst resolution mismatch was 1.08%. The maximum preview mismatch was 1.56% across the 60 format and size comparisons. Across 60 development images at two gates on six films, the largest frame-average luminance change was below 0.000009 on a 0–1 scale.
+
+The private log preserved the baseline and intermediate trials. The new run changed the 48 native film crops with effects enabled and preserved all 35 plain and Neutral proofs byte for byte. Comparing against the combined experiment instead changed just the 32 slide crops. Both archived renderers matched across 66 replay comparisons.
+
+## Revision 1 baseline
 
 Keep the released profiles and spatial settings. The four slides share spatial parameters, yet the same amount of dye variation produces different visible grain after development and viewing. A test with each slide's existing **Grain** control brings the simulated granularity closer to a working target. The result still depends on pixel pitch. A universal change to grain strength would hide that problem.
 
@@ -36,11 +44,11 @@ Assume that Grain 1 corresponds to the published number and that the slider scal
 | Velvia 100 | 6.14 | 0.91 | 5.60 | 4.22 → 5.49 | 3.74 → 4.87 |
 | Kodachrome 64 | 6.04 | 1.16 | 7.00 | 4.16 → 6.90 | 3.68 → 6.10 |
 
-Both checks use seed 140, reserved from fitting. All four moved closer to the working target at both pitches. At 6 µm the trial values still fall about 13% short. Aperture sampling and the renderer's discrete grain field both contribute uncertainty. This is a change of sampling and random seed within one simulation. It supplies no independent film validation. The remaining work is to compare a single fine realization averaged down against direct rendering at each pitch, then repeat across densities before considering a different grain model.
+Both checks use seed 140, reserved from fitting. All four moved closer to the working target at both pitches. At 6 µm the trial values still fall about 13% short. Aperture sampling and the renderer's discrete grain field both contribute uncertainty. This is a change of sampling and random seed within one simulation. It supplies no independent film validation. This discrepancy prompted the sampling study below.
 
 ## Pixel-area grain experiment
 
-**16 December 2026 · Opt-in on Mac and in the CLI.** In the private log, **Compare stock grain** opens a native crop with the last accepted rendering on A and the experiment on B. Both use Grain 0.70. The earlier **Compare grain** experiment changes slider values on revision 1 and remains available separately.
+**Original combined experiment, 16 December 2026.** This trial introduced both area sampling and the strength fits. In the private log, compare the combined experiment with revision 2 at the same gate to isolate the strength fits. Both use Grain 0.70. The earlier slider trial used revision 1.
 
 At one third the width and height, one pixel covers the film area of nine finer pixels. A clump of dye can overlap adjacent pixels. Their brightness fluctuations are partly shared, so the nine samples average out less than nine independent samples would. Revision 1 computes the variance at one pixel correctly but approximates the correlation between neighbors. That can make an area of smooth sky look quieter or rougher depending on render size.
 
@@ -67,7 +75,7 @@ The Mac window resizes a native render with Lanczos3. It weights neighbors diffe
 - Across 60 development images at 960 pixels, all six films, gates of 8 and 36 mm and automatic adjustments off, the largest shift in frame-average linear luminance was 0.00019 on a 0–1 scale. The maximum shift of a channel mean was below 0.00028. These checks use the compiled renderer.
 - The pinned comparison changed all 48 film crops with effects active. The 35 plain and Neutral proofs matched the baseline exactly. The strongest visible difference was the extra texture on Kodachrome 64.
 
-**Keep revision 1 as the default.** The sampling checks pass. The four strength fits depend on a simulated densitometer, a chosen slider convention and assumed grain size and color correlation. They do not establish physical fidelity across exposure or independently identify silver-halide crystals. Reconsider the default when independent evidence supports the stock response and the regression checks still pass. Keep physical photographic validation deferred. Diffusion, halation and spectral profiles are unchanged.
+**Keep the strength fits experimental.** The sampling checks pass independently. The four strength fits depend on a simulated densitometer, a chosen slider convention and assumed grain size and color correlation. They do not establish physical fidelity across exposure or independently identify silver-halide crystals. Reconsider the default when independent evidence supports the stock response and the regression checks still pass. Keep physical photographic validation deferred. Diffusion, halation and spectral profiles are unchanged.
 
 ### Exposure check before publishing
 
@@ -78,11 +86,12 @@ Grain can legitimately look different in a shadow and a highlight. At **each** e
 | 36 mm format, Grain 0.70 | Mean absolute mismatch | Worst mismatch |
 |---|---:|---:|
 | Revision 1 | 9.63% | 13.91% |
+| Revision 2, original strengths | 0.19% | 1.39% |
 | Stock grain experiment | 0.19% | 1.39% |
 
 The test used 18% gray, 6,000 pixels reduced to 2,000, Lab Tech off, and seeds 913, 2901 and 11729. Six films at five settings from −2 through +2 EV gave 90 comparisons per renderer. The four slides accounted for most of the improvement. Portra's worst mismatch changed from 1.38% to 1.39%. Both pass.
 
-**Publish the experiment and retain the current default.** These checks establish consistency across render sizes. The published granularity figures above each describe one developed density. An independent series of grain measurements at several exposure levels would let us test how well the simulated change in grain strength tracks each film.
+**Use revision 2 sampling by default.** These checks establish consistency across render sizes. The published granularity figures above each describe one developed density. An independent series of grain measurements at several exposure levels would let us test how well the simulated change in grain strength tracks each film.
 
 ## Diffusion and halation
 
@@ -111,11 +120,13 @@ source env.sh
 "$PY" -m research.stock_texture
 "$PY" -m research.grain_resolution --fit
 "$PY" -m research.grain_resolution
+"$PY" -m research.grain_resolution --sampling
 "$PY" -m research.grain_resolution --previews
 "$PY" -m research.grain_resolution --exposures
 "$PY" -m research.visual_log record --isolate --label "Separate effects" --note "Revision 1, same seed and gates."
 "$PY" -m research.stock_texture --record-trial
-"$PY" -m research.visual_log record --stock-grain --label "Pixel-area grain" --note "Fixed Grain 0.70 at both gates."
+"$PY" -m research.visual_log record --label "Revision 2 sampling" --note "Original strengths at both gates."
+"$PY" -m research.visual_log record --stock-grain --label "Experimental slide strengths" --note "Fixed Grain 0.70 at both gates."
 "$PY" -m research.visual_log verify
 ```
 

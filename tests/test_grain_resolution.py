@@ -55,12 +55,12 @@ class GrainResolution(unittest.TestCase):
 
     def test_replay_crops_and_compiled_rendering(self):
         for params in materials():
-            base = Settings(**params, assist=False, finish=Finish(gate_mm=8.))
+            base = Settings(**params, assist=False, finish=Finish(gate_mm=8.), area_grain=False)
             legacy = self.room.resolve(base)
             self.assertNotIn('stock_grain', legacy.as_dict()['settings'])
             self.assertEqual(legacy.model, material.fingerprint(base.stock))
             self.assertEqual(base.implementation, fast.fingerprint(base.stock))
-            cfg = replace(base, stock_grain=True, filter_81c=base.material=='reversal')
+            cfg = replace(base, area_grain=True, stock_grain=True, filter_81c=base.material=='reversal')
             recipe = self.room.resolve(cfg)
             saved = recipe.as_dict()
             self.assertEqual(Recipe.parse(json.loads(json.dumps(saved))), recipe)
@@ -83,6 +83,45 @@ class GrainResolution(unittest.TestCase):
             self.assertLess(float(np.percentile(de, 95)), .15)
             self.assertLess(float(np.max(de)), 1.)
 
+    def test_default_separates_sampling_from_calibration(self):
+        for params in materials():
+            cfg = Settings(**params, assist=False, finish=Finish(gate_mm=8.))
+            default = self.room.resolve(cfg)
+            self.assertEqual(default.settings.finish.grain, .7)
+            self.assertFalse(cfg.use_stock_grain)
+            self.assertEqual(Recipe.parse(default.as_dict()), default)
+            legacy = self.room.resolve(replace(cfg, area_grain=False))
+            experiment = self.room.resolve(replace(cfg, stock_grain=True))
+            for old in (legacy, experiment):
+                saved = old.as_dict()
+                saved['settings'].pop('area_grain')
+                self.assertEqual(Recipe.parse(saved), old)
+            if cfg.stock == 'neutral':
+                self.assertEqual(default.model, legacy.model)
+                continue
+            self.assertTrue(default.as_dict()['stock_revision'].endswith('-v2'))
+            self.assertNotEqual(default.model, legacy.model)
+            self.assertNotEqual(cfg.implementation, legacy.settings.implementation)
+            incomplete = default.as_dict()
+            incomplete['settings'].pop('area_grain')
+            with self.assertRaises(ValueError):
+                Recipe.parse(incomplete)
+            # With the experimental multiplier cancelled, only sampling changes.
+            factor = grain_v2.SCALE.get(cfg.stock, 1.)
+            unscaled = self.room.resolve(replace(cfg, stock_grain=True,
+                finish=replace(cfg.finish, grain=cfg.finish.grain / factor)))
+            for compiled in (False, True):
+                frame = default.render(self.photo, accelerated=compiled)
+                np.testing.assert_allclose(frame, unscaled.render(self.photo, accelerated=compiled),
+                                           atol=2.e-6, rtol=0.)
+                self.assertFalse(np.array_equal(frame, legacy.render(self.photo, accelerated=compiled)))
+                changed = not np.array_equal(frame, experiment.render(self.photo, accelerated=compiled))
+                self.assertEqual(changed, cfg.stock in SLIDES.values())
+            reference = default.render(self.photo)
+            crop = native_crop(self.photo, default, 50, 0, 180, 10)
+            np.testing.assert_allclose(crop, reference[:10, 50:230], atol=2e-6)
+            np.testing.assert_allclose(default.render(self.photo, accelerated=True), reference, atol=.003)
+
     def test_interactive_preview_and_frozen_settings(self):
         for gate, edge in ((12, 2000), (56, 1440)):
             result = compare_preview(dict(material='reversal'), gate, edge)
@@ -94,7 +133,7 @@ class GrainResolution(unittest.TestCase):
         self.assertIs(grain_preview.for_display(recipe, native), recipe)
         self.assertNotEqual(grain_preview.for_display(recipe, small).settings.finish.grain, .7)
         self.assertEqual(recipe.settings.finish.grain, .7)
-        legacy = self.room.resolve(replace(cfg, stock_grain=False))
+        legacy = self.room.resolve(replace(cfg, stock_grain=False, area_grain=False))
         self.assertIs(grain_preview.for_display(legacy, small), legacy)
 
     def test_preview_at_different_film_exposures(self):
@@ -103,14 +142,14 @@ class GrainResolution(unittest.TestCase):
         self.assertNotAlmostEqual(low['proof_rms'], high['proof_rms'])
         for result in (low, high):
             self.assertLess(abs(result['change']), .05)
-        legacy = compare_preview(params, 36, 2000, ev=2, seed=913, stock_grain=False)
+        legacy = compare_preview(params, 36, 2000, ev=2, seed=913, area_grain=False)
         self.assertLess(abs(high['change']), abs(legacy['change']))
 
     def test_register_includes_opt_in_path(self):
         from unittest.mock import patch
         from filmcomputer.versions import history
         from research.stock_versions import check
-        records = [r for r in history()['reversal'] if r['revision'].endswith('-v1')]
+        records = [r for r in history()['reversal'] if not r['revision'].endswith('-experiment-1')]
         with patch('research.stock_versions.history', return_value=dict(history(), reversal=records)):
             with self.assertRaisesRegex(ValueError, 'stock grain'):
                 check()

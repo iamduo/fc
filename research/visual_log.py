@@ -161,13 +161,15 @@ def materials():
             yield dict(material=name)
 
 
-def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=None, stock_grain=False):
+def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=None, stock_grain=False, legacy=False):
     def proof(key, rgb):
         filename = f'{stock}-{key}.png'
         photo.write_image(folder / filename, rgb)
         return filename
 
     stock = Settings(**params).stock
+    if legacy or grain_trial:
+        params = dict(params, area_grain=False)
     if stock_grain and stock != 'neutral':
         params = dict(params, stock_grain=True)
     recipes, views = {}, {}
@@ -200,7 +202,7 @@ def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=No
                        profiles=profiles, register=entry)
 
 
-def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None, stock_grain=False):
+def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None, stock_grain=False, legacy=False):
     if not label.strip() or not note.strip():
         raise ValueError('Supply a label and a change note')
     plan, previous = catalog(root)
@@ -218,7 +220,7 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
                head=git('rev-parse', 'HEAD'), modified=bool(git('status', '--porcelain', '--', 'filmcomputer')),
                plan_sha256=photo.sha256(anchor / 'plan.json'), stocks={})
     if stock_grain:
-        if grain_trial:
+        if grain_trial or legacy:
             raise ValueError('Keep the legacy slider experiment separate from stock grain')
         run['stock_grain'] = True
     if experiment or isolate or grain_trial or stock_grain:
@@ -233,7 +235,7 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
         folder = Path(tmp)
         for params in materials():
             stock, item = capture(folder, room, native, plan, params,
-                                  isolate=isolate, grain_trial=grain_trial, stock_grain=stock_grain)
+                                  isolate=isolate, grain_trial=grain_trial, stock_grain=stock_grain, legacy=legacy)
             run['stocks'][stock] = item
             print(run_id, item['revision'], flush=True)
         run['files'] = {p.name: photo.sha256(p) for p in sorted(folder.glob('*.png'))}

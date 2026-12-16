@@ -111,7 +111,7 @@ def sweep(folder, number, source):
         for ev in STEPS:
             outputs, records = [], []
             for index, key in enumerate(STOCKS):
-                cfg = Settings(material='reversal', slide_stock=key, finish=PLAIN,
+                cfg = Settings(material='reversal', slide_stock=key, finish=PLAIN, area_grain=False,
                                assist=assisted, filter_81c=False, manual=Controls(film_ev=ev))
                 recipe = desk.resolve(cfg)
                 data = recipe.as_dict()

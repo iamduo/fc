@@ -26,6 +26,20 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
+    },
+    {
+      "revision": "portra400-endura-v2",
+      "name": "Portra 400 with Portra Endura",
+      "date": "2026-12-16",
+      "change": "Default to area-averaged grain on new Mac and CLI edits. Keep the revision 1 amplitude and optical profile.",
+      "evidence": "Pixel covariance checks and unscaled flat fields in research/grain_resolution.py. Preview comparison from -2 through +2 EV. Archived v1 and experimental recipes have separate paths.",
+      "reference_sha256": "8e188f901076eb5654547a86558999c9cb21c722cc801e907e8eb6d6dbdf56d5",
+      "accelerated_sha256": "f724315d62710dfb7db43d11f8b20ed48b6db00ac6a4022ce872a164c5b4ead9",
+      "profiles": {
+        "kodak_portra_400": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
   "reversal": [
@@ -53,6 +67,19 @@
         "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
       },
       "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
+    },
+    {
+      "revision": "ektachrome100-v2",
+      "name": "Ektachrome E100",
+      "date": "2026-12-16",
+      "change": "Default to area-averaged grain on new Mac and CLI edits. Keep the revision 1 amplitude and optical profile.",
+      "evidence": "Pixel covariance checks and unscaled flat fields in research/grain_resolution.py. Preview comparison from -2 through +2 EV. Archived v1 and experimental recipes have separate paths.",
+      "reference_sha256": "ca9ee0c759d30b02c26655c6f843126a7b090625c5b079f2ee4d299952121acc",
+      "accelerated_sha256": "9f3bdb996de60964601473474c0fb3f7bcba83807b00cb892f0ea3ed26d4051c",
+      "profiles": {
+        "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
+      },
+      "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
   "provia100f": [
@@ -80,6 +107,19 @@
         "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
       },
       "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
+    },
+    {
+      "revision": "provia100f-v2",
+      "name": "Provia 100F",
+      "date": "2026-12-16",
+      "change": "Default to area-averaged grain on new Mac and CLI edits. Keep the revision 1 amplitude and optical profile.",
+      "evidence": "Pixel covariance checks and unscaled flat fields in research/grain_resolution.py. Preview comparison from -2 through +2 EV. Archived v1 and experimental recipes have separate paths.",
+      "reference_sha256": "d82dcd81e01690704695fcf9c13bf3f7bcf7d9b7d8507efe6c75cc0b7519af75",
+      "accelerated_sha256": "90f31f8785f0df6b6722133aecd00c463a446403519de37e99659bae2dc1d4c4",
+      "profiles": {
+        "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
+      },
+      "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
   "velvia100": [
@@ -107,6 +147,19 @@
         "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
       },
       "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
+    },
+    {
+      "revision": "velvia100-v2",
+      "name": "Velvia 100",
+      "date": "2026-12-16",
+      "change": "Default to area-averaged grain on new Mac and CLI edits. Keep the revision 1 amplitude and optical profile.",
+      "evidence": "Pixel covariance checks and unscaled flat fields in research/grain_resolution.py. Preview comparison from -2 through +2 EV. Archived v1 and experimental recipes have separate paths.",
+      "reference_sha256": "38c593841488da5edb8e9f277f4d9a4ef99e23ea73c2f272186544b73a1b1529",
+      "accelerated_sha256": "c45396a15ae577f9aa3fee779711f423da818f743162e8a397bc18a459512f7f",
+      "profiles": {
+        "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
+      },
+      "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
   "kodachrome64": [
@@ -134,6 +187,19 @@
         "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
       },
       "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
+    },
+    {
+      "revision": "kodachrome64-v2",
+      "name": "Kodachrome 64",
+      "date": "2026-12-16",
+      "change": "Default to area-averaged grain on new Mac and CLI edits. Keep the revision 1 amplitude and optical profile.",
+      "evidence": "Pixel covariance checks and unscaled flat fields in research/grain_resolution.py. Preview comparison from -2 through +2 EV. Archived v1 and experimental recipes have separate paths.",
+      "reference_sha256": "3fcd9c14f48f3268e392a2c461481314fff354e755ab8223e365515edb0d7b28",
+      "accelerated_sha256": "e8c3c0afee296bde901e683e8c045180d85326eb2d10cd176364a9e83e3ca126",
+      "profiles": {
+        "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
+      },
+      "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
   "original": [
@@ -157,6 +223,17 @@
       "accelerated_sha256": "af017ccd46238dda102dcf0b9823178a0d815a402be32d100e91ac058f18b43a",
       "profiles": {},
       "uncertainty": "Simulated flat fields. Grain size and layer correlation remain estimates. No independent physical validation."
+    },
+    {
+      "revision": "original01-v2",
+      "name": "Original 01",
+      "date": "2026-12-16",
+      "change": "Default to area-averaged grain on new Mac and CLI edits. Keep the revision 1 amplitude and optical profile.",
+      "evidence": "Pixel covariance checks and unscaled flat fields in research/grain_resolution.py. Preview comparison from -2 through +2 EV. Archived v1 and experimental recipes have separate paths.",
+      "reference_sha256": "a3a42b70c773ab0efa9d617f8b182eb4e28d7ae6bfafaf124f564249e2e919b0",
+      "accelerated_sha256": "8fa0fad8353676beefcb4da9daf8ab4d43fb1d163bf1935d8097fdb8354504f2",
+      "profiles": {},
+      "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
   "neutral": [

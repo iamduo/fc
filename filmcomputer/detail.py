@@ -80,9 +80,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     del temp
     central=field if field.shape[:2]==(height,width) else field[y-top:y-top+height,x-left:x-left+width].copy()
     maximum=process.film.develop(np.full((1,3),process.film.hi if process.paper else process.film.lo))[0]
-    if f.grain and cfg.use_stock_grain:
-        from . import grain_v2
-        grain_v2.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
+    if f.grain and cfg.use_area_grain:
+        cfg.grain_renderer.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
     elif f.grain:
         _add_noise(central,(y,x),(h,w),optic,f,pitch,maximum)
     pixels=central.reshape(-1,3)

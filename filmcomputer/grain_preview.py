@@ -38,7 +38,7 @@ def for_display(recipe, photo):
     """Adjust only the temporary preview. Never save or export this copy."""
     cfg = recipe.settings
     f = cfg.finish
-    if not cfg.use_stock_grain or not f.grain:
+    if not cfg.use_area_grain or not f.grain:
         return recipe
     source = max(photo.info.get('native_width', 0), photo.info.get('native_height', 0))
     display = max(photo.rgb.shape[:2])

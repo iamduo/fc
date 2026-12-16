@@ -13,6 +13,7 @@ struct Edit: Codable, Equatable {
     var slide_stock = "ektachrome100"
     var filter_81c = false
     var stock_grain: Bool?
+    var area_grain: Bool? = true
     var subject: [Double]?
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]
     var locks: [String] = []

@@ -310,13 +310,13 @@ Run the three workstreams together. The first shared milestone is a reproducible
 
 ## Film stock priorities
 
-**Decision · 16 December 2026.** Keep revision 1 as the baseline. Work on five priorities before expanding the library. Log each candidate on the same photograph and include other scenes to check whether the result generalizes.
+**Decision · 16 December 2026.** Preserve revision 1 as the historical baseline. Revision 2 changes grain sampling for new Mac and CLI edits. Keep the five priorities below ahead of library expansion. Log each candidate on the pinned photograph and check other scenes as well.
 
 | Priority | What we will do |
 |---|---|
 | 1 · Stock character | [E100 and Provia revision 1 compared](research/Slide-character.md). Keep the gray anchor. Check reds, skin and bright texture on fresh scenes before changing calibration. |
-| 2 · Grain, diffusion and halation | [Opt-in grain experiment](research/Stock-texture.md#pixel-area-grain-experiment) passed sampling, density and preview checks. Review the 56 and 90 mm native crops, especially Kodachrome 64. Keep revision 1 as default pending independent evidence. Leave diffusion and halation unchanged. |
-| 3 · Sensitivity and development | Separate rated speed, exposure index and processing. Distinguish exposure changes from documented push or pull curves. |
+| 2 · Grain, diffusion and halation | [Revision 2 sampling](research/Stock-texture.md#revision-2-default) is standard for new Mac and CLI edits. It passed exposure, resolution, preview and replay checks with the original strengths. Slide-specific strength fits remain opt-in pending independent evidence. Diffusion and halation remain unchanged. |
+| 3 · Sensitivity and development | Next, separate rated speed, metering exposure index and processing. Audit the available stock data and test exposure changes against documented push or pull curves before changing controls. |
 | 4 · Spectral filters | Check the 81C transmission and exposure compensation. Verify the assistant preserves intentional filtration. |
 | 5 · Native detail | Compare native crops with Grain, Diffusion and Halation at zero against the same recipe with effects enabled. |
 
