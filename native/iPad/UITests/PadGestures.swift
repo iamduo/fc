@@ -15,6 +15,110 @@ import XCTest
         add(frame)
     }
 
+    private var singles: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'single-'"))
+    }
+
+    private func openExample() throws {
+        let first = singles.firstMatch
+        if !first.waitForExistence(timeout: 5) {
+            try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
+            XCTFail("Library did not open")
+            return
+        }
+        first.tap()
+    }
+
+    func testPhotographs() throws {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+        XCTAssertTrue(app.buttons["Add to roll"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["frame-counter"].exists)
+        app.buttons["Increase Exposure"].tap()
+        app.buttons["Pick frame"].tap()
+        app.buttons["Photographs"].tap()
+        try XCTSkipUnless(singles.count >= 2, "Supply two examples")
+        capture("Singles")
+        app.buttons["New roll"].tap()
+        let create = app.buttons["Create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 3))
+        let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'choose-'"))
+        choices.element(boundBy: 0).tap()
+        choices.element(boundBy: 1).tap()
+        create.tap()
+        let first = app.buttons["frame-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        capture("Contact")
+        app.buttons["Picks"].firstMatch.tap()
+        XCTAssertTrue(first.exists)
+        XCTAssertFalse(app.buttons["frame-1"].exists)
+        app.buttons["All frames"].firstMatch.tap()
+        app.buttons["resume"].tap()
+        let counter = app.buttons["frame-counter"]
+        XCTAssertTrue(counter.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["film_ev"].label.contains("0.50"))
+        let main = app.descendants(matching: .any)["photo"]
+        let start = main.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6))
+        start.tap()
+        start.press(forDuration: 0.15, thenDragTo: main.coordinate(withNormalizedOffset: CGVector(dx: 0.33, dy: 0.7)))
+        XCTAssertFalse(app.buttons["Previous frame"].isEnabled, "Moving the brackets should never advance the roll")
+        app.buttons["stocks"].tap()
+        app.buttons["ektachrome100"].tap()
+        counter.tap()
+        XCTAssertTrue(app.buttons["Frame 2"].waitForExistence(timeout: 3))
+        capture("Filmstrip")
+        app.buttons["Frame 2"].tap()
+        XCTAssertTrue(app.buttons["Previous frame"].isEnabled)
+        let photo = app.descendants(matching: .any)["photo"]
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.26))
+            .press(forDuration: 0.08, thenDragTo: photo.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.26)))
+        XCTAssertFalse(app.buttons["Previous frame"].isEnabled)
+        app.buttons["Next frame"].tap()
+        app.buttons["Photographs"].tap()
+        app.buttons["roll-stock"].tap()
+        app.buttons["neutral"].tap()
+        XCTAssertTrue(app.buttons["1 override"].waitForExistence(timeout: 4))
+        app.buttons["resume"].tap()
+        XCTAssertTrue(app.buttons["Previous frame"].isEnabled)
+        app.buttons["Previous frame"].tap()
+        XCTAssertTrue(app.buttons["stocks"].label.contains("Ektachrome"))
+        app.buttons["stocks"].tap()
+        app.buttons["follow-roll"].tap()
+        XCTAssertTrue(app.buttons["stocks"].label.contains("Neutral"))
+        app.buttons["Photographs"].tap()
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["Select"].waitForExistence(timeout: 3))
+        capture("Sheet portrait")
+        app.buttons["Select"].tap()
+        first.tap()
+        app.buttons["Make single"].tap()
+        app.buttons["Move to Singles"].tap()
+        XCTAssertTrue(singles.firstMatch.waitForExistence(timeout: 4))
+        singles.firstMatch.tap()
+        XCTAssertFalse(counter.exists)
+        XCTAssertTrue(app.buttons["film_ev"].label.contains("0.50"))
+        XCTAssertTrue(app.buttons["Unpick frame"].exists)
+    }
+
+    func testImportSources() throws {
+        app.launchArguments.append("-EmptyRoll")
+        app.launch()
+        XCTAssertTrue(app.buttons["Import"].waitForExistence(timeout: 5))
+        app.buttons["Import"].tap()
+        XCTAssertTrue(app.buttons["Software credits"].waitForExistence(timeout: 3))
+        let files = app.buttons.matching(identifier: "Files")
+        files.element(boundBy: files.count - 1).tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 6))
+        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Photos"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 6))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Import"].exists)
+    }
+
     func testEmptyRoll() {
         app.launchArguments.append("-EmptyRoll")
         app.launch()
@@ -28,7 +132,7 @@ import XCTest
         defer { XCUIDevice.shared.orientation = prior }
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
-        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
+        try openExample()
         let photo = app.descendants(matching: .any)["photo"]
         let detail = app.descendants(matching: .any)["detail"]
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
@@ -64,7 +168,7 @@ import XCTest
 
     func testFullRange() throws {
         app.launch()
-        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
+        try openExample()
         let far = app.buttons["proof-4"]
         XCTAssertTrue(far.waitForExistence(timeout: 6))
         for (axis, limit) in [("film_ev","3.00"), ("print_ev","2.00"), ("warmth","0.60"), ("tint","0.45")] {
@@ -93,7 +197,7 @@ import XCTest
 
     func testInspect() throws {
         app.launch()
-        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
+        try openExample()
         let photo = app.descendants(matching: .any)["photo"]
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
         let frame = app.buttons["Actual proof pixels"]
@@ -143,7 +247,7 @@ import XCTest
         defer { XCUIDevice.shared.orientation = prior }
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
-        try XCTSkipIf(app.buttons["Files"].exists, "Pass example originals to prepare.sh for gesture tests")
+        try openExample()
         let photo = app.descendants(matching: .any)["photo"]
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["proof-2"].waitForExistence(timeout: 8))
@@ -233,10 +337,10 @@ import XCTest
         }
         app.buttons["Photographs"].tap()
         capture("Roll")
-        app.buttons["actions-0"].tap()
-        XCTAssertTrue(app.buttons["Reset edits"].exists)
-        app.buttons["actions-0"].tap()
-        let second = app.buttons["frame-1"]
+        singles.firstMatch.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Reset edits"].waitForExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.92)).tap()
+        let second = singles.element(boundBy: 1)
         if second.exists {
             second.tap()
             XCTAssertFalse(undo.isEnabled)
@@ -246,7 +350,7 @@ import XCTest
             capture("PortraitStock")
             app.buttons["negative"].tap()
             app.buttons["Photographs"].tap()
-            app.buttons["frame-0"].tap()
+            singles.firstMatch.tap()
             XCTAssertTrue(undo.isEnabled)
         }
     }

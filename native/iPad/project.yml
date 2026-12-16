@@ -36,7 +36,7 @@ targets:
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../../.work/ipad/LibRaw-0.22.2"
         OTHER_LDFLAGS: "$(inherited) -lz"
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: 4
+        CURRENT_PROJECT_VERSION: 5
         MARKETING_VERSION: 1.0
         INFOPLIST_KEY_CFBundleDisplayName: Film Computer
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save your developed print to Photos when you choose Save Image.

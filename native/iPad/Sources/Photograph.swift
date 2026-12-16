@@ -329,12 +329,14 @@ private extension CGRect {
 }
 
 struct Photograph: View {
+    @Environment(PhotoLibrary.self) private var library
     let session: Session
     let tileAspect: CGFloat
     let immersive: Bool
     @Binding var zoom: Zoom
     @GestureState private var pinch: MagnifyGesture.Value?
     @GestureState private var motion: CGSize = .zero
+    @State private var detailDragStart: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.displayScale) private var scale
 
@@ -376,12 +378,27 @@ struct Photograph: View {
                         if zoom.factor > 1 && pinch == nil { state = value.translation }
                     }.onChanged { value in
                         guard pinch == nil, zoom.factor <= 1, !immersive, rect.contains(value.startLocation) else { return }
+                        // Drags starting inside the brackets always move the detail.
+                        if browsing(value, rect: rect, crop: crop) { return }
+                        detailDragStart = value.startLocation
                         session.point = normalized(value.location, rect)
                     }.onEnded { value in
+                        defer { detailDragStart = nil }
                         if pinch == nil && zoom.factor > 1 {
                             zoom.offset.width += value.translation.width
                             zoom.offset.height += value.translation.height
                             zoom.settle(in: port)
+                        } else if pinch == nil && browsing(value, rect: rect, crop: crop) {
+                            let dx = value.translation.width
+                            if abs(dx) > 56 && abs(dx) > 2 * abs(value.translation.height),
+                               let roll = library.editorRoll, let i = roll.frames.firstIndex(of: session.id) {
+                                let n = i + (dx < 0 ? 1 : -1)
+                                if roll.frames.indices.contains(n), let next = library.byID[roll.frames[n]] {
+                                    library.open(next)
+                                }
+                            } else if !immersive && rect.contains(value.location) {
+                                session.point = normalized(value.location, rect)
+                            }
                         }
                     })
                     .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
@@ -408,6 +425,13 @@ struct Photograph: View {
         .accessibilityValue(String(format: "%.2f", zoom.factor))
         .accessibilityLabel(session.frame.name)
         .accessibilityHint("Drag to move the five crops. Pinch to zoom, then drag to pan.")
+    }
+
+    private func browsing(_ value: DragGesture.Value, rect: CGRect, crop: CGRect) -> Bool {
+        guard library.editorRoll != nil, detailDragStart != value.startLocation else { return false }
+        if immersive { return true }
+        return !crop.insetBy(dx: -16 / rect.width, dy: -16 / rect.height)
+            .contains(normalized(value.startLocation, rect))
     }
 
     func normalized(_ p: CGPoint, _ rect: CGRect) -> CGPoint {

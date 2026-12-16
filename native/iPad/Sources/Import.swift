@@ -1,0 +1,235 @@
+import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+
+private struct PickedPhoto: Transferable {
+    let url: URL
+    let name: String
+    static var transferRepresentation: some TransferRepresentation {
+        // Prefer the sensor file when Photos offers both a RAW and a rendered image.
+        FileRepresentation(importedContentType: .rawImage) { item in try copy(item.file) }
+        FileRepresentation(importedContentType: .image) { item in try copy(item.file) }
+    }
+    private static func copy(_ file: URL) throws -> PickedPhoto {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(file.pathExtension)
+        try FileManager.default.copyItem(at: file, to: temp)
+        return PickedPhoto(url: temp, name: file.deletingPathExtension().lastPathComponent)
+    }
+}
+
+@MainActor @Observable final class Intake {
+    var files = false
+    var photos = false
+    var items: [PhotosPickerItem] = []
+    var showChoices = false
+    var progress: String?
+    var canStop = false
+    private var stopped = false
+
+    func stop() {
+        stopped = true
+        canStop = false
+        progress = "Finishing current photograph…"
+    }
+    var recipe: Session?
+    var newName: String?
+    var pendingImport = false
+
+    enum Input {
+        case file(URL)
+        case photo(PhotosPickerItem)
+        var isRecipe: Bool {
+            if case .file(let url) = self { return url.pathExtension.lowercased() == "json" }
+            return false
+        }
+
+        func read() async throws -> Frame {
+            switch self {
+            case .file(let url): return try await Darkroom.shared.importPhoto(url)
+            case .photo(let item):
+                guard let photo = try await item.loadTransferable(type: PickedPhoto.self) else {
+                    throw Failure("Photos could not supply the original. Try the camera file in Files.")
+                }
+                defer { try? FileManager.default.removeItem(at: photo.url) }
+                return try await Darkroom.shared.importPhoto(photo.url, name: photo.name)
+            }
+        }
+    }
+
+    func start(_ inputs: [Input], library: PhotoLibrary) {
+        guard !inputs.isEmpty, progress == nil else { return }
+        let target = library.sheet
+        let name = newName
+        let recipient = recipe ?? library.opened
+        let files = inputs.filter { !$0.isRecipe }
+        let recipes = inputs.filter(\.isRecipe)
+        stopped = false
+        canStop = files.count > 1
+        progress = "Importing…"
+        Task(priority: files.count > 1 ? .utility : .userInitiated) {
+            defer { canStop = false; progress = nil; recipe = nil; newName = nil }
+            var imported: [Session] = []
+            var fresh = Set<String>()
+            var received = Set<String>()
+            var errors: [String] = []
+            for (offset, input) in files.enumerated() {
+                if stopped { break }
+                progress = "Importing \(offset + 1) of \(files.count)"
+                do {
+                    let frame = try await input.read()
+                    guard received.insert(frame.id).inserted else { continue }
+                    let existing = library.byID[frame.id]
+                    if existing == nil { fresh.insert(frame.id) }
+                    let s = existing ?? Session(frame)
+                    imported.append(s)
+                    // Reuse the just-decoded negative before loading the next
+                    // file. A cache miss is harmless and must not fail import.
+                    if files.count > 1 || target != nil {
+                        var edit = s.edit
+                        if let target, fresh.contains(s.id) { edit.index = target.stockIndex }
+                        _ = try? await ContactCache.shared.image(frame, edit: edit)
+                    }
+                } catch { errors.append(error.localizedDescription) }
+            }
+            library.finishImport(imported, fresh: fresh, target: target, rollName: name)
+            for case .file(let url) in recipes where !stopped {
+                do {
+                    guard let s = imported.last ?? recipient else {
+                        throw Failure("Open the original first, then choose Load recipe.")
+                    }
+                    var edit = try await Darkroom.shared.readRecipe(url, for: s.frame)
+                    if library.owner(s) != nil { edit.individualStock = true }
+                    s.update(replay: true) { $0 = edit }
+                } catch { errors.append(error.localizedDescription) }
+            }
+            if let message = errors.first {
+                library.issue = (errors.count > 1 ? "\(errors.count) files skipped. " : "") + message
+            }
+        }
+    }
+}
+
+struct ImportOptions: View {
+    @Environment(Intake.self) private var intake
+    @State private var notices = false
+
+    var body: some View {
+        ToolPanel(width: 340) {
+            VStack(spacing: 12) {
+                HStack {
+                    PanelHeading(title: "Import")
+                    Button { notices = true } label: {
+                        Image(systemName: "info.circle").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Software credits")
+                }
+                ImportSources()
+                Text("For camera RAW, choose the original in Files. Photos may provide a rendered copy.")
+                    .foregroundStyle(Color.silver).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }.padding(20)
+        }
+        .sheet(isPresented: $notices) {
+            NavigationStack {
+                ScrollView {
+                    Text("RAW decoding uses LibRaw 0.22.2 under the CDDL.")
+                    Link("LibRaw source code", destination: URL(string: "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz")!)
+                    ForEach(["COPYRIGHT", "LICENSE.CDDL"], id: \.self) { name in
+                        Text((try? String(contentsOf: Catalog.folder.appendingPathComponent("LibRaw-\(name).txt"),
+                                          encoding: .utf8)) ?? "").font(.footnote)
+                    }
+                }.padding().navigationTitle("Software credits").toolbar { Button("Done") { notices = false } }
+            }
+        }
+    }
+}
+
+struct ImportSources: View {
+    @Environment(Intake.self) private var intake
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                intake.showChoices = false
+                intake.photos = true
+            } label: { importAction("Photos", symbol: "photo") }
+            Button {
+                intake.showChoices = false
+                intake.files = true
+            } label: { importAction("Files", symbol: "folder") }
+        }
+    }
+    private func importAction(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(Color.marker)
+            Text(title)
+        }.font(.system(size: 16, weight: .medium))
+            .frame(maxWidth: .infinity).frame(height: 48)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore).accessibilityLabel(title)
+    }
+}
+
+struct Library: View {
+    @State private var library = PhotoLibrary()
+    @State private var intake = Intake()
+    @State private var loaded = false
+    @State private var loadAttempt = 0
+
+    var body: some View {
+        @Bindable var intake = intake
+        Group {
+            if !loaded { ProgressView() }
+            else if let session = library.opened {
+                Studio(session: session).id(session.id)
+            } else {
+                LibraryBrowser()
+            }
+        }
+        .disabled(intake.progress != nil)
+        .overlay {
+            if let progress = intake.progress {
+                HStack(spacing: 16) {
+                    ProgressView()
+                    Text(progress).monospacedDigit()
+                    if intake.canStop {
+                        Button("Stop") { intake.stop() }.frame(minHeight: 44)
+                    }
+                }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
+        .environment(library).environment(intake)
+        .task(id: loadAttempt) {
+            guard !loaded else { return }
+            do {
+                let frames = try await Task.detached { try Frame.load() }.value
+                try library.load(frames)
+                loaded = true
+            } catch { library.issue = error.localizedDescription }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            Task {
+                await ContactCache.shared.discard()
+                await Darkroom.shared.discard()
+            }
+        }
+        .fileImporter(isPresented: $intake.files,
+                      allowedContentTypes: intake.recipe == nil ? [.image, .rawImage, .json, .data] : [.json],
+                      allowsMultipleSelection: intake.recipe == nil) { result in
+            switch result {
+            case .success(let urls): intake.start(urls.map(Intake.Input.file), library: library)
+            case .failure(let error): library.issue = error.localizedDescription
+            }
+        } onCancellation: { intake.recipe = nil; intake.newName = nil }
+        .photosPicker(isPresented: $intake.photos, selection: $intake.items,
+                      selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: intake.items) { _, items in
+            guard !items.isEmpty else { return }
+            intake.items = []
+            intake.start(items.map(Intake.Input.photo), library: library)
+        }
+        .alert("Photographs", isPresented: Binding(get: { library.issue != nil }, set: { _ in library.issue = nil })) {
+            if loaded { Button("OK", role: .cancel) {} }
+            else { Button("Retry") { loadAttempt += 1 } }
+        } message: { Text(library.issue ?? "") }
+        .tint(.marker).preferredColorScheme(.dark)
+    }
+}

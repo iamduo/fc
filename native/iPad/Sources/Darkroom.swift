@@ -44,6 +44,7 @@ struct PrintKey: Hashable {
         id = frame.id
         // An untouched offset and a zero on the strip give identical prints.
         var canonical = edit
+        canonical.individualStock = nil
         canonical.manual = edit.manual.filter { $0.value != 0 }
         self.edit = canonical
         self.resolution = resolution
@@ -150,7 +151,11 @@ actor Darkroom {
     private var metal: MetalPreview?
     private let backend: PreviewBackend
 
-    init(backend: PreviewBackend = .automatic) { self.backend = backend }
+    private let gallery: Bool
+    init(backend: PreviewBackend = .automatic, gallery: Bool = false) {
+        self.backend = backend
+        self.gallery = gallery
+    }
 
     func discard() async {
         prints.removeAll()
@@ -174,7 +179,7 @@ actor Darkroom {
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
-        negative = original.isNative && original.count * 12 <= budget ? (frame.id, original) : nil
+        negative = !gallery && original.isNative && original.count * 12 <= budget ? (frame.id, original) : nil
         metal = nil
         small = nil
         working = (frame.id, original.scaled(Int(previewEdge)))
@@ -193,7 +198,10 @@ actor Darkroom {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let id = try Raster.digest(url)
         await printer.discard()
-        if let frame = try Frame.load().first(where: { $0.id == id }) { return frame }
+        if let frame = Frame.localFrame(id) ?? Catalog.shared.examples.first(where: { $0.id == id }) {
+            return frame
+        }
+        try FileManager.default.createDirectory(at: Frame.root, withIntermediateDirectories: true)
         let fm = FileManager.default
         let folder = Frame.root.appendingPathComponent(id)
         let staging = Frame.root.appendingPathComponent(UUID().uuidString)
@@ -241,6 +249,23 @@ actor Darkroom {
         if decisions.count >= 160 { decisions.removeAll() }
         decisions[key] = d
         return d
+    }
+
+    // Reuse a just-edited RAW on return to the sheet. Never load a different
+    // negative here, since that would evict the editor's working buffers.
+    func warmContactPrint(_ frame: Frame, _ edit: Edit) throws -> CGImage? {
+        guard working?.0 == frame.id else { return nil }
+        return try contactPrint(frame, edit)
+    }
+
+    // The contact sheet meters the same working negative as Develop. Use
+    // smaller surfaces for display and never retain a full RAW in the gallery.
+    func contactPrint(_ frame: Frame, _ edit: Edit) throws -> CGImage {
+        try Task.checkCancellation()
+        var stock = frame.stocks[edit.index]
+        stock.decision = try resolve(frame, edit)
+        let rgb = try source(frame).scaled(720)
+        return try render(rgb, stock: stock, process: film(stock), edit: edit, metal: MetalPreview(rgb))
     }
 
     private func cached(_ key: PrintKey) -> CGImage? {

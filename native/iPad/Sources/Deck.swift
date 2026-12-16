@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct Deck: View {
+    @Environment(PhotoLibrary.self) private var library
+    var showFrames: () -> Void
+    @State private var grouping: GroupRequest?
     let session: Session
     let layout: Layout
     @Binding var zoom: Zoom
@@ -25,9 +28,21 @@ struct Deck: View {
             }.padding(.horizontal, layout.margin)
         } else {
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: layout.short ? 4 : 18) {
+                VStack(alignment: .leading, spacing: layout.short ? 4 : 9) {
                     stock
                     inspection
+                    if !layout.short {
+                        Button {
+                            if library.editorRoll != nil { showFrames() }
+                            else { grouping = GroupRequest(photos: [session]) }
+                        } label: {
+                            Label(library.editorRoll == nil ? "Add to roll" : "Frames",
+                                  systemImage: library.editorRoll == nil ? "plus.square.on.square" : "film")
+                                .font(.system(size: 15)).foregroundStyle(Color.silver)
+                                .frame(minHeight: 38).contentShape(Rectangle())
+                        }
+                        .sheet(item: $grouping) { GroupPanel(request: $0) }
+                    }
                 }
                 .padding(.leading, layout.margin).padding(.trailing, 8)
                 .frame(width: layout.stock, alignment: .leading)
@@ -54,7 +69,7 @@ struct Deck: View {
                             .tracking(-0.55)
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
                     }
-                    Text(session.stock.id == "neutral" ? "sRGB" : session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + (session.stock.slide && session.edit.filter ? "  81C" : ""))
+                    Text(library.editorRoll.map { $0.follows(session) ? "Following roll" : "This frame only" } ?? (session.stock.id == "neutral" ? "sRGB" : session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + (session.stock.slide && session.edit.filter ? "  81C" : "")))
                         .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
                         .foregroundStyle(Color.silver)
                 }
@@ -231,8 +246,20 @@ struct LabPanel: View {
     }
 }
 
-private struct StockList: View {
+struct StockList: View {
+    @Environment(PhotoLibrary.self) private var library
     let session: Session
+    var defaultFor: FilmRoll? = nil
+    var batch: [Session] = []
+    var completed: () -> Void = {}
+    @State private var applyRoll = false
+    private var roll: FilmRoll? { defaultFor ?? library.editorRoll }
+    private var changingRoll: Bool { defaultFor != nil || applyRoll }
+    private var activeIndex: Int? {
+        if let roll, changingRoll { return roll.stockIndex }
+        if !batch.allSatisfy({ $0.edit.index == session.edit.index }) { return nil }
+        return session.edit.index
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var detail = false
 
@@ -240,12 +267,41 @@ private struct StockList: View {
         ToolPanel(width: 436) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    PanelHeading(title: "Film stock", caption: session.stock.name + " · " + session.stock.family)
+                    PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
+                                 caption: activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
                     HStack(spacing: 0) {
                         PanelOption(title: "Frame", selected: !detail) { detail = false }
                         PanelOption(title: "Detail", selected: detail) { detail = true }
                             .accessibilityIdentifier("stock-detail")
                     }.frame(width: 152)
+                }
+                if let roll, batch.isEmpty {
+                    if defaultFor == nil {
+                        HStack(spacing: 0) {
+                            PanelOption(title: "This frame", selected: !applyRoll) { applyRoll = false }
+                            PanelOption(title: "Roll default", selected: applyRoll) { applyRoll = true }
+                        }
+                    }
+                    if changingRoll {
+                        let count = library.members(roll).filter(roll.follows).count
+                        Text("\(count) linked · \(roll.frames.count - count) individual. Each frame keeps its adjustments.")
+                            .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Button {
+                            session.useStock(roll.stockIndex, individual: false)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text("Use roll stock")
+                                Spacer()
+                                Text(roll.stockName).foregroundStyle(Color.silver)
+                                if roll.follows(session) { Image(systemName: "checkmark").foregroundStyle(Color.marker) }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.accessibilityIdentifier("follow-roll")
+                    }
+                } else if !batch.isEmpty {
+                    Text("\(batch.count) selected · Set an individual stock on each photograph.")
+                        .font(.subheadline).foregroundStyle(Color.silver)
                 }
                 let stocks = session.frame.stocks
                 let wide = session.frame.aspect >= 1.55
@@ -253,7 +309,7 @@ private struct StockList: View {
                 LazyVGrid(columns: columns, spacing: 13) {
                     ForEach(stocks.indices.filter { stocks[$0].id != "neutral" }, id: \.self) { index in
                         let item = stocks[index]
-                        let active = session.edit.index == index
+                        let active = activeIndex == index
                         Button { choose(index) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 GeometryReader { geo in
@@ -274,7 +330,7 @@ private struct StockList: View {
                     }
                 }
                 if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
-                    let active = session.edit.index == index
+                    let active = activeIndex == index
                     Divider()
                     Button { choose(index) } label: {
                         HStack(spacing: 14) {
@@ -303,7 +359,14 @@ private struct StockList: View {
     }
 
     private func choose(_ index: Int) {
-        session.update { $0.index = index }
+        if let roll, changingRoll {
+            library.setDefault(index, for: roll)
+        } else {
+            for s in batch.isEmpty ? [session] : batch {
+                s.useStock(index, individual: library.owner(s) != nil)
+            }
+        }
         dismiss()
+        completed()
     }
 }

@@ -17,6 +17,133 @@ import XCTest
         return try await Darkroom.shared.importPhoto(url)
     }
 
+    func testLibraryRoundTrip() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("index.json")
+        let frames = (0..<5).map { i in
+            Frame(id: String(i), name: "Frame \(i)", file: "file", width: 12, height: 8, anchor: 0, example: false)
+        }
+        let library = PhotoLibrary(file: file)
+        try library.load(frames)
+        let s = library.sessions
+        XCTAssertEqual(library.singles.count, 5)
+        s[0].update { $0.manual[.exposure] = 0.5; $0.intent = .portrait; $0.finish.grain = 1.25 }
+        library.toggle(s[0])
+        library.finishImport([s[0]], fresh: [], target: nil)
+        XCTAssertEqual(library.opened?.id, "0")
+        XCTAssertNil(library.editorRoll)
+        library.close()
+        library.finishImport([s[1], s[0], s[2], s[1]], fresh: [], target: nil)
+        let first = try XCTUnwrap(library.sheet)
+        XCTAssertEqual(first.frames, ["1", "0", "2"])
+        library.rename(first, to: "Coast")
+        s[1].useStock(1, individual: true)
+        library.setDefault(1, for: first)
+        library.setDefault(2, for: try XCTUnwrap(library.sheet))
+        XCTAssertEqual(s[1].edit.index, 1, "An explicit stock stays independent even after the roll matched it")
+        XCTAssertEqual(s[0].edit.index, 2)
+        XCTAssertEqual(s[0].edit.intent, .portrait)
+        XCTAssertEqual(s[0].edit.finish.grain, 1.25)
+        XCTAssertEqual(s[0].edit.offset(.exposure), 0.5)
+        XCTAssertTrue(library.index.picks.contains("0"))
+        library.open(s[2])
+        library.close()
+        library.group([s[3], s[4]], into: library.sheet, fresh: ["3"])
+        XCTAssertEqual(s[3].edit.index, 2)
+        XCTAssertTrue(try XCTUnwrap(library.sheet).follows(s[3]))
+        XCTAssertFalse(try XCTUnwrap(library.sheet).follows(s[4]))
+        library.separate(["3", "4"])
+        XCTAssertEqual(s[3].edit.index, 2)
+        let again = PhotoLibrary(file: file)
+        try again.load(frames)
+        let restored = try XCTUnwrap(again.rolls.first)
+        XCTAssertEqual(restored.name, "Coast")
+        XCTAssertEqual(restored.stockIndex, 2)
+        XCTAssertEqual(restored.frames, first.frames)
+        XCTAssertEqual(again.resume(restored)?.id, "2")
+        again.onlyPicks = true
+        XCTAssertEqual(again.resume(restored)?.id, "0")
+        again.separate(Set(restored.frames))
+        XCTAssertTrue(again.rolls.isEmpty)
+        XCTAssertEqual(again.singles.count, 5)
+        XCTAssertEqual(again.index.picks, ["0"])
+    }
+
+    func testMultiFileIntake() async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let library = PhotoLibrary(file: folder.appendingPathComponent("index.json"))
+        try library.load([])
+        let intake = Intake()
+        defer {
+            for s in library.sessions where !s.frame.example && Session.testing {
+                try? fm.removeItem(at: s.frame.folder)
+            }
+        }
+        let inputs: [Intake.Input] = try (0..<12).map { i in
+            let url = folder.appendingPathComponent("Shot \(i).png")
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 48)).pngData { ctx in
+                UIColor(red: CGFloat(i)/12, green: 0.45, blue: 0.3, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 72, height: 48))
+            }
+            try data.write(to: url)
+            return .file(url)
+        }
+        func waitForImport() async throws {
+            for _ in 0..<600 {
+                if intake.progress == nil { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTFail("Import did not finish")
+        }
+        intake.newName = "Field notes"
+        intake.start(Array(inputs.prefix(10)) + [inputs[0]], library: library)
+        try await waitForImport()
+        let roll = try XCTUnwrap(library.sheet)
+        XCTAssertEqual(roll.name, "Field notes")
+        XCTAssertEqual(roll.frames.count, 10)
+        XCTAssertEqual(library.members(roll).map(\.frame.name), (0..<10).map { "Shot \($0)" })
+        library.setDefault(1, for: roll)
+        intake.start([inputs[10], .file(folder.appendingPathComponent("Missing.png")), inputs[11]], library: library)
+        try await waitForImport()
+        let expanded = try XCTUnwrap(library.sheet)
+        XCTAssertEqual(expanded.frames.count, 12)
+        XCTAssertNotNil(library.issue, "Report failed files without dropping successful imports")
+        XCTAssertTrue(library.members(expanded).allSatisfy { $0.edit.index == 1 && expanded.follows($0) })
+        library.browse()
+        intake.start([inputs[4]], library: library)
+        try await waitForImport()
+        XCTAssertEqual(library.opened?.frame.name, "Shot 4")
+        XCTAssertEqual(library.sessions.count, 12)
+        XCTAssertEqual(library.editorRoll?.id, expanded.id)
+    }
+
+    func testContactCache() async throws {
+        let frame = try await fixture()
+        let cache = ContactCache()
+        let original = try await cache.image(frame, edit: Edit())
+        XCTAssertLessThanOrEqual(max(original.width, original.height), 720)
+        let placeholder = Frame(id: frame.id, name: "Cache test", file: "unavailable",
+                                width: frame.width, height: frame.height, anchor: frame.anchor, example: false)
+        let hit = try await cache.image(placeholder, edit: Edit())
+        XCTAssertEqual(original.width, hit.width, "A warm cache should not need access to the original")
+        await cache.discard()
+        await Darkroom.shared.discard()
+        var edit = Edit()
+        edit.manual[.exposure] = 1.25
+        do {
+            _ = try await cache.image(placeholder, edit: edit)
+            XCTFail("A changed adjustment must invalidate the thumbnail")
+        } catch is Failure {}
+        let new = try await cache.image(frame, edit: edit)
+        XCTAssertEqual(original.height, new.height)
+        await cache.remove(frame)
+    }
+
     func testStripPerformance() async throws {
         let frame = try await fixture()
         for backend: PreviewBackend in [.cpu, .metal] {

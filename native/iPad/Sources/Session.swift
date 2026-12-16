@@ -88,6 +88,14 @@ struct Frame: Codable, Identifiable {
     var editKey: String { "filmcomputer.photo.1." + id }
     var aspect: CGFloat { CGFloat(width) / CGFloat(height) }
 
+    static func localFrame(_ id: String) -> Frame? {
+        let dir = root.appendingPathComponent(id)
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("frame.json")),
+              let f = try? JSONDecoder().decode(Frame.self, from: data), f.id == id,
+              !f.example, FileManager.default.fileExists(atPath: f.url.path) else { return nil }
+        return f
+    }
+
     static func load() throws -> [Frame] {
         let files = FileManager.default
         try files.createDirectory(at: root, withIntermediateDirectories: true)
@@ -96,11 +104,7 @@ struct Frame: Codable, Identifiable {
             (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast >
             ((try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast)
         }.compactMap { dir in
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent("frame.json")),
-                  let f = try? JSONDecoder().decode(Frame.self, from: data),
-                  f.id == dir.lastPathComponent, !f.example, files.fileExists(atPath: f.url.path)
-            else { return nil }
-            return f
+            localFrame(dir.lastPathComponent)
         }
         if Session.testing && ProcessInfo.processInfo.arguments.contains("-EmptyRoll") { return local }
         return local + Catalog.shared.examples.filter { sample in !local.contains { $0.id == sample.id } }
@@ -136,6 +140,8 @@ struct Edit: Codable, Hashable {
     var filter = false
     var frozen: Decision?
     var index = 0
+    // Optional so existing saved edits decode unchanged.
+    var individualStock: Bool?
     var assisted = true
     var manual: [Control: Double] = [:]
     var pins: Set<Control> = []
