@@ -29,6 +29,26 @@ import XCTest
         first.tap()
     }
 
+    func testStockLab() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+        app.buttons["stocks"].tap()
+        app.buttons["open-stock-lab"].tap()
+        let variation = app.buttons["lab-choice-0"]
+        XCTAssertTrue(variation.waitForExistence(timeout: 15))
+        capture("Layers")
+        XCUIDevice.shared.orientation = .portrait
+        capture("Layers portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        variation.tap()
+        let apply = app.buttons["Apply"]
+        XCTAssertTrue(apply.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        apply.tap()
+        XCTAssertTrue(app.buttons["stocks"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["stocks"].label.contains("Draft"))
+    }
+
     func testPhotographs() throws {
         let prior = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = prior }
@@ -321,6 +341,9 @@ import XCTest
         app.buttons["Compare"].tap()
         app.buttons["Lab Tech"].tap()
         capture("Compare")
+        app.buttons["Four up"].tap()
+        capture("Four up")
+        app.buttons["Film"].firstMatch.tap()
         app.buttons["Test strips"].tap()
         app.buttons["trial-2"].tap()
         XCTAssertTrue(app.buttons["Develop"].isSelected)

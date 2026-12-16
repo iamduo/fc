@@ -1,0 +1,138 @@
+import SwiftUI
+
+extension Edit {
+    var stockID: String { material == "reversal" ? slide_stock : material }
+    mutating func setStock(_ id: String) {
+        virtual = nil
+        if slideStocks.contains(where: { $0.0 == id }) {
+            material = "reversal"
+            slide_stock = id
+        } else { material = id }
+    }
+}
+
+let selectableStocks = [("negative","Portra 400")] + slideStocks + [("original","Original 01"), ("neutral","Neutral")]
+
+struct MacFrame: Codable, Identifiable, Equatable {
+    let url: URL
+    var id: String { url.path }
+    var edit = Edit()
+    var individual = false
+    var decision: Data?
+    var frozen: Object? {
+        guard let decision else { return nil }
+        return try? JSONSerialization.jsonObject(with: decision) as? Object
+    }
+    func follows(_ roll: FilmRoll) -> Bool {
+        !individual && edit.virtual == nil && edit.stockID == roll.stockID
+    }
+}
+
+struct MacLibrary: Codable {
+    static let location = URL.applicationSupportDirectory.appending(path: "Film Computer/Photographs.json")
+    var index = LibraryIndex()
+    var frames: [String: MacFrame] = [:]
+    var order: [String] = []
+
+    func owner(_ id: String) -> FilmRoll? {
+        index.rolls.first { $0.frames.contains(id) }
+    }
+    mutating func add(_ urls: [URL]) -> [String] {
+        var added: [String] = []
+        for url in urls where url.isFileURL {
+            let frame = MacFrame(url: url.standardizedFileURL)
+            guard frames[frame.id] == nil else { continue }
+            frames[frame.id] = frame
+            added.append(frame.id)
+        }
+        order.insert(contentsOf: added, at: 0)
+        return added
+    }
+
+    mutating func move(_ ids: [String], to destination: String?) {
+        let moving = Set(ids)
+        for i in index.rolls.indices where index.rolls[i].id != destination {
+            index.rolls[i].frames.removeAll { moving.contains($0) }
+        }
+        if let i = index.rolls.firstIndex(where: { $0.id == destination }) {
+            for id in ids where frames[id] != nil && !index.rolls[i].frames.contains(id) {
+                index.rolls[i].frames.append(id)
+                if frames[id]?.edit.stockID != index.rolls[i].stockID { frames[id]?.individual = true }
+            }
+        }
+        index.reconcile(Set(frames.keys))
+    }
+}
+
+extension Studio {
+    var currentRoll: FilmRoll? { currentID.flatMap(library.owner) }
+    var sheet: FilmRoll? { library.index.rolls.first { $0.id == sheetID } }
+    var currentID: String? {
+        guard let id = source?.path, library.frames[id] != nil else { return nil }
+        return id
+    }
+    func persist() {
+        guard let libraryURL, !readOnly else { return }
+        do {
+            try FileManager.default.createDirectory(at: libraryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(library).write(to: libraryURL, options: .atomic)
+        } catch { libraryIssue = "Could not save photographs. " + error.localizedDescription }
+    }
+    func intake(_ urls: [URL]) {
+        guard !exporting, !inStockLab, let first = urls.first else { return }
+        let added = library.add(urls)
+        if browsing, let roll = sheet, !added.isEmpty {
+            for id in added { library.frames[id]?.edit.setStock(roll.stockID) }
+            move(added, to: roll.id)
+        } else if added.count > 1 {
+            createRoll(added)
+            return
+        }
+        persist()
+        develop(added.first ?? first.standardizedFileURL.path)
+    }
+    func createRoll(_ ids: [String]) {
+        guard let first = ids.first, let frame = library.frames[first] else { return }
+        let roll = FilmRoll(id: UUID().uuidString, name: "Roll \(library.index.rolls.count + 1)",
+                            created: Date(), stockID: frame.edit.stockID)
+        library.index.rolls.insert(roll, at: 0)
+        move(ids, to: roll.id)
+        browse(roll.id)
+    }
+    func move(_ ids: [String], to destination: String?) {
+        library.move(ids, to: destination)
+        if sheet == nil { sheetID = nil }
+        persist()
+    }
+    func pickFrames(_ ids: [String]) {
+        if Set(ids).isSubset(of: library.index.picks) { library.index.picks.subtract(ids) }
+        else { library.index.picks.formUnion(ids) }
+        persist()
+    }
+    func setDefault(_ stock: String, roll: FilmRoll) {
+        guard let i = library.index.rolls.firstIndex(where: { $0.id == roll.id }) else { return }
+        let linked = roll.frames.filter { library.frames[$0]?.follows(roll) == true }
+        library.index.rolls[i].stockID = stock
+        setFilm(stock, ids: linked, individual: false)
+    }
+    func browse(_ roll: String? = nil) {
+        guard !exporting else { return }
+        groupDrag(false)
+        sheetID = roll
+        browsing = true
+        tray = false
+    }
+    func develop(_ id: String) {
+        guard let frame = library.frames[id], !exporting else { return }
+        if let i = library.index.rolls.firstIndex(where: { $0.frames.contains(id) }) {
+            library.index.rolls[i].remember(id)
+            persist()
+        }
+        load(frame.url)
+    }
+    func advance(_ step: Int) {
+        guard let roll = currentRoll, let id = currentID, let i = roll.frames.firstIndex(of: id),
+              roll.frames.indices.contains(i + step) else { return }
+        develop(roll.frames[i + step])
+    }
+}

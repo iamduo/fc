@@ -5,8 +5,13 @@ extern "C" {
 // All buffers are tightly packed, top row first. Each stock belongs to
 // one serial rendering queue because the printer lamp cache is mutable.
 void *pad_stock(const char *file);
+// RGB records × eight Stock Lab controls, then interlayer interaction.
+// Profile = three 81-band sensitivities, three dyes and three 97-point curves.
+void *pad_draft(const char *file, const double *changes, double *profile);
 void pad_close(void *stock);
-// controls = film EV, print EV, warmth, tint, grain, halation, diffusion, gate mm
+double pad_preview_gain(void *stock, double gate, int source, int display);
+// controls = film EV, print EV, warmth, tint, grain, halation, diffusion, gate mm,
+// area-grain multiplier (zero preserves the original point-sampled kernel)
 int pad_render(void *stock, const float *rgb, int w, int h, const double *controls,
                uint32_t seed, int filter, float *linear_srgb);
 // A preview owns one immutable input. The returned shared Metal buffer

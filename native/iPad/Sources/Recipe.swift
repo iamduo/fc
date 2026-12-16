@@ -15,6 +15,8 @@ struct Recipe: Codable {
         let finish: Finish
         let slide_stock: String
         let filter_81c: Bool
+        let area_grain, stock_grain: Bool?
+        let virtual: VirtualStock?
     }
     struct Evidence: Codable {
         let decision: Report
@@ -38,15 +40,16 @@ struct Recipe: Codable {
         schema = "filmcomputer.photo.1"
         input_version = Catalog.shared.inputVersion
         source_sha256 = frame.id
-        renderer_sha256 = stock.model
-        stock_revision = stock.revision
+        renderer_sha256 = edit.model(stock)
+        stock_revision = edit.revision(stock)
         anchor_ev = frame.anchor
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
         settings = Settings(material: stock.slide ? "reversal" : stock.id, assist: edit.assisted,
                             intent: edit.intent, subject: edit.subject, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
-                            slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter)
+                            slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter,
+                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
             let value = !stock.paper && control == .paper ? 0 : edit.offset(control)
@@ -64,7 +67,7 @@ struct Recipe: Codable {
               abs(anchor_ev - frame.anchor) <= 1e-7,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
               frame.stocks[index].slide == (s.material == "reversal"),
-              frame.stocks[index].model == renderer_sha256, frame.stocks[index].revision == stock_revision
+              s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
         guard (8...200).contains(f.gate_mm), [f.grain, f.diffusion, f.halation].allSatisfy({ (0...2).contains($0) }),
@@ -74,7 +77,12 @@ struct Recipe: Codable {
                   b[0]+b[2] <= 1.0000001, b[1]+b[3] <= 1.0000001 else { throw invalid }
         }
         var edit = Edit(intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c,
-                        index: index, assisted: s.assist)
+                        areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
+                        stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
+        guard edit.model(frame.stocks[index]) == renderer_sha256,
+              edit.revision(frame.stocks[index]) == stock_revision else {
+            throw Failure("The source meter or film revision differs from this recipe.")
+        }
         edit.pins = Set(s.locks.compactMap(Control.init(rawValue:)))
         for (i, c) in Control.allCases.enumerated() {
             let manual = s.manual[c.id] ?? 0
@@ -120,7 +128,8 @@ extension Darkroom {
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
             let title = frame.name.replacingOccurrences(of: "/", with: "-")
-            let url = folder.appendingPathComponent("\(title) - \(frame.stocks[edit.index].name)")
+            let film = edit.stockName.replacingOccurrences(of: "/", with: "-")
+            let url = folder.appendingPathComponent("\(title) - \(film)")
                 .appendingPathExtension(format.type.preferredFilenameExtension ?? format.rawValue.lowercased())
             guard let dst = CGImageDestinationCreateWithURL(url as CFURL, format.type.identifier as CFString, 1, nil)
             else { throw Failure("Could not create the export.") }

@@ -39,6 +39,37 @@ class StudioTest(TestCase):
         with self.assertRaises(ValueError):list(exposure_choices(scene,locked))
         self.assertEqual(r.settings.manual,self.cfg.manual)
 
+    def test_print_without_sidecar(self):
+        path = self.root/'solo.jpg'
+        Workspace(self.root).execute(dict(source=str(self.src), mode='export', settings={},
+                                          target=str(path), sidecar=False))
+        self.assertTrue(path.exists())
+        self.assertFalse(Path(str(path)+'.film.json').exists())
+
+    def test_stock_sheet_keeps_live_recipe(self):
+        desk = Workspace(self.root)
+        req = dict(source=str(self.src), settings=self.room.resolve(self.cfg).as_dict()['settings'])
+        desk.execute(req)
+        before = desk.last
+        reply = desk.execute(dict(req, mode='films', stocks=[
+            dict(material='negative'), dict(material='reversal', slide_stock='provia100f'),
+            dict(material='original'), dict(material='neutral')]))
+        self.assertEqual(len(reply['paths']), 4)
+        self.assertIs(desk.last, before)
+
+    def test_explicit_ranges_and_intervals(self):
+        desk = Workspace(self.root)
+        req = dict(source=str(self.src), settings=self.room.resolve(self.cfg).as_dict()['settings'])
+        for stops in ([-3.,-1.5,0.,1.5,3.], [-1.,-.5,0.,.5,1.]):
+            reply = desk.execute(dict(req, mode='scale', axis='film_ev', stops=stops))
+            self.assertEqual([s['value'] for s in reply['scale']], stops)
+        for step in (1/3, .5, 1.):
+            reply = desk.execute(dict(req, mode='strips', interval=step))
+            self.assertEqual([s['delta'] for s in reply['strips']], [-step, 0., step])
+        for invalid in ([0.]*5, [-4,-2,0,2,4], [0,1]):
+            with self.assertRaises(ValueError):
+                desk.execute(dict(req, mode='scale', axis='film_ev', stops=invalid))
+
     def test_scale_matches_committed_edits(self):
         desk = Workspace(self.root)
         cfg = self.room.resolve(self.cfg).as_dict()['settings']
@@ -76,6 +107,10 @@ class StudioTest(TestCase):
                 desk.execute(dict(source=str(self.src), mode='scale', axis=axis, settings={'material':'reversal'}))
 
     def test_scale_and_history_preserve_loaded_recipe_on_export(self):
+        # Use the same ICC creation time in both files. Crossing a wall-clock
+        # second otherwise changes the TIFF checksum even for identical pixels.
+        from PIL import ImageCms
+        self.enterContext(patch.object(ImageCms, 'createProfile', return_value=ImageCms.createProfile('sRGB')))
         desk = Workspace(self.root)
         req = dict(source=str(self.src), linear_surface=True)
         source = self.root/'initial.tif'
@@ -94,6 +129,7 @@ class StudioTest(TestCase):
         with self.assertRaises(ValueError):
             desk.execute(dict(req, settings={'material':'neutral'}))
 
+    @patch('filmcomputer.metal.available', lambda: False)
     def test_native_linear_transfer(self):
         room=Workspace(self.root)
         req={'source':str(self.src),'mode':'current','linear_surface':True,
@@ -107,6 +143,7 @@ class StudioTest(TestCase):
         np.testing.assert_allclose(surface[:,:,:3]/65535,expected,atol=1/65535,rtol=0)
         self.assertEqual(room.room.photo.info['decoder'],'OIIO 16-bit sRGB')
 
+    @patch('filmcomputer.metal.available', lambda: False)
     def test_settled_downsamples_after_developing(self):
         room=Workspace(self.root)
         rgb=np.random.default_rng(9).random((292,383,3),dtype='f')
@@ -133,6 +170,7 @@ class StudioTest(TestCase):
             np.testing.assert_array_equal(native.rgb,load(self.src,edge=0,anchor=.6).rgb)
             self.assertEqual(working is native,edge==1440)
 
+    @patch('filmcomputer.metal.available', lambda: False)
     def test_no_compiler_fallback(self):
         for choice in ({}, {'area_grain':False}, {'stock_grain':True}):
             with self.subTest(settings=choice), patch('filmcomputer.fast._library',side_effect=RuntimeError("compiler unavailable")):

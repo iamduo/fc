@@ -1,42 +1,11 @@
 import SwiftUI
 
-struct FilmRoll: Codable, Identifiable, Equatable {
-    let id: String
-    var name: String
-    let created: Date
-    var frames: [String] = []
-    var recent: [String] = []
-    var stockID: String
-
+extension FilmRoll {
     var stockIndex: Int { Catalog.shared.stocks.firstIndex { $0.id == stockID } ?? 0 }
     var stockName: String { Catalog.shared.stocks[stockIndex].name }
 
     func follows(_ session: Session) -> Bool {
-        session.edit.individualStock != true && session.edit.index == stockIndex
-    }
-
-    mutating func remember(_ id: String) {
-        recent.removeAll { $0 == id }
-        recent.insert(id, at: 0)
-        if recent.count > 16 { recent.removeLast() }
-    }
-}
-
-// Store only references alongside the existing original folders. Photographs
-// missing from the index, including pre-library imports, are always singles.
-struct LibraryIndex: Codable {
-    var rolls: [FilmRoll] = []
-    var picks: Set<String> = []
-
-    mutating func reconcile(_ available: Set<String>) {
-        var remaining = available
-        picks.formIntersection(available)
-        for i in rolls.indices {
-            rolls[i].frames = rolls[i].frames.filter { remaining.remove($0) != nil }
-            let members = Set(rolls[i].frames)
-            rolls[i].recent.removeAll { !members.contains($0) }
-        }
-        rolls.removeAll { $0.frames.isEmpty }
+        session.edit.virtual == nil && session.edit.individualStock != true && session.edit.index == stockIndex
     }
 }
 
@@ -176,7 +145,7 @@ struct LibraryIndex: Codable {
         for item in items {
             if fresh.contains(item.id) {
                 item.useStock(roll.stockIndex, individual: false)
-            } else if item.edit.index != roll.stockIndex {
+            } else if item.edit.virtual == nil && item.edit.index != roll.stockIndex {
                 item.useStock(item.edit.index, individual: true)
             }
         }
@@ -249,6 +218,7 @@ struct LibraryIndex: Codable {
 extension Session {
     func useStock(_ index: Int, individual: Bool) {
         update {
+            $0.virtual = nil
             $0.index = index
             $0.individualStock = individual ? true : nil
         }

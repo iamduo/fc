@@ -3,6 +3,8 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Use the SwiftUI property wrapper directly, including with SDKs that also export a State macro.
+typealias ViewState<Value> = SwiftUI.State<Value>
 typealias Object = [String:Any]
 struct Edit: Codable, Equatable {
     struct Finish: Codable, Equatable {
@@ -18,6 +20,18 @@ struct Edit: Codable, Equatable {
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]
     var locks: [String] = []
     var finish = Finish()
+    var virtual: VirtualStock?
+    var stockName: String {
+        if let virtual { return virtual.name }
+        switch material {
+        case "reversal":
+            let full = slideStocks.first { $0.0 == slide_stock }?.1 ?? "Slide film"
+            return String(full.split(separator: " ").dropFirst().joined(separator: " "))
+        case "negative": return "Portra 400"
+        case "original": return "Original 01"
+        default: return "Neutral"
+        }
+    }
     var json: Object {
         (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
     }
@@ -217,14 +231,96 @@ struct Inspection {
     private struct Snapshot {
         let edit: Edit
         var frozen: Object?
+        var individual = false
+        init(edit: Edit, frozen: Object? = nil, individual: Bool = false) {
+            self.edit = edit
+            self.frozen = frozen
+            self.individual = individual
+        }
+        init(_ frame: MacFrame) {
+            self.init(edit: frame.edit, frozen: frame.frozen, individual: frame.individual)
+        }
+    }
+
+    let libraryURL: URL?
+    var readOnly = false
+    @Published var library = MacLibrary()
+    @Published var libraryIssue = ""
+    @Published var browsing = false
+    @Published var sheetID: String?
+    @Published var tray = false
+    @Published var splitDetail = false
+    @Published var interval = 0.0
+    private var history: [String: ([Snapshot], [Snapshot])] = [:]
+
+    init(libraryURL: URL? = nil) {
+        self.libraryURL = libraryURL
+        guard let libraryURL else { return }
+        browsing = true
+        guard FileManager.default.fileExists(atPath: libraryURL.path) else { return }
+        do {
+            library = try JSONDecoder().decode(MacLibrary.self, from: Data(contentsOf: libraryURL))
+            library.index.reconcile(Set(library.frames.keys))
+        } catch {
+            readOnly = true
+            libraryIssue = "Could not read your library. Changes will only last for this session."
+        }
+    }
+
+    private func storeActive() {
+        guard let id = currentID else { return }
+        library.frames[id]?.edit = active.edit
+        library.frames[id]?.individual = active.individual
+        library.frames[id]?.decision = active.frozen.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        if !grouping { persist() }
+    }
+    func forget(_ ids: [String]) {
+        let removed = Set(ids)
+        if let id = currentID, removed.contains(id) { source = nil; session += 1 }
+        for id in removed {
+            library.frames[id] = nil
+            history[id] = nil
+        }
+        library.order.removeAll { removed.contains($0) }
+        library.index.reconcile(Set(library.frames.keys))
+        if sheet == nil { sheetID = nil }
+        persist()
+    }
+    func setFilm(_ stock: String, ids: [String], individual: Bool = true) {
+        for id in ids {
+            guard var frame = library.frames[id] else { continue }
+            let previous = Snapshot(frame)
+            frame.edit.setStock(stock)
+            frame.individual = individual
+            guard previous.edit != frame.edit || previous.individual != individual else { continue }
+            frame.decision = nil
+            if id == currentID {
+                past.append(active)
+                future.removeAll()
+                active = Snapshot(frame)
+                edit = frame.edit
+                fileSaved = nil
+                session += 1
+                mode = "current"
+                if !browsing { update(extra: ["resolve": true]) }
+            } else {
+                history[id] = (Array(((history[id]?.0 ?? []) + [previous]).suffix(80)), [])
+            }
+            library.frames[id] = frame
+        }
+        persist()
     }
     private var active = Snapshot(edit: Edit())
     private var past: [Snapshot] = []
     private var future: [Snapshot] = []
+    private var refinement: Task<Void, Never>?
+    private var gesture = 0
     private var grouping = false
     private var recordedDrag = false
-    var canUndo: Bool { !past.isEmpty && !exporting }
-    var canRedo: Bool { !future.isEmpty && !exporting }
+    var canUndo: Bool { !past.isEmpty && !exporting && !inStockLab && !browsing }
+    var canRedo: Bool { !future.isEmpty && !exporting && !inStockLab && !browsing }
+    @Published var inStockLab = false
+    @Published private(set) var myStocks = VirtualStock.library(.standard)
     @Published private(set) var session = 0
     @Published private(set) var scalePoint: CGPoint?
 
@@ -232,8 +328,13 @@ struct Inspection {
         scalePoint = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
     }
     func groupDrag(_ dragging: Bool) {
+        guard dragging != grouping else { return }
+        let finishPreview = grouping && recordedDrag && !exporting && ["current", "unassisted"].contains(mode)
+        gesture += 1
         grouping = dragging
         recordedDrag = false
+        if !dragging { persist() }
+        if finishPreview { update() }
     }
     private func remember(frozen: Object? = nil) {
         guard edit != active.edit || frozen != nil else { return }
@@ -243,12 +344,15 @@ struct Inspection {
             future.removeAll()
             recordedDrag = grouping
         }
-        active = Snapshot(edit: edit, frozen: frozen)
+        let changedStock = active.edit.stockID != edit.stockID || active.edit.virtual != edit.virtual
+        active = Snapshot(edit: edit, frozen: frozen, individual: active.individual || (changedStock && currentRoll != nil))
+        storeActive()
     }
     func undo(_ redo: Bool = false) {
-        guard !exporting, let target = redo ? future.popLast() : past.popLast() else { return }
+        guard !exporting, !inStockLab, let target = redo ? future.popLast() : past.popLast() else { return }
         if redo { past.append(active) } else { future.append(active) }
         active = target
+        storeActive()
         groupDrag(false)
         edit = target.edit
         session += 1
@@ -258,25 +362,127 @@ struct Inspection {
         update(extra: ["resolve": true])
     }
 
+    func stockLabFrames(axis: String, changes: [String: Double], includeSource: Bool) async throws -> (Object, [NSImage]) {
+        guard let url = source, inStockLab else { throw Problem("Open Stock Lab first.") }
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": edit.json,
+                               "mode": "lab", "axis": axis, "changes": changes, "include_source": includeSource]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        return (reply, try proofImages(frames, reply: reply))
+    }
+
+    func applyVariation(_ frozen: Object, name: String, save: Bool, storage: UserDefaults = .standard) throws {
+        guard inStockLab, let settings = frozen["settings"] as? Object else { throw Problem("Preview this stock first.") }
+        var revised = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: settings))
+        guard var stock = revised.virtual else { throw Problem("Missing variation.") }
+        stock.name = name.components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        guard !stock.name.isEmpty, stock.name.unicodeScalars.count <= 48,
+              !stock.name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            throw Problem("Enter a name of up to 48 characters.")
+        }
+        if save {
+            guard !myStocks.contains(where: { $0.name.localizedCaseInsensitiveCompare(stock.name) == .orderedSame }) else {
+                throw Problem("Choose a new name to keep the existing stock.")
+            }
+            let library = myStocks + [stock]
+            storage.set(try JSONEncoder().encode(library), forKey: VirtualStock.libraryKey)
+            myStocks = library
+        }
+        revised.virtual = stock
+        var applied = frozen
+        applied["settings"] = revised.json
+        groupDrag(false)
+        edit = revised
+        remember(frozen: applied)
+        inStockLab = false
+        session += 1
+        fileSaved = nil
+        setMode("current")
+    }
+
+    func useStock(_ stock: VirtualStock) {
+        if stock.parent == "negative" || stock.parent == "original" {
+            edit.material = stock.parent
+        } else {
+            edit.material = "reversal"
+            edit.slide_stock = stock.parent == "reversal" ? "ektachrome100" : stock.parent
+        }
+        edit.virtual = stock
+        changed()
+    }
+
     // Use the same serial transport and decoded source as Develop. A scale response
     // never changes the primary presentation, recipe, or export eligibility.
-    func scaleFrames(axis: String) async throws -> [ProofItem] {
+    func scaleFrames(axis: String, stops: [Double]? = nil) async throws -> [ProofItem] {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var request: Object = ["source": url.path, "linear_surface": true, "settings": edit.json,
                                "mode": "scale", "axis": axis]
+        request["stops"] = stops
         if let frozen = active.frozen { request["frozen"] = frozen }
-        let payload = request, transport = engine
-        let (reply, frames): (Object, [Data]) = try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                continuation.resume(with: Result { try transport.call(payload) })
+        let (reply, frames) = try await requestFrames(request)
+        guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5,
+              rows.allSatisfy({ $0["value"] != nil && $0["delta"] != nil }),
+              stops != nil || rows.filter({ $0["delta"] == 0 }).count == 1 else { throw Problem("Incomplete visual scale.") }
+        return try proofImages(frames, reply: reply).enumerated().map { index, image in
+            ProofItem(id: index, image: image, metadata: rows[index])
+        }
+    }
+
+    // A poll only checks for completion. The serial pipe remains available for
+    // the main image while background work uses the same decoded photograph.
+    func filmFrames() async throws -> [NSImage] {
+        guard let source else { throw Problem("Open a photograph first.") }
+        let stocks = selectableStocks.map { id, _ -> [String:String] in
+            var candidate = edit
+            candidate.setStock(id)
+            return ["material": candidate.material, "slide_stock": candidate.slide_stock]
+        }
+        var req: Object = ["source": source.path, "linear_surface": true, "settings": edit.json,
+                           "mode": "films", "stocks": stocks]
+        req["frozen"] = active.frozen
+        let (reply, frames) = try await requestFrames(req)
+        return try proofImages(frames, reply: reply)
+    }
+
+    func detailFrame(at point: CGPoint, size: CGSize) async throws -> NSImage {
+        guard let source else { throw Problem("No photograph.") }
+        var req: Object = ["source": source.path, "linear_surface": true, "settings": edit.json,
+                           "mode": "detail", "split": true, "point": [point.x,point.y],
+                           "viewport": [Int(size.width), Int(size.height)]]
+        req["frozen"] = active.frozen
+        let (reply, frames) = try await requestFrames(req)
+        guard let tile = try proofImages(frames, reply: reply, interpolate: false).first else {
+            throw Problem("Missing detail")
+        }
+        return tile
+    }
+
+    private func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
+        let transport = engine, id = UUID().uuidString
+        func send(_ message: Object) async throws -> (Object, [Data]) {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async {
+                    continuation.resume(with: Result { try transport.call(message) })
+                }
             }
         }
         try Task.checkCancellation()
-        guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5,
-              rows.allSatisfy({ $0["value"] != nil && $0["delta"] != nil }),
-              rows.filter({ $0["delta"] == 0 }).count == 1 else { throw Problem("Incomplete visual scale.") }
-        return try proofImages(frames, reply: reply).enumerated().map { index, image in
-            ProofItem(id: index, image: image, metadata: rows[index])
+        var request = payload
+        request["job"] = id
+        do {
+            var result = try await send(request)
+            while result.0["pending"] as? Bool == true {
+                try await Task.sleep(for: .milliseconds(16))
+                result = try await send(["mode": "poll", "job": id])
+            }
+            try Task.checkCancellation()
+            return result
+        } catch {
+            if Task.isCancelled {
+                queue.async { _ = try? transport.call(["mode": "cancel", "job": id]) }
+            }
+            throw error
         }
     }
     @Published var edit=Edit()
@@ -287,7 +493,7 @@ struct Inspection {
     var nativeSize=CGSize(width:1,height:1)
     var overview:NSImage?
     var inspection:Inspection { Inspection(source:nativeSize,viewport:viewport,zoom:zoom) }
-    var hasImage:Bool { !presentation.items.isEmpty }
+    var hasImage:Bool { !browsing && !presentation.items.isEmpty }
     @Published var name="No photograph"
     @Published var waiting=false
     @Published var settled=false
@@ -325,12 +531,17 @@ struct Inspection {
         }
     }
     func load(_ url:URL,credit text:String=""){
-        guard !exporting else{return}
-        groupDrag(false); past.removeAll(); future.removeAll(); active = Snapshot(edit: Edit())
+        guard !exporting, !inStockLab else{return}
+        groupDrag(false)
+        if let id = currentID { history[id] = (past, future) }
+        (past, future) = history[url.path] ?? ([], [])
+        active = library.frames[url.path].map(Snapshot.init) ?? Snapshot(edit: Edit())
+        browsing = false
+        tray = false
         session += 1; scalePoint = nil
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
-        point=[0.5,0.5];picking=false;edit=Edit();mode="current"
+        point=[0.5,0.5];picking=false;edit=active.edit;mode="current"
         meta="";info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
         update(extra: ["resolve": true])
     }
@@ -341,25 +552,33 @@ struct Inspection {
     func open(){
         let panel=NSOpenPanel()
         panel.title="Open a photograph"
-        panel.allowsMultipleSelection=false;panel.canChooseDirectories=false
+        panel.allowsMultipleSelection = libraryURL != nil
+        panel.canChooseDirectories=false
         panel.allowedContentTypes=[.image,.rawImage,.data]
-        if panel.runModal() == .OK,let url=panel.url {load(url)}
+        if panel.runModal() == .OK {
+            if libraryURL == nil, let url = panel.url { load(url) }
+            else { intake(panel.urls) }
+        }
     }
     func loadRecipe(){
         let panel=NSOpenPanel()
         panel.title="Load the settings for this photograph";panel.allowedContentTypes=[.json]
         if panel.runModal() == .OK,let url=panel.url {mode="current";update(extra:["recipe":url.path],command:"load")}
     }
-    func save(tiff:Bool=false,accelerated:Bool=false){
+    func save(tiff:Bool=false,accelerated:Bool=false,jpeg:Bool=false){
         guard let url=source,!waiting else{return}
         let panel=NSSavePanel()
         panel.title="Export at original size"
-        panel.allowedContentTypes=tiff ? [.tiff] : [.png]
-        panel.nameFieldStringValue=url.deletingPathExtension().lastPathComponent+"-"+edit.material+(tiff ? ".tif":".png")
-        panel.message="Choose a new filename. A replayable .film.json recipe is saved alongside the photo."
+        panel.allowedContentTypes=tiff ? [.tiff] : jpeg ? [.jpeg] : [.png]
+        panel.nameFieldStringValue=url.deletingPathExtension().lastPathComponent+"-"+edit.material+(tiff ? ".tif":jpeg ? ".jpg":".png")
+        panel.message="Choose a new filename to preserve the original."
+        let recipe = NSButton(checkboxWithTitle: "Include a replayable .film.json recipe", target: nil, action: nil)
+        recipe.state = .on
+        recipe.sizeToFit()
+        panel.accessoryView = recipe
         if panel.runModal() == .OK,let out=panel.url {
             guard !FileManager.default.fileExists(atPath:out.path) else {error="Use a new file name to keep your original and previous exports.";return}
-            exporting=true;fileSaved=nil;update(extra:["target":out.path,"accelerated":accelerated],command:"export")
+            exporting=true;fileSaved=nil;update(extra:["target":out.path,"accelerated":accelerated,"sidecar":recipe.state == .on],command:"export")
         }
     }
     func resizeInspection(_ pixels:CGSize) {
@@ -371,7 +590,7 @@ struct Inspection {
         }
     }
     var canInspect:Bool {
-        hasImage && ["current","proof","unassisted","detail"].contains(mode) && !picking && !exporting
+        hasImage && ["current","proof","unassisted","detail"].contains(mode) && !picking && !exporting && !inStockLab
     }
     func fitPhoto(){
         if mode=="detail" {setMode(detailOrigin)}
@@ -421,9 +640,13 @@ struct Inspection {
         fileSaved=nil
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
         if mode=="unassisted" && edit.assist {mode="current"}
-        update(delay:slow ? 0.035:0.01)
+        if slow && grouping && ["current", "unassisted"].contains(mode) {
+            update(extra: ["gesture": gesture, "edge": 800])
+        } else {
+            update(delay: slow ? 0 : 0.01)
+        }
     }
-    func select(_ key:String) { edit.material=key;changed() }
+    func select(_ key:String) { edit.virtual=nil;edit.material=key;changed() }
     func lock(_ key:String){
         if edit.locks.contains(key){edit.locks.removeAll{$0==key}}
         else {
@@ -443,6 +666,8 @@ struct Inspection {
     }
     func update(delay:Double=0,extra:Object=[:],command:String?=nil){
         guard let url=source else{return}
+        refinement?.cancel()
+        refinement = nil
         number+=1;next?.cancel();waiting=true;error=""
         refining=extra["settled"] as? Bool == true
         if command != "export" {settled=false;shadowTradeoff=false}
@@ -453,7 +678,22 @@ struct Inspection {
             req["viewport"]=inspection.tilePixels
             req["unassisted"]=detailOrigin=="unassisted"
         }
+        if mode == "strips", interval > 0 { req["interval"] = interval }
         for (key,value) in extra{req[key]=value}
+        if refining {
+            refinement = Task { [weak self] in
+                guard let self else { return }
+                let result: Result<(Object, [Data]), Error>
+                do { result = .success(try await self.requestFrames(req)) }
+                catch { result = .failure(error) }
+                guard !Task.isCancelled, self.number == index else { return }
+                self.receive(result, request: req, index: index)
+            }
+            return
+        }
+        // One render in progress and one replaceable latest value. A stream of
+        // pointer events must never keep restarting a trailing timer.
+        if delay == 0 { enqueue(req, index); return }
         let work=DispatchWorkItem { [weak self] in self?.enqueue(req,index) }
         next=work;DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:work)
     }
@@ -466,56 +706,71 @@ struct Inspection {
             let result=Result {try transport.call(request)}
             DispatchQueue.main.async {
                 self.inFlight=false
-                if index==self.number {
-                    self.waiting=false;self.exporting=false;self.refining=false
-                    do {
-                        let (reply,frames)=try result.get()
-                        if let path=request["target"] as? String {
-                            self.fileSaved=URL(fileURLWithPath:path)
-                        }else {
-                            let proofs=try proofImages(frames, reply: reply, interpolate: self.mode != "detail")
-                            let shown=try Presentation(proofs,reply,mode:self.mode)
-                            if request["mode"] as? String=="load",let s=reply["settings"] {
-                                self.edit=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
-                                self.remember(frozen: reply["frozen"] as? Object)
-                                self.session += 1; self.fileSaved = nil; self.picking = false
-                            }
-                            if let p=reply["photo"] as? Object,let w=p["native_width"] as? Int,let h=p["native_height"] as? Int,w>0,h>0 {
-                                self.nativeSize=CGSize(width:w,height:h)
-                            }
-                            if proofs.count==1 && shown.region==nil { self.overview=proofs.first }
-                            self.presentation=shown
-                            self.settled=reply["settled"] as? Bool == true
-                            if !self.settled && ["current","unassisted"].contains(self.mode) {
-                                // Never let an older full-size pass replace a newer edit.
-                                DispatchQueue.main.asyncAfter(deadline:.now()+0.45) {
-                                    guard self.number==index, !self.exporting else{return}
-                                    self.update(extra:["settled":true])
-                                }
-                            }
-                            let scene=reply["scene"] as? Object ?? [:]
-                            let d=reply["decision"] as? Object ?? [:]
-                            let p=reply["photo"] as? Object ?? [:]
-                            self.values=reply["resolved"] as? [String:Double] ?? [:]
-                            self.status=d["status"] as? String ?? "manual"
-                            self.decision=d["reason"] as? String ?? ""
-                            self.shadowTradeoff=self.mode=="current" && offerTestStrips(self.edit,reply)
-                            let kind=scene["subject_source"] as? String ?? ""
-                            if self.scalePoint == nil {
-                                let face = (scene["faces"] as? [[Double]])?.first
-                                if let box = self.edit.subject ?? face, box.count >= 4 {
-                                    self.placeScale(CGPoint(x: box[0]+box[2]/2, y: box[1]+box[3]/2))
-                                } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
-                            }
-                            self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
-                            let latitude=p["latitude"] as? String=="raw" ? "RAW":"SDR · limited latitude"
-                            self.meta="\(p["native_width"] as? Int ?? 0) × \(p["native_height"] as? Int ?? 0)    \(latitude)"
-                            self.info=String(format:"%.2f s",reply["seconds"] as? Double ?? 0)
-                        }
-                    }catch {self.error=error.localizedDescription}
+                if index == self.number {
+                    self.receive(result, request: request, index: index)
+                } else if self.grouping, request["gesture"] as? Int == self.gesture,
+                          request["mode"] as? String == self.mode,
+                          case let .success((reply, frames)) = result,
+                          let images = try? proofImages(frames, reply: reply),
+                          let draft = try? Presentation(images, reply, mode: self.mode) {
+                    // Within this drag only, show completed intermediate pixels.
+                    // Never install stale settings, status, metering or errors.
+                    self.presentation = draft
                 }
                 if let (r,i)=self.deferred {self.deferred=nil;self.enqueue(r,i)}
             }
         }
+    }
+
+    private func receive(_ result: Result<(Object, [Data]), Error>, request: Object, index: Int) {
+        self.waiting=false;self.exporting=false;self.refining=false
+        do {
+            let (reply,frames)=try result.get()
+            if let path=request["target"] as? String {
+                self.fileSaved=URL(fileURLWithPath:path)
+            }else {
+                let proofs=try proofImages(frames, reply: reply, interpolate: self.mode != "detail")
+                let shown=try Presentation(proofs,reply,mode:self.mode)
+                if request["mode"] as? String=="load",let s=reply["settings"] {
+                    self.edit=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
+                    self.remember(frozen: reply["frozen"] as? Object)
+                    self.session += 1; self.fileSaved = nil; self.picking = false
+                }
+                if let p=reply["photo"] as? Object,let w=p["native_width"] as? Int,let h=p["native_height"] as? Int,w>0,h>0 {
+                    self.nativeSize=CGSize(width:w,height:h)
+                }
+                if proofs.count==1 && shown.region==nil { self.overview=proofs.first }
+                self.presentation=shown
+                self.settled=reply["settled"] as? Bool == true
+                if request["gesture"] == nil && !self.settled && ["current","unassisted"].contains(self.mode) {
+                    // Never let an older full-size pass replace a newer edit.
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.18) {
+                        guard self.number==index, !self.exporting else{return}
+                        self.update(extra:["settled":true])
+                    }
+                }
+                let scene=reply["scene"] as? Object ?? [:]
+                let d=reply["decision"] as? Object ?? [:]
+                let p=reply["photo"] as? Object ?? [:]
+                self.values=reply["resolved"] as? [String:Double] ?? [:]
+                self.status=d["status"] as? String ?? "manual"
+                self.decision=d["reason"] as? String ?? ""
+                self.shadowTradeoff=self.mode=="current" && offerTestStrips(self.edit,reply)
+                let kind=scene["subject_source"] as? String ?? ""
+                if self.scalePoint == nil {
+                    let face = (scene["faces"] as? [[Double]])?.first
+                    if let box = self.edit.subject ?? face, box.count >= 4 {
+                        self.placeScale(CGPoint(x: box[0]+box[2]/2, y: box[1]+box[3]/2))
+                    } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
+                }
+                self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
+                let latitude=p["latitude"] as? String=="raw" ? "RAW":"SDR · limited latitude"
+                self.meta="\(p["native_width"] as? Int ?? 0) × \(p["native_height"] as? Int ?? 0)    \(latitude)"
+                let backends = reply["preview_backends"] as? [String] ?? ["reference"]
+                let label = backends.map { ["cpu":"CPU", "metal":"Metal", "reference":"Reference"][$0] ?? $0 }
+                    .joined(separator: " + ")
+                self.info = String(format: "%@ · %.0f ms worker time", label, (reply["seconds"] as? Double ?? 0)*1000)
+            }
+        }catch {self.error=error.localizedDescription}
     }
 }

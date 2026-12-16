@@ -1,0 +1,181 @@
+"""Prepare preview-only tables for either device. Export and replay never import this module."""
+from dataclasses import dataclass, replace
+from functools import lru_cache
+import os
+import numpy as np
+
+from . import fast, material, optics, spectra
+from .types import MATERIALS
+
+
+@dataclass(frozen=True)
+class Tables:
+    exposure: np.ndarray
+    film: np.ndarray
+    inverse: np.ndarray
+    paper: np.ndarray
+    paper_inverse: np.ndarray
+    light: np.ndarray | None
+    view: np.ndarray
+    matrix: np.ndarray
+    shift: np.ndarray
+    strength: float
+    paper_ev: float
+    grid: int
+
+
+@lru_cache(maxsize=12)
+def _variation_grid(name, dye_bytes, ceiling, size, bias):
+    """Only a dye or density range change requires a new transmission grid."""
+    p = material._process(name)
+    dye = np.frombuffer(dye_bytes, np.float64).reshape(3, -1)
+    layer = replace(p.film, dye=dye)
+    weights = (p.lamp * 10.**(p.filters @ bias)[:, None] if p.paper
+               else p.view @ spectra.SRGB_TO_XYZ.T)
+    result = np.empty((size**3, 3))
+    for start, slab in fast._transmission(layer, size, np.asarray(ceiling)):
+        light = slab @ weights
+        result[start:start+len(slab)] = (np.log10(np.maximum(light, 1.e-15))
+                                         if p.paper else np.log2(light))
+    if not np.isfinite(result).all():
+        raise RuntimeError('Invalid preview table')
+    return fast._quad(result)
+
+
+def prepare(recipe):
+    cfg, ctl = recipe.settings, recipe.final
+    name = cfg.stock
+    bias = np.array([ctl.warmth, ctl.tint])
+    grid = 81 if cfg.filtered or name not in MATERIALS else fast._GRID_VIEW
+    base = fast._prepared(name, grid) if grid != fast._GRID_VIEW else fast._prepared(name)
+    p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
+    if cfg.filtered:
+        exposure = fast._filtered_table(name)
+    light = None
+    variation = getattr(cfg, 'virtual', None)
+    if variation and variation.changes:
+        # Stock Lab is optional. Its process contains the draft's own curves,
+        # sensitometry, interlayer interaction and dye data, never a parent fit.
+        from . import stock_lab
+        p = stock_lab.process(variation)
+        exposure = fast._quad(spectra.exposure_table(p.film.sensitivity, 0, cfg.filtered))
+        film, maximum = fast._curves(p.film)
+        if np.any(maximum <= 0):
+            raise RuntimeError('Invalid preview density range')
+        inv = fast._f(1. / maximum)
+        if not (np.array_equal(ceiling, maximum) and np.array_equal(p.film.dye, base[0].film.dye)):
+            dye = np.asarray(p.film.dye, np.float64).tobytes()
+            if p.paper:
+                light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias))
+            else:
+                view = _variation_grid(name, dye, tuple(maximum), grid, ())
+    if p.paper and light is None:
+        light = fast._print_lut(name, *bias)
+    shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
+    return Tables(exposure, film, inv, paper, pinv, light, view, matrix, shift,
+                  p.strength, material._LOG2 * ctl.print_ev, grid)
+
+
+class ExposureCache:
+    """One immutable pre-development field, owned by one decoded original."""
+
+    def __init__(self):
+        self.entry = None
+        try:
+            ram = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+        except (AttributeError, ValueError, OSError):
+            ram = 0
+        self.limit = min(768 << 20, ram // 48)
+
+    def lookup(self, rgb, key):
+        entry = self.entry
+        if entry and entry[0] is rgb and entry[1] == key:
+            return entry[2].copy()
+        self.entry = None
+        return None
+
+    def store(self, rgb, key, field):
+        if field.nbytes <= self.limit:
+            try:
+                saved = field.copy()
+            except MemoryError:
+                return
+            saved.setflags(write=False)
+            self.entry = (rgb, key, saved)
+
+
+def cpu(rgb, cfg, tables, checkpoint, cache=None):
+    """Use the existing C++ kernels with a draft's tables or cancellable full-size pass."""
+    x = fast._f(rgb)
+    h, w, channels = x.shape
+    n = h*w
+    if not n or channels != 3 or n > 2**31-1:
+        raise RuntimeError('Unexpected preview dimensions')
+    native = fast._library()
+    t, f = tables, cfg.finish
+    optic = optics.PROPERTIES[cfg.stock]
+    pitch = f.gate_mm*1000./max(w, h)
+    # Light spread precedes exposure offsets, film curves and grain. Reuse
+    # only if the original, sensitivity (including filter) and optics agree.
+    if f.diffusion or f.halation:
+        plane = np.empty((h, w), np.float32)
+        temp = np.empty_like(plane)
+    key = (cfg.stock, f.gate_mm, f.halation, f.diffusion, t.exposure.tobytes()) if cache else None
+    field = cache.lookup(rgb, key) if cache else None
+    if field is None:
+        field = np.empty_like(x)
+        native.fc_expose(n, x.ctypes.data, field.ctypes.data, spectra.N, t.exposure.ctypes.data)
+        checkpoint()
+        if f.diffusion or f.halation:
+            fast._scatter(field, plane, temp, pitch, optic, f.halation, f.diffusion, inhibit=False)
+        if cache:
+            cache.store(rgb, key, field)
+    checkpoint()
+    out = field.ctypes.data
+    native.fc_develop(n, out, t.shift.ctypes.data, t.strength, t.film.ctypes.data)
+    if f.diffusion:
+        fast._scatter(field, plane, temp, pitch, optic, f.halation, f.diffusion, inhibit=True)
+    if f.diffusion or f.halation:
+        del plane, temp
+    checkpoint()
+    if f.grain:
+        if cfg.use_area_grain:
+            from . import grain_v2
+            weights = grain_v2.kernel(optic.grain_um, pitch)
+            radius = len(weights)//2
+            taps = fast._f(weights[radius:])
+            keys = np.random.Philox(seed=f.seed).state['state']['key']
+            scale = grain_v2.SCALE.get(cfg.stock, 1.) if cfg.use_stock_grain else 1.
+            native.fc_grain(out, h, w, keys.ctypes.data, radius, taps.ctypes.data,
+                            f.grain*optic.concentration_rms*scale, optic.correlation, t.inverse.ctypes.data)
+        else:
+            fast._grain(field, pitch, optic, f.seed, f.grain, t.inverse)
+        checkpoint()
+    native.fc_finish(n, out, t.inverse.ctypes.data, fast._GRID_LIGHT if t.light is not None else 0,
+                     t.light.ctypes.data if t.light is not None else None, t.paper_ev,
+                     t.paper.ctypes.data, t.paper_inverse.ctypes.data, t.grid,
+                     t.view.ctypes.data, t.matrix.ctypes.data)
+    return field
+
+
+def render(recipe, display, settled, checkpoint, cache=None):
+    from . import metal
+    cfg = recipe.settings
+    if display.digest != recipe.source or display.anchor != recipe.anchor:
+        raise ValueError('Preview source differs from the recipe')
+    variant = getattr(cfg, 'virtual', None)
+    current = cfg.renderer
+    if current != recipe.model:
+        raise ValueError('Material changed since resolution')
+    if cfg.stock == 'neutral':
+        return recipe.render(display, accelerated=True), 'cpu'
+    device = metal.available()
+    if not device and not settled and not variant:
+        return recipe.render(display, accelerated=True), 'cpu'
+    tables = prepare(recipe)
+    checkpoint()
+    if device:
+        result = metal.checked_render(display.rgb, cfg, tables, checkpoint)
+        if result is not None:
+            return result, 'metal'
+    return cpu(display.rgb, cfg, tables, checkpoint, cache if settled else None), 'cpu'

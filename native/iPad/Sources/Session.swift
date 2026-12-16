@@ -52,6 +52,12 @@ enum Control: String, Codable, CaseIterable, Identifiable {
 
 struct Stock: Decodable, Identifiable {
     let id, name, family, model, fast, revision: String
+    let axes: [String: StockAxis]?
+    let baseline: StockProfile?
+    let areaModel, areaRevision: String?
+    let grainModel, grainRevision: String?
+    let grainScale: Double?
+    var parent: String { id == "ektachrome100" ? "reversal" : id }
     var decision: Decision?
     var paper: Bool { id == "negative" }
     var slide: Bool { family == "Reversal" }
@@ -64,7 +70,8 @@ struct Catalog: Decodable {
     let stocks: [Stock]
     let examples: [Frame]
     let raw: Set<String>
-    let inputVersion: String
+    let compatible: [String]
+    let inputVersion, transform: String
     static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
     static let shared: Catalog = {
         // These are required, signed application resources.
@@ -138,6 +145,10 @@ struct Edit: Codable, Hashable {
     var subject: [Double]?
     var finish = Finish()
     var filter = false
+    // Missing in pre-v2 saved edits. Only freshly created edits default to area sampling.
+    var areaGrain: Bool? = true
+    var stockGrain: Bool?
+    var virtual: VirtualStock?
     var frozen: Decision?
     var index = 0
     // Optional so existing saved edits decode unchanged.
@@ -182,6 +193,7 @@ struct Edit: Codable, Hashable {
         let region = Viewport(size: .zero, aspect: frame.aspect).crop(point: point, tileAspect: 1)
         update { $0.subject = [region.minX, region.minY, region.width, region.height] }
     }
+    var filmName: String { edit.virtual?.name ?? stock.name }
     var current: Double { edit.offset(axis) }
     private var fineAxes: Set<Control> = []
     var fine: Bool { fineAxes.contains(axis) }
@@ -241,7 +253,8 @@ struct Edit: Codable, Hashable {
     init(_ frame: Frame) {
         self.frame = frame
         if !Self.testing, let data = UserDefaults.standard.data(forKey: frame.editKey),
-           let saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
+           var saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
+            if saved.areaGrain == nil { saved.areaGrain = saved.stockGrain == true && saved.virtual == nil }
             edit = saved
         }
         switch frame.name {

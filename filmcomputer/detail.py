@@ -55,7 +55,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     if not (0<=x<x+width<=w and 0<=y<y+height<=h):
         raise ValueError('A crop must be inside the frame')
     ctl=recipe.final
-    if film=='neutral' or not (f.grain or f.diffusion or f.halation):
+    spatial=bool(f.grain or f.diffusion or f.halation)
+    if film=='neutral' or (not spatial and not cfg.virtual):
         return material.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
     pitch=f.gate_mm*1000/max(h,w)
     optic=optics.PROPERTIES[film]
@@ -63,11 +64,25 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
-    field=np.empty(tile.shape,'f')
-    exposure=material._table(film,0,cfg.filtered)
-    process=material._process(film)
+    if cfg.virtual:
+        from . import stock_lab
+        process=stock_lab.process(cfg.virtual)
+        exposure=spectra.exposure_table(process.film.sensitivity,0,cfg.filtered)
+    else:
+        exposure=material._table(film,0,cfg.filtered)
+        process=material._process(film)
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
+    if not spatial:
+        # Match the pointwise reference without a float32 density intermediate.
+        result=np.empty(tile.shape,dtype=np.float64 if tile.dtype==np.float64 else np.float32)
+        for start in range(0,len(tile),step):
+            block=tile[start:start+step].reshape(-1,3)
+            incident=spectra.expose(np.maximum(block.astype(float),0.),exposure)
+            density=material._density(incident,process,ctl,bias)
+            result[start:start+step].reshape(-1,3)[:]=material._finish(density,process,ctl,bias)
+        return result
+    field=np.empty(tile.shape,'f')
     for start in range(0,len(tile),step):
         block=tile[start:start+step].reshape(-1,3)
         field[start:start+step].reshape(-1,3)[:]=spectra.expose(np.maximum(block.astype(float),0.),exposure)

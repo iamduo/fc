@@ -9,7 +9,7 @@ _SCALES = {
     'warmth': (.6, .1), 'tint': (.45, .05),
 }
 
-def scale_choices(room, recipe, axis):
+def scale_choices(room, recipe, axis, stops=None):
     """Five real edits, sliding the window at a limit instead of duplicating tiles."""
     cfg = recipe.settings
     if axis not in _SCALES or (axis == 'print_ev' and cfg.material != 'negative'):
@@ -18,6 +18,17 @@ def scale_choices(room, recipe, axis):
     base = getattr(cfg.manual, axis)
     # A pin or imported recipe can exceed the usual manual slider travel.
     lo, hi = min(-bound, base), max(bound, base)
+    if stops is not None:
+        if (len(stops) != 5 or any(not lo <= x <= hi for x in stops)
+                or any(b <= a for a,b in zip(stops,stops[1:]))):
+            raise ValueError('Select five ascending stops within the adjustment limits.')
+        for value in stops:
+            if value == base:
+                yield 0., recipe
+            else:
+                manual = replace(cfg.manual, **{axis: value})
+                yield value - base, room.resolve(replace(cfg, manual=manual))
+        return
     lower_steps = int((base - lo) / step + 1e-8)
     upper_steps = int((hi - base) / step + 1e-8)
     center = max(4 - upper_steps, min(2, lower_steps))
@@ -30,7 +41,7 @@ def scale_choices(room, recipe, axis):
             # A pinned value participates in metering. Resolve just like committing it.
             yield delta, room.resolve(replace(cfg, manual=manual))
 
-def exposure_choices(scene,recipe:Recipe,limited=False):
+def exposure_choices(scene,recipe:Recipe,limited=False,interval=None):
     """Return three manual offsets from the current result with one unchanged control.
 
     A backlit subject earns a wider *choice*, never a silent exposure change.
@@ -56,6 +67,11 @@ def exposure_choices(scene,recipe:Recipe,limited=False):
         limit=min(span,.75)
         steps=(-limit,0.,limit)
     base=cfg.manual.film_ev
+    if interval is not None:
+        if interval not in (1/3, .5, 1.):
+            raise ValueError('Select a test strip interval.')
+        limit=2*interval
+        steps=(-interval,0.,interval)
     # Keep three distinct choices, even with the manual control near its limit.
     if base+max(steps)>3:steps=(-limit,-limit/2.,0.)
     if base+min(steps)<-3:steps=(0.,limit/2.,limit)

@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import fast, scene, assistant, types
+from filmcomputer import grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, types
 from filmcomputer.types import Controls, SLIDES, STOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,8 +21,12 @@ P, I, S = c.c_void_p, c.c_int, c.c_char_p
 def compare(lib):
     lib.pad_stock.argtypes = [S]
     lib.pad_stock.restype = P
+    lib.pad_preview_gain.argtypes = [P, c.c_double, I, I]
+    lib.pad_preview_gain.restype = c.c_double
     lib.pad_close.argtypes = [P]
     lib.pad_render.argtypes = [P, P, I, I, P, c.c_uint32, I, P]
+    lib.pad_draft.argtypes = [S, P, P]
+    lib.pad_draft.restype = P
     lib.pad_meter.argtypes = [P,P,I,I,S,I,P,P,I,I,P,P,I]
     rng = np.random.default_rng(391)
     rgb = rng.lognormal(-2, 1.4, (95, 171, 3)).astype("f")
@@ -36,7 +40,7 @@ def compare(lib):
                 cfg = Controls(.3, -.14 if key=="negative" else 0, .12, -.05)
                 effects = (1.,.75,1.1,36.) if physical else (0.,0.,0.,56.)
                 filt = physical and key in SLIDES.values()
-                xs = np.array((*cfg.vector(), *effects), "d")
+                xs = np.array((*cfg.vector(), *effects, 0.), "d")
                 actual = np.empty_like(rgb)
                 assert lib.pad_render(film, rgb.ctypes.data, 171, 95, xs.ctypes.data,
                                       137, filt, actual.ctypes.data)
@@ -44,6 +48,40 @@ def compare(lib):
                                   diffusion=effects[2],gate_mm=effects[3],filter_81c=filt)
                 print(key, physical, "max error", np.max(abs(ref-actual)), flush=True)
                 np.testing.assert_allclose(actual, ref, atol=3e-6,rtol=0)
+            if key != 'neutral':
+                for edge, gate in [(11656, 16.), (6000, 36.), (5760, 120.)]:
+                    gain = lib.pad_preview_gain(film, gate, edge, 1440)
+                    expected = grain_preview._gain(optics.PROPERTIES[key].grain_um, gate, edge, 1440)
+                    np.testing.assert_allclose(gain, expected, atol=1e-6, rtol=0)
+                # Exercise every kind of Stock Lab transform against the Mac
+                # editor, including the filtered slide path and printing paper.
+                changes = {'r.peak': -5., 'b.width': 15., 'g.shift': .2, 'g.maximum': -5.,
+                           'r.contrast': 3., 'r.dye': -5., 'b.spread': 8., 'g.strength': 3., 'interaction': .05}
+                values = np.array([changes.get(k, 0.) for k in stock_lab.axes(key)], 'd')
+                profile = np.zeros(777, 'd')
+                draft = lib.pad_draft(bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
+                assert draft
+                try:
+                    for area, custom, experiment in [(True,False,False), (True,False,True),
+                                                     (True,True,False), (False,True,False)]:
+                        variation = None if not custom else stock_lab.VirtualStock.draft(key, changes)
+                        settings = darkroom.Settings(material='reversal' if filt else key,
+                            slide_stock=code if filt else 'ektachrome100', filter_81c=filt,
+                            finish=darkroom.Finish(grain=1., halation=.75, diffusion=1.1),
+                            manual=cfg, virtual=variation, area_grain=area, stock_grain=experiment)
+                        job = darkroom.Recipe("", settings.renderer, 0., settings, Controls(), "{}")
+                        xs[8] = grain_v2.SCALE.get(key, 1.) if experiment else float(area)
+                        ref = preview.cpu(rgb, settings, preview.prepare(job), lambda: None)
+                        if custom:
+                            data = stock_lab.profile(variation)
+                            np.testing.assert_allclose(profile, np.concatenate([np.ravel(data[k]) for k in
+                                ('sensitivity', 'dyes', 'curves')]), atol=1e-9)
+                        assert lib.pad_render(draft if custom else film, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                              137, filt, actual.ctypes.data)
+                        print(key, "Stock Lab" if custom else "film", area, experiment, np.max(abs(ref-actual)), flush=True)
+                        np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                finally:
+                    lib.pad_close(draft)
             check_lab(lib,film,key)
         finally:
             lib.pad_close(film)

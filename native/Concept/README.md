@@ -52,7 +52,7 @@ With the same lab available, run these commands from the root. The [Mac check](.
 ```bash
 mkdir -p .work/swift
 swiftc -swift-version 5 -parse-as-library -D FIELD -D FIELD_TEST \
-  -module-cache-path "$PWD/.work/swift" native/Engine.swift native/Studio.swift \
+  -module-cache-path "$PWD/.work/swift" native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift \
   native/Concept/*.swift tests/Field.swift -o .work/field-test
 .work/field-test
 ```

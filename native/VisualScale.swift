@@ -44,6 +44,7 @@ struct ScaleRequest: Equatable {
     let session: Int
     let edit: Edit
     let axis: Adjustment
+    let stops: [Double]
 }
 
 @MainActor final class VisualScale: ObservableObject {
@@ -53,8 +54,30 @@ struct ScaleRequest: Equatable {
     @Published private(set) var problem = ""
     @Published var hover: Int?
 
+    @Published private var anchors: [Adjustment: Double] = [:]
+    var fine: Bool { anchors[selected] != nil }
+    func setFine(_ on: Bool, _ m: Studio) {
+        anchors[selected] = on ? selected.read(m.edit) : nil
+        hover = nil
+    }
     func key(_ m: Studio) -> ScaleRequest {
-        ScaleRequest(session: m.session, edit: m.edit, axis: selected.available(m.edit) ? selected : .film)
+        let axis = selected.available(m.edit) ? selected : .film
+        let value = axis.read(m.edit), limit = axis.bound
+        let step = axis == .tint ? 0.05 : axis == .warmth ? 0.1 : 0.5
+        let half = (limit * 50).rounded() / 100
+        var stops = [min(-limit,value), -half, 0, half, max(limit,value)]
+        if let anchor = anchors[axis] {
+            let reach = limit - 2 * step
+            let start = min(reach, max(-reach, (anchor / step).rounded() * step))
+            let shift = max(0, ceil(abs(value - start) / step - 1e-8) - 2) * step
+            let center = abs(value) > limit ? value - (value < 0 ? -2 : 2) * step :
+                start + (value < start ? -shift : shift)
+            stops = (-2...2).map { i in
+                let x = center + Double(i) * step
+                return abs(x - value) < 1e-8 ? value : (x * 100).rounded() / 100
+            }
+        }
+        return ScaleRequest(session: m.session, edit: m.edit, axis: axis, stops: stops)
     }
     func audition(_ m: Studio) -> ProofItem? {
         guard let hover, rendered == key(m), m.mode == "current", !m.picking, !m.exporting,
@@ -77,8 +100,9 @@ struct ScaleRequest: Equatable {
             // Give the main image priority while editing or rapidly moving through the controls.
             try await Task.sleep(for: .milliseconds(120))
             guard request == key(m), m.hasImage else { return }
-            let response = try await m.scaleFrames(axis: request.axis.rawValue)
+            let response = try await m.scaleFrames(axis: request.axis.rawValue, stops: request.stops)
             guard !Task.isCancelled, request == key(m) else { return }
+            if fine { anchors[request.axis] = request.stops[2] }
             items = response
             rendered = request
         } catch {
@@ -115,8 +139,8 @@ struct LinkedCrop: View {
 struct VisualStrip: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
-    @State private var drag: [Double]?
-    @State private var retry = 0
+    @ViewState private var drag: [Double]?
+    @ViewState private var retry = 0
     let height: CGFloat
 
     var request: ScaleRequest { scale.key(m) }
@@ -125,7 +149,7 @@ struct VisualStrip: View {
     var ready: Bool { scale.rendered == request && scale.items.count == 5 }
 
     func tickLabel(_ value: Double, end: Bool) -> String {
-        if abs(value) < 0.00001 { return "Current" }
+        if abs(value) < 0.00001 { return "0" }
         let number = String(format: "%+.2f", value)
             .replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
         return number + (end ? axis.unit : "")
@@ -138,7 +162,7 @@ struct VisualStrip: View {
                     LinkedCrop(image: item.image, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
                         .frame(width: (width - 8) / 5, height: height)
                         .overlay {
-                            if scale.hover == item.id { Rectangle().strokeBorder(accent, lineWidth: 1.5) }
+                            if scale.hover == item.id || (scale.hover == nil && item.metadata["delta"] == 0) { Rectangle().strokeBorder(accent, lineWidth: 1.5) }
                         }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .onHover { inside in
@@ -165,8 +189,6 @@ struct VisualStrip: View {
     func ruler(width: CGFloat) -> some View {
         let steps = values
         let current = axis.read(m.edit)
-        let base = scale.rendered?.edit ?? m.edit
-        let origin = axis.read(base)
         let left = min(20, width * 0.05)
         let travel = width - 2 * left
         return Canvas { ctx, size in
@@ -177,7 +199,7 @@ struct VisualStrip: View {
                 ctx.fill(Path(CGRect(x: x, y: 8, width: 1, height: h)),
                          with: .color(.white.opacity(i % 8 == 0 ? 0.9 : 0.55)))
                 if i % 8 == 0 {
-                    let text = tickLabel(steps[i / 8] - origin, end: i == 32)
+                    let text = tickLabel(steps[i / 8], end: i == 32)
                     let label = Text(text).font(.system(size: width < 600 ? 11 : 13).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.86))
                     ctx.draw(label, at: CGPoint(x: min(width - 26, max(22, x)), y: 33))

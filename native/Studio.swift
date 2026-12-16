@@ -203,9 +203,42 @@ struct InspectionSurface:NSViewRepresentable {
 
 struct ContactSheet:View {
     let items:[ProofItem]
+    let assisted: Bool
+    @ViewState private var comparison = 0
+    @ViewState private var split = 0.5
     let labels=[0:"A   Neutral",1:"B   Film",2:"C   Assisted neutral",3:"D   Assisted film"]
     var body:some View {
         VStack(spacing:14) {
+            if comparison == 0 { grid }
+            else {
+                let a = comparison == 2 ? 1 : 0
+                let b = comparison == 2 || assisted ? 3 : 1
+                GeometryReader { geo in
+                    let size = items[b].image.size
+                    let fit = min(geo.size.width / size.width, geo.size.height / size.height)
+                    let w = fit * size.width
+                    ZStack(alignment: .leading) {
+                        Image(nsImage: items[b].image).resizable().scaledToFit()
+                        Image(nsImage: items[a].image).resizable().scaledToFit()
+                            .mask(alignment: .leading) { Rectangle().frame(width: w * split) }
+                        Rectangle().fill(.white).frame(width: 1).offset(x: w * split)
+                        Image(systemName: "arrow.left.and.right").padding(9).background(.black.opacity(0.7), in: Circle())
+                            .offset(x: w * split - 16)
+                    }.frame(width: w, height: fit * size.height).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onChanged { split = min(1, max(0, $0.location.x / w)) })
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
+                HStack { SmallCap(labels[a] ?? ""); Spacer(); SmallCap(labels[b] ?? "") }
+            }
+            Picker("Comparison", selection: $comparison) {
+                Text("Four up").tag(0)
+                Text("Film").tag(1)
+                Text("Lab Tech").tag(2)
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 280)
+        }
+    }
+    var grid: some View {
+        VStack(spacing: 14) {
             ForEach(0..<2,id:\.self){ row in
                 HStack(spacing:16){
                     ForEach(items.filter{$0.id/2==row}){ tile in
@@ -225,7 +258,16 @@ struct TestStrips:View {
     @ObservedObject var m:Studio
     var body:some View {
         VStack(spacing:16){
-            Text("Select a frame to apply its exposure.").font(.system(size:13)).foregroundStyle(muted)
+            HStack {
+                Text("Select a frame to apply its exposure.").font(.system(size:13)).foregroundStyle(muted)
+                Picker("Interval", selection: $m.interval) {
+                    Text("Auto").tag(0.0)
+                    Text("⅓ EV").tag(FilmOptions.intervals[0])
+                    Text("½ EV").tag(FilmOptions.intervals[1])
+                    Text("1 EV").tag(FilmOptions.intervals[2])
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 260)
+                    .onChange(of: m.interval) { _, _ in m.update() }
+            }
             HStack(spacing:10){
                 ForEach(items){ tile in
                     let item=tile.metadata
@@ -246,6 +288,65 @@ struct TestStrips:View {
                     }.buttonStyle(.plain).disabled(m.waiting)
                 }
             }
+        }
+    }
+}
+
+struct SplitDetail: View {
+    @ObservedObject var m: Studio
+    let image: NSImage
+    let audition: Bool
+    @ViewState private var zoom = 3.0
+    @ViewState private var start: CGPoint?
+    @ViewState private var tile: NSImage?
+    @ViewState private var issue = false
+
+    struct Request: Equatable {
+        let session: Int, edit: Edit, center: CGPoint, size: CGSize, preview: Bool
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width), h = max(1, geo.size.height)
+            let size = m.nativeSize
+            let scale = min(w / size.width, h / size.height) * zoom
+            let width = max(1, min(size.width, (w / scale).rounded()))
+            let height = max(1, min(size.height, (h / scale).rounded()))
+            let x = m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)
+            let point = CGPoint(x: min(1-width/size.width/2,max(width/size.width/2,x.x)),
+                                y: min(1-height/size.height/2,max(height/size.height/2,x.y)))
+            let job = Request(session: m.session, edit: m.edit, center: point, size: CGSize(width: width,height: height),
+                              preview: audition || max(width,height) > 4096)
+            ZStack {
+                Image(nsImage: image).resizable().frame(width: size.width*scale, height: size.height*scale)
+                    .offset(x: (0.5-point.x)*size.width*scale, y: (0.5-point.y)*size.height*scale)
+                if let tile {
+                    Image(nsImage: tile).resizable().interpolation(.none).frame(width: width*scale, height: height*scale)
+                }
+            }.frame(width: w,height: h).clipped().contentShape(Rectangle())
+                .gesture(DragGesture().onChanged { delta in
+                    if start == nil { start = point }
+                    guard let start else { return }
+                    m.placeScale(CGPoint(x: start.x - delta.translation.width / scale / size.width,
+                                         y: start.y - delta.translation.height / scale / size.height))
+                }.onEnded { _ in start = nil })
+                .overlay(alignment: .bottom) {
+                    HStack {
+                        Text(tile != nil ? "Detail" : issue ? "Preview only" : "Preview").font(.caption)
+                        Slider(value: $zoom, in: 2...32, step: 1).frame(width: 140)
+                        Text("\(Int(zoom))×").monospacedDigit()
+                    }.padding(10).background(.black.opacity(0.74), in: Capsule()).padding(10)
+                }
+                .task(id: job) {
+                    tile = nil
+                    issue = false
+                    guard !job.preview else { return }
+                    do {
+                        try await Task.sleep(for: .milliseconds(160))
+                        let detail = try await m.detailFrame(at: job.center,size: job.size)
+                        if !Task.isCancelled { tile = detail }
+                    } catch { if !Task.isCancelled { issue = true } }
+                }
         }
     }
 }

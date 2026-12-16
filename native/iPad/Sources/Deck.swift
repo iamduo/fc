@@ -9,6 +9,7 @@ struct Deck: View {
     @Binding var zoom: Zoom
     let viewport: CGSize
     @State private var films = false
+    @State private var editingStock = false
     @State private var lab = false
     @Environment(\.displayScale) private var scale
 
@@ -64,7 +65,7 @@ struct Deck: View {
                 Rectangle().fill(Color.marker).frame(width: 3.5, height: layout.compact ? 43 : 54)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
-                        Text(session.stock.name)
+                        Text(session.filmName)
                             .font(.system(size: layout.compact ? 17 : max(20, layout.type * 1.35), weight: .semibold))
                             .tracking(-0.55)
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
@@ -78,8 +79,9 @@ struct Deck: View {
         }
         .accessibilityIdentifier("stocks")
         .popover(isPresented: $films) {
-            StockList(session: session)
+            StockList(session: session, openLab: { editingStock = true })
         }
+        .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
     }
 
     var inspection: some View {
@@ -173,7 +175,7 @@ struct LabPanel: View {
         ToolPanel(width: 410) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    PanelHeading(title: "Lab Tech", caption: session.stock.name)
+                    PanelHeading(title: "Lab Tech", caption: session.filmName)
                     PanelSwitch(label: "Lab Tech", enabled: Binding(get: { session.edit.assisted }, set: { enabled in
                         session.update { $0.assisted = enabled }
                     }))
@@ -251,6 +253,7 @@ struct StockList: View {
     let session: Session
     var defaultFor: FilmRoll? = nil
     var batch: [Session] = []
+    var openLab: (() -> Void)? = nil
     var completed: () -> Void = {}
     @State private var applyRoll = false
     private var roll: FilmRoll? { defaultFor ?? library.editorRoll }
@@ -268,7 +271,7 @@ struct StockList: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
-                                 caption: activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
+                                 caption: !changingRoll && batch.isEmpty ? session.filmName : activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
                     HStack(spacing: 0) {
                         PanelOption(title: "Frame", selected: !detail) { detail = false }
                         PanelOption(title: "Detail", selected: detail) { detail = true }
@@ -304,12 +307,27 @@ struct StockList: View {
                         .font(.subheadline).foregroundStyle(Color.silver)
                 }
                 let stocks = session.frame.stocks
+                if let openLab, !changingRoll {
+                    Button { dismiss(); openLab() } label: {
+                        Label("Open in Stock Lab", systemImage: "waveform.path.ecg")
+                            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
+                    }.foregroundStyle(Color.marker).disabled(session.stock.axes == nil)
+                        .accessibilityIdentifier("open-stock-lab")
+                    ForEach(VirtualStock.library(.standard), id: \.self) { film in
+                        if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
+                            Button(film.name) {
+                                session.update { $0.index = index; $0.virtual = film }
+                                dismiss()
+                            }.frame(minHeight: 40)
+                        }
+                    }
+                }
                 let wide = session.frame.aspect >= 1.55
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
                 LazyVGrid(columns: columns, spacing: 13) {
                     ForEach(stocks.indices.filter { stocks[$0].id != "neutral" }, id: \.self) { index in
                         let item = stocks[index]
-                        let active = activeIndex == index
+                        let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
                         Button { choose(index) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 GeometryReader { geo in

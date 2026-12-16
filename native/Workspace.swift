@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct Wordmark: View {
+struct Wordmark: View {
     let size: CGFloat
     var body: some View {
         HStack(spacing: size * 0.5) {
@@ -43,7 +43,7 @@ private struct CommandBar: View {
                 m.changed()
             }.disabled(!m.hasImage)
             Button("Reset edit") {
-                m.edit = Edit(material: m.edit.material, slide_stock: m.edit.slide_stock)
+                m.edit = Edit(material: m.edit.material, slide_stock: m.edit.slide_stock, virtual: m.edit.virtual)
                 m.picking = false
                 m.changed()
             }.disabled(!m.hasImage)
@@ -52,6 +52,7 @@ private struct CommandBar: View {
                 Text(m.name)
                 Text(m.meta)
                 Text(m.proofLabel)
+                if !m.info.isEmpty { Text(m.info) }
             }
         } label: {
             Image(systemName: "folder").font(.system(size: font - 1))
@@ -73,7 +74,8 @@ private struct CommandBar: View {
     var body: some View {
         ZStack {
             HStack(spacing: 16) {
-                Wordmark(size: font + 2)
+                FrameNavigation(m: m)
+                if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 2) }
                 documents
                 Spacer()
                 Button { m.undo() } label: {
@@ -84,8 +86,11 @@ private struct CommandBar: View {
                 }.disabled(!m.canRedo).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
                 Rectangle().fill(hairline).frame(width: 1, height: 20).padding(.horizontal, 5)
                 Menu {
-                    Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                    if m.edit.virtual == nil {
+                        Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                    }
                     Divider()
+                    Button("JPEG and recipe…") { m.save(jpeg: true) }
                     Button("Reference PNG and recipe…") { m.save() }
                     Button("Reference TIFF and recipe…") { m.save(tiff: true) }
                 } label: {
@@ -115,7 +120,9 @@ private struct MagnificationBar: View {
     }
     var body: some View {
         let detail = m.mode == "detail"
-        HStack(spacing: 16) {
+        HStack(spacing: 10) {
+            Button { m.splitDetail.toggle() } label: { Image(systemName: "rectangle.split.2x1") }
+                .foregroundStyle(m.splitDetail ? accent : silver).help("Split detail").disabled(m.mode != "current")
             zoom("Fit") { m.fitPhoto() }.keyboardShortcut("0").help("Fit (⌘0)")
             zoom("1:1") {
                 if !detail, m.mode == "current", let p = m.scalePoint { m.point = [p.x, p.y] }
@@ -154,9 +161,13 @@ private struct ControlDeck: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: max(12, layout.strip * 0.39)) {
+            VStack(alignment: .leading, spacing: max(7, layout.strip * 0.16)) {
                 FilmControl(m: m, layout: layout)
                 MagnificationBar(m: m, font: layout.font).padding(.leading, 16)
+                Picker("Adjustment range", selection: Binding(get: { scale.fine }, set: { scale.setFine($0, m) })) {
+                    Text("Full").tag(false)
+                    Text("Fine").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).padding(.leading, 16)
             }.padding(.bottom, layout.font * 0.76)
                 .padding(.leading, layout.gap * 0.8).padding(.trailing, 12).frame(width: layout.stock)
             Rectangle().fill(hairline).frame(width: 1, height: layout.deck - 50)
@@ -189,7 +200,7 @@ struct Desktop: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
     @Environment(\.displayScale) private var backing
-    @State private var showLabHint = false
+    @ViewState private var showLabHint = false
     var titleInset: CGFloat = 87
 
     @ViewBuilder func canvas(_ layout: DeckLayout) -> some View {
@@ -202,12 +213,18 @@ struct Desktop: View {
                     .frame(width: geo.size.width, height: geo.size.height)
             }
         } else if sheet.items.count == 4 {
-            ContactSheet(items: sheet.items)
+            ContactSheet(items: sheet.items, assisted: m.edit.assist)
         } else if sheet.items.count == 3 {
             TestStrips(items: sheet.items, m: m)
         } else if let tile = sheet.items.first {
             let main = sheet.region == nil ? tile.image : m.overview ?? tile.image
-            Picture(m: m, image: scale.audition(m)?.image ?? main, linkAspect: m.mode == "current" ? layout.aspect : nil)
+            let image = scale.audition(m)?.image ?? main
+            HStack(spacing: 16) {
+                Picture(m: m, image: image, linkAspect: m.mode == "current" ? layout.aspect : nil)
+                if m.splitDetail && m.mode == "current" {
+                    SplitDetail(m: m, image: image, audition: scale.audition(m) != nil)
+                }
+            }
                 .accessibilityLabel(m.name)
                 .help(m.mode == "current" ? "Click or drag to move the linked crops. Double-click for 1:1." : m.proofLabel)
         } else if m.waiting {
@@ -254,6 +271,22 @@ struct Desktop: View {
     }
 
     var body: some View {
+        if m.inStockLab {
+            StockLab(m: m, titleInset: titleInset)
+        } else {
+            Group {
+                if m.browsing { Gallery(m: m, inset: titleInset) }
+                else { workbench }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard !m.exporting, !urls.isEmpty else { return false }
+                m.intake(urls)
+                return true
+            } isTargeted: { m.over = $0 }
+        }
+    }
+
+    var workbench: some View {
         GeometryReader { geo in
             let layout = DeckLayout(width: geo.size.width, height: geo.size.height)
             VStack(spacing: 0) {
@@ -283,7 +316,11 @@ struct Desktop: View {
                             .frame(height: 18)
                     }
                 Rectangle().fill(hairline).frame(height: 1).padding(.horizontal, 24)
-                ControlDeck(m: m, scale: scale, layout: layout)
+                if m.tray && m.currentRoll != nil {
+                    Filmstrip(m: m).frame(height: layout.deck)
+                } else {
+                    ControlDeck(m: m, scale: scale, layout: layout)
+                }
             }
         }
         .frame(minWidth: 1000, minHeight: 680)
@@ -291,35 +328,25 @@ struct Desktop: View {
         .ignoresSafeArea()
         .overlay { if m.over { Rectangle().stroke(accent, lineWidth: 4) } }
         .disabled(m.exporting)
-        .onDrop(of: [UTType.fileURL], isTargeted: $m.over) { items in
-            guard !m.exporting, let item = items.first else { return false }
-            _ = item.loadObject(ofClass: URL.self) { url, _ in
-                guard let url else { return }
-                DispatchQueue.main.async { m.load(url) }
-            }
-            return true
-        }
     }
 }
 
 #if !SCALE_TEST
 @main struct FilmComputerApp: App {
-    @StateObject private var studio = Studio()
+    @StateObject private var studio = Studio(libraryURL: MacLibrary.location)
     @StateObject private var scale = VisualScale()
 
     var body: some Scene {
         Window("Film Computer", id: "studio") {
-            Desktop(m: studio, scale: scale).onAppear {
-                if studio.source == nil { studio.sample() }
-            }
+            Desktop(m: studio, scale: scale)
         }.defaultSize(width: 1360, height: 924).windowStyle(.hiddenTitleBar)
             .commands {
                 CommandGroup(replacing: .newItem) {
                     Button("Open photograph…") { studio.open() }.keyboardShortcut("o")
-                        .disabled(studio.exporting)
-                    Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting)
+                        .disabled(studio.exporting || studio.inStockLab)
+                    Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting || studio.inStockLab)
                     Button("Export reference PNG and recipe…") { studio.save() }.keyboardShortcut("e")
-                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty)
+                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || studio.inStockLab)
                 }
                 CommandGroup(after: .toolbar) {
                     Button("Zoom in") { studio.stepZoom(inward: true) }.keyboardShortcut("=")
@@ -328,14 +355,16 @@ struct Desktop: View {
                         .disabled(!studio.canInspect)
                     Divider()
                     Button("Without assist") { studio.setMode("unassisted") }.keyboardShortcut("b")
-                        .disabled(!studio.hasImage || studio.exporting)
+                        .disabled(!studio.hasImage || studio.exporting || studio.inStockLab)
                     Button("Final proof") { studio.setMode("proof") }.keyboardShortcut("p", modifiers: [.command, .shift])
-                        .disabled(!studio.hasImage || studio.exporting)
+                        .disabled(!studio.hasImage || studio.exporting || studio.inStockLab)
                 }
                 CommandGroup(replacing: .undoRedo) {
-                    Button("Undo edit") { studio.undo() }.keyboardShortcut("z").disabled(!studio.canUndo)
-                    Button("Redo edit") { studio.undo(true) }.keyboardShortcut("z", modifiers: [.command, .shift])
-                        .disabled(!studio.canRedo)
+                    if !studio.inStockLab {
+                        Button("Undo edit") { studio.undo() }.keyboardShortcut("z").disabled(!studio.canUndo)
+                        Button("Redo edit") { studio.undo(true) }.keyboardShortcut("z", modifiers: [.command, .shift])
+                            .disabled(!studio.canRedo)
+                    }
                 }
             }
     }

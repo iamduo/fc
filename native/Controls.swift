@@ -21,18 +21,9 @@ struct DeckLayout {
 struct FilmControl: View {
     @ObservedObject var m: Studio
     let layout: DeckLayout
-    @State private var show = false
+    @ViewState private var show = false
 
-    var name: String {
-        switch m.edit.material {
-        case "reversal":
-            let full = slideStocks.first { $0.0 == m.edit.slide_stock }?.1 ?? "Slide film"
-            return String(full.split(separator: " ").dropFirst().joined(separator: " "))
-        case "negative": return "Portra 400"
-        case "original": return "Original 01"
-        default: return "Neutral"
-        }
-    }
+    var name: String { m.edit.stockName }
     var description: String {
         if m.edit.material == "neutral" { return "sRGB" }
         let family = ["negative": "Negative", "reversal": "Reversal", "original": "Positive"][m.edit.material] ?? ""
@@ -45,20 +36,76 @@ struct FilmControl: View {
             m.changed(slow: true)
         })
     }
+    @ViewState private var proofs: [NSImage] = []
+    @ViewState private var detail = false
+    @ViewState private var problem = ""
+
+    func choose(_ stock: String) {
+        if let id = m.currentID, m.currentRoll != nil {
+            m.setFilm(stock, ids: [id])
+        } else {
+            m.edit.setStock(stock)
+            m.changed()
+        }
+    }
+
+    var contact: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Film stock").font(.headline)
+                Spacer()
+                Picker("View", selection: $detail) {
+                    Text("Frame").tag(false)
+                    Text("Detail").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 145)
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                ForEach(selectableStocks.indices, id: \.self) { i in
+                    let choice = selectableStocks[i]
+                    let active = m.edit.virtual == nil && m.edit.stockID == choice.0
+                    Button { choose(choice.0) } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ZStack {
+                                Color.white.opacity(0.04)
+                                if proofs.indices.contains(i) {
+                                    if detail { LinkedCrop(image: proofs[i], point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)) }
+                                    else { Image(nsImage: proofs[i]).resizable().scaledToFit() }
+                                }
+                            }.frame(height: 79)
+                                .overlay { if active { Rectangle().strokeBorder(accent, lineWidth: 2) } }
+                            Text(choice.1).font(.caption).foregroundStyle(active ? accent : .white)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            if !problem.isEmpty { Text(problem).foregroundStyle(accent).font(.caption) }
+        }.frame(width: 300)
+        .task(id: m.edit) {
+            do {
+                try await Task.sleep(for: .milliseconds(180))
+                let images = try await m.filmFrames()
+                if !Task.isCancelled { proofs = images; problem = "" }
+            } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        }
+    }
+
     var options: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Picker("Material", selection: Binding(get: { m.edit.material }, set: m.select)) {
-                ForEach(films, id: \.0) { film in
-                    Text(film.0 == "negative" ? "Color negative · Portra 400" : film.1).tag(film.0)
+            if let id = m.currentID, let roll = m.currentRoll {
+                Button("Follow roll · " + roll.name) { m.setFilm(roll.stockID, ids: [id], individual: false) }
+                    .disabled(m.library.frames[id]?.follows(roll) == true)
+            }
+            HStack {
+                Text("Film finish").font(.headline)
+                Spacer()
+                Button("Reset") {
+                    m.edit.finish = Edit.Finish()
+                    m.edit.filter_81c = false
+                    m.edit.stock_grain = nil
+                    m.changed()
                 }
             }
             if m.edit.material == "reversal" {
-                Picker("Stock", selection: Binding(get: { m.edit.slide_stock }, set: {
-                    m.edit.slide_stock = $0
-                    m.changed()
-                })) {
-                    ForEach(slideStocks, id: \.0) { stock in Text(stock.1).tag(stock.0) }
-                }
                 Toggle("81C warming filter · +⅓ stop", isOn: Binding(get: { m.edit.filter_81c }, set: {
                     m.edit.filter_81c = $0
                     m.changed()
@@ -67,10 +114,10 @@ struct FilmControl: View {
             if m.edit.material != "neutral" {
                 Divider()
                 Picker("Film format", selection: effect(\.gate_mm)) {
-                    ForEach([16, 36, 56, 90], id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
+                    ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                 }.pickerStyle(.segmented).help("Larger formats give finer grain and narrower halos.")
                 MeterSlider(label: "Grain", value: effect(\.grain), range: 0...2, editing: m.groupDrag)
-                if m.edit.material == "reversal" {
+                if m.edit.material == "reversal" && m.edit.virtual == nil {
                     Toggle("Stock grain · Experimental", isOn: Binding(get: { m.edit.stock_grain == true }, set: {
                         m.edit.stock_grain = $0 ? true : nil
                         m.changed(slow: true)
@@ -79,6 +126,33 @@ struct FilmControl: View {
                 MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
                 MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
             }
+            Divider()
+            if !m.myStocks.isEmpty {
+                Menu("My Stocks") {
+                    ForEach(m.myStocks, id: \.name) { stock in
+                        Button(stock.name) { m.useStock(stock) }
+                    }
+                }
+            }
+            if let stock = m.edit.virtual {
+                HStack {
+                    Text(stock.name).lineLimit(1)
+                    Spacer()
+                    Button("Return to parent") { m.select(m.edit.material) }
+                }
+            }
+            if m.edit.material != "neutral" {
+                Button {
+                    show = false
+                    m.inStockLab = true
+                } label: {
+                    HStack {
+                        Label("Open in Stock Lab…", systemImage: "square.3.layers.3d")
+                        Spacer()
+                        Text("LABS").font(.caption.monospaced()).foregroundStyle(accent)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled((m.waiting && !m.refining) || !m.error.isEmpty)
+            }
             HStack {
                 Text(["negative":"Portra Endura paper", "reversal":"D50 lightbox",
                       "original":"Direct positive", "neutral":"sRGB baseline"][m.edit.material] ?? "")
@@ -86,7 +160,7 @@ struct FilmControl: View {
                 Spacer()
                 Button("Done") { show = false }.keyboardShortcut(.defaultAction)
             }
-        }.padding(20).frame(width: 350).onDisappear { m.groupDrag(false) }
+        }.padding(20).frame(width: 480).onDisappear { m.groupDrag(false) }
     }
     var body: some View {
         Button { show.toggle() } label: {
@@ -103,7 +177,13 @@ struct FilmControl: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).help("Choose film stock, format, filter and finish")
-            .popover(isPresented: $show, arrowEdge: .top) { options }
+            .popover(isPresented: $show, arrowEdge: .top) {
+                HStack(alignment: .top, spacing: 0) {
+                    contact.padding(20)
+                    Divider()
+                    options
+                }.fixedSize().preferredColorScheme(.dark)
+            }
     }
 }
 
@@ -111,7 +191,7 @@ struct LabReadout: View {
     @ObservedObject var m: Studio
     let axis: Adjustment
     let layout: DeckLayout
-    @State private var showing = false
+    @ViewState private var showing = false
     var assist: Binding<Bool> {
         Binding(get: { m.edit.assist }, set: {
             m.edit.assist = $0
@@ -214,8 +294,8 @@ struct Parameter: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
     let size: Double
-    @State private var precise = false
-    @State private var entry = ""
+    @ViewState private var precise = false
+    @ViewState private var entry = ""
     @FocusState private var focused: Bool
 
     var locked: Bool { m.edit.locks.contains(axis.rawValue) }

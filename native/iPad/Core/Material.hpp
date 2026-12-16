@@ -80,6 +80,7 @@ struct Material {
     float finv[3],pinv[3],matrix[9];
     Bias cached{};
 
+    streamoff draftOffset = 0;
     explicit Material(const char *path) {
         Reader r(path);
         if (r.integer()!=0x46435001) throw runtime_error("Material schema");
@@ -103,6 +104,7 @@ struct Material {
             r.read(filtered,tableSize);
             if (grid!=81) r.read(fine,81*81*81);
         }
+        draftOffset = r.input.tellg();
     }
     static double bias(Bias b, Knobs x) { return b[0]*x[2]+b[1]*x[3]; }
     Spectrum printer(Knobs x) const {

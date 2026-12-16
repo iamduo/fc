@@ -6,6 +6,8 @@ import SwiftUI
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let studio = Studio(), scale = VisualScale()
+        precondition(scale.key(studio).stops == [-3, -1.5, 0, 1.5, 3])
+        scale.setFine(true, studio)
         let url = URL(fileURLWithPath: CommandLine.arguments[1])
         let view = NSHostingView(rootView: Desktop(m: studio, scale: scale, titleInset: 24))
         let size = NSRect(x: 0, y: 0, width: 1536, height: 1024)
@@ -74,6 +76,9 @@ import SwiftUI
         studio.select("reversal")
         try settle("compact", capture: true)
         precondition(scale.selected == .film && !Adjustment.paper.available(studio.edit))
+        studio.splitDetail = true
+        try settle("split", capture: true)
+        studio.splitDetail = false
         studio.magnify(1)
         try settle("detail")
         precondition(studio.presentation.region != nil)
@@ -81,9 +86,11 @@ import SwiftUI
         studio.setMode("compare")
         try settle("compare", capture: true)
         precondition(studio.presentation.items.count == 4)
+        studio.interval = 1.0
         studio.setMode("strips")
         try settle("strips", capture: true)
         precondition(studio.presentation.items.count == 3)
+        precondition(studio.presentation.items.first?.metadata["delta"] == -1)
         studio.select("negative")
         studio.edit.assist = false
         studio.changed()
@@ -102,6 +109,51 @@ import SwiftUI
             let crop = linkedRegion(at: point, image: studio.nativeSize, aspect: 2)
             precondition(crop.minX >= 0 && crop.minY >= 0 && crop.maxX <= 1 && crop.maxY <= 1)
         }
-        print("Visual Scale passed.")
+        scale.setFine(false, studio)
+        try settle("full")
+        scale.adopt(4, on: studio)
+        try settle("limit")
+        precondition(scale.items.compactMap { $0.metadata["value"] } == [-3, -1.5, 0, 1.5, 3])
+        let catalog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        let library = Studio(libraryURL: catalog)
+        let second = URL(fileURLWithPath: CommandLine.arguments[2])
+        library.intake([url, second, url])
+        let a = url.standardizedFileURL.path, b = second.standardizedFileURL.path
+        precondition(library.browsing && library.sheet?.frames == [a,b])
+        library.pickFrames([a])
+        let gallery = NSHostingView(rootView: Desktop(m: library, scale: VisualScale(), titleInset: 24))
+        window.contentView = gallery
+        gallery.frame = NSRect(x: 0, y: 0, width: 1000, height: 680)
+        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        gallery.layoutSubtreeIfNeeded()
+        let contact = gallery.bitmapImageRepForCachingDisplay(in: gallery.bounds)!
+        gallery.cacheDisplay(in: gallery.bounds, to: contact)
+        try contact.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ".work/scale-gallery.png"))
+        window.contentView = view
+        library.setFilm("provia100f", ids: [b])
+        library.setDefault("original", roll: library.sheet!)
+        library.develop(a)
+        precondition(library.edit.stockID == "original")
+        Adjustment.film.set(0.8, on: library)
+        library.advance(1)
+        precondition(library.edit.stockID == "provia100f")
+        library.advance(-1)
+        precondition(library.edit.manual["film_ev"] == 0.8)
+        library.undo()
+        precondition(library.edit.manual["film_ev"] == 0)
+        library.undo(true)
+        let reopened = Studio(libraryURL: catalog)
+        precondition(reopened.library.index.picks == [a])
+        precondition(reopened.library.frames[a]?.edit == library.edit)
+        precondition(reopened.library.frames[b]?.individual == true)
+        reopened.move([a,b], to: nil)
+        precondition(reopened.library.index.rolls.isEmpty && reopened.library.frames.count == 2)
+        reopened.forget([b])
+        precondition(reopened.library.order == [a] && FileManager.default.fileExists(atPath: b))
+        let end = Date().addingTimeInterval(20)
+        while library.waiting && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
+        precondition(library.error.isEmpty && !library.waiting)
+        print("Visual Scale and Library passed.")
     }
 }

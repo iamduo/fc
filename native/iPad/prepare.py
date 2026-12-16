@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import fast, material, optics, photo, spectra
+from filmcomputer import grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -59,6 +59,14 @@ def pack(path, key):
             if grid != 81:
                 write(fast._prepared(key, 81)[8], dtype="<f4")
 
+        # The draft editor derives new tables from the original spectral
+        # coordinates, never from displayed colors or the fitted preview LUT.
+        write(p.film.sensitivity.T, p.film.base, p.view @ spectra.SRGB_TO_XYZ.T)
+        i, j, _, basis = spectra.reconstruction(0)
+        mesh = np.zeros((38, 38, 81))
+        mesh[i, j] = basis
+        write(mesh, spectra._cie()[1], spectra.wratten_81c()*np.exp2(1./3.))
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -75,6 +83,13 @@ def main():
             model = material.fingerprint(key)
             stocks.append(dict(id=code, name=name, family=family, model=model,
                                fast=fast.fingerprint(key), revision=stock_revision(key, model)))
+            if key != "neutral":
+                area = grain_sampling.fingerprint(key)
+                grain = grain_v2.fingerprint(key)
+                stocks[-1].update(axes=stock_lab.axes(key), baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
+                                  areaModel=area, areaRevision=stock_revision(key, area),
+                                  grainModel=grain, grainRevision=stock_revision(key, grain),
+                                  grainScale=grain_v2.SCALE.get(key, 1.))
             pack(folder / (code + ".fcp"), key)
             print(name, stocks[-1]["revision"], flush=True)
         for i, path in enumerate(args.photos):
@@ -84,7 +99,8 @@ def main():
             examples.append(dict(file=file, name=path.stem, id=src.digest, example=True,
                                  width=src.info["native_width"], height=src.info["native_height"],
                                  anchor=src.anchor))
-        catalog = dict(stocks=stocks, examples=examples, raw=sorted(photo.RAWS),
+        compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
+        catalog = dict(compatible=compatible, transform=stock_lab.implementation(), stocks=stocks, examples=examples, raw=sorted(photo.RAWS),
                        inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(catalog, indent=2))
         for file in ("COPYRIGHT", "LICENSE.CDDL"):

@@ -1,0 +1,161 @@
+// Display-only counterpart of fast_kernel.cpp. No changes to export arithmetic.
+// The test driver also compiles these functions as C++ for headless checks.
+#ifdef __METAL_VERSION__
+#include <metal_stdlib>
+using namespace metal;
+#endif
+
+struct Params {
+    uint w, h, mesh, lampSize, viewSize;
+    uint keys[4];
+    float shift[3], strength, paperEV, invFilm[3], invPaper[3], matrix[9];
+    float gain, common, independent;
+};
+
+struct Pass {
+    uint kind, channel, radius, horizontal, initial, combine;
+    float amount, taps[25];
+};
+
+inline float bound(float v) { return min(1.f, max(0.f, v)); }
+
+inline float curve(float x, uint c, device const float *table) {
+    float q = bound((x + 3.f) * (1.f/7.f)) * 16384.f;
+    uint j = min(uint(q), 16383u);
+    uint k = c*16385 + j;
+    return table[k] + (table[k+1]-table[k])*(q-j);
+}
+
+inline float4 cube(device const float4 *table, uint n, float4 v) {
+    float x = bound(v[0])*(n-1), y = bound(v[1])*(n-1), z = bound(v[2])*(n-1);
+    uint i = min(uint(x), n-2), j = min(uint(y), n-2), k = min(uint(z), n-2);
+    x -= i; y -= j; z -= k;
+    device const float4 *a = table+(i*n+j)*n+k;
+    device const float4 *b = a+n*n;
+    float4 low = mix(mix(a[0], a[1], z), mix(a[n], a[n+1], z), y);
+    float4 high = mix(mix(b[0], b[1], z), mix(b[n], b[n+1], z), y);
+    return mix(low, high, x);
+}
+
+inline int mirror(int x, int length) {
+    if (x >= 0 && x < length) return x;
+    x %= 2*length;
+    if (x < 0) x += 2*length;
+    return x < length ? x : 2*length-1-x;
+}
+
+inline uint neighbor(uint index, int delta, uint horizontal, constant Params &p) {
+    int w = int(p.w), i = int(index);
+    if (horizontal) return uint(i-i%w + mirror(i%w+delta, w));
+    return uint(i%w + w*mirror(i/w+delta, int(p.h)));
+}
+
+// Philox4x64-10. Split high multiplication into 32-bit products so no
+// 128-bit arithmetic or random texture is required on the device.
+inline ulong productHigh(ulong x, ulong y) {
+    ulong a = x >> 32, b = uint(x), c = y >> 32, d = uint(y);
+    ulong mid = a*d + ((b*d) >> 32);
+    return a*c + (mid >> 32) + ((b*c + uint(mid)) >> 32);
+}
+
+inline float uniformWord(ulong x) {
+    return (float(uint(x >> 40)) + .5f) * (1.f/16777216.f);
+}
+
+inline float4 noiseAt(uint i, constant Params &p) {
+    ulong k0 = (ulong(p.keys[1]) << 32) | p.keys[0];
+    ulong k1 = (ulong(p.keys[3]) << 32) | p.keys[2];
+    ulong a = i+1, b = 0, c = 0, d = 0;
+    const ulong ma = 0xD2E7470EE14C6C93ul, mc = 0xCA5A826395121157ul;
+    for (int j=0; j<10; j++) {
+        ulong nextA = productHigh(c, mc)^b^k0;
+        ulong nextC = productHigh(a, ma)^d^k1;
+        b = c*mc; d = a*ma; a = nextA; c = nextC;
+        k0 += 0x9E3779B97F4A7C15ul; k1 += 0xBB67AE8584CAA73Bul;
+    }
+    float r = sqrt(-2.f*log(uniformWord(a))), t = 6.283185307179586f*uniformWord(b);
+    float s = sqrt(-2.f*log(uniformWord(c))), u = 6.283185307179586f*uniformWord(d);
+    return float4{r*cos(t), r*sin(t), s*cos(u), s*sin(u)};
+}
+
+inline void pixel(uint i, device float *pixels, device float4 *a, device float4 *b,
+                  constant Params &p, device const float4 *exposure, device const float *film,
+                  device const float4 *lamp, device const float *paper, device const float4 *view,
+                  constant Pass &op) {
+    device float *rgb = pixels+3*i;
+    if (op.kind == 0) {
+        float r = max(rgb[0],0.f), g = max(rgb[1],0.f), power = (r+g)+max(rgb[2],0.f);
+        float factor = p.mesh/max(1.e-30f,power);
+        float x = r*factor, y = g*factor;
+        uint j = min(uint(x),p.mesh), k = min(uint(y),p.mesh), n = p.mesh+2;
+        x -= j; y -= k;
+        device const float4 *q = exposure+j*n+k;
+        float4 v = (q[0]+(q[n]-q[0])*x+(q[1]-q[0])*y
+                    -(q[n+1]+q[0]-q[n]-q[1])*min(0.f,1.f-x-y))*power;
+        for (uint c=0; c<3; c++) rgb[c] = v[c];
+    } else if (op.kind == 1) {
+        float h[3];
+        for (uint c=0; c<3; c++) h[c] = log10(max(rgb[c]*(1.f/.18f),1.e-12f));
+        float mean = (h[0]+h[1]+h[2])/3.f;
+        for (uint c=0; c<3; c++)
+            rgb[c] = curve(h[c]+p.shift[c]+p.strength*.7f*tanh((h[c]-mean)/.7f), c, film);
+    } else if (op.kind == 2) {
+        float4 v = {0.f,0.f,0.f,0.f};
+        for (uint c=0; c<3; c++) v[c] = rgb[c]*p.invFilm[c];
+        if (p.lampSize) {
+            v = cube(lamp, p.lampSize, v);
+            for (uint c=0; c<3; c++) v[c] = curve(v[c]+p.paperEV,c,paper)*p.invPaper[c];
+        }
+        v = cube(view, p.viewSize, v);
+        float x = exp2(v[0]), y = exp2(v[1]), z = exp2(v[2]);
+        float s[3];
+        for (uint c=0; c<3; c++) s[c] = x*p.matrix[c]+y*p.matrix[3+c]+z*p.matrix[6+c];
+        float l = bound(.2126390059f*s[0]+.7151686788f*s[1]+.0721923154f*s[2]);
+        float hi = max(s[0],max(s[1],s[2])), lo = min(s[0],min(s[1],s[2]));
+        float edge = max((hi-l)/max(1.f-l,1.e-12f),(l-lo)/max(l,1.e-12f));
+        float over = max(0.f,edge-.85f);
+        float scale = edge <= .85f ? 1.f : (.85f+.15f*over/(.15f+over))/edge;
+        for (uint c=0; c<3; c++) rgb[c] = bound(l+(s[c]-l)*scale);
+    } else if (op.kind == 3 || op.kind == 6) {
+        // A two-pass separable blur. Keep the unblurred channel in pixels
+        // through every box pass so only the last pass mixes the result.
+        uint c = op.channel;
+        device const float *src = op.initial ? pixels :
+            (op.horizontal ? (device float *)b : (device float *)a);
+        uint stride = op.initial ? 3u : 1u, offset = op.initial ? c : 0u;
+        float value = src[stride*i+offset]*op.taps[0];
+        for (int j=1; j<=int(op.radius); j++) {
+            uint left = neighbor(i,-j,op.horizontal,p), right = neighbor(i,j,op.horizontal,p);
+            float weight = op.taps[op.kind == 6 ? 0 : j];
+            value += (src[stride*left+offset]+src[stride*right+offset])*weight;
+        }
+        if (op.combine == 1) rgb[c] = rgb[c]*(1.f-op.amount)+value*op.amount;
+        else if (op.combine == 2) rgb[c] += op.amount*.08f*tanh((rgb[c]-value)/.08f);
+        else ((device float *)(op.horizontal ? a : b))[i] = value;
+    } else if (op.kind == 4) {
+        a[i] = noiseAt(i,p);
+    } else {
+        device float4 *src = op.horizontal ? b : a;
+        float4 value = src[i]*op.taps[0];
+        for (int j=1; j<=int(op.radius); j++) {
+            uint l = neighbor(i,-j,op.horizontal,p), r = neighbor(i,j,op.horizontal,p);
+            value += (src[l]+src[r])*op.taps[j];
+        }
+        if (!op.horizontal) b[i] = value;
+        else for (uint c=0; c<3; c++) {
+            float d = bound(rgb[c]*p.invFilm[c]);
+            rgb[c] += p.gain*(p.common*value[3]+p.independent*value[c])*sqrt(4.f*d*(1.f-d));
+        }
+    }
+}
+
+#ifdef __METAL_VERSION__
+kernel void develop(uint i [[thread_position_in_grid]],
+                    device float *pixels [[buffer(0)]], device float4 *a [[buffer(1)]],
+                    device float4 *b [[buffer(2)]], constant Params &p [[buffer(3)]],
+                    device const float4 *exposure [[buffer(4)]], device const float *film [[buffer(5)]],
+                    device const float4 *lamp [[buffer(6)]], device const float *paper [[buffer(7)]],
+                    device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]]) {
+    pixel(i, pixels, a, b, p, exposure, film, lamp, paper, view, op);
+}
+#endif

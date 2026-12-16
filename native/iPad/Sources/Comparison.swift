@@ -4,48 +4,69 @@ struct Wipe: View {
     let session: Session
     let layout: Layout
     @State private var split = 0.44
-    @State private var compareLab = false
+    @State private var comparison = 0
+    private var compareLab: Bool { comparison == 1 }
 
     var body: some View {
         let manual = session.printView(edit: withAssist(false))
-        let left = compareLab ? manual : session.baseline
+        let left = compareLab ? manual : session.printView(edit: withAssist(false, neutral: true))
         let right = compareLab ? session.printView(edit: withAssist(true)) : session.printView()
         VStack(spacing: 12) {
-            GeometryReader { proxy in
-                let size = Viewport(size: proxy.size, aspect: left.aspect).fitted
-                ZStack(alignment: .leading) {
-                    right
-                    left.mask(alignment: .leading) { Rectangle().frame(width: size.width * split) }
-                    Rectangle().fill(.white).frame(width: 1.5).offset(x: size.width * split - 0.75)
-                    Image(systemName: "arrow.left.and.right")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.76), in: Circle())
-                        .overlay(Circle().stroke(.white, lineWidth: 1.3))
-                        .offset(x: size.width * split - 22)
+            if comparison == 2 {
+                ForEach(0..<2, id: \.self) { row in
+                    HStack(spacing: 12) {
+                        ForEach(0..<2, id: \.self) { col in
+                            let edit = withAssist(row == 1, neutral: col == 0)
+                            VStack {
+                                session.printView(edit: edit).aspectRatio(left.aspect, contentMode: .fit)
+                                Text((row == 1 ? "Assisted · " : "") + edit.stockName).font(.caption)
+                            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
                 }
-                .frame(width: size.width, height: size.height)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { split = min(1, max(0, $0.location.x / size.width)) })
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Comparison divider")
-                .accessibilityValue("\(Int(split * 100)) percent")
-                .accessibilityAdjustableAction { direction in
-                    split = min(1, max(0, split + (direction == .increment ? 0.05 : -0.05)))
+            } else {
+                GeometryReader { proxy in
+                    let size = Viewport(size: proxy.size, aspect: left.aspect).fitted
+                    ZStack(alignment: .leading) {
+                        right
+                        left.mask(alignment: .leading) { Rectangle().frame(width: size.width * split) }
+                        Rectangle().fill(.white).frame(width: 1.5).offset(x: size.width * split - 0.75)
+                        Image(systemName: "arrow.left.and.right")
+                            .font(.system(size: 16, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.76), in: Circle())
+                            .overlay(Circle().stroke(.white, lineWidth: 1.3))
+                            .offset(x: size.width * split - 22)
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { split = min(1, max(0, $0.location.x / size.width)) })
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Comparison divider")
+                    .accessibilityValue("\(Int(split * 100)) percent")
+                    .accessibilityAdjustableAction { direction in
+                        split = min(1, max(0, split + (direction == .increment ? 0.05 : -0.05)))
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+                HStack {
+                    Text(compareLab ? "Lab off" : "Neutral")
+                    Spacer()
+                    Text(compareLab ? "Lab on" : session.filmName).fontWeight(.semibold)
+                }.font(.system(size: 15)).foregroundStyle(Color.silver)
             }
-            HStack {
-                Text(compareLab ? "Lab off" : "Neutral")
-                Spacer()
-                Text(compareLab ? "Lab on" : session.stock.name).fontWeight(.semibold)
-            }.font(.system(size: 15)).foregroundStyle(Color.silver)
-            ChoiceBar(items: [("Film", false), ("Lab Tech", true)], selected: $compareLab)
+            ChoiceBar(items: [("Film", 0), ("Lab Tech", 1), ("Four up", 2)], selected: $comparison)
         }.padding(.horizontal, layout.margin).padding(.vertical, 18)
     }
 
-    func withAssist(_ enabled: Bool) -> Edit {
+    func withAssist(_ enabled: Bool, neutral: Bool = false) -> Edit {
         var edit = session.live
+        if neutral, let index = session.frame.stocks.firstIndex(where: { $0.id == "neutral" }) {
+            edit.index = index
+            edit.virtual = nil
+            edit.frozen = nil
+        }
+        if edit.assisted != enabled { edit.frozen = nil }
         edit.assisted = enabled
         return edit
     }

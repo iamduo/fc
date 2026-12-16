@@ -1,0 +1,177 @@
+import SwiftUI
+import CryptoKit
+
+typealias LabImage = UIImage
+typealias Object = [String: Any]
+typealias ViewState<Value> = SwiftUI.State<Value>
+let hairline = Color.rule
+let accent = Color.marker, silver = Color.silver, graphite = Color.surround
+
+extension Image {
+    init(nsImage: UIImage) { self.init(uiImage: nsImage) }
+}
+
+extension VirtualStock {
+    var controls: [Double] {
+        let fields = ["peak","width","shift","contrast","maximum","dye","spread","strength"]
+        var result: [Double] = []
+        for channel in ["r","g","b"] {
+            for key in fields { result.append(changes[channel + "." + key, default: 0]) }
+        }
+        return result + [changes["interaction", default: 0]]
+    }
+
+    func valid(for stock: Stock) -> Bool {
+        guard let axes = stock.axes, parent == stock.parent, renderer == stock.model,
+              revision == stock.revision, transform == Catalog.shared.transform || Catalog.shared.compatible.contains(transform) else { return false }
+        return changes.allSatisfy { key, value in
+            guard let axis = axes[key] else { return false }
+            return (axis.lo...axis.hi).contains(value)
+        }
+    }
+}
+
+extension Edit {
+    var parentStock: Stock { Catalog.shared.stocks[index] }
+    var stockName: String { virtual?.name ?? parentStock.name }
+    var material: String { parentStock.parent }
+    var assist: Bool { assisted }
+    private var useStockGrain: Bool { stockGrain == true && virtual == nil }
+    func areaScale(_ stock: Stock) -> Double {
+        if useStockGrain { return stock.grainScale ?? 0 }
+        return areaGrain == true && stock.areaModel != nil ? 1 : 0
+    }
+    func model(_ stock: Stock) -> String {
+        if let virtual {
+            guard areaGrain == true, let area = stock.areaModel else { return virtual.fingerprint }
+            return SHA256.hash(data: Data((virtual.fingerprint + area).utf8))
+                .map { String(format: "%02x", $0) }.joined()
+        }
+        if useStockGrain { return stock.grainModel ?? stock.model }
+        return areaGrain == true ? stock.areaModel ?? stock.model : stock.model
+    }
+    func revision(_ stock: Stock) -> String {
+        if let virtual { return virtual.revision + "-virtual-" + model(stock).prefix(12) }
+        if useStockGrain { return stock.grainRevision ?? stock.revision }
+        return areaGrain == true ? stock.areaRevision ?? stock.revision : stock.revision
+    }
+}
+
+@MainActor final class LabHost: ObservableObject {
+    let session: Session
+    @Published var inStockLab = true
+    @Published var scalePoint: CGPoint?
+    var edit: Edit { session.edit }
+    var name: String { session.frame.name }
+    var myStocks: [VirtualStock] { VirtualStock.library(.standard) }
+    init(_ session: Session) {
+        self.session = session
+        scalePoint = session.point
+    }
+
+    func placeScale(_ point: CGPoint) {
+        scalePoint = CGPoint(x: min(1,max(0,point.x)), y: min(1,max(0,point.y)))
+        session.point = scalePoint!
+    }
+
+    func stockLabFrames(_ job: LabRequest, previous: LabProof?) async throws -> LabProof {
+        let stock = session.stock
+        guard let axes = stock.axes, let a = axes[job.key] else { throw Failure("Choose a film first.") }
+        let x = job.changes[job.key, default: 0]
+        let gap = min(a.gap, floor((a.hi - a.lo)/(5*a.step) + 1e-8) * a.step)
+        let center = max(4 - Int((a.hi-x)/gap + 1e-8), min(2, Int((x-a.lo)/gap + 1e-8)))
+        let frame = session.frame
+        var base = edit
+        base.frozen = try await Darkroom.shared.resolve(frame, base)
+        var original: LabImage
+        var baseline: StockProfile
+        if let previous {
+            original = previous.source
+            baseline = previous.data.baseline
+        } else {
+            let pair = try await Darkroom.shared.labFrame(frame, base)
+            original = UIImage(cgImage: pair.0)
+            baseline = pair.1
+        }
+        var images: [LabImage] = [], profiles: [StockProfile] = [], values: [Double] = []
+        var selected = base
+        for i in 0..<5 {
+            try Task.checkCancellation()
+            var candidate = base
+            let value = i == center ? x : a.limit(x + Double(i - center)*gap)
+            var changes = job.changes
+            changes[job.key] = value == 0 ? nil : value
+            candidate.virtual = VirtualStock(name: "Draft", parent: stock.parent,
+                revision: stock.revision, renderer: stock.model, transform: Catalog.shared.transform, changes: changes)
+            if i == center { selected = candidate }
+            let pair = try await Darkroom.shared.labFrame(frame, candidate)
+            images.append(UIImage(cgImage: pair.0))
+            profiles.append(pair.1)
+            values.append(value)
+        }
+        let data = LabProof.DataSet(axes: axes, profiles: profiles, baseline: baseline, values: values)
+        return try LabProof(job: job, data: data, source: original, frames: images, edit: selected)
+    }
+
+    func applyVariation(_ frozen: Object, name: String, save: Bool) throws {
+        guard var revised = frozen["edit"] as? Edit, var stock = revised.virtual else { throw Failure("Missing draft.") }
+        stock.name = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !stock.name.isEmpty, stock.name.unicodeScalars.count <= 48,
+              !stock.name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        else { throw Failure("Enter a stock name of up to 48 characters.") }
+        if save {
+            guard !myStocks.contains(where: { $0.name.localizedCaseInsensitiveCompare(stock.name) == .orderedSame })
+            else { throw Failure("Choose another name to keep the existing stock.") }
+            UserDefaults.standard.set(try JSONEncoder().encode(myStocks + [stock]), forKey: VirtualStock.libraryKey)
+        }
+        revised.virtual = stock
+        session.update(replay: true) { $0 = revised }
+        inStockLab = false
+    }
+}
+
+struct PadStockLab: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var host: LabHost
+    init(session: Session) { _host = StateObject(wrappedValue: LabHost(session)) }
+
+    var body: some View {
+        StockLab(m: host, titleInset: 20)
+            .statusBarHidden()
+            .onChange(of: host.inStockLab) { if !host.inStockLab { dismiss() } }
+    }
+}
+
+struct DeckLayout {
+    let width, height: CGFloat
+    var font: CGFloat { width < 1000 ? 13 : 15 }
+    var gap: CGFloat { width < 1000 ? 12 : 20 }
+    var strip: CGFloat { min(88, middle / 8) }
+    var deck: CGFloat { max(176, strip + 118) }
+    var stock: CGFloat { min(225, width*0.19) }
+    var lab: CGFloat { min(260, width*0.24) }
+    var middle: CGFloat { width - stock - lab - 2 * gap - 2 }
+    var aspect: CGFloat { (middle - 8) / (5 * strip) }
+}
+
+struct LinkedCrop: View {
+    let image: UIImage
+    let point: CGPoint
+    var body: some View {
+        GeometryReader { geo in
+            let aspect = geo.size.width / max(1,geo.size.height)
+            let crop = Viewport(size: geo.size, aspect: image.size.width/image.size.height).crop(point: point, tileAspect: aspect)
+            let w = geo.size.width/crop.width, h = geo.size.height/crop.height
+            Image(uiImage: image).resizable().frame(width: w,height: h).offset(x: -w*crop.minX,y: -h*crop.minY)
+        }.clipped().contentShape(Rectangle())
+    }
+}
+
+struct LinkedTarget: View {
+    let point: CGPoint
+    let image: CGSize
+    let aspect: CGFloat
+    var body: some View {
+        Brackets(crop: Viewport(size: image, aspect: image.width/image.height).crop(point: point, tileAspect: aspect))
+    }
+}

@@ -1,5 +1,7 @@
 """Private, local, newline-delimited JSON channel between the desktop window and the renderer."""
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
+from contextlib import closing
+from threading import Lock
 import json
 import subprocess
 from pathlib import Path
@@ -11,8 +13,20 @@ import traceback
 import numpy as np
 from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
+from .preview_jobs import PreviewJobs
+from . import preview as renderer
 from .strips import exposure_choices, scale_choices, warning
-from .photo import load,write_image,resize
+from .photo import Photo,load,write_image,resize
+from . import stock_lab
+
+@dataclass
+class NativeSource:
+    # Independent preview jobs for the same sample share one lazy RAW decode.
+    # A new photograph gets its own lock and buffer.
+    photo: Photo | None = None
+    lock: Lock = field(default_factory=Lock)
+    exposure: renderer.ExposureCache = field(default_factory=renderer.ExposureCache)
+
 
 class Workspace:
     def __init__(self,root):
@@ -20,9 +34,13 @@ class Workspace:
         self.key=None
         self.room=None
         self.last=None
-        self.full=None
+        self._native=NativeSource()
         self.preview_accelerated=True
         self.sizes={}
+
+    @property
+    def full(self):
+        return self._native.photo
 
     @staticmethod
     def _sample_or_decode(p):
@@ -43,18 +61,19 @@ class Workspace:
         stat=p.stat()
         key=(p,stat.st_mtime_ns,stat.st_size)
         if key!=self.key:
-            self.full=None
+            working,full=self._sample_or_decode(p)
+            self._native=NativeSource(full)
             self.sizes.clear()
-            working,self.full=self._sample_or_decode(p)
             self.room=Darkroom(working)
             self.key=key
             self.last=None
         return self.room
 
-    def execute(self,request):
+    def execute(self,request,*,checkpoint=lambda: None):
+        checkpoint()
         start=time.monotonic()
         mode=request.get('mode','current')
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale'):
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films'):
             raise ValueError('Unknown workbench command')
         room=self._open(request['source'])
         photo=room.photo
@@ -81,7 +100,7 @@ class Workspace:
             recipe=self.last
         else:
             recipe=room.resolve(cfg)
-        if mode!='scale':
+        if mode not in ('scale','lab','films'):
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
@@ -109,9 +128,13 @@ class Workspace:
             reply['paths']=paths
         def original():
             if self.full is None:
-                self.full=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest)
+                with self._native.lock:
+                    if self.full is None:
+                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest)
             return self.full
+        backends=set()
         def preview(item,edge,*,settled=False):
+            checkpoint()
             if settled:
                 display=original()
             else:
@@ -122,27 +145,60 @@ class Workspace:
                 if item.settings.use_area_grain:
                     from .grain_preview import for_display
                     item=for_display(item,display)
+            checkpoint()
             frame=None
+            backend='reference'
             if self.preview_accelerated:
                 try:
-                    frame=item.render(display,accelerated=True)
+                    frame,backend=renderer.render(item,display,settled,checkpoint,self._native.exposure)
                 except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                     self.preview_accelerated=False
             if frame is None:frame=item.render(display)
+            backends.add(backend)
+            checkpoint()
             return resize(frame,edge) if settled else frame
         if mode=='export':
             reply['export']=export(recipe,self.full or photo,request['target'],
-                                   accelerated=bool(request.get('accelerated',False)))
+                                   accelerated=bool(request.get('accelerated',False)),
+                                   sidecar=bool(request.get('sidecar',True)))
+        elif mode=='films':
+            images=[]
+            for stock in request['stocks']:
+                checkpoint()
+                candidate=replace(cfg, **stock, virtual=None)
+                result=recipe if candidate==cfg else room.resolve(candidate)
+                images.append(preview(result,560))
+            emit(images)
+        elif mode=='lab':
+            # Never remeter a candidate. Every frame inherits this photo's accepted
+            # decision, print, filter, effect settings and grain seed.
+            base=cfg.virtual or stock_lab.VirtualStock.draft(cfg.stock,{})
+            draft=replace(base,name='Draft',changes=request['changes'])
+            def variation(stock):
+                settings=replace(cfg,virtual=stock)
+                return replace(recipe,settings=settings,model=settings.renderer)
+            reply.update(frozen=variation(draft).as_dict(),axes=stock_lab.axes(cfg.stock),
+                         profiles=[],baseline=stock_lab.profile(base))
+            frames=[]
+            values=[]
+            for value,stock in stock_lab.scale(draft,request['axis']):
+                values.append(value)
+                reply['profiles'].append(stock_lab.profile(stock))
+                frames.append(preview(variation(stock),680))
+            reply['values']=values
+            if request.get('include_source'):
+                frames.append(preview(variation(base),680))
+            emit(frames)
         elif mode=='scale':
             axis=request.get('axis')
             images=[]
             reply['scale']=[]
-            for delta,item in scale_choices(room,recipe,axis):
+            for delta,item in scale_choices(room,recipe,axis,request.get('stops')):
                 images.append(preview(item,1160))
                 reply['scale'].append(dict(delta=delta,value=getattr(item.settings.manual,axis)))
             emit(images)
         elif mode=='strips':
-            choices=exposure_choices(room.scene(cfg.subject),recipe,photo.info['latitude']!='raw')
+            choices=exposure_choices(room.scene(cfg.subject),recipe,photo.info['latitude']!='raw',request.get('interval'))
             images=[]
             reply['strips']=[]
             for step,item in choices:
@@ -177,12 +233,13 @@ class Workspace:
             reply['settled']=bool(request.get('settled'))
             emit([preview(recipe,edge,settled=reply['settled'])])
         reply['preview_accelerated']=self.preview_accelerated
+        if backends:
+            reply['preview_backends']=sorted(backends)
         reply['seconds']=time.monotonic()-start
         return reply
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='FilmComputer-') as root:
-        worker=Workspace(root)
+    with tempfile.TemporaryDirectory(prefix='FilmComputer-') as root, closing(PreviewJobs(Workspace(root))) as worker:
         for line in sys.stdin:
             try:
                 req=json.loads(line)

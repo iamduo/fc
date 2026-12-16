@@ -1,12 +1,13 @@
-// Render the iPad asset directly from the three strokes of the Film Computer mark.
-// The artwork fills the square. iPadOS supplies the mask at each display size.
+// Shared Film Computer mark. iPadOS supplies its own mask. The Mac
+// icon includes the inset and silhouette required by the desktop.
 import CoreGraphics
 import Foundation
 import ImageIO
 
+let desktop = CommandLine.arguments.contains("--mac")
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 let face = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8,
-                     bytesPerRow: 4096, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                     bytesPerRow: 4096, space: rgb, bitmapInfo: (desktop ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue)!
 func ink(_ hex: Int, _ alpha: CGFloat = 1) -> CGColor {
     let values = [16, 8, 0].map { CGFloat((hex >> $0) & 255) / 255 }
     return CGColor(colorSpace: rgb, components: values + [alpha])!
@@ -14,6 +15,20 @@ func ink(_ hex: Int, _ alpha: CGFloat = 1) -> CGColor {
 func wash(_ inks: [CGColor], _ from: CGPoint, _ to: CGPoint) {
     let fill = CGGradient(colorsSpace: rgb, colors: inks as CFArray, locations: nil)!
     face.drawLinearGradient(fill, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+}
+
+if desktop {
+    let path = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824),
+                      cornerWidth: 186, cornerHeight: 186, transform: nil)
+    face.saveGState()
+    face.setShadow(offset: CGSize(width: 0, height: -14), blur: 26, color: ink(0x000000, 0.44))
+    face.addPath(path)
+    face.fillPath()
+    face.restoreGState()
+    face.addPath(path)
+    face.clip()
+    face.translateBy(x: 100, y: 100)
+    face.scaleBy(x: 824.0/1024, y: 824.0/1024)
 }
 
 wash([ink(0x323336), ink(0x18191c), ink(0x08090b)], .init(x: 300, y: 1100), .init(x: 720, y: 50))

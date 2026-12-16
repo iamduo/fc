@@ -24,7 +24,7 @@ actor ContactCache {
         try Task.checkCancellation()
         let url = folder.appendingPathComponent(frame.id)
         let key = PrintKey(frame, edit, .proof).edit
-        let revision = frame.stocks[key.index].revision + Catalog.shared.inputVersion
+        let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion
         if let data = try? Data(contentsOf: url),
            let saved = try? PropertyListDecoder().decode(Proof.self, from: data),
            saved.edit == key, saved.revision == revision,

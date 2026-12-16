@@ -6,7 +6,7 @@
 namespace pad {
 const Texel *printerLUT(Material &, Knobs);
 double gaussian(double, vector<float> &);
-double previewGrain(float *, int, int, const Optics &, double, uint32_t);
+double previewGrain(float *, int, int, const Optics &, double, uint32_t, double);
 
 namespace {
 using Buffer = id<MTLBuffer>;
@@ -39,7 +39,7 @@ struct Preview {
     Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve;
     Material *stock = nullptr;
     bool filtered = false;
-    double gate = 0, diffusion = 0, halation = 0, grainGate = 0, grainScale = 0;
+    double gate = 0, diffusion = 0, halation = 0, grainGate = 0, grainScale = 0, areaScale = 0;
     uint32_t grainSeed = 0;
 
     Buffer buffer(size_t size, const void *data = nullptr) const {
@@ -130,9 +130,10 @@ struct Preview {
                 paperCurve=upload(m.paperCurve);
                 grainGate=0;
             }
-            if (x[4] && (grainGate!=x[7] || grainSeed!=seed)) {
+            if (x[4] && (grainGate!=x[7] || grainSeed!=seed || areaScale!=x[8])) {
                 if (!grain) grain=buffer(w*h*12);
-                grainScale=previewGrain(static_cast<float *>(grain.contents),w,h,o,pitch,seed);
+                grainScale=previewGrain(static_cast<float *>(grain.contents),w,h,o,pitch,seed,x[8]);
+                areaScale=x[8];
                 grainGate=x[7]; grainSeed=seed;
             }
             p.strength=m.strength;

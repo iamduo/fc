@@ -23,8 +23,25 @@ struct MeterKey: Hashable {
 
 private final class Film {
     let pointer: UnsafeMutableRawPointer
-    init(_ stock: Stock) throws {
+    let profile: StockProfile?
+    init(_ stock: Stock, draft: VirtualStock? = nil) throws {
         let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
+        if let draft {
+            guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
+            var data = [Double](repeating: 0, count: 777)
+            guard let ptr = pad_draft(url.path, draft.controls, &data) else { throw Failure("Could not develop the stock variation.") }
+            pointer = ptr
+            func rows(_ start: Int, _ count: Int) -> [[Double]] {
+                (0..<3).map { i in
+                    let at = start + count * i
+                    return Array(data[at..<(at + count)])
+                }
+            }
+            profile = StockProfile(sensitivity: rows(0,81), dyes: rows(243,81), curves: rows(486,97),
+                                   base: base.base, interaction: base.interaction + (draft.changes["interaction"] ?? 0))
+            return
+        }
+        profile = stock.baseline
         guard let p = pad_stock(url.path) else { throw Failure("Could not load \(stock.name).") }
         pointer = p
     }
@@ -83,11 +100,16 @@ private final class MetalPreview {
 }
 
 private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reuse: Bool = false,
-                    metal: MetalPreview? = nil, backend: PreviewBackend = .cpu) throws -> CGImage {
+                    metal: MetalPreview? = nil, backend: PreviewBackend = .cpu, sourceEdge: Int = 0) throws -> CGImage {
     try Task.checkCancellation()
     let finish = edit.finish
     let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
-    let controls = values + [finish.grain, finish.halation, finish.diffusion, finish.gate_mm]
+    var grain = finish.grain
+    if edit.areaScale(stock) > 0, grain > 0, sourceEdge > max(rgb.w, rgb.h) {
+        let gain = pad_preview_gain(process.pointer, finish.gate_mm, Int32(sourceEdge), Int32(max(rgb.w,rgb.h)))
+        grain = min(2, grain * gain)
+    }
+    let controls = values + [grain, finish.halation, finish.diffusion, finish.gate_mm, edit.areaScale(stock)]
     let filter: Int32 = stock.slide && edit.filter ? 1 : 0
     if let image = metal?.image(process, controls: controls, seed: finish.seed, filter: filter) {
         try Task.checkCancellation()
@@ -121,7 +143,8 @@ private actor NativePrinter {
         try Task.checkCancellation()
         if let (last, image) = full, key == last { return image }
         full = nil
-        if material?.0 != stock.id { material = (stock.id, try Film(stock)) }
+        let model = key.edit.model(stock)
+        if material?.0 != model { material = (model, try Film(stock, draft: key.edit.virtual)) }
         let rgb = try cached ?? Raster.read(frame.url, anchor: frame.anchor)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
@@ -139,6 +162,7 @@ private actor NativePrinter {
 actor Darkroom {
     static let shared = Darkroom()
     private let previewEdge: Int32 = 1440
+    private var variation: (VirtualStock, Film)?
     private var films: [String: Film] = [:]
     private var working: (String, Raster)?
     private var negative: (String, Raster)?
@@ -165,11 +189,20 @@ actor Darkroom {
         working = nil
         negative = nil
         faces = nil
+        variation = nil
         films.removeAll()
         await printer.discard()
     }
 
-    private func film(_ stock: Stock) throws -> Film {
+    private func film(_ stock: Stock, _ draft: VirtualStock? = nil) throws -> Film {
+        if let draft {
+            if let (last, film) = variation, last == draft { return film }
+            // Drop any GPU bindings before a material address can be reused.
+            metal = nil
+            let film = try Film(stock, draft: draft)
+            variation = (draft, film)
+            return film
+        }
         if let result = films[stock.id] { return result }
         let result = try Film(stock)
         films[stock.id] = result
@@ -265,7 +298,18 @@ actor Darkroom {
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
         let rgb = try source(frame).scaled(720)
-        return try render(rgb, stock: stock, process: film(stock), edit: edit, metal: MetalPreview(rgb))
+        return try render(rgb, stock: stock, process: film(stock, edit.virtual), edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
+    }
+
+    func labFrame(_ frame: Frame, _ edit: Edit) throws -> (CGImage, StockProfile) {
+        try Task.checkCancellation()
+        var stock = frame.stocks[edit.index]
+        stock.decision = try resolve(frame, edit)
+        let rgb = try source(frame).scaled(680)
+        let material = try film(stock, edit.virtual)
+        guard let profile = material.profile else { throw Failure("Missing layer data.") }
+        let result = try render(rgb, stock: stock, process: material, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
+        return (result, profile)
     }
 
     private func cached(_ key: PrintKey) -> CGImage? {
@@ -296,14 +340,15 @@ actor Darkroom {
            sample.width == proof.w, sample.height == proof.h {
             image = sample
         } else {
+            let process = try film(stock, edit.virtual)
             if backend != .cpu && metal == nil { metal = MetalPreview(proof) }
             var rgb = proof
             if resolution == .interactive && metal == nil {
                 if small == nil { small = proof.scaled(640) }
                 rgb = small!
             }
-            image = try render(rgb, stock: stock, process: film(stock), edit: edit,
-                               metal: metal, backend: backend)
+            image = try render(rgb, stock: stock, process: process, edit: edit,
+                               metal: metal, backend: backend, sourceEdge: max(frame.width,frame.height))
         }
         // Keep the five strip proofs warm while dragging through many values.
         let limit = resolution == .interactive ? 2 : 9

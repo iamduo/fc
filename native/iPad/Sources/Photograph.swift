@@ -66,7 +66,8 @@ extension Session {
     func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false,
                    crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> PrintView {
         var value = custom ?? live
-        if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index {
+        if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
+            value.virtual = nil
             value.index = index
             value.frozen = nil
         }
@@ -150,7 +151,7 @@ struct Viewport {
 }
 
 struct Zoom {
-    static let maximum: CGFloat = 16
+    static let maximum: CGFloat = 32
     var factor: CGFloat = 1
     var offset: CGSize = .zero
     var showingPixels = false
@@ -270,10 +271,10 @@ private struct DetailView: View {
                     .accessibilityHint("Drag to move the linked crops. Pinch or double-tap to magnify.")
             }
             ViewThatFits(in: .horizontal) {
-                controls([2, 3, 5, 8, 12, 16])
-                controls([2, 3, 5, 8, 16])
-                controls([2, 5, 8, 16])
-                controls([2, 8, 16])
+                controls([2, 3, 5, 8, 12, 16, 32])
+                controls([2, 3, 5, 8, 16, 32])
+                controls([2, 5, 8, 16, 32])
+                controls([2, 8, 16, 32])
             }
         }
     }
@@ -301,7 +302,7 @@ private struct DetailView: View {
     }
 }
 
-private struct Brackets: View {
+struct Brackets: View {
     let crop: CGRect
     var body: some View {
         Canvas { context, size in
@@ -348,7 +349,7 @@ struct Photograph: View {
             let rect = port.area(current.factor, offset: offset)
             let visible = rect.intersection(CGRect(origin: .zero, size: proxy.size))
             let crop = port.crop(point: session.point, tileAspect: tileAspect)
-            // Bound the canvas to the physical viewport even at 16×. The
+            // Bound the canvas to the physical viewport even at 32×. The
             // source rectangle changes during a pan, not the developed image.
             if !visible.isEmpty {
                 let region = visible.relative(to: rect)

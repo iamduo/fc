@@ -3,7 +3,7 @@ import SwiftUI
 struct FinishPanel: View {
     let session: Session
     private var value: Finish { session.finishPreview ?? session.edit.finish }
-    private let gates = [16, 24, 36, 56, 69, 90, 120]
+    private let gates = FilmOptions.gates
 
     var body: some View {
         ToolPanel { panel }
@@ -13,11 +13,11 @@ struct FinishPanel: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                PanelHeading(title: "Film finish", caption: session.stock.name)
+                PanelHeading(title: "Film finish", caption: session.filmName)
                 if session.stock.id != "neutral" {
-                    Button("Reset") { session.update { $0.finish = Finish(); $0.filter = false } }
+                    Button("Reset") { session.update { $0.finish = Finish(); $0.filter = false; $0.stockGrain = nil } }
                         .frame(minHeight: 44).foregroundStyle(Color.marker)
-                        .disabled(value == Finish() && !session.edit.filter)
+                        .disabled(value == Finish() && !session.edit.filter && session.edit.stockGrain != true)
                 }
             }
             if session.stock.id == "neutral" {
@@ -57,6 +57,14 @@ struct FinishPanel: View {
                     effect("Grain", \.grain)
                     effect("Halation", \.halation)
                     effect("Diffusion", \.diffusion)
+                }
+                if session.stock.slide && session.edit.virtual == nil {
+                    HStack {
+                        Text("Stock grain · Experimental")
+                        Spacer()
+                        PanelSwitch(label: "Stock grain", enabled: .init(get: { session.edit.stockGrain == true },
+                            set: { on in session.update { $0.stockGrain = on ? true : nil } }))
+                    }
                 }
                 if session.stock.slide {
                     Divider()
@@ -164,7 +172,7 @@ struct ExportPanel: View {
                 HStack(spacing: 14) {
                     PrintThumbnail(print: session.printView(), width: 106, height: 74)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(session.stock.name).font(.body.weight(.medium))
+                        Text(session.filmName).font(.body.weight(.medium))
                         Text("\(session.frame.width) × \(session.frame.height) px").monospacedDigit()
                         Text("\(format == .jpeg ? 8 : 16)-bit sRGB").foregroundStyle(Color.silver)
                     }.font(.subheadline)

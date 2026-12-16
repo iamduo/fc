@@ -206,7 +206,7 @@ struct LibraryBrowser: View {
                                         HStack {
                                             Text(s.frame.name).font(.system(size: 16, weight: .medium))
                                             Spacer(minLength: 0)
-                                            if width > 900 { Text(s.stock.name).font(.caption.monospaced()).foregroundStyle(Color.silver) }
+                                            if width > 900 { Text(s.filmName).font(.caption.monospaced()).foregroundStyle(Color.silver) }
                                         }.lineLimit(1)
                                     }.contentShape(Rectangle())
                                 }
@@ -337,7 +337,7 @@ struct LibraryBrowser: View {
                         .background(Color.marker, in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.black)
                         .popover(isPresented: $showingStocks) {
                             if let s = chosen.first {
-                                StockList(session: s, batch: chosen) { done() }
+                                StockList(session: s, batch: chosen, completed: { done() })
                             }
                         }
                 }.disabled(selection.isEmpty).opacity(selection.isEmpty ? 0.4 : 1)
@@ -443,7 +443,7 @@ struct FrameLabel: View {
         HStack(spacing: 8) {
             if let number { Text(padded(number + 1)).font(.caption.monospaced()) }
             if showTitle { Text(roll?.name ?? session.frame.name).lineLimit(1) }
-            else if override { Text(session.stock.name).lineLimit(1).foregroundStyle(Color.marker) }
+            else if override { Text(session.filmName).lineLimit(1).foregroundStyle(Color.marker) }
             else if session.edit.offset(.exposure) != 0 {
                 Text(Control.exposure.label(session.edit.offset(.exposure), unit: true))
             }

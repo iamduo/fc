@@ -6,6 +6,12 @@ For each completed feature change, run the relevant checks, review the diff, and
 
 Keep unrelated work, local photos, private study data, credentials and generated builds out of commits. Preserve existing remote history. If a push fails, report what remains unpublished.
 
+## Mac and iPad parity
+
+Treat Mac and iPad as two interfaces to the same darkroom. For every feature, fix or performance change, check both apps in the same change. Share models and controls where possible. Preserve equivalent behavior for Library and rolls, Stock Lab, Lab Tech, adjustment ranges, inspection, previews, export and recipe replay. Keep platform-specific input and file handling native.
+
+Run the relevant checks on both platforms and compare rendering and recipe compatibility when they change. Record an intentional difference or an unverified device check in the [parity note](README.md#mac-and-ipad-parity) and the delivery summary. Never silently change an existing edit when defaults change.
+
 ## Film stock changes
 
 Keep the released look stable until a candidate has supporting evidence. Preserve prior entries in `filmcomputer/stock_versions.json`. For each changed stock, record the new revision, date, change, evidence and uncertainty, profile hashes and renderer hashes. Check the impact of shared renderer changes on every stock. Keep earlier recipes intact. Follow the [rollback procedure](README.md#stock-history-and-rollback) to preserve and test the previous version before replacing a default. Keep physical photographic validation and Adaptive detail preservation deferred under Nice to have in the [master strategy](Film-Computer-Strategy.md#nice-to-have).

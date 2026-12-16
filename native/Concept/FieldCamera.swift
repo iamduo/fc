@@ -83,7 +83,7 @@ struct Viewfinder: View {
                     .frame(width: geo.size.width, height: geo.size.height)
             }
         } else if sheet.items.count == 4 {
-            ContactSheet(items: sheet.items)
+            ContactSheet(items: sheet.items, assisted: m.edit.assist)
         } else if sheet.items.count == 3 {
             FieldStrips(items: sheet.items, m: m)
         } else if let photo = sheet.items.first {

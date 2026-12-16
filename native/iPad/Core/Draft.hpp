@@ -1,0 +1,122 @@
+#pragma once
+#include "Material.hpp"
+
+// Match stock_lab.process and preview.prepare. Work on an independent
+// material so metering and the parent stock's cached tables stay immutable.
+namespace pad {
+using Band = array<double,81>;
+
+static void reshape(Band &band,double shift,double width) {
+    if (!shift && !width) return;
+    auto src=band;
+    double peak=max_element(src.begin(),src.end())-src.begin();
+    for (int i=0;i<81;i++) {
+        double x=clamp(peak+(i-peak-shift/5)/(1+width/100),0.,80.);
+        int j=min(79,int(x));
+        band[i]=src[j]+(x-j)*(src[j+1]-src[j]);
+    }
+}
+
+static void customize(Material &m,const char *path,const double *changes,double *profile) {
+    if (m.neutral) throw runtime_error("Choose a film");
+    Reader reader(path);
+    reader.input.seekg(m.draftOffset);
+    Band sensitivity[3],base,white,filter;
+    Spectrum observer;
+    vector<Band> mesh;
+    reader.read(sensitivity); reader.read(base); reader.read(observer);
+    reader.read(mesh,tableSize); reader.read(white); reader.read(filter);
+    auto &film=m.film;
+    m.strength+=changes[24];
+    const double lo=film.x.front(), hi=film.x.back();
+    V bottom=film.develop({lo,lo,lo}),top=film.develop({hi,hi,hi});
+    bool rebuild=false;
+    for (int c=0;c<3;c++) {
+        const double *p=changes+c*8;
+        Band &s=sensitivity[c];
+        reshape(s,p[0],p[1]);
+        double peak=*max_element(s.begin(),s.end());
+        Band dye;
+        copy_n(film.dye[c],81,dye.begin());
+        reshape(dye,p[5],p[6]);
+        double norm=0;
+        for (int j=0;j<81;j++) {
+            norm+=white[j]*s[j];
+            profile[81*c+j]=s[j]/peak;
+            profile[243+81*c+j]=film.dye[c][j]=dye[j]*(1+p[7]*.01);
+        }
+        if (p[0] || p[1]) {
+            if (!(norm>0)) throw runtime_error("Invalid response");
+            for (int i=0;i<tableSize;i++) {
+                double a=0,b=0;
+                for (int j=0;j<81;j++) {
+                    double t=mesh[i][j]*white[j]*s[j];
+                    a+=t; b+=t*filter[j];
+                }
+                m.table[i][c]=a/norm;
+                if (m.slide) m.filtered[i][c]=b/norm;
+            }
+        }
+        rebuild |= p[5] || p[6] || p[7];
+    }
+    auto develop=[&](V x) {
+        for (int c=0;c<3;c++) {
+            const double *p=changes+c*8;
+            x[c]=clamp(x[c],lo,hi);
+            x[c]=m.offsets[c]+(x[c]-m.offsets[c]+logTwo*p[2])*(1+p[3]*.01);
+        }
+        V d=film.develop(x);
+        for (int c=0;c<3;c++) d[c]*=1+changes[8*c+4]*.01*d[c]/max(bottom[c],top[c]);
+        return d;
+    };
+    for (int i=0;i<97;i++) {
+        auto h=m.offsets;
+        for (double &v:h) v+=logTwo*(i-48)/8.;
+        V d=develop(h);
+        for (int c=0;c<3;c++) profile[486+c*97+i]=d[c];
+    }
+    V ceiling{};
+    for (int i=0;i<=16384;i++) {
+        double x=-3+7.*i/16384;
+        V d=develop({x,x,x});
+        for (int c=0;c<3;c++) {
+            m.filmCurve[c*16385+i]=d[c];
+            ceiling[c]=max(ceiling[c],d[c]);
+        }
+    }
+    for (int c=0;c<3;c++) {
+        if (!(ceiling[c]>0)) throw runtime_error("Invalid density");
+        float inv=1/ceiling[c];
+        rebuild |= m.finv[c]!=inv;
+        m.finv[c]=inv;
+    }
+    if (!rebuild) return;
+    auto grid=[&](int n,vector<Texel> &target) {
+        vector<Band> terms(3*n);
+        for (int c=0;c<3;c++) for (int i=0;i<n;i++) for (int j=0;j<81;j++)
+            terms[c*n+i][j]=pow(10.,-film.dye[c][j]*ceiling[c]*i/(n-1));
+        parallel(n*n*n,1024,[&](int first,int last) {
+            for (int i=first;i<last;i++) {
+                auto &a=terms[i/(n*n)], &b=terms[n+(i/n)%n], &d=terms[2*n+i%n];
+                V xyz{};
+                for (int j=0;j<81;j++) {
+                    double light=a[j]*b[j]*d[j];
+                    if (m.paper) m.transmission[i*81+j]=light;
+                    else for (int c=0;c<3;c++) xyz[c]+=observer[j][c]*light;
+                }
+                if (!m.paper) for (int c=0;c<3;c++) target[i][c]=log2(xyz[c]);
+            }
+        });
+    };
+    grid(m.paper?33:m.grid,m.display);
+    if (!m.fine.empty()) grid(81,m.fine);
+}
+}
+
+extern "C" void *pad_draft(const char *path,const double *changes,double *profile) {
+    try {
+        auto m=std::make_unique<pad::Material>(path);
+        pad::customize(*m,path,changes,profile);
+        return m.release();
+    } catch (...) { return nullptr; }
+}

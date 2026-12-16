@@ -3,6 +3,10 @@
 // from fast.py lives here. No changes to the Mac renderer or its fingerprint.
 #include "../../../filmcomputer/fast_kernel.cpp"
 
+#include <memory>
+#include <numeric>
+#include "Draft.hpp"
+
 extern "C" void *pad_stock(const char *path) {
     try { return new pad::Material(path); } catch (...) { return nullptr; }
 }
@@ -60,14 +64,43 @@ static array<uint64_t,2> philox(uint32_t seed) {
     return {pool[0]|(uint64_t(pool[1])<<32),pool[2]|(uint64_t(pool[3])<<32)};
 }
 
+// grain_v2.kernel factors the symmetric pixel-area covariance. The short
+// kernels here need only the real, even part of the discrete transform.
+static double grainKernel(vector<float> &taps,double t,double rms,double scale) {
+    if (!scale) return gaussian(sqrt(.25/(t*t)+1./12.),taps)*rms;
+    const double r=.5/t, pi=acos(-1.);
+    const int extent=max(12,int(ceil(10*r))+2), n=8*extent;
+    vector<double> primitive(extent+2), spectrum(n/2+1);
+    for (int i=0;i<extent+2;i++) {
+        double x=i*t;
+        primitive[i]=2*r*r*(exp(-x*x)-sqrt(pi)*x*erfc(x));
+    }
+    for (int i=0;i<=n/2;i++) {
+        double a=rms;
+        for (int k=1;k<=extent;k++)
+            a+=2*(primitive[k+1]-2*primitive[k]+primitive[k-1])*cos(2*pi*i*k/n);
+        spectrum[i]=sqrt(max(0.,a));
+    }
+    for (int i=0;i<=2*extent;i++) {
+        double a=spectrum[0]+(i%2?-1:1)*spectrum[n/2];
+        for (int k=1;k<n/2;k++) a+=2*spectrum[k]*cos(2*pi*i*k/n);
+        taps.push_back(a/n);
+    }
+    while (taps.size()>2 && abs(taps.back())<=taps[0]*1e-7) taps.pop_back();
+    double energy=0;
+    for (size_t i=0;i<taps.size();i++) energy+=(i?2:1)*double(taps[i])*taps[i];
+    for (float &x:taps) x*=sqrt(rms/energy);
+    return scale;
+}
+
 // Reuse the release renderer's Philox sequence and filtering for a unit
 // grain field. It only changes with the source size, stock, seed or gate.
-double previewGrain(float *output,int w,int h,const Optics &o,double pitch,uint32_t seed) {
+double previewGrain(float *output,int w,int h,const Optics &o,double pitch,uint32_t seed,double scale) {
     auto keys=philox(seed);
     double t=pitch/(2*o.grain);
     double rms=sqrt(acos(-1.))/t*erf(t)+expm1(-t*t)/(t*t);
     vector<float> taps;
-    double gain=gaussian(sqrt(.25/(t*t)+1./12.),taps)*o.rms*rms;
+    double gain=grainKernel(taps,t,rms,scale)*o.rms;
     int radius=int(taps.size())-1;
     vector<Quad> raw(w*h);
     parallel(w*h,16384,[&](int first,int end) {
@@ -87,7 +120,7 @@ double previewGrain(float *output,int w,int h,const Optics &o,double pitch,uint3
 }
 
 static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
-                   double grain,double halation,double diffusion,double gate,uint32_t seed,bool filter) {
+                   double grain,double halation,double diffusion,double gate,uint32_t seed,bool filter,double scale) {
     int n=w*h;
     if (m.neutral) {
         float gain[3],screen[9];
@@ -138,7 +171,7 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
         vector<float> taps;
         double t=pitch/(2*o.grain);
         double rms=sqrt(acos(-1.))/t*erf(t)+expm1(-t*t)/(t*t);
-        double gain=gaussian(sqrt(.25/(t*t)+1./12.),taps)*grain*o.rms*rms;
+        double gain=grainKernel(taps,t,rms,scale)*grain*o.rms;
         fc_grain(field,h,w,keys.data(),int(taps.size())-1,taps.data(),gain,o.correlation,m.finv);
     }
     fc_finish(n,out,m.finv,m.paper?33:0,printerLUT(m,x),logTwo*x[1],m.paperCurve.data(),
@@ -146,12 +179,44 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
 }
 } // namespace pad
 
+// Match grain_preview._gain for reduced previews only. Measure the energy
+// of a native area filter after Lanczos3 reduction at representative phases.
+extern "C" double pad_preview_gain(void *ptr,double gate,int source,int display) {
+    if (source<=display || display<=0) return 1;
+    const auto &m=*static_cast<pad::Material*>(ptr);
+    const double sigma=m.optic.grain, pi=acos(-1.);
+    if (sigma<=0) return 1;
+    const double t=gate*1000/source/(2*sigma), ratio=double(source)/display;
+    auto rms=[&](double x) { return sqrt(pi)/x*erf(x)+expm1(-x*x)/(x*x); };
+    auto sinc=[&](double x) { return x==0 ? 1. : sin(pi*x)/(pi*x); };
+    std::vector<float> kernel;
+    pad::grainKernel(kernel,t,rms(t),1.);
+    const int k=int(kernel.size())-1, radius=int(ceil(3*ratio));
+    const int period=display/std::gcd(source,display), phases=std::min(24,period);
+    std::vector<double> response(2*(radius+k)+1);
+    double energy=0;
+    for (int i=0;i<phases;i++) {
+        double phase=period<=24 ? fmod((i+.5)*ratio-.5,1.) : (i+.5)/24;
+        std::fill(response.begin(),response.end(),0.);
+        double sum=0;
+        for (int j=-radius;j<=radius;j++) {
+            double d=(j-phase)/ratio;
+            if (abs(d)>=3) continue;
+            double tap=sinc(d)*sinc(d/3);
+            for (int p=-k;p<=k;p++) response[radius+k+j+p]+=tap*kernel[abs(p)];
+            sum+=tap;
+        }
+        for (double x:response) energy+=x*x/(sum*sum);
+    }
+    return energy/phases/rms(t*ratio);
+}
+
 extern "C" int pad_render(void *ptr,const float *rgb,int w,int h,const double *x,
                           uint32_t seed,int filter,float *dst) {
     try {
         auto &m=*static_cast<pad::Material*>(ptr);
         pad::render(m,reinterpret_cast<const Pixel*>(rgb),reinterpret_cast<Pixel*>(dst),
-                    w,h,{x[0],x[1],x[2],x[3]},x[4],x[5],x[6],x[7],seed,filter && m.slide);
+                    w,h,{x[0],x[1],x[2],x[3]},x[4],x[5],x[6],x[7],seed,filter && m.slide,x[8]);
         return 1;
     } catch (...) { return 0; }
 }

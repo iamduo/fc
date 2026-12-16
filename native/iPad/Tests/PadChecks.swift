@@ -188,6 +188,38 @@ import XCTest
         }
     }
 
+    func testStockLabReplay() async throws {
+        let frame = try await fixture()
+        let s = Session(frame)
+        let host = LabHost(s)
+        let job = LabRequest(key: "r.peak", changes: ["r.peak": -5])
+        let proof = try await host.stockLabFrames(job, previous: nil)
+        XCTAssertEqual(proof.frames.count, 5)
+        try host.applyVariation(proof.frozen, name: "Test film", save: false)
+        XCTAssertEqual(s.edit.virtual?.changes, job.changes)
+        let recipe = Recipe(frame, edit: s.edit, decision: try XCTUnwrap(s.edit.frozen))
+        let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+        XCTAssertEqual(try decoded.replay(on: frame).virtual, s.edit.virtual)
+        if frame.example {
+            // Only generated example metadata may leave the test sandbox.
+            let artifact = XCTAttachment(data: try JSONEncoder().encode(recipe), uniformTypeIdentifier: "public.json")
+            artifact.name = "StockLabRecipe"
+            artifact.lifetime = .keepAlways
+            add(artifact)
+        }
+        var legacy = s.edit
+        legacy.virtual = nil
+        legacy.areaGrain = nil
+        let old = Recipe(frame, edit: legacy, decision: try XCTUnwrap(legacy.frozen))
+        XCTAssertEqual(try old.replay(on: frame).areaGrain, false)
+        XCTAssertEqual(old.renderer_sha256, s.stock.model)
+        XCTAssertNotEqual(old.renderer_sha256, Edit().model(s.stock))
+        s.undo()
+        XCTAssertNil(s.edit.virtual)
+        s.redo()
+        XCTAssertEqual(s.filmName, "Test film")
+    }
+
     func testMetalParity() async throws {
         let frame = try await fixture()
         // Force each backend so silent fallback cannot pass this test.
@@ -195,7 +227,9 @@ import XCTest
         for index in frame.stocks.indices {
             let stock = frame.stocks[index]
             var trial = Edit(index: index, assisted: false)
-            var variants = [trial]
+            var old = trial
+            old.areaGrain = false
+            var variants = [trial, old]
             trial.manual = [.exposure: 0.42, .paper: -0.1, .warmth: 0.07, .tint: -0.04]
             variants.append(trial)
             trial.finish = Finish(grain: 1.9, halation: 2, diffusion: 1.6, gate_mm: 16, seed: 834)
@@ -203,6 +237,14 @@ import XCTest
             variants.append(trial)
             trial.finish = Finish(grain: 0, halation: 0, diffusion: 0, gate_mm: 120)
             variants.append(trial)
+            if stock.axes != nil {
+                trial.finish = Finish()
+                trial.stockGrain = true
+                variants.append(trial)
+                trial.virtual = VirtualStock(name: "Test", parent: stock.parent, revision: stock.revision,
+                    renderer: stock.model, transform: Catalog.shared.transform, changes: ["r.peak": -5])
+                variants.append(trial)
+            }
             var worst = 0, sum = 0, count = 0
             for edit in variants {
                 let reference = try await cpu.develop(frame, edit)
@@ -311,7 +353,7 @@ import XCTest
         let main = port.primary(.trailing)
         var zoom = Zoom()
         zoom.center(CGPoint(x: 0.6, y: 0.4), in: main, factor: 40)
-        XCTAssertEqual(zoom.factor, 16)
+        XCTAssertEqual(zoom.factor, 32)
         let size = CGSize(width: 420, height: 440)
         let point = CGPoint(x: 0.25, y: 0.6)
         let crop = main.detailCrop(point, size: size, power: 16)

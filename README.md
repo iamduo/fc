@@ -6,28 +6,48 @@
 
 **[Field 01 · Mac design concept](native/Concept/README.md)** explores a portable darkroom with one dial, interchangeable film cartridges and a live design guide. It builds as a separate app alongside the editor.
 
-**[Film Computer for iPad](native/iPad/README.md)** develops RAW and SDR originals on the device with the shared film renderer and Lab Tech. Sweep across five linked crops, compare prints and export full-resolution photographs with Mac-compatible recipes.
+Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer for iPad](native/iPad/README.md). Both start in Photographs. On Mac, choose **Sample** to open the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drop photographs on the window to work with your own files.
 
-A local macOS darkroom for existing photographs. Open [Film Computer.app](./Film%20Computer.app) in this folder. It starts with a [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drag a photograph onto the window to develop your own. The folder menu beside Film Computer holds sample, recipe, proof and reset actions.
+## Mac and iPad parity
+
+One photograph opens directly in Develop. Several new photographs form a roll. The roll holds a default film. Frames keep independent edits, metering, picks and in-session undo history. Select frames to set film, group them into a new roll or return them to Singles. Changing the roll stock preserves individual overrides. On Mac, click the grid (⌘L) to return, the frame count to open the filmstrip, or the flag (⌘F) to pick. Option and the arrow keys move between frames.
+
+Both editors offer Stock Lab, Lab Tech, Full and Fine ranges, split detail, a comparison wipe, four-way comparison, exposure test strips and full-size JPEG, PNG and TIFF export. Each uses Metal previews with CPU fallback. Both apps use the same icon artwork and share Swift code for Stock Lab and roll records in [FilmModel](native/FilmModel.swift), [StockLab](native/StockLab.swift) and [StockFigures](native/StockFigures.swift).
+
+Mac references originals in place and saves its index under Application Support/Film Computer. Keep those files available. Removing a frame from the library leaves the original on disk. iPad imports a local copy from Files or Photos. Libraries, named stocks and picks are local to each device. To transfer a look, open the same original and load its exported recipe. A recipe carries the custom stock and saved decision. Decoder and face detection differences can affect fresh metering.
+
+Mac adds automatic bracketing, background full-size refinement and reference proof commands. iPad uses a memory-bounded working image, requests native detail on zoom and offers the system share sheet. Both export panels let you omit the recipe. Include it to replay an edit on another device. Check both apps when changing either one. Run the Swift checks below, the [iPad checks](native/iPad/README.md) and the cross-platform renderer comparison after rebuilding the material bundle.
 
 [Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)
 
-The [26 MP reference print](results/sample/Portrait.png) and [its recipe](results/sample/Portrait.png.film.json) were developed from the opening portrait. To inspect this exact decision, choose **Sample** and **Load recipe**. The portrait by DanielLikesDT and this film-rendered adaptation are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The 16-bit PNG is about 145 MiB.
+The [26 MP reference print](results/sample/Portrait.png) and [its recipe](results/sample/Portrait.png.film.json) were developed from the sample portrait. To inspect this exact decision, choose **Sample** and **Load recipe**. The portrait by DanielLikesDT and this film-rendered adaptation are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The 16-bit PNG is about 145 MiB.
 
 ## Try one photograph
 
-1. Click the stock name at lower left. **Color negative** models Portra 400 on Portra Endura paper. **Reversal** opens the slide stock menu with Ektachrome 100 selected and a D50 lightbox. **Original** is an authored positive material. **Neutral** gives you an independent display baseline.
+1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films. Portra 400 models a negative printed on Portra Endura paper. The slide stocks use a D50 lightbox. **Original 01** is an authored positive material. **Neutral** gives you an independent display baseline.
 2. In **Develop**, click or drag on the photograph to move the white brackets. The visual scale shows five working previews of that area. Moving the brackets leaves Lab Tech’s subject and the exported framing unchanged.
-3. Choose **Exposure**, **Paper**, **Warmth** or **Tint**. The scale shows changes relative to your current offset. Near a limit, **Current** shifts along the scale to keep five distinct choices. Hover over a crop to preview it on the whole photograph. Move away to return, or click to apply. Positive paper EV darkens a print. Paper is available on negatives.
+3. Choose **Exposure**, **Paper**, **Warmth** or **Tint**. **Full** shows the complete manual range. **Fine** narrows the range around the current offset. The orange marker follows the edit and the scale stays put while the value remains in range. Hover over a crop to preview it on the whole photograph. Move away to return, or click to apply. Positive paper EV darkens a print. Paper is available on negatives.
 4. Drag the ruler for a continuous adjustment. Left and right arrows move exposure by 0.10 EV or color by 0.01. Shift with either arrow moves 0.01. Click a number to enter an offset, zero it or pin the total across film changes. Undo (⌘Z) and redo (⇧⌘Z) follow edits to the open photograph.
 5. **Lab Tech** separates your offset, its contribution and the total for the selected control. Click the dot to toggle assistance. Click the heading or readings for the decision, intent and locks. To guide metering, choose **Mark subject** and click an important area. **Silhouette** and **Preserve as metered** protect the starting balance.
-6. **Compare** shows neutral and film with assistance off (A and B) and on (C and D). All four use the same starting exposure and keep applicable manual controls. **Test strips** gives three full-frame exposure choices. Click one to adopt it. White and black percentages estimate how much of the display is near each limit. They cannot tell you how much detail the sensor captured.
+6. **Compare** shows neutral and film with assistance off (A and B) and on (C and D). All four use the same starting exposure and keep applicable manual controls. **Film** and **Lab Tech** each offer a draggable divider. **Test strips** gives three full-frame exposure choices at ⅓, ½ or 1 EV intervals. Mac also offers Auto. Click one to adopt it. White and black percentages estimate how much of the display is near each limit. They cannot tell you how much detail the sensor captured.
 7. After a pause, **Develop** and **Without assist** (⌘B) refresh from a full-size accelerated render. **Final proof** (⇧⌘P) fits a reference render to the window. Zoom, inspection and hovering leave the active recipe intact. To export an unassisted version, turn off Lab Tech.
-8. **Export** writes the current edit at native size and a matching `.film.json` sidecar. Choose Fast TIFF for the compiled path or Reference PNG/TIFF for the full research model. Use a new filename each time. Open the same original and select **Load recipe** to restore the settings.
+8. **Export** writes the current edit at native size and, by default, a matching `.film.json` sidecar. Choose Fast TIFF for the compiled path or JPEG or Reference PNG/TIFF for the full research model. Use a new filename each time. Open the same original and select **Load recipe** to restore the settings.
+
+## Stock Lab
+
+Open a photograph, click the film name at lower left and choose **Open in Stock Lab…**. Pick a film first if Neutral is selected. Stock Lab works on a virtual copy using the current photo, the bracketed area, the accepted Lab Tech settings, the filter and the finish.
+
+- **Layers** shows three color records in a schematic. Click a record and select a curve. Drag the orange dot vertically or the graph horizontally, or use the five previews and ruler. Hover to preview a choice. Click to keep it in the draft. Double-click the graph to restore the selected parameter. Undo and redo stay inside the draft.
+- **Wavelength** inspects the profile at one of 81 samples from 380 to 780 nm. The color name is approximate. **Gray exposure** sets a separate neutral test relative to middle gray. Both leave the photo alone. **Sensitivity peak** changes the stock.
+- **Data sheet** shows the modeled response. Drag across a chart to inspect a wavelength or exposure. Signed dye contributions combine with the base to determine total transmission. **Interlayer interaction** adjusts all three records before development. The one-stop example illustrates the model. The coefficient is a design choice and physical accuracy remains unverified.
+- **Photo** lets you move the brackets. Hold Space for a temporary view. In **Compare**, drag the divider between the starting stock and the draft.
+- **Cancel** leaves the edit intact. **Apply** returns to Develop with one undoable change. **Save as new stock…** also keeps a named copy in the local stock library. It stores the parent, version identifiers and adjustments without the photograph. The parent supplies the metering model when using a copy on another photo.
+
+Stock Lab and applied edits use the accelerated preview renderer with the draft’s own response tables. Final proof, detailed inspection and export use the reference renderer. Export as TIFF, PNG or JPEG. The recipe embeds the variation, so it can reopen without the local My Stocks entry. Replay requires the matching parent profiles, renderer and Stock Lab implementation. Built-in stocks keep their existing rendering and export paths.
 
 ## Inspect a photograph
 
-Double-click a point in **Develop** or choose **1:1** (⌘1) to inspect the bracketed area at one photograph pixel per display pixel, including on Retina displays. In **Final proof** and **Without assist**, click once to inspect a point. Use ⌘− and ⌘=, pinch, or select a percentage up to 3200% from the magnification menu. Drag the photograph with the hand cursor or scroll with two fingers to pan. At 800% and above, hover to outline a pixel and see its coordinates. The top left pixel is at X 0, Y 0.
+Use the split control next to Fit to inspect a detail while keeping the whole frame visible. Drag either view to move the linked point. Double-click a point in **Develop** or choose **1:1** (⌘1) to inspect the bracketed area at one photograph pixel per display pixel, including on Retina displays. In **Final proof** and **Without assist**, click once to inspect a point. Use ⌘− and ⌘=, pinch, or select a percentage up to 3200% from the magnification menu. Drag the photograph with the hand cursor or scroll with two fingers to pan. At 800% and above, hover to outline a pixel and see its coordinates. The top left pixel is at X 0, Y 0.
 
 Double-click or choose **Fit** (⌘0) to return to the view you started in. Inspection uses a reference crop of the original with the displayed adjustments. A preview fills newly exposed areas while the crop loads. Each crop is bounded to 4096 pixels per side, so the available steps below 100% depend on the window size. Zoom, pan and inspecting **Without assist** leave the active recipe and export unchanged.
 
@@ -35,11 +55,11 @@ Double-click or choose **Fit** (⌘0) to return to the view you started in. Insp
 
 Click the stock name to change the format, grain, halation and diffusion. **Film format** sets the long edge of the simulated film frame, in millimeters. At the same picture size, a 90 mm frame gives grain and halos 40% of their linear scale on a 36 mm frame. Grain also becomes less visible as individual grains get smaller than a display pixel. Halation spreads the same fraction of light over a narrower area at a fixed slider setting. Diffusion softens a narrower area too. The setting leaves framing and export dimensions unchanged.
 
-**Reversal → Stock** offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velvia 100 and Kodak Kodachrome 64. The four research profiles have separate color and density data. The default rendering shares grain, halation and diffusion settings across the slides.
+The film picker offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velvia 100 and Kodak Kodachrome 64. The four research profiles have separate color and density data. The default rendering shares grain, halation and diffusion settings across the slides.
 
-**New Mac and CLI edits use [pixel-area grain](research/Stock-texture.md#revision-2-default) automatically.** All six films keep their earlier grain strengths. The sampling correction accounts for the film area covered by each pixel. A native crop repeats the same grain as the full render. A smaller preview matches the amount of texture, though individual specks can move.
+**New Mac, iPad and CLI edits use [pixel-area grain](research/Stock-texture.md#revision-2-default) automatically.** All six films keep their earlier grain strengths. The sampling correction accounts for the film area covered by each pixel. A native crop repeats the same grain as the full render. A smaller preview matches the amount of texture, though individual specks can move.
 
-**Stock grain · Experimental** appears beside Grain on Mac when a slide is selected. It applies a separate strength estimate for that slide. Leave the switch off for the standard rendering. Use Grain 0.70 and inspect a smooth area at 1:1 to compare. The CLI equivalent is `--stock-grain`. Earlier recipes retain their original sampling and calibration, including the combined experiment. The separate iPad renderer still uses revision 1.
+**Stock grain · Experimental** appears beside Grain on both platforms when a slide is selected. It applies a separate strength estimate for that slide. Leave the switch off for the standard rendering. Use Grain 0.70 and inspect a smooth area at 1:1 to compare. The CLI equivalent is `--stock-grain`. Earlier recipes retain their original sampling and calibration, including the combined experiment. The separate iPad renderer still uses revision 1.
 
 Try **81C warming filter** on a slide. A spectral lens filter attenuates more blue than red before the stock responds. The app includes a fixed +⅓ stop of exposure compensation and holds Lab Tech's recommendation constant when comparing on and off. RAW starts with camera white balance. D55 supplies a reference for estimating spectra, and a D50 lightbox illuminates the finished slide. Neither imposes a Kelvin setting on the photograph. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant outside Reversal.
 
@@ -50,6 +70,12 @@ Try **81C warming filter** on a slide. A spectral lens filter attenuates more bl
 The [input stage](filmcomputer/photo.py) reads LibRaw-supported RAWs with camera white balance, highlight blending and a common exposure anchor. LibRaw's 16-bit output can limit headroom. JPEG, HEIC, PNG and TIFF use a conservative SDR interpretation. ICC conversions and system HEIC decoding can reduce precision. HDR gain maps, HDR output and fully calibrated per-camera spectral sensitivities are outside this build. The desktop writes 16-bit sRGB.
 
 The [reference model](research/Materials.md) uses float32 image buffers, higher precision spectral integration, dye absorption, optical spread, halation, spatial development and deterministic granularity before print or direct viewing. Its 81 bands represent possible spectra given RGB. The actual incident spectrum is unknown. The [compiled path](filmcomputer/fast.py) interpolates spectral responses while retaining separate film, spatial and paper operations.
+
+During a drag in Develop the editor uses an 800-pixel working image and keeps the newest pending value. Release restores the 1,160-pixel preview. Full-size refinement and the visual scale share the decoded original and run as independent background jobs. A new edit can arrive while those jobs run. Cancellation takes effect between processing stages.
+
+The editor tries [Metal](filmcomputer/preview.metal) on supported Apple GPUs. The Python worker prepares the film tables. A native Objective-C++ host runs exposure, optical spread, development, seeded grain and viewing on the GPU. The first use of a stock and filter checks a small test image against the compiled CPU renderer. An unavailable device, failed command or failed comparison falls back to CPU. Neutral stays on CPU. The folder menu reports the backend and worker time for the displayed image. Export, recipe replay, Final proof and detail retain their existing paths.
+
+For a CPU comparison, set `FC_METAL=0` in the worker environment. For an on-device check, run `"$PY" -m unittest discover -s tests -p test_preview_renderer.py -v` after sourcing `env.sh`. A skipped device check means GPU execution is unverified. The headless test separately compiles the shader arithmetic as C++. Full-size CPU previews can reuse one read-only exposure buffer per open photo, limited to the smaller of 768 MiB and 1/48 of system RAM.
 
 The [assistant](research/Intelligence.md) caches scene measurements, tries a grid of exposures, then refines the best candidate under bounds. It compares actual renders of sampled colors and tests whether alternative spectral assumptions change the decision. It can adjust exposure, paper, warmth and tint. Face evidence uses Apple Vision when available, with a local cascade and structural checks as fallback. The research runs fixed the fallback for reproducibility. The Vision path did not run successfully in the headless environment. The two detectors can make different decisions. A saved recipe freezes the applied recommendation.
 
@@ -143,6 +169,8 @@ The [individual decisions](results/decisions.csv) include each reason. [Detailed
 
 **State-of-the-art performance remains an open question.** Comparing against digitized film curves provides a sensitometry check. Physical validation still requires matched negatives, prints and directly viewed slides with known lighting and processing. Synthetic narrow-band light tests showed substantial spectral error. The edit counts measure behavior. Independent photographers have yet to judge acceptance, lost intent, correction time or preference against strong alternatives on unseen shoots. The [Phase 0A blind study](phase0a/README.md) remains separate and unchanged. See the [validation protocol](Film-Computer-Phase-0.md).
 
+To measure adjustment latency on this Mac, repeat the Swift scale check below with `tests/PreviewChecks.swift` in place of `tests/ScaleChecks.swift` and pass a RAW file. The offscreen test measures delivery to the editor, including an edit during refinement and 36 updates at 60 Hz. It excludes display scanout.
+
 The app has been built, signed locally and checked through the Swift transport, proof surfaces and actual worker. An offscreen macOS window test also checked 1:1 panning and 3200% pixel replication. The preview measurements above cover rendered pixels before the operating system draws the window.
 
 ### Reproduce the checks
@@ -155,10 +183,16 @@ source env.sh
 export FC_DETECTOR=cascade
 "$PY" -m unittest discover -s tests -v
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
+    native/FilmModel.swift native/MacLibrary.swift native/Gallery.swift \
     native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift \
-    native/Workspace.swift tests/ScaleChecks.swift -o .work/scale-test
-.work/scale-test "$FC_LAB/FilmComputerPublicRAWs/p02.raf"
-swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.work/swift" native/Engine.swift tests/Bridge.swift -o .work/bridge-test
+    native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/ScaleChecks.swift -o .work/scale-test
+.work/scale-test "$FC_LAB/FilmComputerPublicRAWs/p02.raf" "$FC_LAB/FilmComputerPublicRAWs/p09.cr3"
+swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
+    native/FilmModel.swift native/MacLibrary.swift native/Gallery.swift \
+    native/Engine.swift native/Studio.swift native/Controls.swift native/VisualScale.swift \
+    native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/StockLabChecks.swift -o .work/stock-lab-check
+.work/stock-lab-check "$PWD/results/study/p02/A.jpg"
+swiftc -parse-as-library -swift-version 5 -module-cache-path "$PWD/.work/swift" native/FilmModel.swift native/MacLibrary.swift native/Engine.swift tests/Bridge.swift -o .work/bridge-test
 .work/bridge-test "$PWD/results/study/p02/A.jpg" "$FC_LAB/FilmComputerPublicRAWs/p09.cr3" "$FC_LAB/OriginalColor-III/raw/n10.arw"
 "$PY" -m research.check_material
 "$PY" -m research.check_fast

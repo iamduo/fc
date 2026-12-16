@@ -14,6 +14,7 @@ from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
 from .assistant import recommend
 from .versions import stock_revision
+from .stock_lab import VirtualStock
 
 SCHEMA = 'filmcomputer.photo.1'
 
@@ -71,16 +72,17 @@ class Settings:
     finish: Finish=Finish()
     slide_stock: str='ektachrome100'
     filter_81c: bool=False
+    virtual: VirtualStock|None=None
     stock_grain: bool=False
     area_grain: bool=True
 
     @property
     def use_area_grain(self):
-        return (self.area_grain or self.stock_grain) and self.stock!='neutral'
+        return (self.area_grain or self.use_stock_grain) and self.stock!='neutral'
 
     @property
     def use_stock_grain(self):
-        return self.use_area_grain and self.stock_grain
+        return self.stock_grain and self.stock!='neutral' and self.virtual is None
 
     @property
     def grain_renderer(self):
@@ -96,9 +98,19 @@ class Settings:
 
     @property
     def renderer(self):
+        if self.virtual:
+            if not self.use_area_grain:
+                return self.virtual.fingerprint
+            import hashlib
+            return hashlib.sha256((self.virtual.fingerprint+self.grain_renderer.fingerprint(self.stock)).encode()).hexdigest()
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
+
+    def revision(self, model):
+        if self.virtual:
+            return f'{self.virtual.revision}-virtual-{model[:12]}'
+        return stock_revision(self.stock, model)
 
     @property
     def stock(self):
@@ -111,6 +123,9 @@ class Settings:
     def __post_init__(self):
         _check(self.material in MATERIALS and self.intent in INTENTS,'Unknown film or intent')
         _check(self.slide_stock in SLIDES and type(self.filter_81c) is bool,'Invalid slide or filter')
+        if self.virtual is not None:
+            _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
+                   'The virtual stock belongs to a different film.')
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
@@ -123,6 +138,7 @@ class Settings:
     @classmethod
     def parse(cls,data):
         src=dict(data)
+        if src.get('virtual') is not None:src['virtual']=VirtualStock(**src['virtual'])
         if 'manual' in src:src['manual']=Controls(**src['manual'])
         if 'finish' in src:src['finish']=Finish(**src['finish'])
         for k in ('subject','locks'):
@@ -149,8 +165,9 @@ class Recipe:
     def as_dict(self):
         settings=asdict(self.settings)
         if not self.settings.stock_grain:settings.pop('stock_grain')
+        if self.settings.virtual is None:settings.pop('virtual')
         return dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
-                    stock_revision=stock_revision(self.settings.stock,self.model),
+                    stock_revision=self.settings.revision(self.model),
                     input_version=INPUT_VERSION,anchor_ev=self.anchor,
                     settings=settings,suggested=self.suggested.as_dict(),
                     resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
@@ -161,7 +178,7 @@ class Recipe:
         # Fresh settings default to area sampling. Before that change only
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
-        cfg=Settings.parse({'area_grain':saved.get('stock_grain',False),**saved})
+        cfg=Settings.parse({'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         suggestion=Controls(**d['suggested'])
         _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
         _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
@@ -174,7 +191,7 @@ class Recipe:
         _check(isinstance(r.model,str) and matching_renderer(r.model,current,cfg),
                f'This recipe requires a different material version ({required or str(r.model)[:12]})')
         if 'stock_revision' in d:
-            _check(required==stock_revision(cfg.stock,current),'Stock revision does not match this material')
+            _check(required==cfg.revision(current),'Stock revision does not match this material')
         return replace(r,model=current)
 
     def render(self,photo: Photo,edge=None,*,accelerated=False):
@@ -182,9 +199,12 @@ class Recipe:
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.settings.renderer==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        if self.settings.use_area_grain and self.settings.finish.grain:
+        if self.settings.use_area_grain and self.settings.finish.grain and not self.settings.virtual:
             if accelerated:
                 return self.settings.grain_renderer.accelerated(rgb,self)
+            from .detail import native_crop
+            return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
+        if self.settings.virtual:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if accelerated:
@@ -231,14 +251,15 @@ class Darkroom:
     def comparisons(self,cfg):
         for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
                                   ('C','neutral',True),('D',cfg.material,True)):
-            yield label,self.resolve(replace(cfg,material=film,assist=assist))
+            yield label,self.resolve(replace(cfg,material=film,assist=assist,
+                                             virtual=cfg.virtual if film!='neutral' else None))
 
-def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=False):
+def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=False, sidecar=True):
     """Stage both files locally. Default to no overwrite and always protect the source."""
     dest=Path(path).expanduser().absolute()
     side=dest.with_name(dest.name+'.film.json')
     _check(dest.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif'),'Select PNG, JPEG or TIFF')
-    for target in (dest,side):
+    for target in ((dest,side) if sidecar else (dest,)):
         _check(target.resolve()!=photo.path.resolve(),'Choose a destination separate from the original')
         if target.exists() and not replace_output:raise FileExistsError(f'{target.name} already exists')
         if target.exists() and (target.is_symlink() or not target.is_file() or target.samefile(photo.path)):
@@ -248,6 +269,8 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
             edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source)
     implementation=recipe.model
+    if accelerated and recipe.settings.virtual:
+        raise ValueError('Use a reference export for a Stock Lab variation.')
     if accelerated:
         implementation=recipe.settings.implementation
     out=recipe.render(photo,edge=edge or None,accelerated=accelerated)
@@ -260,11 +283,14 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
         data['export']=dict(width=out.shape[1],height=out.shape[0],space='sRGB',
                             sha256=sha256(staged),edge=edge,accelerated=accelerated,
                             implementation_sha256=implementation)
-        metadata.write_text(json.dumps(data,indent=2,allow_nan=False)+'\n')
+        outputs=[(dest,staged)]
+        if sidecar:
+            metadata.write_text(json.dumps(data,indent=2,allow_nan=False)+'\n')
+            outputs.insert(0,(side,metadata))
         # If either install fails, restore any existing pair.
         backups=[]; installed=[]
         try:
-            for target,src in ((side,metadata),(dest,staged)):
+            for target,src in outputs:
                 if target.exists():
                     if not replace_output:raise FileExistsError(str(target))
                     backup=Path(d)/('previous-'+target.name)
