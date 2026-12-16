@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E100 and Provia 100F · Revision 1</title>
+<style>
+:root{color-scheme:dark;--ink:#f3f2ed;--muted:#b5b6b6;--line:#404141;--accent:#f4bd65}
+*{box-sizing:border-box}
+body{margin:0;background:#191a1a;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1350px,94%);margin:28px auto 72px}
+header,.row,.group,figcaption{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,figcaption{justify-content:space-between}
+h1,h2,p,figure{margin:0}
+h1,h2{font-weight:550;letter-spacing:-.035em;line-height:1.2}
+h1{font-size:clamp(24px,3vw,34px)}h2{font-size:23px}
+header span{color:var(--accent);letter-spacing:.13em;text-transform:uppercase;font-size:11px;font-weight:650}
+p,small,figcaption span{color:var(--muted);font-size:13px}
+section{border-top:1px solid var(--line);padding-top:18px;margin-top:20px}
+select,button{color:inherit;min-height:38px;font:inherit;border:1px solid var(--line);background:#242525;border-radius:6px;padding:6px 12px;cursor:pointer}
+select{max-width:100%}button:hover,select:hover{border-color:#929292}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button[aria-pressed=true]{background:var(--ink);color:#161717;border-color:var(--ink)}
+.group{gap:5px}label{display:flex;align-items:center;gap:7px}
+input{accent-color:var(--accent);width:17px;height:17px}
+#scene{width:min(30vw,290px)}#ev button{min-width:43px}
+#pair{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:17px 0}
+figcaption{margin:0 0 8px;gap:3px;font-weight:600}
+figcaption span{font-weight:400;font-size:12px}
+figure a{display:block;background:#111}
+img{display:block;width:100%;max-height:65vh;object-fit:contain}
+#pair.solo{grid-template-columns:minmax(0,1fr)}#pair.solo img{height:65vh}
+#metrics{font-weight:500}
+#detail{margin:6px 0 24px}
+#charts{margin-top:32px}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px}
+td,th{padding:8px 10px;text-align:right;font-weight:400;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:13px}td:first-child,th:first-child{text-align:left;padding-left:0}
+td:first-child::first-letter{text-transform:uppercase}
+td:nth-child(2),td:nth-child(3){width:21%;padding:3px 0}
+.swatch{height:32px;display:block}
+#notes{margin-top:12px;max-width:90ch}
+@media(max-width:760px){
+main{margin-top:16px}select,button{min-height:44px}#scene{width:calc(94vw - 102px)}
+#pair:not(.solo){grid-template-columns:minmax(0,1fr)}
+#pair img{max-height:44vh}#pair.solo img{height:48vh;max-height:48vh}
+td,th{padding:7px 4px;font-size:12px}td:nth-child(2),td:nth-child(3){width:15%}
+td:last-child,th:last-child{display:none}
+}
+</style>
+<main>
+<header><h1>Ektachrome E100 &amp; Provia 100F</h1><span>Film Computer · Revision 1</span></header>
+<section aria-label="Photograph comparison">
+<div class="row">
+<div class="group">
+<button id="prev" aria-label="Previous photograph">←</button>
+<select id="scene" aria-label="Photograph"></select>
+<button id="next" aria-label="Next photograph">→</button>
+</div>
+<div class="group" id="ev" role="group" aria-label="Exposure in stops"></div>
+<label><input type="checkbox" id="assist">Lab Tech</label>
+<select id="view" aria-label="Viewing mode"><option>Side by side</option><option>E100 only</option><option>Provia only</option></select>
+</div>
+<div id="pair">
+<figure><figcaption>Ektachrome E100<span></span></figcaption><a target="_blank" rel="noopener"><img alt="Ektachrome E100 proof"></a></figure>
+<figure><figcaption>Provia 100F<span></span></figcaption><a target="_blank" rel="noopener"><img alt="Provia 100F proof"></a></figure>
+</div>
+<div class="row" aria-live="polite"><div id="metrics"></div><p id="roll"></p></div>
+<p id="detail"></p>
+<p>Open either image for its 16-bit sRGB proof. Both stocks use the same input exposure. Grain, diffusion, halation and the 81C filter are off. Lab Tech adds a separate adjustment for each stock.</p>
+<p id="start"></p>
+</section>
+<section id="charts">
+<div class="row"><h2 id="heading">Controlled patches</h2>
+<label>Input light<select id="light"><option value="D55">Daylight · D55</option><option value="D75">Cool shade · D75</option><option value="3200 K">Studio tungsten · 3200 K</option></select></label></div>
+<p>White-balanced chart inputs follow the exposure buttons above. Lab Tech stays off for these patches.</p>
+<table><thead><tr><th>Input</th><th>E100</th><th>Provia</th><th>ΔE00</th><th>ΔL*</th><th>Δb*</th></tr></thead><tbody></tbody></table>
+<p id="notes">ΔE00 measures the difference between the two rendered colors. Positive ΔL* means Provia is lighter. Positive Δb* means Provia is more yellow. The patches use ideal grays and the ColorChecker N Ohta reflectances. These numbers measure differences between simulations. They do not establish physical accuracy.</p>
+</section>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+const $ = id => document.getElementById(id);
+const data = JSON.parse($('data').textContent);
+const scene = $('scene'), view = $('view'), light = $('light'), assist = $('assist');
+const signed = (n, digits=2) => {
+  const v=Number(n.toFixed(digits));
+  return (v>0?'+':'')+v.toFixed(digits).replace('-', '−');
+};
+const color = rgb => 'rgb(' + rgb.map(x=>Math.round(255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055))).join(',') + ')';
+let step=2;
+for(const row of data.rows) scene.add(new Option(row.id+' · '+row.name,row.id));
+const examples=data.rows.filter(r=>r.id!=='pin' && r.name!=='Development scene');
+const first=examples.reduce((a,b)=>a.manual[2].p95>b.manual[2].p95?a:b);
+scene.value=first.id;
+$('start').textContent='Opening example · '+first.name+' has the largest 95th-percentile difference among the named scenes at 0 EV. The pinned photograph is excluded from all roll statistics.';
+data.summary.manual.forEach(({ev},i)=>{
+  const b=document.createElement('button');
+  b.textContent=signed(ev,0); b.setAttribute('aria-label',b.textContent+' EV');
+  b.onclick=()=>{step=i; show()};
+  $('ev').append(b);
+});
+$('ev').append(' EV');
+function show(){
+  const row=data.rows[scene.selectedIndex], mode=assist.checked?'assisted':'manual';
+  const pair=row[mode][step], roll=data.summary[mode][step];
+  const display=view.selectedIndex;
+  $('pair').classList.toggle('solo',display!==0);
+  document.querySelectorAll('#ev button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===step)));
+  document.querySelectorAll('figure').forEach((figure,i)=>{
+    figure.hidden=display!==0 && display!==i+1;
+    const image=pair.images[i], c=image.controls;
+    figure.querySelector('a').href=image.file;
+    figure.querySelector('img').src=image.file;
+    figure.querySelector('span').textContent=signed(c.film_ev)+' EV'+(assist.checked?
+      ' · '+image.status+' · warmth '+signed(c.warmth)+' · tint '+signed(c.tint):'');
+  });
+  $('metrics').textContent='This scene · median ΔE00 '+pair.median.toFixed(2)+' · 95th percentile '+pair.p95.toFixed(2);
+  $('roll').textContent='60 RAWs · median of scene medians '+roll.median.toFixed(2);
+  $('detail').textContent='Provia minus E100 · median ΔL* '+signed(pair.dL)+' · median Δb* '+signed(pair.db);
+  $('heading').textContent='Controlled patches · '+signed(pair.ev,0)+' EV';
+  const body=document.querySelector('tbody');
+  body.replaceChildren();
+  for(const r of data.chart.filter(r=>r.light===light.value && r.ev===pair.ev)){
+    const tr=body.insertRow();
+    tr.insertCell().textContent=r.patch;
+    r.rgb.forEach((rgb,i)=>{
+      const swatch=document.createElement('span');
+      swatch.className='swatch'; swatch.style.background=color(rgb);
+      swatch.title='L* '+r.lab[i][0].toFixed(2)+' · a* '+signed(r.lab[i][1])+' · b* '+signed(r.lab[i][2]);
+      swatch.setAttribute('aria-label',swatch.title);
+      tr.insertCell().append(swatch);
+    });
+    tr.insertCell().textContent=r.de.toFixed(2);
+    for(const j of [0,2])tr.insertCell().textContent=signed(r.lab[1][j]-r.lab[0][j]);
+  }
+}
+function move(n){scene.selectedIndex=(scene.selectedIndex+n+scene.length)%scene.length; show()}
+$('prev').onclick=()=>move(-1);
+$('next').onclick=()=>move(1);
+for(const control of [scene,assist,light,view])control.onchange=show;
+show();
+</script>
+</html>

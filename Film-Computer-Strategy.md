@@ -314,7 +314,7 @@ Run the three workstreams together. The first shared milestone is a reproducible
 
 | Priority | What we will do |
 |---|---|
-| 1 · Stock character | Compare exposure sweeps with gray held fixed. Use published curves and documented scene pairs to investigate what the shared anchor hides. |
+| 1 · Stock character | [E100 and Provia revision 1 compared](research/Slide-character.md). Keep the gray anchor. Check reds, skin and bright texture on fresh scenes before changing calibration. |
 | 2 · Grain, diffusion and halation | Compare each stock with the shared settings at a fixed format and seed. Test flat fields, edges and colored lights separately. Label measured, borrowed and inferred values. See the [800T evidence study](research/CineStill-800T.md). |
 | 3 · Sensitivity and development | Separate rated speed, exposure index and processing. Distinguish exposure changes from documented push or pull curves. |
 | 4 · Spectral filters | Check the 81C transmission and exposure compensation. Verify the assistant preserves intentional filtration. |

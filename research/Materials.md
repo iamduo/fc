@@ -42,7 +42,7 @@ for stock in ('neutral', *SLIDES.values()):
 PY
 ```
 
-**Next test.** Compare revision 1 of E100 and Provia 100F at the same exposure steps and viewing conditions. Include neutral patches, saturated colors, skin and textured whites. Keep gray calibration fixed. Removing the offsets without an independent exposure reference would confound the profiles' different exposure origins with a stock difference. Keep each candidate in the [private visual log](../README.md#private-visual-log). The [physical pilot](Physical-validation.md) is deferred.
+**Priority 1 result.** The [revision 1 comparison](Slide-character.md) found substantial differences in reds and highlight separation even with the same gray anchor. Keep the anchor and both released profiles. Removing the offsets without an independent exposure reference would confound the profiles' different exposure origins with a stock difference. Keep each candidate in the [private visual log](../README.md#private-visual-log). The [physical pilot](Physical-validation.md) is deferred.
 
 **Replay evidence.** The archived renderer reproduced 14 small PNGs byte for byte using the current environment. Each material ran once through each rendering path at a 192-pixel long edge. Each slide used the 81C filter. The older four-material study used the pre-slide-expansion source. Its integrity checks passed using that source. Keep those results separate from this baseline.
 
