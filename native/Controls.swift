@@ -24,12 +24,19 @@ struct FilmControl: View {
     @ViewState private var show = false
 
     var name: String { m.edit.stockName }
+    private var diverged: Bool {
+        guard let id = m.currentID, let roll = m.currentRoll else { return false }
+        return m.library.frames[id]?.follows(roll) == false
+    }
     var description: String {
+        let lens = m.edit.material != "neutral" ? m.edit.lens.map { " · " + $0.rawValue } ?? "" : ""
         let gate = m.edit.one_light == true ? " · One-light" : ""
+        if m.currentRoll != nil {
+            return (diverged ? "This frame only" : "Following roll") + lens + gate
+        }
         if m.edit.material == "neutral" { return "sRGB" + gate }
         let family = ["negative": "Negative", "reversal": "Reversal", "original": "Positive"][m.edit.material] ?? ""
-        let lens = m.edit.lens
-        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + (lens.map { " · " + $0.rawValue } ?? "") + gate
+        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + lens + gate
     }
     func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
         Binding(get: { m.edit.finish[keyPath: property] }, set: {
@@ -44,6 +51,7 @@ struct FilmControl: View {
     @ViewState private var proofs: [NSImage] = []
     @ViewState private var proofsKey: FilmSheetKey?
     @ViewState private var detail = false
+    @ViewState private var applyRoll = false
     @ViewState private var problem = ""
 
     private var filmSheetKey: FilmSheetKey {
@@ -56,7 +64,9 @@ struct FilmControl: View {
     }
 
     func choose(_ stock: String) {
-        if let id = m.currentID, m.currentRoll != nil {
+        if let roll = m.currentRoll, applyRoll {
+            m.setDefault(stock, roll: roll)
+        } else if let id = m.currentID, m.currentRoll != nil {
             m.setFilm(stock, ids: [id])
         } else {
             m.edit.setStock(stock)
@@ -65,19 +75,55 @@ struct FilmControl: View {
     }
 
     var contact: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Film stock").font(.headline)
+                Text(applyRoll && m.currentRoll != nil ? "Roll stock" : "Film stock").font(.headline)
                 Spacer()
                 Picker("View", selection: $detail) {
                     Text("Frame").tag(false)
                     Text("Detail").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: 145)
             }
+            if let roll = m.currentRoll {
+                let rollStockName = selectableStocks.first { $0.0 == roll.stockID }?.1 ?? roll.stockID
+                let overrides = roll.frames.filter { m.library.frames[$0]?.follows(roll) == false }
+                let linked = roll.frames.count - overrides.count
+                Picker("Scope", selection: $applyRoll) {
+                    Text("This frame").tag(false)
+                    Text("Roll default").tag(true)
+                }.labelsHidden().pickerStyle(.segmented)
+                if applyRoll {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(linked) linked · \(overrides.count) individual. Each frame keeps its adjustments.")
+                            .font(.caption).foregroundStyle(silver)
+                        if !overrides.isEmpty {
+                            Button("Apply \(rollStockName) to all \(roll.frames.count) frames") {
+                                m.relink(overrides, to: roll)
+                            }
+                            .buttonStyle(.bordered).controlSize(.small).tint(accent)
+                        }
+                    }
+                } else if let id = m.currentID, diverged {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Button("Use roll stock · \(rollStockName)") {
+                                m.relink([id], to: roll)
+                            }.buttonStyle(.bordered).controlSize(.small)
+                            if m.edit.virtual == nil && m.edit.stockID != roll.stockID {
+                                Button("Make roll default") {
+                                    m.makeRollDefault(m.edit.stockID, for: roll, including: id)
+                                }.buttonStyle(.bordered).controlSize(.small).tint(accent)
+                            }
+                        }
+                    }
+                }
+            }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 ForEach(selectableStocks.indices, id: \.self) { i in
                     let choice = selectableStocks[i]
-                    let active = m.edit.virtual == nil && m.edit.stockID == choice.0
+                    let active = (applyRoll && m.currentRoll != nil)
+                        ? m.currentRoll?.stockID == choice.0
+                        : (m.edit.virtual == nil && m.edit.stockID == choice.0)
                     Button { choose(choice.0) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             ZStack {
@@ -112,10 +158,6 @@ struct FilmControl: View {
 
     var options: some View {
         VStack(alignment: .leading, spacing: 15) {
-            if let id = m.currentID, let roll = m.currentRoll {
-                Button("Follow roll · " + roll.name) { m.setFilm(roll.stockID, ids: [id], individual: false) }
-                    .disabled(m.library.frames[id]?.follows(roll) == true)
-            }
             HStack {
                 Text("Film finish").font(.headline)
                 Spacer()
@@ -212,7 +254,7 @@ struct FilmControl: View {
                         Image(systemName: "chevron.down").font(.system(size: layout.font * 0.75))
                     }
                     Text(description).font(.system(size: layout.font * 0.86, design: .monospaced))
-                        .foregroundStyle(silver).lineLimit(1).minimumScaleFactor(0.74)
+                        .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).help("Choose film stock, format, filter and finish")
@@ -223,6 +265,7 @@ struct FilmControl: View {
                     options
                 }.fixedSize().preferredColorScheme(.dark)
             }
+            .onChange(of: show) { _, open in if !open { applyRoll = false } }
     }
 }
 

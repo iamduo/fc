@@ -93,18 +93,35 @@ extension Studio {
         guard !importing, !exporting, !inStockLab, let first = urls.first else { return }
         let paths = Set(urls.filter { $0.isFileURL }.map { $0.standardizedFileURL.path })
             .subtracting(library.frames.keys)
-        guard !paths.isEmpty else { develop(first.standardizedFileURL.path); return }
+        guard !paths.isEmpty else {
+            pendingRollName = nil
+            pendingRollStock = nil
+            develop(first.standardizedFileURL.path)
+            return
+        }
         importing = true
         Task {
             defer { importing = false }
             do {
                 let framing = try await importFraming(Array(paths))
                 finishIntake(urls, framing: framing)
-            } catch { libraryIssue = error.localizedDescription }
+            } catch {
+                pendingRollName = nil
+                pendingRollStock = nil
+                libraryIssue = error.localizedDescription
+            }
         }
     }
     private func finishIntake(_ urls: [URL], framing: [String: [Int]]) {
         let added = library.add(urls, framing: framing)
+        let plannedName = pendingRollName
+        let plannedStock = pendingRollStock
+        pendingRollName = nil
+        pendingRollStock = nil
+        if let plannedName, !added.isEmpty {
+            createRoll(added, name: plannedName, stockID: plannedStock, fresh: true)
+            return
+        }
         if browsing, let roll = sheet, !added.isEmpty {
             for id in added { library.frames[id]?.edit.setStock(roll.stockID) }
             move(added, to: roll.id)
@@ -115,13 +132,24 @@ extension Studio {
         persist()
         if let id = added.first { develop(id) }
     }
-    func createRoll(_ ids: [String]) {
+    func createRoll(_ ids: [String], name: String? = nil, stockID: String? = nil, fresh: Bool = false) {
         guard let first = ids.first, let frame = library.frames[first] else { return }
-        let roll = FilmRoll(id: UUID().uuidString, name: "Roll \(library.index.rolls.count + 1)",
-                            created: Date(), stockID: frame.edit.stockID)
+        let chosen = stockID.flatMap { id in selectableStocks.contains { $0.0 == id } ? id : nil } ?? frame.edit.stockID
+        let clean = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let roll = FilmRoll(id: UUID().uuidString, name: clean.isEmpty ? library.index.nextRollName : clean,
+                            created: Date(), stockID: chosen)
         library.index.rolls.insert(roll, at: 0)
+        if fresh {
+            for id in ids { library.frames[id]?.edit.setStock(chosen) }
+        }
         move(ids, to: roll.id)
         browse(roll.id)
+    }
+    func renameRoll(_ roll: FilmRoll, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let i = library.index.rolls.firstIndex(where: { $0.id == roll.id }) else { return }
+        library.index.rolls[i].name = clean
+        persist()
     }
     func move(_ ids: [String], to destination: String?) {
         library.move(ids, to: destination)
@@ -133,11 +161,24 @@ extension Studio {
         else { library.index.picks.formUnion(ids) }
         persist()
     }
-    func setDefault(_ stock: String, roll: FilmRoll) {
+    func setDefault(_ stock: String, roll: FilmRoll, applyToAll: Bool = false) {
         guard let i = library.index.rolls.firstIndex(where: { $0.id == roll.id }) else { return }
-        let linked = roll.frames.filter { library.frames[$0]?.follows(roll) == true }
+        let targets = applyToAll ? library.index.rolls[i].frames : library.index.rolls[i].frames.filter { library.frames[$0]?.follows(library.index.rolls[i]) == true }
         library.index.rolls[i].stockID = stock
-        setFilm(stock, ids: linked, individual: false)
+        setFilm(stock, ids: targets, individual: false)
+    }
+    func relink(_ ids: [String], to roll: FilmRoll) {
+        guard let current = library.index.rolls.first(where: { $0.id == roll.id }) else { return }
+        let diverged = ids.filter { current.frames.contains($0) && library.frames[$0]?.follows(current) == false }
+        guard !diverged.isEmpty else { return }
+        setFilm(current.stockID, ids: diverged, individual: false)
+    }
+    func makeRollDefault(_ stock: String, for roll: FilmRoll, including id: String? = nil) {
+        guard let current = library.index.rolls.first(where: { $0.id == roll.id }) else { return }
+        setDefault(stock, roll: current)
+        if let id, current.frames.contains(id) {
+            setFilm(stock, ids: [id], individual: false)
+        }
     }
     func browse(_ roll: String? = nil) {
         guard !exporting else { return }

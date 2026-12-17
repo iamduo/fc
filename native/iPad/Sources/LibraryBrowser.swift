@@ -9,6 +9,7 @@ struct LibraryBrowser: View {
     @State private var selection = Set<String>()
     @State private var grouping: GroupRequest?
     @State private var renaming: FilmRoll?
+    @State private var renamingHeader = false
     @State private var showingStocks = false
     @State private var showingOverrides = false
     @State private var confirmingSplit = false
@@ -55,7 +56,13 @@ struct LibraryBrowser: View {
             done()
             if intake.pendingImport {
                 intake.pendingImport = false
-                intake.showChoices = true
+                let source = intake.pendingSource
+                intake.pendingSource = nil
+                switch source {
+                case .photos: intake.photos = true
+                case .files: intake.files = true
+                case nil: intake.showChoices = true
+                }
             }
         }) { request in GroupPanel(request: request) }
         .sheet(item: $renaming) { roll in GroupPanel(request: .init(rename: roll)) }
@@ -103,10 +110,19 @@ struct LibraryBrowser: View {
                             }.frame(minWidth: 36, minHeight: 44)
                         }.accessibilityLabel("Library")
                         Divider().frame(height: 22)
-                        Button { renaming = roll } label: {
-                            Text(roll.name).font(.system(size: layout.stacked ? 18 : 20, weight: .semibold))
-                                .lineLimit(1).frame(maxWidth: layout.stacked ? 120 : 245, minHeight: 44, alignment: .leading)
+                        Button { renamingHeader = true } label: {
+                            HStack(spacing: 6) {
+                                Text(roll.name).font(.system(size: layout.stacked ? 18 : 20, weight: .semibold))
+                                    .lineLimit(1)
+                                Image(systemName: "pencil").font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Color.silver.opacity(0.75))
+                            }
+                            .frame(maxWidth: layout.stacked ? 140 : 265, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }.accessibilityLabel("Rename roll").accessibilityValue(roll.name)
+                        .popover(isPresented: $renamingHeader) {
+                            ToolPanel(width: 348) { RenameRollPanel(roll: roll) }
+                        }
                     } else {
                         Mark()
                         if layout.width > 950 || layout.compact && layout.width > 420 {
@@ -128,6 +144,7 @@ struct LibraryBrowser: View {
                         Button {
                             intake.recipe = nil
                             intake.newName = nil
+                            intake.newStockID = nil
                             intake.showChoices = true
                         } label: {
                             HStack(spacing: 6) {
@@ -243,10 +260,18 @@ struct LibraryBrowser: View {
     @ViewBuilder private func actions(_ s: Session) -> some View {
         Text("\(s.frame.width) × \(s.frame.height) · \(s.frame.raw ? "RAW" : "SDR")")
         Button(library.index.picks.contains(s.id) ? "Unpick" : "Pick") { library.toggle(s) }
-        if library.owner(s) == nil {
-            Button("Add to roll") { grouping = GroupRequest(photos: [s]) }
-        } else {
+        if let roll = library.owner(s) {
+            if !roll.follows(s) {
+                Button("Use roll stock (\(roll.stockName))") { library.relink([s], to: roll) }
+                if s.edit.virtual == nil && s.edit.index != roll.stockIndex {
+                    Button("Make \(s.stock.name) roll default") {
+                        library.makeRollDefault(s.edit.index, for: roll, including: s)
+                    }
+                }
+            }
             Button("Move to Singles") { library.separate([s.id]); done() }
+        } else {
+            Button("Add to roll") { grouping = GroupRequest(photos: [s]) }
         }
         Button("Load recipe") { intake.recipe = s; intake.newName = nil; intake.files = true }
         Button("Reset edits") { library.reset(s) }
@@ -361,10 +386,18 @@ struct LibraryBrowser: View {
                         StockList(session: s, defaultFor: roll)
                     }
                 }
-                if !exceptions.isEmpty && layout.width >= 680 {
-                    Button("\(exceptions.count) override\(exceptions.count == 1 ? "" : "s")") {
+                if !exceptions.isEmpty {
+                    Button {
                         showingOverrides = true
-                    }.font(.subheadline).foregroundStyle(Color.silver).frame(minHeight: 44)
+                    } label: {
+                        Text("\(exceptions.count) override\(exceptions.count == 1 ? "" : "s")")
+                            .font(layout.compact ? .caption : .subheadline)
+                            .foregroundStyle(Color.marker)
+                            .padding(.horizontal, layout.compact ? 8 : 10).frame(minHeight: 34)
+                            .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                    }
+                    .frame(minHeight: 44)
                 }
                 Spacer(minLength: 0)
                 if let resume, let offset = roll.frames.firstIndex(of: resume.id) {

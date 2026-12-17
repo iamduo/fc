@@ -210,9 +210,8 @@ struct Viewport {
         return .none
     }
     func split(_ preference: Bool?) -> Space {
-        guard preference != false else { return .none }
-        if detailSpace != .none { return detailSpace }
         guard preference == true else { return .none }
+        if detailSpace != .none { return detailSpace }
         if size.width >= 660 && size.width > size.height { return .trailing }
         if size.height >= 380 { return .below }
         return .none
@@ -434,6 +433,57 @@ private extension CGRect {
     }
 }
 
+// Interpolate zoom factor and offset together so the visible frame and the
+// cropped Canvas region stay locked to the photograph's aspect ratio on every
+// frame of a double-tap or Fit/1:1 transition, while bounding the backing store.
+private struct ZoomCanvas: View, Animatable {
+    let session: Session
+    let port: Viewport
+    let crop: CGRect
+    let immersive: Bool
+    let native: Bool
+    var factor: CGFloat
+    var offsetX: CGFloat
+    var offsetY: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(factor, AnimatablePair(offsetX, offsetY)) }
+        set {
+            factor = max(0.01, newValue.first)
+            offsetX = newValue.second.first
+            offsetY = newValue.second.second
+        }
+    }
+
+    var body: some View {
+        let rect = port.area(factor, offset: CGSize(width: offsetX, height: offsetY))
+        let visible = rect.intersection(CGRect(origin: .zero, size: port.size))
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if !visible.isEmpty {
+                let region = visible.relative(to: rect)
+                session.printView(native: native, revealLens: true, crop: region)
+                    .frame(width: visible.width, height: visible.height)
+                    .overlay {
+                        if !immersive {
+                            Brackets(crop: crop.relative(to: region))
+                            if let box = Framing(session.edit.crop).visible(session.edit.subject), session.edit.assisted {
+                                let subject = box.relative(to: region)
+                                Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                                    .frame(width: visible.width * subject.width, height: visible.height * subject.height)
+                                    .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
+                            }
+                        }
+                    }
+                    .clipped()
+                    .position(x: visible.midX, y: visible.midY)
+            }
+        }
+        .frame(width: port.size.width, height: port.size.height)
+        .transaction { $0.animation = nil }
+    }
+}
+
 struct Photograph: View {
     @Environment(PhotoLibrary.self) private var library
     let session: Session
@@ -457,23 +507,9 @@ struct Photograph: View {
             // Bound the canvas to the physical viewport even at 32×. The
             // source rectangle changes during a pan, not the developed image.
             if !visible.isEmpty {
-                let region = visible.relative(to: rect)
-                session.printView(native: zoom.showingPixels || zoom.factor > 1 || immersive, revealLens: true, crop: region)
-                    .frame(width: visible.width, height: visible.height)
-                    .overlay {
-                        if !immersive {
-                            Brackets(crop: crop.relative(to: region))
-                            if let box = Framing(session.edit.crop).visible(session.edit.subject), session.edit.assisted {
-                                let subject = box.relative(to: region)
-                                Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                                    .frame(width: visible.width * subject.width, height: visible.height * subject.height)
-                                    .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
-                            }
-                        }
-                    }
-                    .clipped()
-                    .position(x: visible.midX, y: visible.midY)
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                ZoomCanvas(session: session, port: port, crop: crop, immersive: immersive,
+                           native: zoom.showingPixels || zoom.factor > 1 || immersive,
+                           factor: current.factor, offsetX: offset.width, offsetY: offset.height)
                     .contentShape(Rectangle())
                     .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
                         state = value
@@ -509,7 +545,7 @@ struct Photograph: View {
                     })
                     .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
                         guard rect.contains(tap.location) else { return }
-                        withAnimation(reduce ? nil : .easeOut(duration: 0.18)) {
+                        withAnimation(reduce ? nil : .easeOut(duration: 0.22)) {
                             zoom.center(normalized(tap.location, rect), in: port, factor: zoom.factor != 1 ? 1 : 2)
                         }
                     })

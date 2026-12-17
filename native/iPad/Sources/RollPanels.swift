@@ -6,99 +6,481 @@ struct GroupRequest: Identifiable {
     var rename: FilmRoll?
 }
 
+private var panelSurface: Color { Color(white: 0.09) }
+
+private func orderedStocks() -> [Stock] {
+    let stocks = Catalog.shared.stocks
+    let nonNeutral = stocks.filter { $0.id != "neutral" }.sorted { a, b in
+        let rank: (Stock) -> Int = { $0.paper ? 0 : ($0.slide ? 1 : 2) }
+        let ra = rank(a), rb = rank(b)
+        return ra != rb ? ra < rb : (stocks.firstIndex { $0.id == a.id } ?? 0) < (stocks.firstIndex { $0.id == b.id } ?? 0)
+    }
+    return nonNeutral + stocks.filter { $0.id == "neutral" }
+}
+
+private struct RollNameField: View {
+    @Binding var text: String
+    var placeholder = "Roll name"
+    var focused: FocusState<Bool>.Binding
+    var onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Color.silver.opacity(0.6)))
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.white)
+                .tint(.marker)
+                .focused(focused)
+                .submitLabel(.done)
+                .onSubmit(onSubmit)
+                .autocorrectionDisabled(false)
+                .textInputAutocapitalization(.words)
+                .accessibilityIdentifier("roll-name")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    focused.wrappedValue = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.silver.opacity(0.75))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Clear name")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(focused.wrappedValue ? Color.marker : Color.rule, lineWidth: focused.wrappedValue ? 1.5 : 0.75)
+        )
+    }
+}
+
+private struct RollStripPreview: View {
+    let sessions: [Session]
+    var height: CGFloat = 46
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(sessions.prefix(3)) { s in
+                ContactImage(session: s, fill: true)
+                    .frame(width: height * 1.15, height: height)
+                    .clipped()
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.rule, lineWidth: 0.5))
+    }
+}
+
+struct RenameRollPanel: View {
+    let roll: FilmRoll
+    @Environment(PhotoLibrary.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSave: Bool { !clean.isEmpty && clean != roll.name }
+
+    private func commit() {
+        guard canSave else { return }
+        library.rename(roll, to: clean)
+        dismiss()
+    }
+
+    var body: some View {
+        let members = library.members(roll)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                if !members.isEmpty {
+                    RollStripPreview(sessions: members, height: 42)
+                } else {
+                    Rectangle().fill(Color.marker).frame(width: 3, height: 38)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Rename roll")
+                        .font(.system(size: 18, weight: .semibold)).tracking(-0.3)
+                    Text("\(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")  ·  \(roll.stockName)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Color.silver)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                RollNameField(text: $name, focused: $focused, onSubmit: commit)
+                if clean.isEmpty {
+                    Text("Enter a name for this roll.")
+                        .font(.caption).foregroundStyle(Color.marker)
+                }
+            }
+            HStack(spacing: 10) {
+                Button { dismiss() } label: {
+                    Text("Cancel")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.silver)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }
+                Button(action: commit) {
+                    Text("Save")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(canSave ? .black : Color.silver.opacity(0.6))
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(canSave ? Color.marker : Color.white.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                }
+                .disabled(!canSave)
+            }
+        }
+        .padding(20)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .onAppear {
+            name = roll.name
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { focused = true }
+        }
+    }
+}
+
 struct GroupPanel: View {
     let request: GroupRequest
     @Environment(PhotoLibrary.self) private var library
     @Environment(Intake.self) private var intake
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selected = Set<String>()
     @State private var name = ""
+    @State private var stockID = "negative"
     @State private var creating = false
-    private var choosing: Bool { !request.photos.isEmpty && !creating }
-    private var title: String { request.rename != nil ? "Rename roll" : choosing ? "Add to roll" : "New roll" }
+    @FocusState private var nameFocused: Bool
+
+    private var choosing: Bool { request.rename == nil && !request.photos.isEmpty && !creating }
+    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canCreate: Bool {
+        !clean.isEmpty && (!request.photos.isEmpty || !selected.isEmpty)
+    }
+
+    private func startImport(_ source: Intake.Source) {
+        intake.newName = clean.isEmpty ? library.nextName : clean
+        intake.newStockID = stockID
+        intake.pendingSource = source
+        intake.pendingImport = true
+        intake.recipe = nil
+        dismiss()
+    }
+
+    private func createRoll() {
+        guard canCreate else { return }
+        let items = request.photos.isEmpty
+            ? library.singles.filter { selected.contains($0.id) }
+            : request.photos
+        library.group(items, name: clean, stockID: stockID)
+        dismiss()
+    }
 
     var body: some View {
-        NavigationStack {
+        Group {
+            if let roll = request.rename {
+                RenameRollPanel(roll: roll)
+                    .frame(maxWidth: 440)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else if choosing {
+                addToRollBody
+            } else {
+                newRollBody
+            }
+        }
+        .background(panelSurface.ignoresSafeArea())
+        .presentationBackground(panelSurface)
+        .presentationDragIndicator(.visible)
+        .presentationDetents(detents)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .tint(.marker)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            name = request.rename?.name ?? library.nextName
+            stockID = request.photos.first?.stock.id
+                ?? library.singles.first?.stock.id
+                ?? Catalog.shared.stocks.first?.id
+                ?? "negative"
+            if request.rename == nil && !choosing && (!request.photos.isEmpty || library.singles.isEmpty) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { nameFocused = true }
+            }
+        }
+    }
+
+    private var detents: Set<PresentationDetent> {
+        if request.rename != nil { return [.height(244)] }
+        if choosing { return library.rolls.count <= 3 ? [.medium] : [.medium, .large] }
+        if !request.photos.isEmpty || library.singles.isEmpty { return [.medium, .large] }
+        return [.large]
+    }
+
+    private var addToRollBody: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                Rectangle().fill(Color.marker).frame(width: 3, height: 42)
+                PanelHeading(title: "Add to roll",
+                             caption: "\(request.photos.count) \(request.photos.count == 1 ? "photograph" : "photographs") · Keeps film and edits")
+                Button { dismiss() } label: {
+                    Text("Cancel").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.silver)
+                        .frame(minHeight: 44).padding(.horizontal, 6)
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
+            Rectangle().fill(Color.rule).frame(height: 0.5)
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if choosing {
-                        Text("Each photograph keeps its film and adjustments.")
-                            .font(.subheadline).foregroundStyle(Color.silver)
-                        ForEach(library.rolls) { roll in
-                            Button {
-                                library.group(request.photos, into: roll)
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    if let s = library.members(roll).first {
-                                        ContactImage(session: s, fill: true).frame(width: 92, height: 62)
-                                    }
-                                    Text(roll.name).lineLimit(1)
-                                    Spacer()
-                                    Text("\(roll.frames.count)").font(.caption.monospaced()).foregroundStyle(Color.silver)
-                                    Image(systemName: "chevron.right").font(.caption)
-                                }.contentShape(Rectangle())
+                VStack(spacing: 10) {
+                    ForEach(library.rolls) { roll in
+                        Button {
+                            library.group(request.photos, into: roll)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 14) {
+                                let members = library.members(roll)
+                                if let first = members.first {
+                                    ContactImage(session: first, fill: true)
+                                        .frame(width: 78, height: 52)
+                                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(roll.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                    Text("\(roll.stockName)  ·  \(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")")
+                                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.silver)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
                             }
-                            Divider()
+                            .padding(10)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+                            .contentShape(Rectangle())
                         }
-                        Button { creating = true } label: {
-                            Label("Create a new roll", systemImage: "plus").frame(minHeight: 44)
-                        }.foregroundStyle(Color.marker)
-                    } else {
-                        TextField("Roll name", text: $name).textFieldStyle(.roundedBorder)
-                            .accessibilityIdentifier("roll-name")
-                        if request.rename == nil && request.photos.isEmpty {
-                            Button {
-                                let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                                intake.newName = title.isEmpty ? library.nextName : title
-                                intake.pendingImport = true
-                                intake.recipe = nil
-                                dismiss()
-                            } label: {
-                                Label("Import photographs", systemImage: "plus").frame(minHeight: 44)
-                            }.foregroundStyle(Color.marker)
-                            if !library.singles.isEmpty {
-                                SectionCaption("Choose singles")
-                                LazyVStack(spacing: 12) {
-                                    ForEach(library.singles) { s in
+                    }
+                    Button {
+                        creating = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { nameFocused = true }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "plus").foregroundStyle(Color.marker)
+                            Text("Create a new roll").font(.system(size: 16, weight: .medium))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14).frame(height: 52)
+                        .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                        .contentShape(Rectangle())
+                    }
+                }
+                .padding(24)
+            }
+        }
+    }
+
+    private var newRollBody: some View {
+        let stocks = orderedStocks()
+        let singles = library.singles
+        let allSelected = !singles.isEmpty && selected.count == singles.count
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: sizeClass == .compact ? 3 : 4)
+
+        return VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                if !request.photos.isEmpty && !library.rolls.isEmpty {
+                    Button { creating = false } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                            .frame(width: 36, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Back to rolls")
+                }
+                Rectangle().fill(Color.marker).frame(width: 3, height: 42)
+                PanelHeading(title: "New roll",
+                             caption: request.photos.isEmpty
+                                ? "Name the roll, choose a default stock, and add frames."
+                                : "\(request.photos.count) \(request.photos.count == 1 ? "photograph" : "photographs") ready to group.")
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
+            Rectangle().fill(Color.rule).frame(height: 0.5)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionCaption("Name")
+                        RollNameField(text: $name, focused: $nameFocused, onSubmit: createRoll)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            SectionCaption("Roll stock")
+                            Spacer()
+                            if let chosen = stocks.first(where: { $0.id == stockID }) {
+                                Text(chosen.family)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Color.silver)
+                            }
+                        }
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(stocks) { stock in
+                                    let active = stock.id == stockID
+                                    Button { stockID = stock.id } label: {
+                                        HStack(spacing: 8) {
+                                            Rectangle()
+                                                .fill(active ? Color.marker : Color.white.opacity(0.22))
+                                                .frame(width: 2.5, height: 18)
+                                            Text(stock.name)
+                                                .font(.system(size: 14, weight: active ? .semibold : .regular))
+                                                .foregroundStyle(active ? .white : Color.silver)
+                                        }
+                                        .padding(.horizontal, 12).frame(height: 40)
+                                        .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
+                                                    in: RoundedRectangle(cornerRadius: 7))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .strokeBorder(active ? Color.marker : Color.rule, lineWidth: active ? 1.25 : 0.5)
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .accessibilityAddTraits(active ? .isSelected : [])
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                        Text("New imports inherit this stock. Existing singles keep their current look.")
+                            .font(.caption).foregroundStyle(Color.silver)
+                    }
+
+                    if request.photos.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionCaption("Import into roll")
+                            HStack(spacing: 10) {
+                                sourceButton("Photos", symbol: "photo") { startImport(.photos) }
+                                sourceButton("Files", symbol: "folder") { startImport(.files) }
+                            }
+                        }
+
+                        if !singles.isEmpty {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    SectionCaption("Or choose singles")
+                                    Text(selected.isEmpty ? "\(singles.count)" : "\(selected.count) of \(singles.count)")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(selected.isEmpty ? Color.silver : Color.marker)
+                                    Spacer()
+                                    Button(allSelected ? "Clear" : "Select all") {
+                                        selected = allSelected ? [] : Set(singles.map(\.id))
+                                    }
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Color.marker)
+                                    .frame(minHeight: 34)
+                                }
+                                LazyVGrid(columns: columns, spacing: 10) {
+                                    ForEach(singles) { s in
+                                        let picked = selected.contains(s.id)
                                         Button {
                                             if !selected.insert(s.id).inserted { selected.remove(s.id) }
                                         } label: {
-                                            HStack(spacing: 16) {
-                                                ContactImage(session: s, fill: true).frame(width: 98, height: 66)
-                                                Text(s.frame.name).lineLimit(1)
-                                                Spacer()
-                                                Image(systemName: selected.contains(s.id) ? "checkmark.circle.fill" : "circle")
-                                                    .foregroundStyle(selected.contains(s.id) ? Color.marker : .silver)
-                                            }.contentShape(Rectangle())
-                                        }.accessibilityLabel(s.frame.name).accessibilityIdentifier("choose-" + s.id)
+                                            VStack(alignment: .leading, spacing: 5) {
+                                                Color.surround
+                                                    .aspectRatio(1.48, contentMode: .fit)
+                                                    .overlay { ContactImage(session: s, fill: true) }
+                                                    .clipped()
+                                                    .overlay {
+                                                        if picked {
+                                                            Color.black.opacity(0.18)
+                                                            Rectangle().strokeBorder(Color.marker, lineWidth: 2.5)
+                                                        } else {
+                                                            Rectangle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                                                        }
+                                                    }
+                                                    .overlay(alignment: .topTrailing) {
+                                                        Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                                                            .font(.system(size: 19, weight: .medium))
+                                                            .foregroundStyle(picked ? Color.marker : .white.opacity(0.85))
+                                                            .shadow(color: .black.opacity(0.65), radius: 3)
+                                                            .padding(7)
+                                                    }
+                                                Text(s.frame.name)
+                                                    .font(.caption)
+                                                    .foregroundStyle(picked ? .white : Color.silver)
+                                                    .lineLimit(1)
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel(s.frame.name)
+                                        .accessibilityIdentifier("choose-" + s.id)
+                                        .accessibilityAddTraits(picked ? .isSelected : [])
                                     }
                                 }
                             }
                         }
-                    }
-                }.padding(24).buttonStyle(.plain).foregroundStyle(.white)
-            }
-            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                if !choosing {
-                    ToolbarItem(placement: .confirmationAction) {
-                        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Button(request.rename == nil ? "Create" : "Save") {
-                            if let roll = request.rename { library.rename(roll, to: clean) }
-                            else {
-                                let items = request.photos.isEmpty ? library.singles.filter { selected.contains($0.id) } : request.photos
-                                library.group(items, name: clean)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionCaption("Included frames")
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 8) {
+                                    ForEach(request.photos) { s in
+                                        ContactImage(session: s, fill: true)
+                                            .frame(width: 96, height: 64)
+                                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.rule, lineWidth: 0.5))
+                                    }
+                                }
                             }
-                            dismiss()
-                        }.disabled(clean.isEmpty || (request.rename == nil && request.photos.isEmpty && selected.isEmpty))
+                            .scrollIndicators(.hidden)
+                        }
                     }
                 }
+                .padding(24)
             }
+
+            Rectangle().fill(Color.rule).frame(height: 0.5)
+            HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Text("Cancel")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color.silver)
+                        .padding(.horizontal, 16).frame(height: 44)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }
+                Spacer()
+                let chosenCount = request.photos.isEmpty ? selected.count : request.photos.count
+                if chosenCount > 0 {
+                    Text("\(chosenCount) \(chosenCount == 1 ? "frame" : "frames")")
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(Color.silver)
+                }
+                Button(action: createRoll) {
+                    Text("Create")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(canCreate ? .black : Color.silver.opacity(0.55))
+                        .padding(.horizontal, 26).frame(height: 44)
+                        .background(canCreate ? Color.marker : Color.white.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                }
+                .disabled(!canCreate)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 14)
         }
-        .onAppear { name = request.rename?.name ?? library.nextName }
-        .presentationDetents([.medium, .large])
+    }
+
+    private func sourceButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(Color.marker)
+                Text(title).font(.system(size: 15, weight: .medium))
+            }
+            .frame(maxWidth: .infinity).frame(height: 46)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
     }
 }
 
@@ -107,23 +489,113 @@ struct Overrides: View {
     @Environment(\.dismiss) private var dismiss
     let roll: FilmRoll
 
+    private var currentRoll: FilmRoll {
+        library.rolls.first { $0.id == roll.id } ?? roll
+    }
+
     var body: some View {
-        NavigationStack {
-            List(library.members(roll).filter { !roll.follows($0) }) { s in
-                Button {
-                    dismiss()
-                    library.open(s)
-                } label: {
-                    HStack(spacing: 16) {
-                        ContactImage(session: s, fill: true).frame(width: 96, height: 64)
-                        FrameLabel(session: s, number: roll.frames.firstIndex(of: s.id), roll: roll)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                    }
+        let activeRoll = currentRoll
+        let list = library.members(activeRoll).filter { !activeRoll.follows($0) }
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                Rectangle().fill(Color.marker).frame(width: 3, height: 42)
+                PanelHeading(title: "Individual stocks",
+                             caption: "Roll default: \(activeRoll.stockName)")
+                Button { dismiss() } label: {
+                    Text("Done").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.silver)
+                        .frame(minHeight: 44).padding(.horizontal, 6)
                 }
-            }.navigationTitle("Individual stocks").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-        }.presentationDetents([.medium, .large])
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
+            Rectangle().fill(Color.rule).frame(height: 0.5)
+            if list.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle").font(.title).foregroundStyle(Color.marker)
+                    Text("All frames follow \(activeRoll.stockName).")
+                        .foregroundStyle(Color.silver)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(32)
+            } else {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        Button {
+                            library.relink(list, to: activeRoll)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.counterclockwise")
+                                Text("Apply \(activeRoll.stockName) to all \(list.count) \(list.count == 1 ? "override" : "overrides")")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Spacer()
+                            }
+                            .foregroundStyle(Color.marker)
+                            .padding(.horizontal, 14).frame(height: 46)
+                            .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("relink-all")
+                        .padding(.bottom, 4)
+
+                        ForEach(list) { s in
+                            let index = activeRoll.frames.firstIndex(of: s.id)
+                            HStack(spacing: 14) {
+                                Button {
+                                    dismiss()
+                                    library.open(s)
+                                } label: {
+                                    HStack(spacing: 14) {
+                                        ContactImage(session: s, fill: true)
+                                            .frame(width: 82, height: 54)
+                                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            FrameLabel(session: s, number: index, roll: activeRoll)
+                                            Text(s.frame.name)
+                                                .font(.caption).foregroundStyle(Color.silver).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                Button {
+                                    library.relink([s], to: activeRoll)
+                                } label: {
+                                    Text("Follow roll")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 12).frame(height: 36)
+                                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.5))
+                                }
+                                .accessibilityLabel("Follow roll for \(s.frame.name)")
+                            }
+                            .padding(10)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+                            .contextMenu {
+                                Button("Use roll stock (\(activeRoll.stockName))") { library.relink([s], to: activeRoll) }
+                                if s.edit.virtual == nil && s.edit.index != activeRoll.stockIndex {
+                                    Button("Make \(s.stock.name) roll default") {
+                                        library.makeRollDefault(s.edit.index, for: activeRoll, including: s)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(24)
+                }
+            }
+        }
+        .background(panelSurface.ignoresSafeArea())
+        .presentationBackground(panelSurface)
+        .presentationDragIndicator(.visible)
+        .presentationDetents([.medium, .large])
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .tint(.marker)
+        .preferredColorScheme(.dark)
+        .onChange(of: list.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }
 

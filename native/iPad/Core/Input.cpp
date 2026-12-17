@@ -184,7 +184,7 @@ extern "C" uint64_t pad_available_memory(void) {
 }
 
 extern "C" const char *pad_raw_error(int code) {
-    if (code==PAD_RAW_LIMIT) return "This RAW exceeds the 128 MP image or 160 MP sensor limit.";
+    if (code==PAD_RAW_LIMIT) return "This RAW exceeds the 200 MP image or 240 MP sensor limit.";
     if (code==LIBRAW_UNSUFFICIENT_MEMORY) return "There isn’t enough memory to develop this RAW. Close other apps and try again.";
     return LibRaw::strerror(code);
 }
@@ -207,13 +207,13 @@ extern "C" void pad_framing(const char *path, int *data) {
 
 extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
                             int *nativeWidth,int *nativeHeight,double *anchor) {
-    constexpr int64_t maxImage=128000000;
+    constexpr int64_t maxImage=200000000;
     try {
         auto raw=make_unique<LibRaw>();
         if (int e=raw->open_file(path)) return e;
         auto size=raw->imgdata.sizes;
         int64_t pixels=int64_t(size.width)*size.height;
-        if (pixels>maxImage || int64_t(size.raw_width)*size.raw_height>160000000) return PAD_RAW_LIMIT;
+        if (pixels>maxImage || int64_t(size.raw_width)*size.raw_height>240000000) return PAD_RAW_LIMIT;
         // Retain the native negative for smaller files, where Swift can
         // cache it. Large RAWs go straight to the working size on import.
         bool compact=previewEdge>0 && pixels>40000000;

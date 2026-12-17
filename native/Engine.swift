@@ -279,6 +279,8 @@ struct Inspection {
     @Published var tray = false
     @Published var splitDetail = false
     @Published var interval = 0.0
+    var pendingRollName: String?
+    var pendingRollStock: String?
     private var history: [String: ([Snapshot], [Snapshot])] = [:]
 
     static var onPreviewRendered: ((MacFrame, NSImage) -> Void)?
@@ -634,6 +636,9 @@ struct Inspection {
         if panel.runModal() == .OK {
             if libraryURL == nil, let url = panel.url { load(url) }
             else { intake(panel.urls) }
+        } else {
+            pendingRollName = nil
+            pendingRollStock = nil
         }
     }
     func loadRecipe(){

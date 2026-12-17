@@ -12,6 +12,7 @@ struct Deck: View {
     @State private var editingStock = false
     @State private var lab = false
     @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         if layout.stacked {
@@ -80,9 +81,10 @@ struct Deck: View {
                             .tracking(-0.55)
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
                     }
+                    let diverged = library.editorRoll.map { !$0.follows(session) } == true
                     Text(stockDetail)
                         .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(diverged ? Color.marker : Color.silver)
                 }
             }.lineLimit(1).minimumScaleFactor(0.68)
                 .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
@@ -98,11 +100,15 @@ struct Deck: View {
         let port = Viewport(size: viewport, aspect: session.aspect)
         let space = port.split(session.detailVisible)
         return HStack(spacing: 4) {
-            Button { zoom = Zoom() } label: {
+            Button {
+                withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
+            } label: {
                 Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
             Button {
-                zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
+                withAnimation(reduce ? nil : .easeOut(duration: 0.22)) {
+                    zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
+                }
             } label: {
                 Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }.foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
@@ -289,6 +295,9 @@ struct StockList: View {
                     }.frame(width: 152)
                 }
                 if let roll, batch.isEmpty {
+                    let members = library.members(roll)
+                    let linkedCount = members.filter(roll.follows).count
+                    let overrides = members.filter { !roll.follows($0) }
                     if defaultFor == nil {
                         HStack(spacing: 0) {
                             PanelOption(title: "This frame", selected: !applyRoll) { applyRoll = false }
@@ -296,25 +305,106 @@ struct StockList: View {
                         }
                     }
                     if changingRoll {
-                        let count = library.members(roll).filter(roll.follows).count
-                        Text("\(count) linked · \(roll.frames.count - count) individual. Each frame keeps its adjustments.")
-                            .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("\(linkedCount) linked · \(overrides.count) individual. Each frame keeps its adjustments.")
+                                .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
+                            if !overrides.isEmpty {
+                                Button {
+                                    library.relink(overrides, to: roll)
+                                    dismiss()
+                                    completed()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "arrow.counterclockwise")
+                                            .font(.subheadline)
+                                        Text("Apply \(roll.stockName) to all \(roll.frames.count) frames")
+                                            .font(.system(size: 14, weight: .medium))
+                                        Spacer(minLength: 0)
+                                    }
+                                    .foregroundStyle(Color.marker)
+                                    .padding(.horizontal, 12).frame(minHeight: 40)
+                                    .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                                }
+                                .accessibilityIdentifier("relink-all")
+                            }
+                        }
+                    } else if roll.follows(session) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(Color.marker)
+                            Text("Following roll stock")
+                            Spacer()
+                            Text(roll.stockName).foregroundStyle(Color.silver)
+                        }
+                        .font(.system(size: 14))
+                        .frame(minHeight: 34)
+                        .accessibilityIdentifier("follow-roll")
                     } else {
-                        Button {
-                            session.useStock(roll.stockIndex, individual: false)
-                            dismiss()
-                        } label: {
-                            HStack {
-                                Text("Use roll stock")
-                                Spacer()
-                                Text(roll.stockName).foregroundStyle(Color.silver)
-                                if roll.follows(session) { Image(systemName: "checkmark").foregroundStyle(Color.marker) }
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }.accessibilityIdentifier("follow-roll")
+                        let otherOverrides = overrides.filter { $0.id != session.id }.count
+                        let canPromote = session.edit.virtual == nil && session.edit.index != roll.stockIndex
+                        VStack(spacing: 0) {
+                            Button {
+                                library.relink([session], to: roll)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.uturn.backward").font(.caption.bold()).foregroundStyle(Color.marker)
+                                    Text("Use roll stock").font(.system(size: 15, weight: .medium))
+                                    Spacer()
+                                    Text(roll.stockName).font(.subheadline).foregroundStyle(Color.silver)
+                                }
+                                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("follow-roll")
+                            if canPromote {
+                                Divider().overlay(Color.rule)
+                                Button {
+                                    library.makeRollDefault(session.edit.index, for: roll, including: session)
+                                    dismiss()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "square.stack.3d.up.fill").font(.caption).foregroundStyle(Color.marker)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("Make \(session.stock.name) roll default")
+                                                .font(.system(size: 15, weight: .medium))
+                                            Text(otherOverrides == 0
+                                                 ? "Updates all \(roll.frames.count) frames"
+                                                 : "Updates this frame and \(linkedCount) linked · keeps \(otherOverrides) other \(otherOverrides == 1 ? "override" : "overrides")")
+                                                .font(.caption).foregroundStyle(Color.silver)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44).contentShape(Rectangle())
+                                }
+                                .accessibilityIdentifier("make-roll-default")
+                            }
+                        }
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
                     }
                 } else if !batch.isEmpty {
-                    Text("\(batch.count) selected · Set an individual stock on each photograph.")
-                        .font(.subheadline).foregroundStyle(Color.silver)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("\(batch.count) selected · Set an individual stock on each photograph.")
+                            .font(.subheadline).foregroundStyle(Color.silver)
+                        if let sheet = library.sheet, batch.contains(where: { !sheet.follows($0) }) {
+                            Button {
+                                library.relink(batch, to: sheet)
+                                dismiss()
+                                completed()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.uturn.backward").font(.caption.bold()).foregroundStyle(Color.marker)
+                                    Text("Use roll stock").font(.system(size: 15, weight: .medium))
+                                    Spacer()
+                                    Text(sheet.stockName).font(.subheadline).foregroundStyle(Color.silver)
+                                }
+                                .padding(.horizontal, 12).frame(minHeight: 44)
+                                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+                            }
+                            .accessibilityIdentifier("follow-roll")
+                        }
+                    }
                 }
                 let stocks = session.frame.stocks
                 if let openLab, !changingRoll {

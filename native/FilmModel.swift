@@ -54,6 +54,12 @@ struct LibraryIndex: Codable {
     var rolls: [FilmRoll] = []
     var picks: Set<String> = []
 
+    var nextRollName: String {
+        var number = rolls.count + 1
+        while rolls.contains(where: { $0.name == "Roll " + String(format: "%02d", number) }) { number += 1 }
+        return "Roll " + String(format: "%02d", number)
+    }
+
     mutating func reconcile(_ available: Set<String>) {
         var remaining = available
         picks.formIntersection(available)

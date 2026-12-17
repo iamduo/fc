@@ -14,6 +14,8 @@ import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
 
+Image.MAX_IMAGE_PIXELS = 200_000_000
+
 INPUT_VERSION='libraw-blend-2020-v1'
 REC709_TO_2020=np.array([[.6274039,.3292830,.0433131],
                          [.0690973,.9195404,.0113623],
