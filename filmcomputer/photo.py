@@ -20,7 +20,33 @@ REC709_TO_2020=np.array([[.6274039,.3292830,.0433131],
                          [.0163914,.0880133,.8955953]],dtype='f')
 REC2020_Y=np.array([.2627,.6780,.0593],dtype='f')
 REC709_Y=np.array([.2126,.7152,.0722],dtype='f')
+_XYZ_D65_TO_REC2020=np.array([[1.7166511880,-0.3556707838,-0.2533662814],
+                              [-0.6666843518,1.6164812366,0.0157685458],
+                              [0.0176398574,-0.0427706133,0.9421031212]],dtype=float)
+_XYZ_D65=np.array([0.95047,1.0,1.08883],dtype=float)
 RAWS=set('arw cr2 cr3 crw dng erf fff iiQ mef mos mrw nef nrw orf pef raf raw rw2 rwl sr2 srf srw x3f 3fr'.lower().split())
+
+def _scene_wb_ratio(raw):
+    """Estimate Rec.2020 ratio (daylight-decoded / camera-WB-decoded) for a neutral scene gray."""
+    M=np.asarray(raw.rgb_xyz_matrix[:3,:3],dtype=float)
+    cw=np.asarray(raw.camera_whitebalance[:3],dtype=float)
+    dw=np.asarray(raw.daylight_whitebalance[:3],dtype=float)
+    if np.any(cw<=0) or np.any(dw<=0) or abs(float(np.linalg.det(M)))<1e-12:
+        return None
+    inv_m=np.linalg.inv(M)
+    row_sum=inv_m @ np.ones(3)
+    if np.any(np.abs(row_sum)<1e-12):
+        return None
+    inv_norm=inv_m / row_sum[:,None] * _XYZ_D65[:,None]
+    r=_XYZ_D65_TO_REC2020 @ (inv_norm @ (dw / cw))
+    if not np.isfinite(r).all():
+        return None
+    r=np.maximum(r,0.0)
+    y=float(r[0]*0.2627+r[1]*0.6780+r[2]*0.0593)
+    if y<=1e-12:
+        return None
+    r=np.clip(r / y,0.05,10.0)
+    return [round(float(v),6) for v in r]
 def sha256(path):
     h=hashlib.sha256()
     with open(path,'rb') as f:
@@ -129,24 +155,29 @@ class Photo:
         return {**self.info,'name':self.path.name,'sha256':self.digest,'anchor_ev':self.anchor,
                 'width':self.rgb.shape[1],'height':self.rgb.shape[0],'version':INPUT_VERSION}
 
-def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True, one_light=False):
+def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True, one_light=False, daylight_gate=None):
     """Optionally return (working photo, native photo) from one decode and meter."""
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
     if edge<0:raise ValueError('The pixel limit must be non-negative')
     digest=sha256(path)
     if expected and digest!=expected:raise ValueError('Recipe belongs to a different source photo')
+    use_daylight=bool(one_light) if daylight_gate is None else bool(daylight_gate or one_light)
     if path.suffix.lower()[1:] in RAWS:
         with rawpy.imread(str(path)) as raw:
-            a=raw.postprocess(use_camera_wb=not one_light,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
+            ratio=_scene_wb_ratio(raw)
+            a=raw.postprocess(use_camera_wb=not use_daylight,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
                  gamma=(1,1),output_bps=16,output_color=rawpy.ColorSpace.Rec2020,
                  highlight_mode=rawpy.HighlightMode.Blend,bright=1.)
             sample=a[::4,::4]
-            info=dict(profile='daylight WB to linear Rec.2020' if one_light else 'camera WB to linear Rec.2020',latitude='raw',
+            info=dict(profile='daylight WB to linear Rec.2020' if use_daylight else 'camera WB to linear Rec.2020',latitude='raw',
                  camera_wb=list(map(float,raw.camera_whitebalance)),white_level=int(raw.white_level),
                  source_peak_fraction=float(np.mean(sample.max(axis=-1)==65535)),
                  decoder=f'rawpy {rawpy.__version__} / LibRaw '+'.'.join(map(str,rawpy.libraw_version)))
             if one_light:info['one_light']=True
+            if use_daylight:
+                info['daylight_gate']=True
+                if ratio is not None:info['scene_wb']=ratio
         if anchor is None:
             step=max(1,round(max(a.shape[:2])/512))
             anchor=meter_ev(a[::step,::step].astype('f')/65535)

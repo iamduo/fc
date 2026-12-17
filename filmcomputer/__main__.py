@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 import json
 from pathlib import Path
 from .types import Controls,MATERIALS,NEGATIVES,SLIDES,FIELDS,INTENTS
-from .photo import load
+from .photo import load,RAWS
 from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
 
 def main():
@@ -47,10 +47,11 @@ def main():
             recipe=Recipe.parse(data)
             accelerated=data.get('export',{}).get('accelerated',False)
             if accelerated:
-                if not matching_renderer(data['export']['implementation_sha256'],recipe.settings.implementation,recipe.settings):
+                if not matching_renderer(data['export']['implementation_sha256'],recipe.settings.implementation_for(recipe.scene_wb),recipe.settings):
                     raise ValueError('The CPU accelerator differs from this recipe')
             edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
-            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,one_light=recipe.settings.one_light)
+            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
+                       one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
             jobs=[(args.output,recipe)]
         else:
             if args.material!='reversal' and args.slide_stock!='ektachrome100':
@@ -60,7 +61,11 @@ def main():
             if args.material!='negative' and args.negative_stock!='portra400':
                 parser.error('Use --material negative for negative stocks')
             edge=args.edge or 0
-            working,photo=load(args.source,with_native=True,one_light=args.one_light) if edge==0 else (load(args.source,one_light=args.one_light),None)
+            from . import balance
+            is_raw=args.source.suffix.lower()[1:] in RAWS
+            target_stock=SLIDES[args.slide_stock] if args.material=='reversal' else (NEGATIVES[args.negative_stock] if args.material=='negative' else args.material)
+            dg=balance.needs_daylight_gate(target_stock,args.one_light,is_raw)
+            working,photo=load(args.source,with_native=True,one_light=args.one_light,daylight_gate=dg) if edge==0 else (load(args.source,one_light=args.one_light,daylight_gate=dg),None)
             if photo is None:photo=working
             desk=Darkroom(working)
             settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
@@ -71,7 +76,7 @@ def main():
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]
-                if edge not in (0,1440):photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,one_light=args.one_light)
+                if edge not in (0,1440):photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,one_light=args.one_light,daylight_gate=dg)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
             export(recipe,photo,target,edge=edge,accelerated=accelerated)

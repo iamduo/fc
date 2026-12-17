@@ -7,6 +7,9 @@
 #include <numeric>
 #include "Draft.hpp"
 
+extern "C" void *pad_stock_timed(const char *path, const double *sceneWB) {
+    try { return new pad::Material(path, 0, sceneWB); } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_mode(const char *path, int oneLight) {
     try { return new pad::Material(path, oneLight); } catch (...) { return nullptr; }
 }

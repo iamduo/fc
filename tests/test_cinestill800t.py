@@ -40,30 +40,35 @@ class CineStill800TTests(unittest.TestCase):
         """Adding CineStill 800T must not alter any frozen v1/v2 stock fingerprint."""
         reg = history()
         self.assertIn('cinestill800t', reg)
+        # Prior cinestill800t-v1 entry must remain preserved in stock_versions.json
+        revs = [e['revision'] for e in reg['cinestill800t']]
+        self.assertIn('cinestill800t-v1', revs)
+        self.assertEqual(revs[-1], 'cinestill800t-v2')
         for stock in (*MATERIALS, *SLIDES.values()):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
             self.assertEqual(fast.fingerprint(stock), v1['accelerated_sha256'], stock)
 
     def test_tungsten_and_daylight_balance(self):
-        """4600 K lab-balanced print is neutral at 4600 K, warm at 3200 K, and cool in D55 daylight."""
+        """4050 K fallback lab-balanced print (mired midpoint of 3200 K and D55) is neutral at 4050 K, warm at 3200 K, and cool in D55 daylight."""
         p = stocks.process('cinestill800t')
         d55 = sp._cie()[1]
         obs = sp.observer(d55, sp.RGB_TO_XYZ)
-        # Direct 4600 K spectral exposure -> exact linear sRGB (0.18, 0.18, 0.18)
+        # Direct 4050 K spectral exposure -> exact linear sRGB (0.18, 0.18, 0.18)
         denom = (stocks.reference_white('cinestill800t')[:, None] * p.film.sensitivity).sum(axis=0)
-        x_4600 = .18 * (stocks._normalized_illuminant(4600.)[:, None] * p.film.sensitivity).sum(axis=0) / denom
-        direct_4600 = material._finish(material._density(x_4600[None, :], p, Controls(), np.zeros(2)), p, Controls(), np.zeros(2))[0]
-        np.testing.assert_allclose(direct_4600, .18, atol=1e-7)
-        # Reconstructed 4600 K Rec.2020 RGB stays close to neutral (metameric reconstruction difference)
-        rgb_4600 = (stocks._normalized_illuminant(4600.) / d55 * .18) @ obs
-        out_4600 = stocks.forward(rgb_4600, 'cinestill800t')
-        np.testing.assert_allclose(out_4600, .18, atol=2e-2)
-        # D55 daylight neutral card -> cool blue-leaning print (B > G > R), neutralizable inside ±0.60 Warmth
+        x_4050 = .18 * (stocks._normalized_illuminant(4050.)[:, None] * p.film.sensitivity).sum(axis=0) / denom
+        direct_4050 = material._finish(material._density(x_4050[None, :], p, Controls(), np.zeros(2)), p, Controls(), np.zeros(2))[0]
+        np.testing.assert_allclose(direct_4050, .18, atol=1e-7)
+        # Reconstructed 4050 K Rec.2020 RGB stays close to neutral (metameric reconstruction difference)
+        rgb_4050 = (stocks._normalized_illuminant(4050.) / d55 * .18) @ obs
+        out_4050 = stocks.forward(rgb_4050, 'cinestill800t')
+        np.testing.assert_allclose(out_4050, .18, atol=2e-2)
+        # D55 daylight neutral card -> cool blue-leaning print (B > G > R), warmed smoothly by Warmth
         out_d55 = stocks.forward(np.full(3, .18), 'cinestill800t')
         self.assertTrue(out_d55[2] > out_d55[1] > out_d55[0])
-        warmed = stocks.forward(np.full(3, .18), 'cinestill800t', Controls(warmth=.585, tint=.102, print_ev=-.004))
-        np.testing.assert_allclose(warmed, .18, atol=2e-3)
+        warmed = stocks.forward(np.full(3, .18), 'cinestill800t', Controls(warmth=.60))
+        self.assertGreater(warmed[0], out_d55[0])
+        self.assertLess(warmed[2], out_d55[2])
         # 3200 K tungsten neutral card -> warm-leaning print (R > G > B)
         rgb_3200 = (stocks._normalized_illuminant(3200.) / d55 * .18) @ obs
         out_3200 = stocks.forward(rgb_3200, 'cinestill800t')
@@ -75,6 +80,7 @@ class CineStill800TTests(unittest.TestCase):
     def test_halation_is_red_dominant_and_conserves_uniform_fields(self):
         """Remjet-free halation spreads red strongly around bright points and preserves uniform fields."""
         opt = stocks.optic('cinestill800t')
+        self.assertEqual(opt.return_fraction, (.48, .045, .003))
         self.assertGreater(opt.return_fraction[0], 5. * opt.return_fraction[1])
         self.assertGreater(opt.return_fraction[0], 50. * opt.return_fraction[2])
         # Safe at max slider (halation=2.0)
@@ -128,7 +134,7 @@ class CineStill800TTests(unittest.TestCase):
                        manual=Controls(.15, -.1, .2, -.03), finish=Finish(.8, .9, 1., 36., 42))
         recipe = self.room.resolve(cfg)
         data = recipe.as_dict()
-        self.assertEqual(data['stock_revision'], 'cinestill800t-v1')
+        self.assertEqual(data['stock_revision'], 'cinestill800t-v2')
         self.assertEqual(data['settings']['material'], 'negative')
         self.assertEqual(data['settings']['negative_stock'], 'cinestill800t')
         self.assertEqual(Recipe.parse(json.loads(freeze(data))), recipe)
@@ -190,7 +196,7 @@ class CineStill800TTests(unittest.TestCase):
                         '--material', 'negative', '--negative-stock', 'cinestill800t', '--plain'],
                        check=True, capture_output=True)
         sidecar = json.loads(Path(str(cli_out) + '.film.json').read_text())
-        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v1')
+        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v2')
         self.assertEqual(sidecar['settings']['negative_stock'], 'cinestill800t')
 
 

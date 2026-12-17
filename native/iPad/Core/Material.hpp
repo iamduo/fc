@@ -68,10 +68,10 @@ struct Optics {
 };
 struct Material {
     int paper,slide,grid,neutral,hasOneLight = 0;
-    Bias neutralBias[3],correction[3],filters[81],oneLightFilters[81];
-    V screen[3],displayY,recY,offsets;
-    double strength;
-    Spectrum view,lamp,oneLightLamp;
+    Bias neutralBias[3],correction[3],filters[81],oneLightFilters[81],biasMat[3];
+    V screen[3],displayY,recY,offsets,greyPaper{};
+    double strength,timingFraction = 0.;
+    Spectrum view,lamp,oneLightLamp,lightBase,basis;
     Layer film,support;
     shared_ptr<vector<double>> transmission;
     vector<V> spectral[3];
@@ -86,9 +86,9 @@ struct Material {
     Bias cached{};
 
     streamoff draftOffset = 0;
-    explicit Material(const char *path, int oneLight = 0) {
+    explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr) {
         Reader r(path);
-        if (r.integer()!=0x46435004) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435005) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -102,6 +102,8 @@ struct Material {
             hasOneLight = r.integer();
             if (hasOneLight) {
                 r.read(oneLightLamp); r.read(oneLightFilters);
+                r.read(lightBase); r.read(basis); r.read(greyPaper);
+                r.read(timingFraction); r.read(biasMat);
                 if (oneLight) {
                     lamp = oneLightLamp;
                     copy_n(oneLightFilters, 81, filters);
@@ -120,6 +122,100 @@ struct Material {
         for (auto &t:filtered) r.read(t,tableSize);
         if (grid!=81) r.read(fine,81*81*81);
         draftOffset = r.input.tellg();
+        if (!oneLight && sceneWB && hasOneLight) applyLabTiming(sceneWB);
+    }
+    static bool solve3(double A[3][3], const double b[3], double x[3]) {
+        double M[3][4];
+        for (int i=0;i<3;i++) {
+            for (int j=0;j<3;j++) M[i][j]=A[i][j];
+            M[i][3]=b[i];
+        }
+        for (int col=0;col<3;col++) {
+            int piv=col;
+            for (int r=col+1;r<3;r++) if (fabs(M[r][col])>fabs(M[piv][col])) piv=r;
+            if (fabs(M[piv][col])<1e-14) return false;
+            if (piv!=col) for (int c=col;c<4;c++) swap(M[col][c],M[piv][c]);
+            double inv=1.0/M[col][col];
+            for (int c=col;c<4;c++) M[col][c]*=inv;
+            for (int r=0;r<3;r++) if (r!=col) {
+                double f=M[r][col];
+                for (int c=col;c<4;c++) M[r][c]-=f*M[col][c];
+            }
+        }
+        for (int i=0;i<3;i++) x[i]=M[i][3];
+        return true;
+    }
+    void applyLabTiming(const double sceneWB[3]) {
+        V grayScene{0.18 * sceneWB[0], 0.18 * sceneWB[1], 0.18 * sceneWB[2]};
+        V x = expose(grayScene, 0);
+        V h{};
+        for (int c=0;c<3;c++) h[c] = log10(max(x[c] / 0.18, 1e-12));
+        double mean = (h[0]+h[1]+h[2])/3.0;
+        V hTarget{};
+        for (int c=0;c<3;c++)
+            hTarget[c] = timingFraction * (h[c] + strength * 0.7 * tanh((h[c] - mean) / 0.7));
+        V central = film.develop(hTarget);
+        double centralT[81];
+        for (int i=0;i<81;i++)
+            centralT[i] = exp(-log(10.)*(central[0]*film.dye[0][i]+central[1]*film.dye[1][i]+central[2]*film.dye[2][i]));
+        auto exposePaper = [&](const double b[3]) {
+            V sum{};
+            for (int i=0;i<81;i++) {
+                double w = centralT[i] * pow(10., basis[i][0]*b[0] + basis[i][1]*b[1] + basis[i][2]*b[2]);
+                for (int c=0;c<3;c++) sum[c] += w * lightBase[i][c];
+            }
+            for (int c=0;c<3;c++) sum[c] = log10(max(sum[c], 1e-30));
+            return sum;
+        };
+        double b[3] = {0., 0., 0.};
+        for (int iter=0;iter<24;iter++) {
+            V r = exposePaper(b);
+            double rhs[3], err=0;
+            for (int c=0;c<3;c++) { rhs[c] = greyPaper[c] - r[c]; err = max(err, fabs(rhs[c])); }
+            if (err < 1e-12) break;
+            double J[3][3];
+            for (int j=0;j<3;j++) {
+                double bp[3]={b[0],b[1],b[2]}; bp[j]+=1e-6;
+                V rp = exposePaper(bp);
+                for (int c=0;c<3;c++) J[c][j] = (rp[c] - r[c]) / 1e-6;
+            }
+            double step[3];
+            if (!solve3(J, rhs, step)) break;
+            double alpha = 1.0;
+            for (int ls=0;ls<10;ls++) {
+                double bt[3]={b[0]+alpha*step[0], b[1]+alpha*step[1], b[2]+alpha*step[2]};
+                V rt = exposePaper(bt);
+                double et=0;
+                for (int c=0;c<3;c++) et = max(et, fabs(greyPaper[c] - rt[c]));
+                if (et < err || alpha < 1e-4) { copy_n(bt, 3, b); break; }
+                alpha *= 0.5;
+            }
+        }
+        for (int i=0;i<81;i++) {
+            double g = pow(10., basis[i][0]*b[0] + basis[i][1]*b[1] + basis[i][2]*b[2]);
+            for (int c=0;c<3;c++) lamp[i][c] = lightBase[i][c] * g;
+        }
+        auto see = [&](V pe) { return support.transmit(support.develop(pe), view); };
+        auto viewAt = [&](const double d[3]) {
+            double bd[3]={b[0]+d[0], b[1]+d[1], b[2]+d[2]};
+            V s = see(exposePaper(bd));
+            return V{log2(max(s[0],1e-30)), log2(max(s[1],1e-30)), log2(max(s[2],1e-30))};
+        };
+        double T[3][3];
+        for (int j=0;j<3;j++) {
+            double dp[3]={0,0,0}, dm[3]={0,0,0}; dp[j]=0.001; dm[j]=-0.001;
+            V vp = viewAt(dp), vm = viewAt(dm);
+            for (int c=0;c<3;c++) T[c][j] = (vp[c] - vm[c]) / 0.002;
+        }
+        double col0[3]={biasMat[0][0],biasMat[1][0],biasMat[2][0]}, col1[3]={biasMat[0][1],biasMat[1][1],biasMat[2][1]};
+        double s0[3], s1[3];
+        if (solve3(T, col0, s0) && solve3(T, col1, s1)) {
+            for (int i=0;i<81;i++) {
+                filters[i][0] = basis[i][0]*s0[0] + basis[i][1]*s0[1] + basis[i][2]*s0[2];
+                filters[i][1] = basis[i][0]*s1[0] + basis[i][1]*s1[1] + basis[i][2]*s1[2];
+            }
+        }
+        light.clear();
     }
     static double bias(Bias b, Knobs x) { return b[0]*x[2]+b[1]*x[3]; }
     Spectrum printer(Knobs x) const {

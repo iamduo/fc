@@ -93,7 +93,7 @@ class GrainResolution(unittest.TestCase):
             self.assertFalse(cfg.use_stock_grain)
             self.assertEqual(Recipe.parse(default.as_dict()), default)
             if stocks.is_custom(cfg.stock):
-                self.assertTrue(default.as_dict()['stock_revision'].endswith('-v1'))
+                self.assertEqual(default.as_dict()['stock_revision'], stock_revision(cfg.stock, cfg.base_renderer))
                 reference = default.render(self.photo)
                 crop = native_crop(self.photo, default, 50, 0, 180, 10)
                 np.testing.assert_allclose(crop, reference[:10, 50:230], atol=2e-6)

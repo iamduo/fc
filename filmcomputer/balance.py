@@ -1,4 +1,4 @@
-"""One-light darkroom balance and universal spectral lens filter helpers.
+"""One-light darkroom balance, per-frame lab color timing, and universal spectral filters.
 
 Kept separate from the frozen stock and filter modules so existing stock
 fingerprints, slide filter hashes and earlier recipes never drift.
@@ -16,20 +16,52 @@ from scipy.optimize import least_squares
 from . import filters, material, spectra as sp, stocks
 from .types import Controls
 
+# Fraction of the scene-vs-film color shift removed by the enlarger after
+# development in Balanced mode on RAWs. 0.0 is strict One-light; 1.0 fully
+# neutralizes the midtone gray card. 0.40 leaves 60% of the natural tungsten
+# shift and fluorescent tint intact.
+LAB_TIMING = 0.40
+
 
 def has_one_light_enlarger(stock):
-    """Stocks whose lab-balanced enlarger differs from strict native balance."""
+    """Stocks whose fallback balanced enlarger differs from strict native balance."""
     return stock == 'cinestill800t'
 
 
-@lru_cache(maxsize=8)
-def process(stock, one_light=False):
-    """Return the stock process, switching tungsten stocks to strict 3200 K in one-light."""
+def uses_lab_timing(stock):
+    """Stocks that decode RAWs on the daylight gate and apply per-frame lab timing."""
+    return stock == 'cinestill800t'
+
+
+def needs_daylight_gate(stock, one_light, is_raw):
+    return bool(is_raw) and (bool(one_light) or uses_lab_timing(stock))
+
+
+def canonical_wb(wb):
+    """Normalize a 3-element Rec.2020 scene WB ratio for deterministic caching and replay."""
+    if wb is None:
+        return None
+    if len(wb) != 3:
+        raise ValueError('Invalid scene white balance ratio')
+    vals = tuple(round(float(v), 6) for v in wb)
+    if not all(np.isfinite(v) and 0.05 <= v <= 10.0 for v in vals):
+        raise ValueError('Scene white balance ratio out of range')
+    return vals
+
+
+def scene_h(stock, scene_wb):
+    """Exposure offset (log10 relative to 0.18 + interlayer) of a neutral scene gray."""
     base = stocks.process(stock)
-    if not (one_light and has_one_light_enlarger(stock)):
-        return base
-    film, paper = base.film, base.paper
-    view = base.view
+    tbl = stocks.table(stock, 0, False)
+    wb = np.asarray(scene_wb, dtype=float)
+    gray_scene = np.array([[0.18, 0.18, 0.18]], dtype=float) * wb[None, :]
+    x = sp.expose(gray_scene, tbl)[0]
+    h = np.log10(np.maximum(x / material._MID, 1e-12))
+    return h + base.strength * 0.7 * np.tanh((h - h.mean()) / 0.7)
+
+
+def _solve_enlarger(base, h_target):
+    film, paper, view = base.film, base.paper, base.view
 
     def see(x):
         return material._transmit(paper.develop(x[None, :]), paper.dye, view)[0]
@@ -40,8 +72,7 @@ def process(stock, one_light=False):
     basis /= basis.sum(axis=1, keepdims=True)
     base_t = 10. ** (-film.base)
     light = (source * base_t)[:, None] * paper.sensitivity
-    # Under native 3200 K tungsten exposure, neutral gray lands at logH = (0, 0, 0).
-    central = film.develop(np.zeros((1, 3)))[0]
+    central = film.develop(np.asarray(h_target, dtype=float)[None, :])[0]
     central_t = 10. ** (-central @ film.dye)
 
     def expose(bias):
@@ -49,7 +80,7 @@ def process(stock, one_light=False):
 
     adjust = least_squares(lambda bias: expose(bias) - grey, np.zeros(3), gtol=1e-12)
     if np.max(np.abs(adjust.fun)) > 1e-7:
-        raise RuntimeError('Could not balance one-light enlarger filtration')
+        raise RuntimeError('Could not balance enlarger filtration')
     lamp = light * 10. ** (basis @ adjust.x)[:, None]
 
     def view_at(x):
@@ -58,6 +89,25 @@ def process(stock, one_light=False):
     tangent = np.column_stack([(view_at(v) - view_at(-v)) / .002 for v in .001 * np.eye(3)])
     filters_p = basis @ np.linalg.solve(tangent, material._BIAS)
     return replace(base, lamp=lamp, filters=filters_p)
+
+
+@lru_cache(maxsize=24)
+def _process_cached(stock, mode, wb):
+    base = stocks.process(stock)
+    if mode == 'one_light':
+        return _solve_enlarger(base, np.zeros(3))
+    if mode == 'timed' and wb is not None:
+        return _solve_enlarger(base, LAB_TIMING * scene_h(stock, wb))
+    return base
+
+
+def process(stock, one_light=False, scene_wb=None):
+    """Return the stock process with One-light (3200 K) or per-frame Lab Timing (40%)."""
+    if one_light and has_one_light_enlarger(stock):
+        return _process_cached(stock, 'one_light', None)
+    if not one_light and uses_lab_timing(stock) and scene_wb is not None:
+        return _process_cached(stock, 'timed', canonical_wb(scene_wb))
+    return stocks.process(stock)
 
 
 def exposure(stock, sensitivity, code):
@@ -70,25 +120,34 @@ def exposure(stock, sensitivity, code):
     return table
 
 
-@lru_cache(maxsize=8)
-def print_lut(stock, warmth, tint, one_light=False):
+@lru_cache(maxsize=24)
+def _print_lut_cached(stock, warmth, tint, mode, wb):
     from . import fast
-    if not (one_light and has_one_light_enlarger(stock)):
-        return stocks.print_lut(stock, warmth, tint)
-    p = process(stock, one_light=True)
+    p = _process_cached(stock, mode, wb)
     _, _, _, _, _, transmission, *_ = stocks.prepared(stock, 81)
     bias = np.array([warmth, tint])
     lamp = p.lamp * 10. ** (p.filters @ bias)[:, None]
     return fast._quad(np.log10(np.maximum(transmission @ lamp, 1e-15)))
 
 
-def forward(rgb, stock, controls=Controls(), *, spectrum=0, filter_81c=False, one_light=False):
-    if not (one_light and has_one_light_enlarger(stock)):
+def print_lut(stock, warmth, tint, one_light=False, scene_wb=None):
+    if one_light and has_one_light_enlarger(stock):
+        return _print_lut_cached(stock, float(warmth), float(tint), 'one_light', None)
+    if not one_light and uses_lab_timing(stock) and scene_wb is not None:
+        return _print_lut_cached(stock, float(warmth), float(tint), 'timed', canonical_wb(scene_wb))
+    return stocks.print_lut(stock, warmth, tint)
+
+
+def forward(rgb, stock, controls=Controls(), *, spectrum=0, filter_81c=False, one_light=False, scene_wb=None):
+    custom_enlarger = (one_light and has_one_light_enlarger(stock)) or (
+        not one_light and uses_lab_timing(stock) and scene_wb is not None
+    )
+    if not custom_enlarger:
         return stocks.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
     x = material._inputs(rgb, stock, controls, spectrum)
     a = x.reshape(-1, 3)
     bias = np.array([controls.warmth, controls.tint])
-    p = process(stock, one_light=True)
+    p = process(stock, one_light=one_light, scene_wb=scene_wb)
     tbl = stocks.table(stock, spectrum, filter_81c)
 
     def run(block):
@@ -109,7 +168,10 @@ def fingerprint():
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
-def model(base, stock, *, one_light=False):
+def model(base, stock, *, one_light=False, scene_wb=None):
     if one_light and has_one_light_enlarger(stock):
         return hashlib.sha256((base + fingerprint() + 'one_light').encode()).hexdigest()
+    if not one_light and uses_lab_timing(stock) and scene_wb is not None:
+        r, g, b = canonical_wb(scene_wb)
+        return hashlib.sha256((base + fingerprint() + f'timed:{r:.6f},{g:.6f},{b:.6f}').encode()).hexdigest()
     return base

@@ -76,10 +76,11 @@ class Region:
 
 class _Plan:
     """Frozen evidence, loss ranges and permissible actions, independent of proposals."""
-    def __init__(self, scene, material, intent, semantics, locks, base, one_light=False):
+    def __init__(self, scene, material, intent, semantics, locks, base, one_light=False, scene_wb=None):
         self.base = base
         self.material = material
         self.one_light = bool(one_light)
+        self.scene_wb = scene_wb
         self.locks = tuple(locks)
         self.intent = intent
         self.faces = semantics and scene.source=='face'
@@ -214,7 +215,7 @@ class _Objective:
             if plan.material == 'neutral':
                 self._process = None
             else:
-                p = _balance.process(plan.material, one_light=plan.one_light)
+                p = _balance.process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb)
                 self._process = p
                 exposed = _spectra.expose(pts, _stocks.table(plan.material, spectrum, False))
                 log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
@@ -384,7 +385,7 @@ def _explain(plan,start,end):
 
 
 def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid',
-              semantics=True, uncertainty=True, stock_aware=True, base=Controls(), one_light=False):
+              semantics=True, uncertainty=True, stock_aware=True, base=Controls(), one_light=False, scene_wb=None):
     """Propose a delta on top of manual settings. Refused edits return exactly zero."""
     if material not in STOCKS or method not in ('grid','gradient','hybrid') or intent not in INTENTS:
         raise ValueError('Unknown material, solver or intent')
@@ -392,7 +393,7 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
     if set(locks)-set(FIELDS):
         raise ValueError('Unknown control lock')
     target = material if stock_aware else 'neutral'
-    plan = _Plan(scene,target,intent,semantics,locks,base,one_light=one_light)
+    plan = _Plan(scene,target,intent,semantics,locks,base,one_light=one_light,scene_wb=scene_wb)
     audit = dict(material=material, evaluated_material=target, intent=intent, method=method,
                  semantics=bool(semantics), uncertainty=bool(uncertainty), stock_aware=bool(stock_aware),
                  locks=list(locks), subject_source=plan.source, samples=len(plan.points),
@@ -484,7 +485,7 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
         if disputed or (risk<1. and compensating):
             fallback = recommend(scene,material,intent=intent,locks=locks+('film_ev',),
                                  method=method,semantics=semantics,uncertainty=uncertainty,
-                                 stock_aware=stock_aware,base=base,one_light=one_light)
+                                 stock_aware=stock_aware,base=base,one_light=one_light,scene_wb=scene_wb)
             audit['evaluations'] += fallback.diagnostics['evaluations']
             # Test equivalence on the actual two guarded prints, including
             # any back-off from spectral transfer. A matched lightness range
@@ -495,7 +496,7 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
             if (fallback.status=='apply' and not disputed and not tie and
                     not any(proposed.vector()[2:]+fallback.delta.vector()[2:])):
                 def lightness(delta):
-                    rgb = _balance.forward(plan.points,target,plan.base+delta,one_light=plan.one_light) if forward is _material.forward else forward(plan.points,target,plan.base+delta)
+                    rgb = _balance.forward(plan.points,target,plan.base+delta,one_light=plan.one_light,scene_wb=plan.scene_wb) if forward is _material.forward else forward(plan.points,target,plan.base+delta)
                     return _ciel(rgb@_LUMA)
                 drift = np.abs(lightness(fallback.delta)-lightness(proposed))
                 audit['evaluations'] += 2
