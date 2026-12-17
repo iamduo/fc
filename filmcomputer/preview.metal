@@ -81,18 +81,34 @@ inline float4 noiseAt(ulong pos, constant Params &p) {
 inline void pixel(uint i, device float *pixels, device float4 *a, device float4 *b,
                   constant Params &p, device const float4 *exposure, device const float *film,
                   device const float4 *lamp, device const float *paper, device const float4 *view,
-                  constant Pass &op) {
+                  constant Pass &op, device float4 *hbuf, device float4 *sbuf) {
     device float *rgb = pixels+3*i;
-    if (op.kind == 0) {
-        float r = max(rgb[0],0.f), g = max(rgb[1],0.f), power = (r+g)+max(rgb[2],0.f);
+    if (op.kind == 0 || op.kind == 13) {
+        float r, g, b0;
+        if (op.kind == 13) {
+            float4 s = sbuf[i];
+            r = max(s[0], 0.f); g = max(s[1], 0.f); b0 = max(s[2], 0.f);
+        } else {
+            r = max(rgb[0], 0.f); g = max(rgb[1], 0.f); b0 = max(rgb[2], 0.f);
+        }
+        float power = (r+g)+b0;
         float factor = p.mesh/max(1.e-30f,power);
         float x = r*factor, y = g*factor;
         uint j = min(uint(x),p.mesh), k = min(uint(y),p.mesh), n = p.mesh+2;
         x -= j; y -= k;
-        device const float4 *q = exposure+j*n+k;
+        device const float4 *tbl = op.kind == 13 ? (exposure + op.channel*n*n) : exposure;
+        device const float4 *q = tbl+j*n+k;
         float4 v = (q[0]+(q[n]-q[0])*x+(q[1]-q[0])*y
                     -(q[n+1]+q[0]-q[n]-q[1])*min(0.f,1.f-x-y))*power;
-        for (uint c=0; c<3; c++) rgb[c] = v[c];
+        if (op.kind == 13) hbuf[i] = float4{v[0], v[1], v[2], 0.f};
+        else for (uint c=0; c<3; c++) rgb[c] = v[c];
+    } else if (op.kind == 12) {
+        sbuf[i] = float4{rgb[0], rgb[1], rgb[2], 0.f};
+    } else if (op.kind == 14) {
+        for (uint c=0; c<3; c++) rgb[c] = max(0.f, rgb[c]) * op.taps[c];
+    } else if (op.kind == 15) {
+        float4 hv = hbuf[i];
+        for (uint c=0; c<3; c++) rgb[c] += hv[c] * op.amount;
     } else if (op.kind == 1) {
         float h[3];
         for (uint c=0; c<3; c++) h[c] = log10(max(rgb[c]*(1.f/.18f),1.e-12f));
@@ -120,9 +136,11 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         // A two-pass separable blur. Keep the unblurred channel in pixels
         // through every box pass so only the last pass mixes the result.
         uint c = op.channel;
-        device const float *src = op.initial ? pixels :
-            (op.horizontal ? (device float *)b : (device float *)a);
-        uint stride = op.initial ? 3u : 1u, offset = op.initial ? c : 0u;
+        device const float *src = op.initial == 1 ? pixels :
+            (op.initial == 2 ? (device const float *)hbuf :
+            (op.horizontal ? (device float *)b : (device float *)a));
+        uint stride = op.initial == 1 ? 3u : (op.initial == 2 ? 4u : 1u);
+        uint offset = op.initial ? c : 0u;
         int w = int(p.w), h = int(p.h), r = int(op.radius);
         int x = int(i % p.w), y = int(i / p.w);
         int coord = op.horizontal ? x : y;
@@ -151,6 +169,7 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         }
         if (op.combine == 1) rgb[c] = rgb[c]*(1.f-op.amount)+value*op.amount;
         else if (op.combine == 2) rgb[c] += op.amount*.08f*tanh((rgb[c]-value)/.08f);
+        else if (op.combine == 3) rgb[c] += value*op.amount;
         else ((device float *)(op.horizontal ? a : b))[i] = value;
     } else if (op.kind == 7 || op.kind == 8) {
         // Packed 3-channel separable blur (kind 7 = box, kind 8 = symmetric Gaussian with r <= 21).
@@ -160,7 +179,7 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         int len = op.horizontal ? w : h;
         int step = op.horizontal ? 1 : w;
         float4 val;
-        if (op.initial) {
+        if (op.initial == 1) {
             val = float4{rgb[0], rgb[1], rgb[2], 0.f} * op.taps[0];
             if (coord >= r && coord + r < len) {
                 int pstep = 3*step;
@@ -184,7 +203,7 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
                 }
             }
         } else {
-            device const float4 *src = op.horizontal ? b : a;
+            device const float4 *src = op.initial == 2 ? hbuf : (op.horizontal ? b : a);
             val = src[i] * op.taps[0];
             if (coord >= r && coord + r < len) {
                 int center = int(i);
@@ -214,6 +233,9 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
                 float amt = op.taps[baseAmt+c];
                 rgb[c] += amt*.08f*tanh((rgb[c]-val[c])/.08f);
             }
+        } else if (op.combine == 3) {
+            uint baseAmt = op.kind == 7 ? 1u : 22u;
+            for (uint c=0; c<3; c++) rgb[c] += val[c]*op.taps[baseAmt+c];
         } else {
             (op.horizontal ? a : b)[i] = val;
         }
@@ -298,8 +320,9 @@ kernel void develop(uint i [[thread_position_in_grid]],
                     device float4 *b [[buffer(2)]], constant Params &p [[buffer(3)]],
                     device const float4 *exposure [[buffer(4)]], device const float *film [[buffer(5)]],
                     device const float4 *lamp [[buffer(6)]], device const float *paper [[buffer(7)]],
-                    device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]]) {
-    pixel(i, pixels, a, b, p, exposure, film, lamp, paper, view, op);
+                    device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]],
+                    device float4 *hbuf [[buffer(10)]], device float4 *sbuf [[buffer(11)]]) {
+    pixel(i, pixels, a, b, p, exposure, film, lamp, paper, view, op, hbuf, sbuf);
 }
 
 kernel void develop2d(uint2 xy [[thread_position_in_grid]],
@@ -307,9 +330,10 @@ kernel void develop2d(uint2 xy [[thread_position_in_grid]],
                       device float4 *b [[buffer(2)]], constant Params &p [[buffer(3)]],
                       device const float4 *exposure [[buffer(4)]], device const float *film [[buffer(5)]],
                       device const float4 *lamp [[buffer(6)]], device const float *paper [[buffer(7)]],
-                      device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]]) {
+                      device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]],
+                      device float4 *hbuf [[buffer(10)]], device float4 *sbuf [[buffer(11)]]) {
     if (xy.x >= p.w || xy.y >= p.h) return;
-    pixel(xy.y*p.w + xy.x, pixels, a, b, p, exposure, film, lamp, paper, view, op);
+    pixel(xy.y*p.w + xy.x, pixels, a, b, p, exposure, film, lamp, paper, view, op, hbuf, sbuf);
 }
 
 struct ResizeParams {

@@ -6,10 +6,10 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,optics,material,spectra,stocks
+from . import balance,halation,optics,material,spectra,stocks
 from .darkroom import Recipe
 
-def _margin(optic,pitch,finish):
+def _margin(optic,pitch,finish,stock=None):
     # Finite support of either truncated Gaussian, three taps, or four odd boxes.
     def radius(sigma):
         return max(1,math.ceil(4*sigma+4))
@@ -19,8 +19,11 @@ def _margin(optic,pitch,finish):
         radius_sum+=radius(max(optic.scatter_um)*f)+radius(max(optic.tail_um)*f)
         radius_sum+=radius(optic.inhibition_um/pitch)
     if finish.halation:
-        sigma=optic.return_um/pitch
-        radius_sum+=radius(sigma)+radius(2.6*sigma)
+        if stock and halation.has_spectral(stock):
+            radius_sum+=halation.support_radius(pitch)
+        else:
+            sigma=optic.return_um/pitch
+            radius_sum+=radius(sigma)+radius(2.6*sigma)
     return radius_sum
 
 def _add_noise(region,origin,shape,optic,finish,pitch,maximum):
@@ -61,7 +64,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light)
     pitch=f.gate_mm*1000/max(h,w)
     optic=stocks.optic(film)
-    pad=_margin(optic,pitch,f)
+    pad=_margin(optic,pitch,f,film)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
@@ -98,7 +101,13 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         block=tile[start:start+step].reshape(-1,3)
         field[start:start+step].reshape(-1,3)[:]=spectra.expose(np.maximum(block.astype(float),0.),exposure)
     temp=np.empty(field.shape[:2],'f')
-    optics._optical(field,pitch,optic,f.halation,f.diffusion,temp)
+    if f.halation and halation.has_spectral(film):
+        if f.diffusion:
+            optics._optical(field,pitch,optic,0.,f.diffusion,temp)
+        ht,hp=halation.exposure_tables(film,process.film.sensitivity if cfg.virtual else None,cfg.active_filter)
+        halation.apply_reference(field,tile,ht,hp,pitch,f.halation,halation.reference_ratios(film),temp)
+    else:
+        optics._optical(field,pitch,optic,f.halation,f.diffusion,temp)
     for start in range(0,len(tile),step):
         cell=field[start:start+step].reshape(-1,3)
         cell[:]=material._density(cell.astype(float),process,ctl,bias)

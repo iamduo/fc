@@ -106,7 +106,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         self.assertNotIn('one_light', r_bal.as_dict()['settings'])
         d_ol = r_ol_85b.as_dict()
         self.assertTrue(d_ol['settings']['one_light'])
-        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v1')
+        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v2')
         parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d_ol)))
         self.assertTrue(parsed.settings.one_light)
         self.assertEqual(parsed.settings.lens_filter, '85B')

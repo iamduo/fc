@@ -53,6 +53,7 @@ struct TileEngine {
     int w = 0, h = 0;
     size_t capacity = 0;
     Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve, exposureTable, lampBuffer;
+    Buffer halBuf, halTirTable, halPlateTable;
     bool grainShared = false;
     Material *stock = nullptr;
     int filtered = 0;
@@ -95,12 +96,14 @@ struct TileEngine {
         grainValid = false;
         lampBuffer = nil;
         exposureTable = nil;
+        halTirTable = nil;
+        halPlateTable = nil;
     }
 
     void resetScratch() {
         w = h = 0;
         capacity = 0;
-        input = exposure = density = temp = boxes = grain = nil;
+        input = exposure = density = temp = boxes = grain = halBuf = nil;
         grainShared = false;
         invalidate();
     }
@@ -120,6 +123,7 @@ struct TileEngine {
             temp = nil;
             boxes = nil;
             grain = nil;
+            halBuf = nil;
             grainShared = false;
             invalidatePixels();
         } else if (allocateInput && !input) {
@@ -159,7 +163,12 @@ struct TileEngine {
     // Scalar CPU taps with RGB packed into each Metal pass. Broad backing
     // reflections and high-MP asymmetric kernels use the four-box cascade.
     void blur(Encoder e, Buffer field, V sigma, V amount, bool inhibit = false) {
+        blurFrom(e, field, field, sigma, amount, inhibit ? 2 : 1);
+    }
+
+    void blurFrom(Encoder e, Buffer srcField, Buffer dstField, V sigma, V amount, int blendMode) {
         if (amount == V{}) return;
+        bool inhibit = blendMode == 2;
         if (sigma[0] > 6 && sigma[0] == sigma[1] && sigma[1] == sigma[2]) {
             if (!boxes) boxes = privateBuffer(capacity * 16);
             OpticalPass k{};
@@ -170,17 +179,18 @@ struct TileEngine {
             k.box = 1;
             auto run = [&](Buffer src, Buffer dst, bool horizontal, bool finalPass) {
                 k.horizontal = horizontal;
-                k.blend = finalPass ? (inhibit ? 2 : 1) : 0;
+                k.blend = finalPass ? blendMode : 0;
                 [e setBytes:&k length:sizeof(k) atIndex:3];
                 launch(e, kernels.scatter, src, dst);
             };
             for (int i = 0; i < 4; i++) {
                 k.radius = low / 2 + (i < count);
-                run(i == 0 ? field : boxes, temp, true, false);
-                run(temp, i == 3 ? field : boxes, false, i == 3);
+                run(i == 0 ? srcField : boxes, temp, true, false);
+                run(temp, i == 3 ? dstField : boxes, false, i == 3);
             }
             return;
         }
+        Buffer field = dstField;
         bool anyWide = false;
         for (int c = 0; c < 3; c++) {
             if (amount[c] != 0 && sigma[c] > 6) anyWide = true;
@@ -226,18 +236,19 @@ struct TileEngine {
         for (int c = 0; c < 3; c++) {
             k.amount[c] = float(amount[c]);
             double s = sigma[c];
-            if (!inhibit && s <= .001) k.amount[c] = 0;
-            if (s < .65) taps = {float(1 - s * s), float(.5 * s * s)};
+            if (!inhibit && blendMode != 3 && s <= .001) k.amount[c] = 0;
+            if (s <= .001) taps = {1.f};
+            else if (s < .65) taps = {float(1 - s * s), float(.5 * s * s)};
             else gaussian(s, taps);
             k.radius = max(k.radius, int(taps.size()) - 1);
             for (size_t i = 0; i < taps.size(); i++) k.weights[i][c] = taps[i];
         }
         k.horizontal = 0; k.blend = 0;
         [e setBytes:&k length:sizeof(k) atIndex:3];
-        launch(e, kernels.scatter, field, temp);
-        k.horizontal = 1; k.blend = inhibit ? 2 : 1;
+        launch(e, kernels.scatter, srcField, temp);
+        k.horizontal = 1; k.blend = blendMode;
         [e setBytes:&k length:sizeof(k) atIndex:3];
-        launch(e, kernels.scatter, temp, field);
+        launch(e, kernels.scatter, temp, dstField);
     }
 
     bool renderInto(Material &m, const double *x, uint32_t seed, int filter,
@@ -317,6 +328,13 @@ struct TileEngine {
                 filmCurve = upload(m.filmCurve);
                 paperCurve = upload(m.paperCurve);
                 exposureTable = upload(m.exposure(filter));
+                if (m.hasSpectralHalation) {
+                    halTirTable = upload(m.halTir.at(filter));
+                    halPlateTable = upload(m.halPlate.at(filter));
+                } else {
+                    halTirTable = nil;
+                    halPlateTable = nil;
+                }
                 lampBuffer = nil;
                 opticalValid = false;
                 densityValid = false;
@@ -351,9 +369,31 @@ struct TileEngine {
                     blur(e, exposure, scatter, {1, 1, 1});
                     blur(e, exposure, tail, o.fraction);
                 }
-                double a = o.back / pitch, b = o.back * 2.6 / pitch;
-                blur(e, exposure, {a, a, a}, near);
-                blur(e, exposure, {b, b, b}, far);
+                if (m.hasSpectralHalation) {
+                    if (x[5] > 0) {
+                        if (!halBuf) halBuf = privateBuffer(capacity * 16);
+                        [e setBuffer:halTirTable offset:0 atIndex:3];
+                        launch(e, kernels.expose, input, halBuf);
+                        for (int k = 0; k < 5; k++) {
+                            double s = m.tirSigmas[k] / pitch;
+                            double g = x[5] * m.tirWeights[k];
+                            blurFrom(e, halBuf, exposure, {s, s, s}, {g, g, g}, 3);
+                        }
+                        [e setBuffer:halPlateTable offset:0 atIndex:3];
+                        launch(e, kernels.expose, input, halBuf);
+                        double sp = m.plateSigma / pitch;
+                        blurFrom(e, halBuf, exposure, {sp, sp, sp}, {x[5], x[5], x[5]}, 3);
+                        OpticalPass norm{};
+                        norm.blend = 4;
+                        for (int c = 0; c < 3; c++) norm.amount[c] = float(1.0 / (1.0 + x[5] * m.halRatios[c]));
+                        [e setBytes:&norm length:sizeof(norm) atIndex:3];
+                        launch(e, kernels.scatter, exposure, exposure);
+                    }
+                } else {
+                    double a = o.back / pitch, b = o.back * 2.6 / pitch;
+                    blur(e, exposure, {a, a, a}, near);
+                    blur(e, exposure, {b, b, b}, far);
+                }
                 densityValid = false;
             }
             bool shiftChanged = !densityValid ||
@@ -477,8 +517,14 @@ struct RegionState {
                 pad += supportRadius(o.local / pitch);
             }
             if (x[5] != 0) {
-                double s = o.back / pitch;
-                pad += supportRadius(s) + supportRadius(2.6 * s);
+                if (m.hasSpectralHalation) {
+                    double maxS = m.plateSigma;
+                    for (double s : m.tirSigmas) maxS = max(maxS, s);
+                    pad += supportRadius(maxS / pitch);
+                } else {
+                    double s = o.back / pitch;
+                    pad += supportRadius(s) + supportRadius(2.6 * s);
+                }
             }
             if (x[4] != 0) {
                 double t = pitch / (2.0 * o.grain);

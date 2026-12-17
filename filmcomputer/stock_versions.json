@@ -56,6 +56,20 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Vision3 500T sensitivities, dyes and base are a starting assumption for 800T in C-41. Remjet-free halation return weights/radius, grain size/correlation and 4600 K lab print filtration remain modeled hypotheses. Independent physical photographic validation pending."
+    },
+    {
+      "revision": "cinestill800t-v2",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-17",
+      "change": "Replace the two-Gaussian per-channel RGB halation mix with spectral layered-transport halation (81-band Beer-Lambert stack with oblique capture) and a 5-term separable Fresnel/TIR ring plus diffuse pressure-plate bounce PSF, leaving sensitometry, spectra, MTF diffusion/adjacency, grain, and all other stocks unchanged.",
+      "evidence": "Direct 3200 K spectral flat-field invariance exact (<=1.1e-16); 3200 K effective return f=r/(1+r) = (0.323, 0.034, <1e-5) emerges from 127 um CTA base (n=1.485, theta_c=42.3 deg, r_c=231.4 um). Strictly linear pre-development halo scaling (<=1.8e-7 across 2x-50x). Constrained 5-term separable Gaussian fit (sum(w)=1, non-negative everywhere, max sigma 322.7 um, 2.7% radial L2 error) matches exact FFT halation on public RAWs within mean abs 0.00017-0.00033. Verified across Python reference, compiled C++, Mac Metal (<=1.6e-6), iPad C++, and iPad Metal including One-light, spectral lens filters, and Stock Lab sensitivity shifts.",
+      "reference_sha256": "939995b8de06bfb8db765b3481675248e96901c3abbc1adc0f69525536d207f5",
+      "accelerated_sha256": "2701f85064096afbd615434a898096ca2fa3d7cc62dd65d298f3012074363c00",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Unprocessed layer absorption optical densities, turbidity, yellow-filter cutoff, internal scatter fraction, emulsion scatter blur, and camera pressure-plate reflectance are modeled hypotheses (not published by Kodak or CineStill). RGB inputs retain metamerism and highlight-clipping limits. Independent physical photographic validation pending."
     }
   ],
   "reversal": [

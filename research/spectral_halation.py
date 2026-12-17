@@ -57,11 +57,11 @@ class FilmStack:
     # Peak single-pass sensitizing-dye optical density per emulsion layer
     # (distinct from external sensitivity S_k; fast T-grain red layer transmits
     # more than green/blue).
-    dye_od_peak: tuple[float, float, float] = (0.20, 0.65, 0.45)  # (R, G, B)
+    dye_od_peak: tuple[float, float, float] = (0.20, 0.72, 0.45)  # (R, G, B)
 
     # Non-sensitizing turbidity / trim-dye attenuation at 550 nm per layer,
     # rising toward shorter wavelengths as (550 / lambda)^turbidity_power.
-    turbidity_od_550: tuple[float, float, float] = (0.06, 0.38, 0.20)  # (R, G, B)
+    turbidity_od_550: tuple[float, float, float] = (0.06, 0.48, 0.20)  # (R, G, B)
     turbidity_power: float = 1.40
 
     # Intrinsic AgBrI UV/blue absorption per emulsion layer (steep edge ~468 nm).
@@ -78,16 +78,16 @@ class FilmStack:
     # Fraction of surviving downward flux scattered diffusely (Lambertian) by
     # the turbid AgBrI emulsion before entering the base; remainder stays
     # ballistic (near-normal lens cone: ~4% Fresnel + pressure-plate bounce).
-    scatter_fraction: float = 0.80
+    scatter_fraction: float = 0.78
     # Matte-black camera pressure plate diffuse reflectance (sub-critical rays).
-    plate_reflectance: float = 0.14
+    plate_reflectance: float = 0.09
 
     # Lateral emulsion scatter sigma (um) softening the TIR ring + double pass.
-    emulsion_blur_um: float = 70.0
+    emulsion_blur_um: float = 58.0
     # Broad pressure-plate diffuse bounce sigma (um).
-    plate_sigma_um: float = 285.0
+    plate_sigma_um: float = 230.0
     # Weak exponential attenuation in the base/interface to bound extreme r.
-    base_radial_od_per_mm: float = 0.35
+    base_radial_od_per_mm: float = 0.55
 
     @property
     def critical_angle_rad(self) -> float:

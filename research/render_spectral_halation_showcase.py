@@ -83,7 +83,7 @@ def save_grid(out_path: Path, title: str, tiles: list[tuple[str, str, Image.Imag
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out-dir', type=Path, required=True)
-    ap.add_argument('--mode', default='spectral_tir', choices=sh.MODES)
+    ap.add_argument('--mode', default='v2', choices=('v2', *sh.MODES))
     args = ap.parse_args()
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -114,7 +114,7 @@ def main():
         halo_mode: str | None = None,
     ) -> Image.Image:
         ph = load_raw(key, one_light=one_light, edge=edge)
-        if material == 'negative' and neg == 'cinestill800t':
+        if material == 'negative' and neg == 'cinestill800t' and (halo_mode or args.mode) != 'v2':
             m = halo_mode or args.mode
             lin = sh.render(
                 ph.rgb,
@@ -220,8 +220,8 @@ def main():
          render_tile('p36', neg='cinestill800t', halation=1.2, gate=16, edge=1600, crop_box=p36_box, halo_mode='tir_rgb')),
         ('Spectral + 2-Gaussian', 'Halation 1.2 · 81-band stack LUT · v1 Gaussian PSF',
          render_tile('p36', neg='cinestill800t', halation=1.2, gate=16, edge=1600, crop_box=p36_box, halo_mode='spectral_gauss')),
-        ('Spectral + TIR (Candidate)', 'Halation 1.2 · 81-band stack LUT · TIR ring + plate',
-         render_tile('p36', neg='cinestill800t', halation=1.2, gate=16, edge=1600, crop_box=p36_box, halo_mode='spectral_tir')),
+        ('Spectral + TIR (cinestill800t-v2)', 'Halation 1.2 · 81-band stack LUT · 5-Gauss TIR + plate',
+         render_tile('p36', neg='cinestill800t', halation=1.2, gate=16, edge=1600, crop_box=p36_box, halo_mode='v2')),
     ]
     save_grid(out_dir / '09_ablation_reno_p36.jpg', 'A/B Ablation: Reno Arch Marquee (p36.cr2 · 16 mm gate · Halation 1.2)',
               tiles9, cols=2, tw_max=760, th_max=500, quality=93)
@@ -231,12 +231,12 @@ def main():
     tiles10 = [
         ('p18 · Current v1 (2-Gaussian RGB)', 'One-light · Halation 1.4 · 16 mm gate',
          render_tile('p18', neg='cinestill800t', halation=1.4, gate=16, edge=1600, crop_box=p18_box, one_light=True, halo_mode='current')),
-        ('p18 · Spectral + TIR (Candidate)', 'One-light · Halation 1.4 · 16 mm gate',
-         render_tile('p18', neg='cinestill800t', halation=1.4, gate=16, edge=1600, crop_box=p18_box, one_light=True, halo_mode='spectral_tir')),
+        ('p18 · cinestill800t-v2 (Spectral TIR)', 'One-light · Halation 1.4 · 16 mm gate',
+         render_tile('p18', neg='cinestill800t', halation=1.4, gate=16, edge=1600, crop_box=p18_box, one_light=True, halo_mode='v2')),
         ('p05 · Current v1 (2-Gaussian RGB)', 'One-light · Halation 1.4 · 16 mm gate',
          render_tile('p05', neg='cinestill800t', halation=1.4, gate=16, edge=1600, crop_box=p05_box, one_light=True, halo_mode='current')),
-        ('p05 · Spectral + TIR (Candidate)', 'One-light · Halation 1.4 · 16 mm gate',
-         render_tile('p05', neg='cinestill800t', halation=1.4, gate=16, edge=1600, crop_box=p05_box, one_light=True, halo_mode='spectral_tir')),
+        ('p05 · cinestill800t-v2 (Spectral TIR)', 'One-light · Halation 1.4 · 16 mm gate',
+         render_tile('p05', neg='cinestill800t', halation=1.4, gate=16, edge=1600, crop_box=p05_box, one_light=True, halo_mode='v2')),
     ]
     save_grid(out_dir / '10_ablation_p18_p05.jpg', 'Direct A/B: Current v1 vs. Spectral TIR (p18.arw & p05.cr2 · 16 mm gate)',
               tiles10, cols=2, tw_max=760, th_max=500, quality=93)

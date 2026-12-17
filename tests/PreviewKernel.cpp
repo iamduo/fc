@@ -17,12 +17,12 @@ extern "C" int fc_run(const Params *config, const Pass *ops, uint steps, const f
                       float *out, const void **tables, const size_t *) {
     const Params &p = *config;
     uint n = p.w*p.h;
-    vector<float4> a(n), b(n);
+    vector<float4> a(n), b(n), hbuf(n), sbuf(n);
     copy(image, image+3*n, out);
     for (uint j=0; j<steps; j++)
         for (uint i=0; i<n; i++)
             pixel(i, out, a.data(), b.data(), p, (const float4 *)tables[0],
                   (const float *)tables[1], (const float4 *)tables[2], (const float *)tables[3],
-                  (const float4 *)tables[4], ops[j]);
+                  (const float4 *)tables[4], ops[j], hbuf.data(), sbuf.data());
     return 1;
 }

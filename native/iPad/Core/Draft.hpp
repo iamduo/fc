@@ -49,16 +49,37 @@ static void customize(Material &m,const char *path,const double *changes,double 
         if (p[0] || p[1]) {
             if (!(norm>0)) throw runtime_error("Invalid response");
             vector<double> b(filters.size());
+            vector<double> bt(filters.size()), bp(filters.size());
             for (int i=0;i<tableSize;i++) {
-                double a=0;
+                double a=0, at=0, ap=0;
                 fill(b.begin(),b.end(),0.);
+                if (m.hasSpectralHalation) {
+                    fill(bt.begin(),bt.end(),0.);
+                    fill(bp.begin(),bp.end(),0.);
+                }
                 for (int j=0;j<81;j++) {
                     double t=mesh[i][j]*white[j]*s[j];
                     a+=t;
                     for (size_t k=0;k<b.size();k++) b[k]+=t*filters[k][j];
+                    if (m.hasSpectralHalation) {
+                        double tt=t*m.halWeightTir[c][j], tp=t*m.halWeightPlate[c][j];
+                        at+=tt; ap+=tp;
+                        for (size_t k=0;k<b.size();k++) {
+                            bt[k]+=tt*filters[k][j];
+                            bp[k]+=tp*filters[k][j];
+                        }
+                    }
                 }
                 m.table[i][c]=a/norm;
                 for (size_t k=0;k<b.size();k++) m.filtered[k][i][c]=b[k]/norm;
+                if (m.hasSpectralHalation) {
+                    m.halTir[0][i][c]=at/norm;
+                    m.halPlate[0][i][c]=ap/norm;
+                    for (size_t k=0;k<b.size();k++) {
+                        m.halTir[k+1][i][c]=bt[k]/norm;
+                        m.halPlate[k+1][i][c]=bp[k]/norm;
+                    }
+                }
             }
         }
         rebuild |= p[5] || p[6] || p[7];

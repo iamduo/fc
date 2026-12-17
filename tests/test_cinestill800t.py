@@ -128,7 +128,7 @@ class CineStill800TTests(unittest.TestCase):
                        manual=Controls(.15, -.1, .2, -.03), finish=Finish(.8, .9, 1., 36., 42))
         recipe = self.room.resolve(cfg)
         data = recipe.as_dict()
-        self.assertEqual(data['stock_revision'], 'cinestill800t-v1')
+        self.assertEqual(data['stock_revision'], 'cinestill800t-v2')
         self.assertEqual(data['settings']['material'], 'negative')
         self.assertEqual(data['settings']['negative_stock'], 'cinestill800t')
         self.assertEqual(Recipe.parse(json.loads(freeze(data))), recipe)
@@ -190,8 +190,45 @@ class CineStill800TTests(unittest.TestCase):
                         '--material', 'negative', '--negative-stock', 'cinestill800t', '--plain'],
                        check=True, capture_output=True)
         sidecar = json.loads(Path(str(cli_out) + '.film.json').read_text())
-        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v1')
+        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v2')
         self.assertEqual(sidecar['settings']['negative_stock'], 'cinestill800t')
+
+    def test_spectral_halation_invariants_and_v1_history(self):
+        from filmcomputer import fast, halation
+        from filmcomputer.versions import history
+        self.assertAlmostEqual(sum(halation.TIR_WEIGHTS), 1.0, places=9)
+        revs = [e['revision'] for e in history()['cinestill800t']]
+        self.assertIn('cinestill800t-v1', revs)
+        self.assertEqual(revs[-1], 'cinestill800t-v2')
+
+        # Direct 3200 K spectral flat-field invariance.
+        sens = stocks.process('cinestill800t').film.sensitivity
+        ref = stocks.reference_white('cinestill800t')[:, None]
+        denom = (ref * sens).sum(axis=0)
+        wt, wp = halation.spectral_weights('cinestill800t')
+        r_tot = halation.reference_ratios('cinestill800t')
+        direct = (ref * sens).sum(axis=0) / denom
+        ret = (ref * (wt + wp) * sens).sum(axis=0) / denom
+        np.testing.assert_allclose((direct + ret) / (1.0 + r_tot), 1.0, atol=1e-12)
+
+        # Reference vs fast halation parity and linear scaling before development.
+        h, w = 97, 97
+        pt = np.zeros((h, w, 3), dtype=np.float32)
+        pt[48, 48] = [4.0, 2.0, 1.0]
+        tbl_d = stocks.table('cinestill800t', 0, False)
+        ht, hp = halation.exposure_tables('cinestill800t')
+        pitch = 36.0 * 1000.0 / w
+        f_ref = sp.expose(pt.reshape(-1, 3).astype(float), tbl_d).reshape(h, w, 3).astype(np.float32)
+        f_fast = f_ref.copy()
+        temp = np.empty((h, w), np.float32)
+        plane = np.empty((h, w), np.float32)
+        halation.apply_reference(f_ref, pt, ht, hp, pitch, 1.0, r_tot, temp)
+        halation.apply_fast(f_fast, pt, fast._quad(ht), fast._quad(hp), pitch, 1.0, r_tot, plane, temp)
+        np.testing.assert_allclose(f_ref, f_fast, atol=2e-6)
+
+        f10 = sp.expose((pt * 10.0).reshape(-1, 3).astype(float), tbl_d).reshape(h, w, 3).astype(np.float32)
+        halation.apply_fast(f10, pt * 10.0, fast._quad(ht), fast._quad(hp), pitch, 1.0, r_tot, plane, temp)
+        np.testing.assert_allclose(f10[48, 50], f_fast[48, 50] * 10.0, rtol=2e-6, atol=1e-8)
 
 
 if __name__ == '__main__':

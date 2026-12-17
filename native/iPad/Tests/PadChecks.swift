@@ -787,7 +787,7 @@ import XCTest
         let recipe = Recipe(frame, edit: edit, decision: decision)
         XCTAssertEqual(recipe.settings.material, "negative")
         XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
-        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v1")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v2")
         let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
         let restored = try decoded.replay(on: frame)
         XCTAssertEqual(restored.index, index)

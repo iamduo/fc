@@ -60,6 +60,10 @@ kernel void scatterLight(constant PrintParameters &p [[buffer(0)]],
                          constant OpticalPass &k [[buffer(3)]], uint2 xy [[thread_position_in_grid]]) {
     if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     int i = int(xy.y)*p.width + int(xy.x);
+    if (k.blend == 4) {
+        out[i] = float4(max(float3(0.0f), out[i].xyz) * triplet(k.amount), 0.0f);
+        return;
+    }
     int stride = k.horizontal ? 1 : p.width;
     int n = k.horizontal ? p.width : p.height;
     int x = k.horizontal ? int(xy.x) : int(xy.y);
@@ -80,7 +84,8 @@ kernel void scatterLight(constant PrintParameters &p [[buffer(0)]],
         float4 dst = out[i];
         if (k.blend) {
             float a = k.amount[c], old = dst[c];
-            sum = k.blend == 2 ? old + a*0.08f*tanh((old-sum)/0.08f) : old*(1-a) + sum*a;
+            sum = k.blend == 2 ? old + a*0.08f*tanh((old-sum)/0.08f)
+                : (k.blend == 3 ? old + sum*a : old*(1-a) + sum*a);
         }
         dst[c] = sum;
         out[i] = dst;
@@ -114,7 +119,8 @@ kernel void scatterLight(constant PrintParameters &p [[buffer(0)]],
     }
     if (k.blend) {
         float3 a = triplet(k.amount), old = out[i].xyz;
-        sum = k.blend == 2 ? old + a*0.08f*tanh((old-sum)/0.08f) : old*(1-a) + sum*a;
+        sum = k.blend == 2 ? old + a*0.08f*tanh((old-sum)/0.08f)
+            : (k.blend == 3 ? old + sum*a : old*(1-a) + sum*a);
     }
     out[i] = float4(sum, 0);
 }

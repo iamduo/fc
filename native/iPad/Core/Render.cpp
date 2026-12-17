@@ -142,9 +142,8 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
     {
         vector<float> plane,temp,taps;
         if (diffusion || halation) { plane.resize(n); temp.resize(n); }
-        auto mix=[&](int c,double sigma,double amount,bool inhibit=false) {
-            if (!amount || (!inhibit && sigma<=.001)) return;
-            int r=1;
+        auto makeKernel=[&](double sigma,int &r) {
+            r=1;
             if (sigma<.65) taps={float(1-sigma*sigma),float(.5*sigma*sigma)};
             else if (sigma<=6) { gaussian(sigma,taps); r=int(taps.size())-1; }
             else {
@@ -155,6 +154,11 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
                 for (int i=0;i<4;i++) taps[i]=low/2+(i<count);
                 r=-1;
             }
+        };
+        auto mix=[&](int c,double sigma,double amount,bool inhibit=false) {
+            if (!amount || (!inhibit && sigma<=.001)) return;
+            int r=1;
+            makeKernel(sigma,r);
             fc_mix(field,plane.data(),temp.data(),h,w,c,r,taps.data(),amount,inhibit);
         };
         float shift[3];
@@ -162,10 +166,44 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
             double breadth=sqrt(diffusion)/pitch;
             mix(c,o.scatter[c]*breadth,1.);
             mix(c,o.tail[c]*breadth,o.fraction[c]);
-            double energy=o.energy[c]*halation;
-            mix(c,o.back/pitch,.76*energy);
-            mix(c,o.back*2.6/pitch,.24*energy/(1-.76*energy));
+            if (!m.hasSpectralHalation) {
+                double energy=o.energy[c]*halation;
+                mix(c,o.back/pitch,.76*energy);
+                mix(c,o.back*2.6/pitch,.24*energy/(1-.76*energy));
+            }
             shift[c]=m.offsets[c]+logTwo*x[0]+(m.paper?0:m.bias(m.correction[c],x));
+        }
+        if (m.hasSpectralHalation && halation>0) {
+            vector<Pixel> hbuf(n);
+            auto hf=reinterpret_cast<float*>(hbuf.data());
+            auto accum=[&](double sigmaUm,double gain) {
+                float g=float(gain);
+                double sigma=sigmaUm/pitch;
+                if (sigma<=.001) {
+                    for (int i=0;i<3*n;i++) field[i]+=g*hf[i];
+                    return;
+                }
+                int r=1;
+                makeKernel(sigma,r);
+                for (int c=0;c<3;c++) {
+                    // amount=0 keeps hf intact and leaves the blurred channel in plane.
+                    fc_mix(hf,plane.data(),temp.data(),h,w,c,r,taps.data(),0.f,0);
+                    parallel(n,16384,[&](int first,int end) {
+                        for (int i=first;i<end;i++) field[3*i+c]+=g*plane[i];
+                    });
+                }
+            };
+            fc_expose(n,in,hbuf.data(),36,m.halTir.at(filter).data());
+            for (int k=0;k<5;k++) accum(m.tirSigmas[k],halation*m.tirWeights[k]);
+            fc_expose(n,in,hbuf.data(),36,m.halPlate.at(filter).data());
+            accum(m.plateSigma,halation);
+            float invD[3];
+            for (int c=0;c<3;c++) invD[c]=float(1.0/(1.0+halation*m.halRatios[c]));
+            parallel(n,16384,[&](int first,int end) {
+                for (int i=first;i<end;i++)
+                    for (int c=0;c<3;c++)
+                        field[3*i+c]=max(0.f,field[3*i+c])*invD[c];
+            });
         }
         fc_develop(n,out,shift,m.strength,m.filmCurve.data());
         for (int c=0;c<3;c++) mix(c,o.local/pitch,o.inhibition[c]*diffusion,true);

@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, filters, grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, filters, grain_sampling, grain_v2, halation, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -40,7 +40,7 @@ def pack(path, key):
         slide = key in SLIDES.values()
         paper_flag = stocks.is_negative(key)
         grid = 49 if key in MATERIALS else 81
-        write(0x46435004, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        write(0x46435005, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -67,6 +67,18 @@ def pack(path, key):
             write(fast._quad(balance.exposure(key, p.film.sensitivity, code)), dtype="<f4")
         if grid != 81:
             write(fast._prepared(key, 81)[8], dtype="<f4")
+        has_sh = int(halation.has_spectral(key))
+        write(has_sh, dtype="<i4")
+        if has_sh:
+            write(halation.TIR_WEIGHTS, halation.TIR_SIGMAS_UM, halation.PLATE_SIGMA_UM,
+                  halation.reference_ratios(key))
+            wt, wp = halation.spectral_weights(key)
+            write(wt.T, wp.T)
+            ht, hp = halation.exposure_tables(key)
+            write(fast._quad(ht), fast._quad(hp), dtype="<f4")
+            for code in filters.CODES:
+                htf, hpf = halation.exposure_tables(key, None, code)
+                write(fast._quad(htf), fast._quad(hpf), dtype="<f4")
 
         # The draft editor derives new tables from the original spectral
         # coordinates, never from displayed colors or the fitted preview LUT.

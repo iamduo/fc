@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, fast, material, optics, spectra, stocks
+from . import balance, fast, halation, material, optics, spectra, stocks
 from .types import MATERIALS
 
 
@@ -24,6 +24,9 @@ class Tables:
     paper_ev: float
     grid: int
     keys: tuple = ()
+    halation_tir: np.ndarray | None = None
+    halation_plate: np.ndarray | None = None
+    halation_ratios: np.ndarray | None = None
 
 
 @lru_cache(maxsize=12)
@@ -87,9 +90,16 @@ def prepare(recipe):
     lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey, one_light) if p.paper else exp_key
     paper_key = (name,)
     view_key = (name, grid, vkey)
+    hal_tir = hal_plate = hal_ratios = None
+    if halation.has_spectral(name):
+        sens = p.film.sensitivity if (variation and variation.changes) else None
+        ht, hp = halation.exposure_tables(name, sens, cfg.active_filter)
+        hal_tir, hal_plate = fast._quad(ht), fast._quad(hp)
+        hal_ratios = fast._f(halation.reference_ratios(name))
     return Tables(exposure, film, inv, paper, pinv, light, view, matrix, shift,
                   p.strength, material._LOG2 * ctl.print_ev, grid,
-                  (exp_key, film_key, lamp_key, paper_key, view_key))
+                  (exp_key, film_key, lamp_key, paper_key, view_key),
+                  hal_tir, hal_plate, hal_ratios)
 
 
 class ExposureCache:
@@ -143,7 +153,13 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
         native.fc_expose(n, x.ctypes.data, field.ctypes.data, spectra.N, t.exposure.ctypes.data)
         checkpoint()
         if f.diffusion or f.halation:
-            fast._scatter(field, plane, temp, pitch, optic, f.halation, f.diffusion, inhibit=False)
+            if f.halation and t.halation_tir is not None:
+                if f.diffusion:
+                    fast._scatter(field, plane, temp, pitch, optic, 0., f.diffusion, inhibit=False)
+                halation.apply_fast(field, x, t.halation_tir, t.halation_plate, pitch,
+                                    f.halation, t.halation_ratios, plane, temp)
+            else:
+                fast._scatter(field, plane, temp, pitch, optic, f.halation, f.diffusion, inhibit=False)
         if cache:
             cache.store(rgb, key, field)
     checkpoint()
@@ -232,7 +248,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     pad = 0
     if f.diffusion or f.halation:
         from .detail import _margin
-        pad = _margin(optic, pitch, f)
+        pad = _margin(optic, pitch, f, cfg.stock)
     if f.grain:
         if cfg.use_area_grain:
             from . import grain_v2

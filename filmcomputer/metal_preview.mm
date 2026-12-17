@@ -117,6 +117,8 @@ struct Slot {
     id<MTLBuffer> frame = nil;
     id<MTLBuffer> a = nil;
     id<MTLBuffer> b = nil;
+    id<MTLBuffer> hbuf = nil;
+    id<MTLBuffer> sbuf = nil;
     id<MTLBuffer> exposureBuf = nil;
     id<MTLBuffer> densityBuf = nil;
     id<MTLBuffer> grainBuf = nil;
@@ -132,6 +134,8 @@ struct Slot {
         const size_t count = size_t(width) * height;
         if (w == width && h == height && frame && a && b) return true;
         resetKeys();
+        hbuf = nil;
+        sbuf = nil;
         exposureBuf = nil;
         densityBuf = nil;
         grainBuf = nil;
@@ -212,6 +216,15 @@ static void releaseSlot(int index) {
     slots[index].busy = false;
 }
 
+static bool hasOp(const uint8_t *ops, uint32_t steps, uint32_t kind) {
+    for (uint32_t i = 0; i < steps; ++i) {
+        uint32_t k = 0;
+        memcpy(&k, ops + 128 * i, sizeof(k));
+        if (k == kind) return true;
+    }
+    return false;
+}
+
 static void encodeOps(id<MTLComputeCommandEncoder> encoder, uint32_t w, uint32_t h,
                       const uint8_t *ops, uint32_t steps, bool barrierAfterLast) {
     const MTLSize grid = MTLSizeMake(w, h, 1);
@@ -261,12 +274,15 @@ extern "C" int fc_run(const uint32_t *config, const uint8_t *ops, uint32_t steps
     @autoreleasepool {
         const uint32_t w = config[0], h = config[1];
         const size_t count = size_t(w) * h, bytes = count * 3 * sizeof(float);
+        const bool needHal = hasOp(ops, steps, 12);
         if (!queue || !count || count > INT32_MAX / 3 || count * 16 > gpu.maxBufferLength ||
-            count * 44 > gpu.recommendedMaxWorkingSetSize / 2) return 0;
+            count * (needHal ? 76 : 44) > gpu.recommendedMaxWorkingSetSize / 2) return 0;
         id<MTLBuffer> frame = [gpu newBufferWithBytes:image length:bytes options:MTLResourceStorageModeShared];
         id<MTLBuffer> a = [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate];
         id<MTLBuffer> b = [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate];
-        if (!frame || !a || !b) return 0;
+        id<MTLBuffer> hbuf = needHal ? [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate] : a;
+        id<MTLBuffer> sbuf = needHal ? [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate] : b;
+        if (!frame || !a || !b || !hbuf || !sbuf) return 0;
         id<MTLBuffer> buffers[5];
         for (unsigned i = 0; i < 5; i++) {
             buffers[i] = [gpu newBufferWithBytes:tables[i] length:lengths[i] options:MTLResourceStorageModeShared];
@@ -281,6 +297,8 @@ extern "C" int fc_run(const uint32_t *config, const uint8_t *ops, uint32_t steps
         [encoder setBuffer:b offset:0 atIndex:2];
         [encoder setBytes:config length:128 atIndex:3];
         for (unsigned i = 0; i < 5; i++) [encoder setBuffer:buffers[i] offset:0 atIndex:4 + i];
+        [encoder setBuffer:hbuf offset:0 atIndex:10];
+        [encoder setBuffer:sbuf offset:0 atIndex:11];
         encodeOps(encoder, w, h, ops, steps, false);
         [encoder endEncoding];
         [command commit];
@@ -366,6 +384,12 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         id<MTLCommandBuffer> command = [queue commandBuffer];
         if (!command) return 0;
 
+        const bool needHal = !denHit && !optHit && hasOp(opt_ops, n_opt, 12);
+        if (needHal) {
+            if (!slot.hbuf) slot.hbuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
+            if (!slot.sbuf) slot.sbuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
+            if (!slot.hbuf || !slot.sbuf) return 0;
+        }
         auto bindCompute = [&](id<MTLComputeCommandEncoder> enc, id<MTLBuffer> bufA) {
             [enc setComputePipelineState:pipeline2d];
             [enc setBuffer:slot.frame offset:0 atIndex:0];
@@ -373,6 +397,8 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
             [enc setBuffer:slot.b offset:0 atIndex:2];
             [enc setBytes:config length:128 atIndex:3];
             for (unsigned i = 0; i < 5; i++) [enc setBuffer:buffers[i] offset:0 atIndex:4 + i];
+            [enc setBuffer:(slot.hbuf ?: bufA) offset:0 atIndex:10];
+            [enc setBuffer:(slot.sbuf ?: slot.b) offset:0 atIndex:11];
         };
 
         if (denHit) {

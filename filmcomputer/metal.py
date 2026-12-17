@@ -12,7 +12,7 @@ import tempfile
 from threading import Lock
 
 import numpy as np
-from . import fast, optics, spectra, stocks
+from . import fast, halation, optics, spectra, stocks
 
 _HERE = Path(__file__).parent
 _HOST = _HERE/'metal_preview.mm'
@@ -118,48 +118,64 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=F
     p.shift[:], p.strength, p.paperEV = t.shift, t.strength, t.paper_ev
     p.invFilm[:], p.invPaper[:], p.matrix[:] = t.inverse, t.paper_inverse, t.matrix.ravel()
 
-    opt_passes = [Pass(0)]  # exposure
+    use_spectral_hal = bool(f.halation and getattr(t, 'halation_tir', None) is not None)
+    opt_passes = [Pass(12), Pass(0)] if use_spectral_hal else [Pass(0)]  # save raw RGB if spectral halation, then expose
 
-    def blur(target, c, sigma, amount, inhibit=False):
+    def blur(target, c, sigma, amount, inhibit=False, *, source=1, mode=None):
         if not amount or (not inhibit and sigma <= .001):
             return
         radius, taps = fast._kernel(sigma)
         boxes = radius < 0
         radii = [int(x) for x in taps] if boxes else [radius]
+        final_combine = mode if mode is not None else (2 if inhibit else 1)
         for i, r in enumerate(radii):
             weights = (_F*25)(1./(2*r+1)) if boxes else (_F*25)(*taps)
             kind = 6 if boxes else 3
-            combine = (2 if inhibit else 1) if i == len(radii)-1 else 0
-            target.append(Pass(kind, c, r, 1, i == 0, 0, amount, weights))
+            combine = final_combine if i == len(radii)-1 else 0
+            target.append(Pass(kind, c, r, 1, source if i == 0 else 0, 0, amount, weights))
             target.append(Pass(kind, c, r, 0, 0, combine, amount, weights))
 
-    def blur_rgb(target, sigma, amounts, inhibit=False):
+    def blur_rgb(target, sigma, amounts, inhibit=False, *, source=1, mode=None):
         if not any(amounts) or (not inhibit and sigma <= .001):
             return
         radius, taps = fast._kernel(sigma)
+        final_combine = mode if mode is not None else (2 if inhibit else 1)
         if radius < 0:
             radii = [int(x) for x in taps]
             for i, r in enumerate(radii):
                 weights = (_F*25)(1./(2*r+1), amounts[0], amounts[1], amounts[2])
-                combine = (2 if inhibit else 1) if i == len(radii)-1 else 0
-                target.append(Pass(7, 0, r, 1, i == 0, 0, 0., weights))
+                combine = final_combine if i == len(radii)-1 else 0
+                target.append(Pass(7, 0, r, 1, source if i == 0 else 0, 0, 0., weights))
                 target.append(Pass(7, 0, r, 0, 0, combine, 0., weights))
         elif radius <= 21:
             weights = (_F*25)(*taps)
             weights[22], weights[23], weights[24] = amounts[0], amounts[1], amounts[2]
-            combine = 2 if inhibit else 1
-            target.append(Pass(8, 0, radius, 1, 1, 0, 0., weights))
-            target.append(Pass(8, 0, radius, 0, 0, combine, 0., weights))
+            target.append(Pass(8, 0, radius, 1, source, 0, 0., weights))
+            target.append(Pass(8, 0, radius, 0, 0, final_combine, 0., weights))
         else:
             for c in range(3):
-                blur(target, c, sigma, amounts[c], inhibit)
+                blur(target, c, sigma, amounts[c], inhibit, source=source, mode=mode)
 
     if f.diffusion:
         width = np.sqrt(f.diffusion)/pitch
         for c in range(3):
             blur(opt_passes, c, optic.scatter_um[c]*width, 1.)
             blur(opt_passes, c, optic.tail_um[c]*width, optic.tail_fraction[c])
-    if f.halation:
+    if use_spectral_hal:
+        def accum(sigma_um, gain):
+            sigma = sigma_um / pitch
+            if sigma <= .001:
+                opt_passes.append(Pass(15, amount=float(gain)))
+            else:
+                blur_rgb(opt_passes, sigma, [float(gain)]*3, source=2, mode=3)
+        opt_passes.append(Pass(13, channel=1))
+        for weight, sigma_um in zip(halation.TIR_WEIGHTS, halation.TIR_SIGMAS_UM):
+            accum(sigma_um, f.halation * weight)
+        opt_passes.append(Pass(13, channel=2))
+        accum(halation.PLATE_SIGMA_UM, f.halation)
+        inv_denom = (_F*25)(*(1.0 / (1.0 + f.halation * float(r)) for r in t.halation_ratios))
+        opt_passes.append(Pass(14, taps=inv_denom))
+    elif f.halation:
         near = [.76*optic.return_fraction[c]*f.halation for c in range(3)]
         far = [.24*(optic.return_fraction[c]*f.halation)/(1.-.76*(optic.return_fraction[c]*f.halation))
                for c in range(3)]
@@ -211,13 +227,22 @@ def _plan(h, w, cfg, t):
     return p, (Pass*len(passes))(*passes)
 
 
+def _exposure_buffer(t):
+    ht = getattr(t, 'halation_tir', None)
+    if ht is None:
+        return t.exposure
+    return np.ascontiguousarray(np.concatenate(
+        [t.exposure.reshape(-1, 4), ht.reshape(-1, 4), t.halation_plate.reshape(-1, 4)], axis=0))
+
+
 def _run(lib, rgb, cfg, t):
     x = fast._f(rgb)
     h, w, channels = x.shape
     if channels != 3 or not h*w or 3*h*w > 2**31-1:
         raise RuntimeError('Invalid Metal frame size')
     params, steps = _plan(h, w, cfg, t)
-    data = (t.exposure, t.film, t.light if t.light is not None else t.exposure, t.paper, t.view)
+    exp_buf = _exposure_buffer(t)
+    data = (exp_buf, t.film, t.light if t.light is not None else t.exposure, t.paper, t.view)
     pointers = (C.c_void_p*5)(*(v.ctypes.data for v in data))
     lengths = (C.c_size_t*5)(*(v.nbytes for v in data))
     out = np.empty_like(x)
@@ -237,7 +262,8 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None, 
         raise RuntimeError('Invalid Metal frame size')
     params, opt_p, den_p, grain_p, fin_p, grain_meta = _plan_stages(
         h, w, cfg, t, split_grain=True, region=region, exact_finish=exact_finish)
-    data = (t.exposure, t.film, t.light if t.light is not None else t.exposure, t.paper, t.view)
+    exp_buf = _exposure_buffer(t)
+    data = (exp_buf, t.film, t.light if t.light is not None else t.exposure, t.paper, t.view)
     pointers = (C.c_void_p*5)(*(v.ctypes.data for v in data))
     lengths = (C.c_size_t*5)(*(v.nbytes for v in data))
     tkeys = getattr(t, 'keys', None)

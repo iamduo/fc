@@ -67,7 +67,12 @@ struct Optics {
     double back,local,grain,rms,correlation;
 };
 struct Material {
-    int paper,slide,grid,neutral,hasOneLight = 0;
+    int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0;
+    array<double,5> tirWeights{}, tirSigmas{};
+    double plateSigma = 0;
+    V halRatios{};
+    double halWeightTir[3][81]{}, halWeightPlate[3][81]{};
+    vector<vector<Texel>> halTir, halPlate;
     Bias neutralBias[3],correction[3],filters[81],oneLightFilters[81];
     V screen[3],displayY,recY,offsets;
     double strength;
@@ -88,7 +93,7 @@ struct Material {
     streamoff draftOffset = 0;
     explicit Material(const char *path, int oneLight = 0) {
         Reader r(path);
-        if (r.integer()!=0x46435004) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435005) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -119,6 +124,17 @@ struct Material {
         filtered.resize(count);
         for (auto &t:filtered) r.read(t,tableSize);
         if (grid!=81) r.read(fine,81*81*81);
+        hasSpectralHalation = r.integer();
+        if (hasSpectralHalation) {
+            r.read(tirWeights); r.read(tirSigmas); r.read(plateSigma); r.read(halRatios);
+            r.read(halWeightTir); r.read(halWeightPlate);
+            halTir.resize(count + 1);
+            halPlate.resize(count + 1);
+            for (int k = 0; k <= count; k++) {
+                r.read(halTir[k], tableSize);
+                r.read(halPlate[k], tableSize);
+            }
+        }
         draftOffset = r.input.tellg();
     }
     static double bias(Bias b, Knobs x) { return b[0]*x[2]+b[1]*x[3]; }

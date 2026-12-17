@@ -16,7 +16,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import least_squares
 
-from . import grain_v2, material, optics, spectra as sp
+from . import grain_v2, halation, material, optics, spectra as sp
 from .types import Controls, MATERIALS, NEGATIVES, STOCKS
 
 CUSTOM = frozenset(('cinestill800t',))
@@ -207,6 +207,8 @@ def fingerprint(stock, *, accelerated=False):
     for f in (Path(__file__), Path(material.__file__), Path(sp.__file__),
               Path(optics.__file__), Path(grain_v2.__file__)):
         h.update(f.read_bytes())
+    if halation.has_spectral(stock):
+        h.update(Path(halation.__file__).read_bytes())
     for name in _PROFILES[stock]:
         h.update(material._path(name).read_bytes())
     for spectrum in sp._cie():
@@ -324,16 +326,23 @@ def accelerated(rgb, recipe):
     opt = optic(stock)
     if finish.diffusion or finish.halation:
         plane = np.empty((h, w), np.float32)
-        scatter = (field, plane, np.empty_like(plane), pitch, opt, finish.halation, finish.diffusion)
-        fast._scatter(*scatter, inhibit=False)
+        temp = np.empty_like(plane)
+        if finish.halation and halation.has_spectral(stock):
+            if finish.diffusion:
+                fast._scatter(field, plane, temp, pitch, opt, 0., finish.diffusion, inhibit=False)
+            ht, hp = halation.exposure_tables(stock)
+            halation.apply_fast(field, x, fast._quad(ht), fast._quad(hp), pitch,
+                                finish.halation, halation.reference_ratios(stock), plane, temp)
+        else:
+            fast._scatter(field, plane, temp, pitch, opt, finish.halation, finish.diffusion, inhibit=False)
     bias = np.array([controls.warmth, controls.tint])
     correction = 0. if p.paper else p.correction @ bias
     shift = fast._f(p.offsets + material._LOG2 * controls.film_ev + correction)
     native.fc_develop(n, out, shift.ctypes.data, p.strength, curve.ctypes.data)
     if finish.diffusion:
-        fast._scatter(*scatter, inhibit=True)
+        fast._scatter(field, plane, temp, pitch, opt, 0., finish.diffusion, inhibit=True)
     if finish.diffusion or finish.halation:
-        del scatter, plane
+        del plane, temp
     if finish.grain:
         weights = grain_v2.kernel(opt.grain_um, pitch)
         radius = len(weights) // 2
