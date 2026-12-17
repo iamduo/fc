@@ -351,6 +351,7 @@ struct Inspection {
     @Published var inStockLab = false
     @Published private(set) var myStocks = VirtualStock.library(.standard)
     @Published private(set) var session = 0
+    @Published private(set) var document = 0
     @Published private(set) var scalePoint: CGPoint?
 
     func placeScale(_ point: CGPoint) {
@@ -602,7 +603,7 @@ struct Inspection {
         active = library.frames[url.path].map(Snapshot.init) ?? Snapshot(edit: Edit())
         browsing = false
         tray = false
-        session += 1; scalePoint = nil
+        session += 1; document += 1; scalePoint = nil
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=active.edit;mode="current"

@@ -56,7 +56,7 @@ struct Deck: View {
     }
 
     var divider: some View {
-        Rectangle().fill(Color.rule).frame(width: 1, height: layout.stacked ? 52 : min(138, layout.tileHeight + 58))
+        Rectangle().fill(Color.rule).frame(width: 1, height: layout.stacked ? 52 : min(156, layout.tileHeight + 76))
     }
 
     private var stockDetail: String {

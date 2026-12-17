@@ -28,25 +28,57 @@ enum Control: String, Codable, CaseIterable, Identifiable {
         }
     }
     var ev: Bool { self == .exposure || self == .paper }
+    var maxCenter: Double { round2(limit - 2 * step) }
+    func round2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+    func domain(at value: Double) -> ClosedRange<Double> { min(-limit, value)...max(limit, value) }
     func label(_ value: Double, unit: Bool = false) -> String {
         let n = abs(value) < 0.005 ? 0 : value
         return String(format: n > 0 ? "%+.2f" : "%.2f", n) + (unit && ev ? " EV" : "")
     }
-    func bounded(_ n: Double, from old: Double) -> Double {
-        min(max(old, limit), max(min(old, -limit), (n * 100).rounded() / 100))
+    func shortLabel(_ value: Double, unit: Bool = false) -> String {
+        if abs(value) < 0.00001 { return "0" }
+        let number = String(format: "%+.2f", value)
+            .replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
+        return number + (unit && ev ? " EV" : "")
     }
-    // Full always shows both limits. Keep a locked or replayed total that
-    // exceeds normal travel reachable without extending the opposite end.
+    func bounded(_ n: Double, from old: Double) -> Double {
+        min(max(old, limit), max(min(old, -limit), round2(n)))
+    }
+    // Used by the numeric precision sheet for quick full-range jumps.
     func fullStops(at value: Double) -> [Double] {
         let half = bounded(limit / 2, from: 0)
         return [min(-limit, value), -half, 0, half, max(limit, value)]
     }
-    func steps(at value: Double) -> [Double] {
-        // Keep five different choices, including a pinned total outside normal travel.
-        let below = Int(max(0, (value + limit) / step + 1e-7))
-        let above = Int(max(0, (limit - value) / step + 1e-7))
-        let current = max(4 - above, min(2, below))
-        return (0..<5).map { value + Double($0 - current) * step }
+    func center(around value: Double) -> Double {
+        if abs(value) > limit + 1e-8 { return value }
+        let snapped = round2((value / step).rounded() * step)
+        return min(maxCenter, max(-maxCenter, snapped))
+    }
+    func alignCenter(_ stored: Double?, for value: Double) -> Double {
+        if abs(value) > limit + 1e-8 { return value }
+        guard let stored, abs(stored) <= limit + 1e-8 else { return center(around: value) }
+        let c = min(maxCenter, max(-maxCenter, stored))
+        let low = c - 2 * step, high = c + 2 * step
+        if value > low + 1e-8 && value < high - 1e-8 { return c }
+        if value >= high - 1e-8 {
+            let count = max(1, ceil((value - step - c) / step - 1e-8))
+            return min(maxCenter, round2(c + count * step))
+        }
+        let count = max(1, ceil((c - (value + step)) / step - 1e-8))
+        return max(-maxCenter, round2(c - count * step))
+    }
+    func stops(centeredAt center: Double, value: Double) -> [Double] {
+        if abs(value) > limit + 1e-8 {
+            if value > limit {
+                return (-4...0).map { i in i == 0 ? value : round2(value + Double(i) * step) }
+            }
+            return (0...4).map { i in i == 0 ? value : round2(value + Double(i) * step) }
+        }
+        let c = min(maxCenter, max(-maxCenter, center))
+        return (-2...2).map { i in
+            let x = round2(c + Double(i) * step)
+            return abs(x - value) < 1e-8 ? value : x
+        }
     }
 }
 
@@ -213,43 +245,16 @@ struct Edit: Codable, Hashable {
     }
     var filmName: String { edit.virtual?.name ?? stock.name }
     var current: Double { edit.offset(axis) }
-    private var fineAxes: Set<Control> = []
-    var fine: Bool { fineAxes.contains(axis) }
-
-    // Deliberately switching to Fine centers the window once. Lifting a
-    // finger or moving to another stop never pulls the ruler back to center.
-    func setFine(_ enabled: Bool) {
-        guard enabled != fine else { return }
-        audition = nil
-        if enabled {
-            fineAxes.insert(axis)
-            let travel = axis.limit - 2 * axis.step
-            let center = (current / axis.step).rounded() * axis.step
-            stripCenters[axis] = abs(current) > axis.limit ? current : min(travel, max(-travel, center))
-        } else {
-            fineAxes.remove(axis)
-        }
-    }
 
     var choices: [Double] {
-        guard fine else { return axis.fullStops(at: current) }
-        let stops = axis.steps(at: stripCenters[axis, default: 0])
-        if abs(current) > axis.limit { return stops }
-        return stops.map { axis.bounded($0, from: current) }
+        let center = axis.alignCenter(stripCenters[axis], for: current)
+        return axis.stops(centeredAt: center, value: current)
     }
 
     private func alignScales() {
-        for control in fineAxes {
+        for control in Control.allCases {
             let value = edit.offset(control)
-            let center = stripCenters[control, default: 0]
-            let step = control.step
-            if abs(value) > control.limit {
-                stripCenters[control] = value
-            } else if abs(center) > control.limit || abs(value - center) > 2 * step + 1e-8 {
-                let anchor = abs(center) > control.limit ? 0 : center
-                let shift = max(0, ceil(abs(value - anchor) / step - 1e-8) - 2) * step
-                stripCenters[control] = anchor + (value < anchor ? -shift : shift)
-            }
+            stripCenters[control] = control.alignCenter(stripCenters[control], for: value)
         }
     }
 
@@ -318,10 +323,16 @@ struct Edit: Codable, Hashable {
     func preview(_ value: Double?) {
         audition = value.map { axis.bounded($0, from: current) }
     }
-    func apply() {
+    func apply(recenter: Bool = false) {
         guard let audition else { return }
-        if abs(current - audition) < 0.00001 { self.audition = nil; return }
-        update { $0.manual[axis] = audition }
+        let value = audition
+        if abs(current - value) < 0.00001 {
+            self.audition = nil
+            if recenter { stripCenters[axis] = axis.center(around: current) }
+            return
+        }
+        if recenter { stripCenters[axis] = axis.center(around: value) }
+        update { $0.manual[axis] = value }
     }
     func nudge(_ amount: Double) {
         preview(current + amount)

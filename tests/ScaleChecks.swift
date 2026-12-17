@@ -6,8 +6,7 @@ import SwiftUI
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let studio = Studio(), scale = VisualScale()
-        precondition(scale.key(studio).stops == [-3, -1.5, 0, 1.5, 3])
-        scale.setFine(true, studio)
+        precondition(scale.key(studio).stops == [-1, -0.5, 0, 0.5, 1])
         let url = URL(fileURLWithPath: CommandLine.arguments[1])
         let view = NSHostingView(rootView: Desktop(m: studio, scale: scale, titleInset: 24))
         let size = NSRect(x: 0, y: 0, width: 1536, height: 1024)
@@ -60,6 +59,7 @@ import SwiftUI
         precondition(studio.edit.manual["film_ev"] == 0.3)
         Adjustment.warmth.set(-0.02, on: studio)
         try settle("develop", capture: true)
+        precondition(scale.items.compactMap { $0.metadata["value"] } == [-1, -0.5, 0, 0.5, 1])
         let active = studio.edit
         scale.selected = .paper
         RunLoop.main.run(until: Date().addingTimeInterval(0.06))
@@ -109,11 +109,23 @@ import SwiftUI
             let crop = linkedRegion(at: point, image: studio.nativeSize, aspect: 2)
             precondition(crop.minX >= 0 && crop.minY >= 0 && crop.maxX <= 1 && crop.maxY <= 1)
         }
-        scale.setFine(false, studio)
-        try settle("full")
+        // Clicking the outer edge crop reveals the next fine stop beyond it.
         scale.adopt(4, on: studio)
-        try settle("limit")
-        precondition(scale.items.compactMap { $0.metadata["value"] } == [-3, -1.5, 0, 1.5, 3])
+        try settle("edge-reveal", capture: true)
+        precondition(studio.edit.manual["film_ev"] == 1.0)
+        precondition(scale.items.compactMap { $0.metadata["value"] } == [-0.5, 0, 0.5, 1, 1.5])
+        // Jumping across the full range recenters the fine window at the destination.
+        Adjustment.film.set(3.0, on: studio)
+        scale.recenter(.film, around: 3.0, document: studio.document)
+        try settle("limit", capture: true)
+        precondition(scale.items.compactMap { $0.metadata["value"] } == [1, 1.5, 2, 2.5, 3])
+        scale.adopt(4, on: studio)
+        precondition(scale.key(studio).stops == [1, 1.5, 2, 2.5, 3])
+        // Check Tint narrow fine window inside its wider full range.
+        scale.selected = .tint
+        try settle("tint", capture: true)
+        precondition(scale.items.compactMap { $0.metadata["value"] } == [-0.1, -0.05, 0, 0.05, 0.1])
+        scale.selected = .film
         let catalog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: catalog) }
         let library = Studio(libraryURL: catalog)

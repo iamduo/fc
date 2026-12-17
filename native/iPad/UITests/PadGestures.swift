@@ -237,28 +237,29 @@ import XCTest
         app.launch()
         try openExample()
         let far = app.buttons["proof-4"]
+        let full = app.descendants(matching: .any)["full-range"]
         XCTAssertTrue(far.waitForExistence(timeout: 6))
-        for (axis, limit) in [("film_ev","3.00"), ("print_ev","2.00"), ("warmth","0.60"), ("tint","0.45")] {
+        XCTAssertTrue(full.waitForExistence(timeout: 6))
+        for (axis, fineEdge, limit) in [("film_ev","1.00","3.00"), ("print_ev","1.00","2.00"), ("warmth","0.20","0.60"), ("tint","0.10","0.45")] {
             if !app.buttons[axis].isSelected { app.buttons[axis].tap() }
-            XCTAssertTrue(app.buttons["Full range"].isSelected)
-            XCTAssertTrue(far.label.contains("+" + limit))
-            XCTAssertTrue(app.buttons["proof-0"].label.contains("-" + limit))
+            XCTAssertTrue(far.label.contains("+" + fineEdge))
+            XCTAssertTrue(app.buttons["proof-0"].label.contains("-" + fineEdge))
+            // Tapping the outer fine crop applies it and reveals the next fine stop.
             far.tap()
+            XCTAssertTrue(app.buttons[axis].label.contains("+" + fineEdge))
+            XCTAssertTrue(app.buttons["proof-3"].isSelected)
+            // Dragging to the far right of the full-range rail reaches the full bound in fine steps.
+            let mid = full.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let end = full.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+            mid.press(forDuration: 0.1, thenDragTo: end)
             XCTAssertTrue(app.buttons[axis].label.contains("+" + limit))
+            XCTAssertTrue(far.label.contains("+" + limit))
             XCTAssertTrue(far.isSelected)
-            if axis == "warmth" {
-                capture("Warmth")
-                app.buttons["Fine range"].tap()
-                XCTAssertTrue(app.buttons["proof-0"].label.contains("+0.20"))
-                XCTAssertTrue(far.isSelected)
-            }
+            if axis == "warmth" { capture("Warmth") }
+            app.buttons["Undo"].tap()
             app.buttons["Undo"].tap()
             XCTAssertTrue(app.buttons[axis].label.contains("0.00"))
         }
-        app.buttons["warmth"].tap()
-        XCTAssertTrue(app.buttons["Fine range"].isSelected)
-        app.buttons["Full range"].tap()
-        XCTAssertTrue(far.label.contains("+0.60"))
         XCTAssertFalse(app.buttons["Undo"].isEnabled)
     }
 
@@ -322,7 +323,6 @@ import XCTest
         let exposure = app.buttons["film_ev"]
         let undo = app.buttons["Undo"]
         XCTAssertFalse(undo.isEnabled)
-        app.buttons["Fine range"].tap()
         let brighter = app.buttons["proof-3"]
         brighter.tap()
         XCTAssertTrue(exposure.label.contains("0.50"))
@@ -340,19 +340,21 @@ import XCTest
         undo.tap()
         XCTAssertTrue(brighter.isSelected)
         app.buttons["Increase Exposure"].tap()
-        XCTAssertTrue(app.buttons["proof-4"].isSelected)
+        // Reaching +1.00 reveals +1.50 at proof-4 while keeping +1.00 selected at proof-3.
+        XCTAssertTrue(exposure.label.contains("1.00"))
+        XCTAssertTrue(app.buttons["proof-3"].isSelected)
+        XCTAssertTrue(app.buttons["proof-4"].label.contains("1.50"))
         undo.tap()
         undo.tap()
         XCTAssertTrue(exposure.label.contains("0.00"))
         let dark = app.buttons["proof-1"]
         dark.press(forDuration: 0.25, thenDragTo: brighter)
-        XCTAssertTrue(exposure.label.contains("+0.50"))
+        XCTAssertTrue(exposure.label.contains("+1.00"))
         undo.tap()
         dark.press(forDuration: 0.25, thenDragTo: photo)
         XCTAssertFalse(undo.isEnabled)
         app.buttons["warmth"].tap()
         XCTAssertTrue(app.buttons["warmth"].isSelected)
-        app.buttons["Fine range"].tap()
         app.buttons["proof-3"].tap()
         XCTAssertTrue(app.buttons["warmth"].label.contains("0.10"))
         app.buttons["lab"].tap()

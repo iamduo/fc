@@ -438,25 +438,23 @@ import XCTest
         let s = Session(try await fixture())
         for c in Control.allCases {
             s.activate(c)
-            XCTAssertFalse(s.fine)
             let stops = s.choices
             XCTAssertEqual(stops.count, 5)
-            XCTAssertEqual(stops[2], 0)
-            XCTAssertEqual(stops.first, -c.limit)
-            XCTAssertEqual(stops.last, c.limit)
+            XCTAssertEqual(stops[2], 0, accuracy: 1e-8)
+            XCTAssertEqual(stops.first!, -2 * c.step, accuracy: 1e-8)
+            XCTAssertEqual(stops.last!, 2 * c.step, accuracy: 1e-8)
             let ruler = Ruler(stops: stops)
             for i in stops.indices {
                 XCTAssertEqual(ruler.value(at: Double(i)/4), stops[i], accuracy: 1e-8)
                 XCTAssertEqual(ruler.position(of: stops[i]), Double(i)/4, accuracy: 1e-8)
             }
             for i in -100...100 {
-                let value = Double(i)/100 * c.limit
+                let value = Double(i)/100 * 2 * c.step
                 XCTAssertEqual(ruler.value(at: ruler.position(of: value)), value, accuracy: 1e-8)
             }
+            // Full-range jump recenters the fine window at the destination limit.
             s.preview(c.limit)
-            s.apply()
-            XCTAssertEqual(s.choices, stops)
-            s.setFine(true)
+            s.apply(recenter: true)
             XCTAssertEqual(s.choices.last!, c.limit, accuracy: 1e-8)
             XCTAssertEqual(s.choices.last! - s.choices.first!, c.step * 4, accuracy: 1e-8)
             s.undo()
@@ -466,27 +464,30 @@ import XCTest
                 let pinned = Ruler(stops: c.fullStops(at: value))
                 XCTAssertTrue(pinned.stops.contains(value))
                 XCTAssertEqual(pinned.position(of: 0), 0.5)
+                let finePinned = c.stops(centeredAt: value, value: value)
+                XCTAssertTrue(finePinned.contains(value))
+                XCTAssertEqual(finePinned.count, 5)
             }
         }
-        s.activate(.warmth)
-        XCTAssertTrue(s.fine)
-        s.setFine(false)
-        s.activate(.exposure)
-        XCTAssertTrue(s.fine)
     }
 
     func testSteadyStripAndFinish() async throws {
         let s = Session(try await fixture())
         for c in Control.allCases {
             s.activate(c)
-            s.setFine(true)
             let stops = s.choices
+            // Inner stops stay steady without shifting the strip.
             s.nudge(c.step)
             XCTAssertEqual(s.choices, stops)
             s.nudge(-0.01)
             XCTAssertEqual(s.choices, stops)
-            s.nudge(2*c.step)
-            XCTAssertEqual(s.choices[0], stops[1], accuracy: 1e-7)
+            // Reaching the outer stop reveals one more fine step beyond it.
+            s.preview(stops[4])
+            s.apply()
+            if stops[4] < c.limit - 1e-8 {
+                XCTAssertEqual(s.choices[0], stops[1], accuracy: 1e-7)
+                XCTAssertEqual(s.choices[3], stops[4], accuracy: 1e-7)
+            }
             for _ in 0...20 { s.nudge(-c.step) }
             XCTAssertEqual(s.current, -c.limit, accuracy: 1e-7)
             XCTAssertEqual(s.choices.first!, -c.limit, accuracy: 1e-7)
@@ -731,8 +732,10 @@ import XCTest
     func testEdges() {
         for control in Control.allCases {
             for base in [-control.limit - 0.08, -control.limit, -0.03, 0, control.limit - 0.01, control.limit] {
-                let choices = control.steps(at: base)
-                XCTAssertTrue(choices.contains(base))
+                let choices = control.stops(centeredAt: control.center(around: base), value: base)
+                XCTAssertLessThanOrEqual(choices[0], base + 1e-7)
+                XCTAssertGreaterThanOrEqual(choices[4], base - 1e-7)
+                if abs(base) > control.limit { XCTAssertTrue(choices.contains(base)) }
                 XCTAssertEqual(Set(choices).count, 5)
                 XCTAssertGreaterThanOrEqual(choices[0], min(base, -control.limit) - 1e-7)
                 XCTAssertLessThanOrEqual(choices[4], max(base, control.limit) + 1e-7)

@@ -169,17 +169,13 @@ private struct ControlDeck: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: max(7, layout.strip * 0.16)) {
+            VStack(alignment: .leading, spacing: max(10, layout.strip * 0.22)) {
                 FilmControl(m: m, layout: layout)
                 MagnificationBar(m: m, font: layout.font).padding(.leading, 16)
-                Picker("Adjustment range", selection: Binding(get: { scale.fine }, set: { scale.setFine($0, m) })) {
-                    Text("Full").tag(false)
-                    Text("Fine").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).padding(.leading, 16)
-            }.padding(.bottom, layout.font * 0.76)
+            }.padding(.bottom, layout.font * 1.15)
                 .padding(.leading, layout.gap * 0.8).padding(.trailing, 12).frame(width: layout.stock)
             Rectangle().fill(hairline).frame(width: 1, height: layout.deck - 50)
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 parameters
                 VisualStrip(m: m, scale: scale, height: layout.strip)
             }.frame(width: layout.middle).padding(.horizontal, layout.gap)
