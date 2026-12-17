@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 import json
 from pathlib import Path
-from .types import Controls,MATERIALS,SLIDES,FIELDS,INTENTS
+from .types import Controls,MATERIALS,NEGATIVES,SLIDES,FIELDS,INTENTS
 from .photo import load
 from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
 
@@ -11,6 +11,7 @@ def main():
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path,help='New .png, .tif or .jpg, or a folder with --compare')
     parser.add_argument('--material',choices=MATERIALS,default='negative')
+    parser.add_argument('--negative-stock',choices=tuple(NEGATIVES),default='portra400')
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
     from .filters import CODES
     glass=parser.add_mutually_exclusive_group()
@@ -53,6 +54,8 @@ def main():
         else:
             if args.material!='reversal' and (args.filter or args.slide_stock!='ektachrome100'):
                 parser.error('Use --material reversal for slides and lens filters')
+            if args.material!='negative' and args.negative_stock!='portra400':
+                parser.error('Use --material negative for negative stocks')
             edge=args.edge or 0
             working,photo=load(args.source,with_native=True) if edge==0 else (load(args.source),None)
             if photo is None:photo=working
@@ -60,7 +63,7 @@ def main():
             settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
-                args.slide_stock,args.filter=='81C',stock_grain=args.stock_grain,
+                args.slide_stock,args.negative_stock,args.filter=='81C',stock_grain=args.stock_grain,
                 lens_filter=None if args.filter=='81C' else args.filter)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')

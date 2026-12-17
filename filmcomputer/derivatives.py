@@ -6,9 +6,8 @@ types.FIELDS. At a clipping boundary use the zero slope on the saturated side.
 from __future__ import annotations
 import numpy as np
 
-from . import spectra as sp
-from .material import (_MID, _LN10, _LOG2, _NEUTRAL_BIAS, _inputs, _gamut,
-                       _table, _process)
+from . import spectra as sp, stocks
+from .material import (_MID, _LN10, _LOG2, _NEUTRAL_BIAS, _inputs, _gamut)
 from .types import Controls
 
 
@@ -67,8 +66,8 @@ def _block(rgb,material,controls,spectrum):
     bias=np.array([controls.warmth,controls.tint])
     if material=='neutral':
         return _neutral(rgb,controls,bias)
-    p=_process(material)
-    x=sp.expose(rgb,_table(material,spectrum))
+    p=stocks.process(material)
+    x=sp.expose(rgb,stocks.table(material,spectrum))
     h=np.log10(np.maximum(x/_MID,1.e-12))+_LOG2*controls.film_ev
     # The exposure derivative of h - mean(h) vanishes for a common EV shift.
     h+=p.offsets+p.strength*.7*np.tanh((h-h.mean(axis=1,keepdims=True))/.7)

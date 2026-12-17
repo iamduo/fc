@@ -42,6 +42,22 @@
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
     }
   ],
+  "cinestill800t": [
+    {
+      "revision": "cinestill800t-v1",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-17",
+      "change": "Add CineStill 800T as a tungsten C-41 color negative printed on Portra Endura paper with pixel-area grain, Kodak 5219 MTF spread/adjacency and remjet-free red-dominant halation.",
+      "evidence": "Cs41 21-step sensitometry (3200 K, 1/50 s, EI 800) inverted via Status M Beer-Lambert densitometry against Vision3 500T dyes and base (held-out midpoint RMSE 0.0027 D). Emulsion scatter and adjacency fitted to Kodak 5219 MTF (held-out RMSE 0.003-0.023). Grain scaled to Kodak 5219 48 um RMS granularity ratio vs Portra 400. 3200 K emulsion with 4600 K photo-lab enlarger filtration.",
+      "reference_sha256": "8955955b5168ab17b615701aa3b107a306170f6c9b31b8fbb168acba97dd955a",
+      "accelerated_sha256": "6d051e41214f3e253f103ad3b0253213865ee272bef8900c3229b820a32e86ef",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Vision3 500T sensitivities, dyes and base are a starting assumption for 800T in C-41. Remjet-free halation return weights/radius, grain size/correlation and 4600 K lab print filtration remain modeled hypotheses. Independent physical photographic validation pending."
+    }
+  ],
   "reversal": [
     {
       "revision": "ektachrome100-v1",

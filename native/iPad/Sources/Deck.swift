@@ -333,8 +333,13 @@ struct StockList: View {
                 }
                 let wide = session.aspect >= 1.55
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
+                let order = stocks.indices.filter { stocks[$0].id != "neutral" }.sorted { a, b in
+                    let rank: (Stock) -> Int = { $0.paper ? 0 : ($0.slide ? 1 : 2) }
+                    let ra = rank(stocks[a]), rb = rank(stocks[b])
+                    return ra != rb ? ra < rb : a < b
+                }
                 LazyVGrid(columns: columns, spacing: 13) {
-                    ForEach(stocks.indices.filter { stocks[$0].id != "neutral" }, id: \.self) { index in
+                    ForEach(order, id: \.self) { index in
                         let item = stocks[index]
                         let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
                         Button { choose(index) } label: {

@@ -9,8 +9,8 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import filters, grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, types
-from filmcomputer.types import Controls, SLIDES, STOCKS
+from filmcomputer import filters, grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / ".work/ipad/Materials"
@@ -37,21 +37,29 @@ def compare(lib):
         assert film
         try:
             for physical in (False, True):
-                cfg = Controls(.3, -.14 if key=="negative" else 0, .12, -.05)
+                is_neg = stocks.is_negative(key)
+                cfg = Controls(.3, -.14 if is_neg else 0, .12, -.05)
                 effects = (1.,.75,1.1,36.) if physical else (0.,0.,0.,56.)
                 filt = physical and key in SLIDES.values()
-                xs = np.array((*cfg.vector(), *effects, 0.), "d")
+                area = 1. if stocks.is_custom(key) else 0.
+                xs = np.array((*cfg.vector(), *effects, area), "d")
                 actual = np.empty_like(rgb)
                 assert lib.pad_render(film, rgb.ctypes.data, 171, 95, xs.ctypes.data,
                                       137, filt, actual.ctypes.data)
-                ref = fast.render(rgb,key,cfg,seed=137,grain=effects[0],halation=effects[1],
-                                  diffusion=effects[2],gate_mm=effects[3],filter_81c=filt)
+                if stocks.is_custom(key):
+                    s = darkroom.Settings(material='negative', negative_stock=code,
+                        finish=darkroom.Finish(*effects, 137), manual=cfg)
+                    job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                    ref = stocks.accelerated(rgb, job)
+                else:
+                    ref = fast.render(rgb,key,cfg,seed=137,grain=effects[0],halation=effects[1],
+                                      diffusion=effects[2],gate_mm=effects[3],filter_81c=filt)
                 print(key, physical, "max error", np.max(abs(ref-actual)), flush=True)
                 np.testing.assert_allclose(actual, ref, atol=3e-6,rtol=0)
             if key != 'neutral':
                 for edge, gate in [(11656, 16.), (6000, 36.), (5760, 120.)]:
                     gain = lib.pad_preview_gain(film, gate, edge, 1440)
-                    expected = grain_preview._gain(optics.PROPERTIES[key].grain_um, gate, edge, 1440)
+                    expected = grain_preview._gain(stocks.optic(key).grain_um, gate, edge, 1440)
                     np.testing.assert_allclose(gain, expected, atol=1e-6, rtol=0)
                 # Exercise every kind of Stock Lab transform against the Mac
                 # editor, including the filtered slide path and printing paper.
@@ -62,11 +70,15 @@ def compare(lib):
                 draft = lib.pad_draft(bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
                 assert draft
                 try:
-                    for area, custom, experiment in [(True,False,False), (True,False,True),
-                                                     (True,True,False), (False,True,False)]:
+                    cases = [(True,False,False), (True,True,False)] if stocks.is_custom(key) else [
+                        (True,False,False), (True,False,True), (True,True,False), (False,True,False)]
+                    for area, custom, experiment in cases:
                         variation = None if not custom else stock_lab.VirtualStock.draft(key, changes)
-                        settings = darkroom.Settings(material='reversal' if filt else key,
-                            slide_stock=code if filt else 'ektachrome100', filter_81c=filt,
+                        settings = darkroom.Settings(
+                            material='reversal' if filt else ('negative' if stocks.is_negative(key) else key),
+                            slide_stock=code if filt else 'ektachrome100',
+                            negative_stock=code if stocks.is_negative(key) and key != 'negative' else 'portra400',
+                            filter_81c=filt,
                             finish=darkroom.Finish(grain=1., halation=.75, diffusion=1.1),
                             manual=cfg, virtual=variation, area_grain=area, stock_grain=experiment)
                         job = darkroom.Recipe("", settings.renderer, 0., settings, Controls(), "{}")

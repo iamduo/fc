@@ -88,7 +88,7 @@ struct Material {
     streamoff draftOffset = 0;
     explicit Material(const char *path) {
         Reader r(path);
-        if (r.integer()!=0x46435002) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435003) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);

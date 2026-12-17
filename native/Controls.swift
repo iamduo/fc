@@ -49,6 +49,7 @@ struct FilmControl: View {
         var k = m.edit
         k.material = "negative"
         k.slide_stock = "ektachrome100"
+        k.negative_stock = nil
         k.virtual = nil
         return FilmSheetKey(source: m.source?.path, edit: k)
     }

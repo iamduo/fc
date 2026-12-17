@@ -91,7 +91,7 @@ struct Stock: Decodable, Identifiable {
     let grainScale: Double?
     var parent: String { id == "ektachrome100" ? "reversal" : id }
     var decision: Decision?
-    var paper: Bool { id == "negative" }
+    var paper: Bool { family == "Negative" }
     var slide: Bool { family == "Reversal" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }

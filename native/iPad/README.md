@@ -47,7 +47,7 @@ Camera RAW imports support up to 128 MP of active image area and 160 MP includin
 
 ## Verification
 
-Use the PadRendering scheme on a connected iPad to compare Metal with the CPU at matching preview dimensions. The parity test forces both paths, samples 16-bit channel differences across all seven stocks and exercises all six spectral filters, optical controls, legacy grain, area grain, slide strengths and Stock Lab variations. The benchmark times five strip proofs, six cached taps and ten different ruler positions. It measures rendering work after warmup, excluding display and touch latency. The FilmComputerPad scheme also runs the UI tests on the simulator.
+Use the PadRendering scheme on a connected iPad to compare Metal with the CPU at matching preview dimensions. The parity test forces both paths, samples 16-bit channel differences across all eight stocks and exercises all six spectral filters, optical controls, legacy grain, area grain, slide strengths and Stock Lab variations. The benchmark times five strip proofs, six cached taps and ten different ruler positions. It measures rendering work after warmup, excluding display and touch latency. The FilmComputerPad scheme also runs the UI tests on the simulator.
 
 For Mac comparisons, run from the repository root after preparation.
 
@@ -56,7 +56,7 @@ source env.sh
 FC_DETECTOR=cascade "$PY" native/iPad/verify.py
 ```
 
-The bridge test compares generated inputs with the Mac renderer for all seven stock choices and compares Lab Tech decisions across multiple intents, masks and locks. To add a local RAW check, run
+The bridge test compares generated inputs with the Mac renderer for all eight stock choices and compares Lab Tech decisions across multiple intents, masks and locks. To add a local RAW check, run
 
 ```bash
 FC_DETECTOR=cascade "$PY" native/iPad/verify.py --raw "$FC_LAB/FilmComputerPublicRAWs/p02.raf"

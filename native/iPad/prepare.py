@@ -8,10 +8,11 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import filters, grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra
+from filmcomputer import filters, grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
+# Append new stocks so existing saved iPad edit indices never shift.
 STOCKS = {
     "negative": ("Portra 400", "Negative"),
     "ektachrome100": ("Ektachrome 100", "Reversal"),
@@ -20,6 +21,7 @@ STOCKS = {
     "kodachrome64": ("Kodachrome 64", "Reversal"),
     "original": ("Original 01", "Positive"),
     "neutral": ("Neutral", "Baseline"),
+    "cinestill800t": ("CineStill 800T", "Negative"),
 }
 
 
@@ -36,21 +38,22 @@ def pack(path, key):
             write(data.curves[0].x, [c.c for c in data.curves], data.dye)
 
         slide = key in SLIDES.values()
+        paper_flag = stocks.is_negative(key)
         grid = 49 if key in MATERIALS else 81
-        write(0x46435002, key == "negative", slide, grid, key == "neutral", dtype="<i4")
+        write(0x46435003, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
             return
-        p, table, curve, inv, _, transmission, paper, pinv, view, matrix = fast._prepared(key, grid)
+        p, table, curve, inv, _, transmission, paper, pinv, view, matrix = stocks.prepared(key, grid)
         write(p.offsets, p.strength, p.correction, p.view)
         layer(p.film)
         if p.paper:
             layer(p.paper)
             write(p.lamp, p.filters, transmission)
         for spectrum in range(3):
-            write(material._table(key, spectrum))
-        o = optics.PROPERTIES[key]
+            write(stocks.table(key, spectrum))
+        o = stocks.optic(key)
         write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
               o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
         write(table, curve, inv, paper, pinv, view, matrix, dtype="<f4")
@@ -67,7 +70,7 @@ def pack(path, key):
         i, j, _, basis = spectra.reconstruction(0)
         mesh = np.zeros((38, 38, 81))
         mesh[i, j] = basis
-        write(mesh, spectra._cie()[1])
+        write(mesh, spectra._cie()[1], stocks.reference_white(key))
         if slide:
             for code in filters.CODES:
                 write(filters.transmission(code))
@@ -82,21 +85,34 @@ def main():
     with tempfile.TemporaryDirectory(dir=root) as temp:
         folder = Path(temp) / "Materials"
         folder.mkdir()
-        stocks, examples = [], []
+        stocks_out, examples = [], []
         for code, (name, family) in STOCKS.items():
             key = SLIDES.get(code, code)
-            model = material.fingerprint(key)
-            stocks.append(dict(id=code, name=name, family=family, model=model,
-                               fast=fast.fingerprint(key), revision=stock_revision(key, model)))
+            model = stocks.fingerprint(key)
+            fast_id = stocks.fingerprint(key, accelerated=True)
+            stocks_list_entry = dict(id=code, name=name, family=family, model=model,
+                                     fast=fast_id, revision=stock_revision(key, model))
             if key != "neutral":
-                area = grain_sampling.fingerprint(key)
-                grain = grain_v2.fingerprint(key)
-                stocks[-1].update(axes=stock_lab.axes(key), baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
-                                  areaModel=area, areaRevision=stock_revision(key, area),
-                                  grainModel=grain, grainRevision=stock_revision(key, grain),
-                                  grainScale=grain_v2.SCALE.get(key, 1.))
+                if stocks.is_custom(key):
+                    stocks_list_entry.update(
+                        axes=stock_lab.axes(key),
+                        baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
+                        areaModel=model, areaRevision=stock_revision(key, model),
+                        grainScale=1.,
+                    )
+                else:
+                    area = grain_sampling.fingerprint(key)
+                    grain = grain_v2.fingerprint(key)
+                    stocks_list_entry.update(
+                        axes=stock_lab.axes(key),
+                        baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
+                        areaModel=area, areaRevision=stock_revision(key, area),
+                        grainModel=grain, grainRevision=stock_revision(key, grain),
+                        grainScale=grain_v2.SCALE.get(key, 1.),
+                    )
+            stocks_out.append(stocks_list_entry)
             pack(folder / (code + ".fcp"), key)
-            print(name, stocks[-1]["revision"], flush=True)
+            print(name, stocks_out[-1]["revision"], flush=True)
         for i, path in enumerate(args.photos):
             file = f"example-{i}{path.suffix.lower()}"
             shutil.copyfile(path, folder / file)
@@ -105,7 +121,7 @@ def main():
                                  width=src.info["native_width"], height=src.info["native_height"],
                                  anchor=src.anchor))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
-        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), compatible=compatible, transform=stock_lab.implementation(), stocks=stocks, examples=examples, raw=sorted(photo.RAWS),
+        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                        inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(catalog, indent=2))
         for file in ("COPYRIGHT", "LICENSE.CDDL"):

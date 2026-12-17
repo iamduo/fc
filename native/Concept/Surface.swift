@@ -131,7 +131,8 @@ struct Stock: Identifiable, Equatable {
     let stripe: Color
     var material: String {
         switch id {
-        case "negative", "original", "neutral": return id
+        case "negative", "cinestill800t": return "negative"
+        case "original", "neutral": return id
         default: return "reversal"
         }
     }
@@ -145,6 +146,7 @@ struct Stock: Identifiable, Equatable {
     }
     static let all = [
         Stock(id: "negative", name: "Portra 400", index: "400", shell: .init(red: 1, green: 0.75, blue: 0.21), stripe: .init(red: 0.76, green: 0.21, blue: 0.11)),
+        Stock(id: "cinestill800t", name: "CineStill 800T", index: "800T", shell: .init(red: 0.26, green: 0.52, blue: 0.68), stripe: .init(red: 0.88, green: 0.22, blue: 0.14)),
         Stock(id: "ektachrome100", name: "Ektachrome 100", index: "100", shell: .init(red: 0.64, green: 0.82, blue: 0.97), stripe: .blue),
         Stock(id: "provia100f", name: "Provia 100F", index: "100F", shell: .init(red: 0.48, green: 0.84, blue: 0.69), stripe: .indigo),
         Stock(id: "velvia100", name: "Velvia 100", index: "100", shell: .init(red: 0.94, green: 0.54, blue: 0.62), stripe: .purple),
@@ -153,7 +155,7 @@ struct Stock: Identifiable, Equatable {
         Stock(id: "neutral", name: "Neutral", index: "—", shell: Field.silver, stripe: .white)
     ]
     static func active(_ edit: Edit) -> Stock {
-        let id = edit.material == "reversal" ? edit.slide_stock : edit.material
+        let id = edit.material == "reversal" ? edit.slide_stock : (edit.material == "negative" && edit.negativeStock != "portra400" ? edit.negativeStock : edit.material)
         return all.first { $0.id == id } ?? all[0]
     }
 }

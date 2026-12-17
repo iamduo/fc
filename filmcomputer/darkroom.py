@@ -8,8 +8,8 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import material, filters
-from .types import MATERIALS, SLIDES, INTENTS, FIELDS, Controls
+from . import material, filters, stocks
+from .types import MATERIALS, NEGATIVES, SLIDES, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
 from .assistant import recommend
@@ -71,6 +71,7 @@ class Settings:
     locks: tuple=()
     finish: Finish=Finish()
     slide_stock: str='ektachrome100'
+    negative_stock: str='portra400'
     filter_81c: bool=False
     virtual: VirtualStock|None=None
     stock_grain: bool=False
@@ -86,11 +87,11 @@ class Settings:
 
     @property
     def use_area_grain(self):
-        return (self.area_grain or self.use_stock_grain) and self.stock!='neutral'
+        return (self.area_grain or self.use_stock_grain or stocks.is_custom(self.stock)) and self.stock!='neutral'
 
     @property
     def use_stock_grain(self):
-        return self.stock_grain and self.stock!='neutral' and self.virtual is None
+        return self.stock_grain and self.stock!='neutral' and self.virtual is None and not stocks.is_custom(self.stock)
 
     @property
     def grain_renderer(self):
@@ -103,6 +104,8 @@ class Settings:
 
     @property
     def base_implementation(self):
+        if stocks.is_custom(self.stock):
+            return stocks.fingerprint(self.stock, accelerated=True)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock, accelerated=True)
         from . import fast
@@ -118,7 +121,10 @@ class Settings:
             if not self.use_area_grain:
                 return self.virtual.fingerprint
             import hashlib
-            return hashlib.sha256((self.virtual.fingerprint+self.grain_renderer.fingerprint(self.stock)).encode()).hexdigest()
+            grain_id = stocks.fingerprint(self.stock) if stocks.is_custom(self.stock) else self.grain_renderer.fingerprint(self.stock)
+            return hashlib.sha256((self.virtual.fingerprint+grain_id).encode()).hexdigest()
+        if stocks.is_custom(self.stock):
+            return stocks.fingerprint(self.stock)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
@@ -130,7 +136,11 @@ class Settings:
 
     @property
     def stock(self):
-        return SLIDES[self.slide_stock] if self.material=='reversal' else self.material
+        if self.material=='reversal':
+            return SLIDES[self.slide_stock]
+        if self.material=='negative':
+            return NEGATIVES[self.negative_stock]
+        return self.material
 
     @property
     def filtered(self):
@@ -138,7 +148,7 @@ class Settings:
 
     def __post_init__(self):
         _check(self.material in MATERIALS and self.intent in INTENTS,'Unknown film or intent')
-        _check(self.slide_stock in SLIDES and type(self.filter_81c) is bool,'Invalid slide or filter')
+        _check(self.slide_stock in SLIDES and self.negative_stock in NEGATIVES and type(self.filter_81c) is bool,'Invalid stock or filter')
         _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
                'Unknown or conflicting lens filter')
         if self.virtual is not None:
@@ -188,6 +198,7 @@ class Recipe:
     def as_dict(self):
         settings=asdict(self.settings)
         if self.settings.lens_filter is None:settings.pop('lens_filter')
+        if self.settings.negative_stock=='portra400':settings.pop('negative_stock')
         if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
         if self.settings.virtual is None:settings.pop('virtual')
@@ -231,12 +242,17 @@ class Recipe:
         if self.settings.extra_filter and accelerated:
             from . import preview
             return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
-        if self.settings.use_area_grain and self.settings.finish.grain and not (self.settings.virtual or self.settings.extra_filter):
-            if accelerated:
-                return self.settings.grain_renderer.accelerated(rgb,self)
+        if self.settings.virtual or self.settings.extra_filter:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
-        if self.settings.virtual or self.settings.extra_filter:
+        if stocks.is_custom(self.settings.stock):
+            if accelerated:
+                return stocks.accelerated(rgb, self)
+            from .detail import native_crop
+            return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
+        if self.settings.use_area_grain and self.settings.finish.grain:
+            if accelerated:
+                return self.settings.grain_renderer.accelerated(rgb,self)
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if accelerated:

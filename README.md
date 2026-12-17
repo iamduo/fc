@@ -12,6 +12,8 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 Both editors share [Spectral filters](native/SpectralFilters.swift). On Mac open the film name. On iPad open **Film finish**. Both use the same compensated transmission tables, including for Stock Lab. Tap, drag, exchange and removal were exercised in iPad Simulator. Physical iPad gestures remain unverified.
 
+**CineStill 800T** (`cinestill800t-v1`) is available alongside Portra 400 under Negative on Mac, iPad and the CLI (`--negative-stock cinestill800t`). Both platforms run the same Cs41 sensitometry, Vision3 500T spectral sensitivities/dyes/base, 3200 K tungsten emulsion with 4600 K photo-lab Portra Endura print balance, Kodak 5219 MTF spread/adjacency, remjet-free red-dominant halation, pixel-area grain, Stock Lab, Lab Tech and `.film.json` recipe replay (`negative_stock`). On iPad it is appended after existing stock entries so saved edit indices remain unchanged while appearing beside Portra 400 in the picker. Cross-platform C++/Mac parity, Metal parity and recipe replay were verified on Mac and iPad Simulator; physical iPad hardware remains unverified.
+
 **Crop** is beside Fit on Mac and Film finish on iPad. Drag a corner to resize or drag inside to move. Choose Free, Original ratio or a preset, and use the arrows to swap width and height. For supported RAWs choose **As shot · RAW** to restore the embedded camera frame. The editor prefers LibRaw’s user crop over the default inset and accounts for orientation. The Mac metadata reader targets the lab’s LibRaw 0.22.2 wheel. If no distinct framing is available, use a preset. Reset restores the full decoded image. Apply saves one undo step per photograph.
 
 Crops are optional normalized rectangles in the recipe, applied after development. New RAW imports start with the embedded camera frame when available. Other imports start full-frame. Reopening or importing an existing photograph preserves its edit, including a full-frame reset. Metering and grain stay anchored to the original. Previews, inspection and exports show the selected area. The original RAW is never rewritten. RAW import and reset checks cover Mac and iPad Simulator. Build 7 was installed and launched on an 11-inch iPad Pro. Crop gestures on physical hardware remain unverified.
@@ -34,7 +36,7 @@ The [26 MP reference print](results/sample/Portrait.png) and [its recipe](result
 
 ## Try one photograph
 
-1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films. Portra 400 models a negative printed on Portra Endura paper. The slide stocks use a D50 lightbox. **Original 01** is an authored positive material. **Neutral** gives you an independent display baseline.
+1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films. Portra 400 and CineStill 800T model color negatives printed on Portra Endura paper. The slide stocks use a D50 lightbox. **Original 01** is an authored positive material. **Neutral** gives you an independent display baseline.
 2. In **Develop**, click or drag on the photograph to move the white brackets. The visual scale shows five working previews of that area. Moving the brackets leaves Lab Tech’s subject and the exported framing unchanged.
 3. Choose **Exposure**, **Paper**, **Warmth** or **Tint**. The five linked crops always show fine steps around the current window (`0.50 EV` for exposure and paper, `0.10` for warmth, `0.05` for tint). The orange marker follows the edit and the window stays steady while moving within interior stops. Selecting an outer edge crop applies it and shifts the window by one step to reveal more range until the limit. Hover over a crop to preview it on the whole photograph. Move away to return, or click to apply. Positive paper EV darkens a print. Paper is available on negatives.
 4. Drag the fine ruler for a continuous adjustment, or use the flanking chevrons to step by one fine increment. Click or drag the full-range rail beneath the ruler to scrub anywhere across the full range (`±3 EV`, `±2 EV`, `±0.60` or `±0.45`) and recenter the five fine crops on release. Left and right arrows move exposure by 0.10 EV or color by 0.01. Shift with either arrow moves 0.01. Click a number to enter an offset, zero it or pin the total across film changes. Undo (⌘Z) and redo (⇧⌘Z) follow edits to the open photograph.
@@ -170,6 +172,7 @@ Run these from the project folder, substituting your own photo. Use `./film --he
 
 ```sh
 ./film photo.raf print.tif --accelerated
+./film photo.raf night.tif --material negative --negative-stock cinestill800t
 ./film photo.raf copy.tif --replay print.tif.film.json
 ./film photo.raf slide.png --material reversal --manual --film-ev -0.25
 ./film photo.raf slide.png --material reversal --slide-stock ektachrome100 --filter 81C --gate 90

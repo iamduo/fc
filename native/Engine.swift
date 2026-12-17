@@ -13,6 +13,8 @@ struct Edit: Codable, Equatable {
     }
     var material = "negative", assist = true, intent = "auto"
     var slide_stock = "ektachrome100"
+    var negative_stock: String?
+    var negativeStock: String { negative_stock ?? "portra400" }
     var filter_81c = false
     var lens_filter: LensFilter?
     var lens: LensFilter? {
@@ -37,7 +39,7 @@ struct Edit: Codable, Equatable {
         case "reversal":
             let full = slideStocks.first { $0.0 == slide_stock }?.1 ?? "Slide film"
             return String(full.split(separator: " ").dropFirst().joined(separator: " "))
-        case "negative": return "Portra 400"
+        case "negative": return negativeStock == "cinestill800t" ? "CineStill 800T" : "Portra 400"
         case "original": return "Original 01"
         default: return "Neutral"
         }
@@ -432,7 +434,13 @@ struct Inspection {
     }
 
     func useStock(_ stock: VirtualStock) {
-        if stock.parent == "negative" || stock.parent == "original" {
+        if stock.parent == "negative" {
+            edit.material = "negative"
+            edit.negative_stock = nil
+        } else if stock.parent == "cinestill800t" {
+            edit.material = "negative"
+            edit.negative_stock = "cinestill800t"
+        } else if stock.parent == "original" {
             edit.material = stock.parent
         } else {
             edit.material = "reversal"
@@ -466,7 +474,8 @@ struct Inspection {
         let stocks = selectableStocks.map { id, _ -> [String:String] in
             var candidate = edit
             candidate.setStock(id)
-            return ["material": candidate.material, "slide_stock": candidate.slide_stock]
+            return ["material": candidate.material, "slide_stock": candidate.slide_stock,
+                    "negative_stock": candidate.negativeStock]
         }
         var req: Object = ["source": source.path, "linear_surface": true, "settings": edit.json,
                            "mode": "films", "stocks": stocks]

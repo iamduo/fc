@@ -21,12 +21,12 @@ static void customize(Material &m,const char *path,const double *changes,double 
     if (m.neutral) throw runtime_error("Choose a film");
     Reader reader(path);
     reader.input.seekg(m.draftOffset);
-    Band sensitivity[3],base,white;
+    Band sensitivity[3],base,white,normWhite;
     vector<Band> filters;
     Spectrum observer;
     vector<Band> mesh;
     reader.read(sensitivity); reader.read(base); reader.read(observer);
-    reader.read(mesh,tableSize); reader.read(white); reader.read(filters,m.filtered.size());
+    reader.read(mesh,tableSize); reader.read(white); reader.read(normWhite); reader.read(filters,m.filtered.size());
     auto &film=m.film;
     m.strength+=changes[24];
     const double lo=film.x.front(), hi=film.x.back();
@@ -42,7 +42,7 @@ static void customize(Material &m,const char *path,const double *changes,double 
         reshape(dye,p[5],p[6]);
         double norm=0;
         for (int j=0;j<81;j++) {
-            norm+=white[j]*s[j];
+            norm+=normWhite[j]*s[j];
             profile[81*c+j]=s[j]/peak;
             profile[243+81*c+j]=film.dye[c][j]=dye[j]*(1+p[7]*.01);
         }

@@ -35,6 +35,7 @@ struct StockBay: View {
                     ForEach(Stock.all) { item in
                         Button {
                             if item.material == "reversal" { m.edit.slide_stock = item.id }
+                            else if item.material == "negative" { m.edit.negative_stock = item.id == "negative" ? nil : item.id }
                             m.select(item.material)
                         } label: {
                             VStack(spacing: 8) {

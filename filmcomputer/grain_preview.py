@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from . import grain_v2, optics
+from . import grain_v2, optics, stocks
 
 
 @lru_cache(maxsize=128)
@@ -44,6 +44,6 @@ def for_display(recipe, photo):
     display = max(photo.rgb.shape[:2])
     if source <= display:
         return recipe
-    sigma = optics.PROPERTIES[cfg.stock].grain_um
+    sigma = stocks.optic(cfg.stock).grain_um
     amount = min(2., f.grain*_gain(sigma, f.gate_mm, source, display))
     return replace(recipe, settings=replace(cfg, finish=replace(f, grain=amount)))

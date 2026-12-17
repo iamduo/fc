@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import asdict
 import math
 import numpy as np
-from . import optics,material,spectra
+from . import optics,material,spectra,stocks
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish):
@@ -57,24 +57,24 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     ctl=recipe.final
     spatial=bool(f.grain or f.diffusion or f.halation)
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
-        return material.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
+        return stocks.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
     pitch=f.gate_mm*1000/max(h,w)
-    optic=optics.PROPERTIES[film]
+    optic=stocks.optic(film)
     pad=_margin(optic,pitch,f)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
     if cfg.extra_filter:
         from . import stock_lab, filters
-        process=stock_lab.process(cfg.virtual) if cfg.virtual else material._process(film)
+        process=stock_lab.process(cfg.virtual) if cfg.virtual else stocks.process(film)
         exposure=filters.exposure(process.film.sensitivity,cfg.extra_filter)
     elif cfg.virtual:
         from . import stock_lab
         process=stock_lab.process(cfg.virtual)
-        exposure=spectra.exposure_table(process.film.sensitivity,0,cfg.filtered)
+        exposure=stocks.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
     else:
-        exposure=material._table(film,0,cfg.filtered)
-        process=material._process(film)
+        exposure=stocks.table(film,0,cfg.filtered)
+        process=stocks.process(film)
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
     if not spatial:
@@ -100,7 +100,10 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     central=field if field.shape[:2]==(height,width) else field[y-top:y-top+height,x-left:x-left+width].copy()
     maximum=process.film.develop(np.full((1,3),process.film.hi if process.paper else process.film.lo))[0]
     if f.grain and cfg.use_area_grain:
-        cfg.grain_renderer.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
+        if stocks.is_custom(film):
+            stocks.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
+        else:
+            cfg.grain_renderer.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
     elif f.grain:
         _add_noise(central,(y,x),(h,w),optic,f,pitch,maximum)
     pixels=central.reshape(-1,3)

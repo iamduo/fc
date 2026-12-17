@@ -3,10 +3,12 @@ from dataclasses import dataclass, asdict
 import math
 
 MATERIALS = ('neutral','negative','reversal','original')
-# Stable recipe families. The original 'reversal' renderer means E100.
+# Stable recipe families. The original 'negative' means Portra 400 and
+# 'reversal' means Ektachrome 100.
+NEGATIVES = {'portra400':'negative','cinestill800t':'cinestill800t'}
 SLIDES = {'ektachrome100':'reversal','provia100f':'provia100f',
           'velvia100':'velvia100','kodachrome64':'kodachrome64'}
-STOCKS = frozenset(MATERIALS).union(SLIDES.values())
+STOCKS = frozenset(MATERIALS).union(SLIDES.values()).union(NEGATIVES.values())
 INTENTS = ('auto','preserve','portrait','low-key','high-key','silhouette')
 FIELDS = ('film_ev','print_ev','warmth','tint')
 

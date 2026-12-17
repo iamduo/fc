@@ -43,7 +43,8 @@ private struct CommandBar: View {
                 m.changed()
             }.disabled(!m.hasImage)
             Button("Reset edit") {
-                m.edit = Edit(material: m.edit.material, slide_stock: m.edit.slide_stock, virtual: m.edit.virtual)
+                m.edit = Edit(material: m.edit.material, slide_stock: m.edit.slide_stock,
+                              negative_stock: m.edit.negative_stock, virtual: m.edit.virtual)
                 m.picking = false
                 m.changed()
             }.disabled(!m.hasImage)

@@ -14,6 +14,7 @@ struct Recipe: Codable {
         let locks: [String]
         let finish: Finish
         let slide_stock: String
+        let negative_stock: String?
         let filter_81c: Bool
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff: Bool?
@@ -46,10 +47,12 @@ struct Recipe: Codable {
         anchor_ev = frame.anchor
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
-        settings = Settings(material: stock.slide ? "reversal" : stock.id, assist: edit.assisted,
+        settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : stock.id), assist: edit.assisted,
                             intent: edit.intent, crop: edit.crop, subject: edit.subject, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
-                            slide_stock: stock.slide ? stock.id : "ektachrome100", filter_81c: edit.filter, lens_filter: edit.lens_filter,
+                            slide_stock: stock.slide ? stock.id : "ektachrome100",
+                            negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
+                            filter_81c: edit.filter, lens_filter: edit.lens_filter,
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
@@ -63,11 +66,16 @@ struct Recipe: Codable {
     func replay(on frame: Frame) throws -> Edit {
         guard frame.id == source_sha256 else { throw Failure("Open the original that belongs to this recipe.") }
         let s = settings, f = s.finish
-        let id = s.material == "reversal" ? s.slide_stock : s.material
+        let id: String
+        if s.material == "reversal" { id = s.slide_stock }
+        else if s.material == "negative", let neg = s.negative_stock, neg != "portra400" { id = neg }
+        else { id = s.material }
         guard schema == "filmcomputer.photo.1", input_version == Catalog.shared.inputVersion,
               abs(anchor_ev - frame.anchor) <= 1e-7,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
+              frame.stocks[index].paper == (s.material == "negative"),
               frame.stocks[index].slide == (s.material == "reversal"),
+              s.negative_stock == nil || s.negative_stock == "portra400" || s.negative_stock == "cinestill800t",
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")

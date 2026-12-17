@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import fast, material, optics, spectra
+from . import fast, material, optics, spectra, stocks
 from .types import MATERIALS
 
 
@@ -29,7 +29,7 @@ class Tables:
 @lru_cache(maxsize=12)
 def _variation_grid(name, dye_bytes, ceiling, size, bias):
     """Only a dye or density range change requires a new transmission grid."""
-    p = material._process(name)
+    p = stocks.process(name)
     dye = np.frombuffer(dye_bytes, np.float64).reshape(3, -1)
     layer = replace(p.film, dye=dye)
     weights = (p.lamp * 10.**(p.filters @ bias)[:, None] if p.paper
@@ -49,7 +49,7 @@ def prepare(recipe):
     name = cfg.stock
     bias = np.array([ctl.warmth, ctl.tint])
     grid = 81 if cfg.filtered or name not in MATERIALS else fast._GRID_VIEW
-    base = fast._prepared(name, grid) if grid != fast._GRID_VIEW else fast._prepared(name)
+    base = stocks.prepared(name, grid)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if cfg.filtered and not cfg.extra_filter:
         exposure = fast._filtered_table(name)
@@ -61,7 +61,7 @@ def prepare(recipe):
         from . import stock_lab
         p = stock_lab.process(variation)
         if not cfg.extra_filter:
-            exposure = fast._quad(spectra.exposure_table(p.film.sensitivity, 0, cfg.filtered))
+            exposure = fast._quad(stocks.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
         film, maximum = fast._curves(p.film)
         if np.any(maximum <= 0):
             raise RuntimeError('Invalid preview density range')
@@ -76,7 +76,7 @@ def prepare(recipe):
         from . import filters
         exposure = fast._quad(filters.exposure(p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
-        light = fast._print_lut(name, *bias)
+        light = stocks.print_lut(name, *bias)
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key = (name, cfg.extra_filter or cfg.filtered, vkey)
@@ -126,7 +126,7 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
         raise RuntimeError('Unexpected preview dimensions')
     native = fast._library()
     t, f = tables, cfg.finish
-    optic = optics.PROPERTIES[cfg.stock]
+    optic = stocks.optic(cfg.stock)
     pitch = f.gate_mm*1000./max(w, h)
     # Light spread precedes exposure offsets, film curves and grain. Reuse
     # only if the original, sensitivity (including filter) and optics agree.
@@ -224,7 +224,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     if cfg.stock == 'neutral' or not metal.available():
         return None
     f = cfg.finish
-    optic = optics.PROPERTIES[cfg.stock]
+    optic = stocks.optic(cfg.stock)
     pitch = f.gate_mm * 1000. / max(h, w)
     pad = 0
     if f.diffusion or f.halation:
@@ -249,7 +249,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         from . import stock_lab
         proc = stock_lab.process(variation)
     else:
-        proc = material._process(cfg.stock)
+        proc = stocks.process(cfg.stock)
     ctl = recipe.final
     bias = np.array([ctl.warmth, ctl.tint])
     ln10 = math.log(10.)

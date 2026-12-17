@@ -1,17 +1,27 @@
 import SwiftUI
 
 extension Edit {
-    var stockID: String { material == "reversal" ? slide_stock : material }
+    var stockID: String {
+        if material == "reversal" { return slide_stock }
+        if material == "negative", negativeStock != "portra400" { return negativeStock }
+        return material
+    }
     mutating func setStock(_ id: String) {
         virtual = nil
         if slideStocks.contains(where: { $0.0 == id }) {
             material = "reversal"
             slide_stock = id
-        } else { material = id }
+        } else if id == "cinestill800t" {
+            material = "negative"
+            negative_stock = "cinestill800t"
+        } else {
+            material = id
+            if id == "negative" { negative_stock = nil }
+        }
     }
 }
 
-let selectableStocks = [("negative","Portra 400")] + slideStocks + [("original","Original 01"), ("neutral","Neutral")]
+let selectableStocks = [("negative","Portra 400"), ("cinestill800t","CineStill 800T")] + slideStocks + [("original","Original 01"), ("neutral","Neutral")]
 
 struct MacFrame: Codable, Identifiable, Equatable {
     let url: URL

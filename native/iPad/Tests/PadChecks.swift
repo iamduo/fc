@@ -525,7 +525,7 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 7)
+        XCTAssertEqual(frame.stocks.count, 8)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
@@ -536,7 +536,7 @@ import XCTest
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 7)
+        XCTAssertEqual(results.count, 8)
     }
 
     func testReferenceRAW() async throws {
@@ -769,6 +769,42 @@ import XCTest
             XCTAssertEqual(rect.width * 2, pixels, accuracy: 0.001)
             XCTAssertGreaterThanOrEqual(rect.minX, 0)
         }
+    }
+
+    func testCineStill800T() async throws {
+        let frame = try await fixture()
+        let ids = frame.stocks.map(\.id)
+        XCTAssertEqual(Array(ids.prefix(7)), ["negative", "ektachrome100", "provia100f", "velvia100", "kodachrome64", "original", "neutral"])
+        let index = try XCTUnwrap(ids.firstIndex(of: "cinestill800t"))
+        let stock = frame.stocks[index]
+        XCTAssertTrue(stock.paper)
+        XCTAssertFalse(stock.slide)
+        XCTAssertEqual(stock.controls, Control.allCases)
+        let room = Darkroom(backend: .cpu)
+        var edit = Edit(index: index, assisted: true)
+        edit.manual = [.exposure: 0.2, .paper: -0.15, .warmth: 0.35, .tint: -0.02]
+        let decision = try await room.resolve(frame, edit)
+        let recipe = Recipe(frame, edit: edit, decision: decision)
+        XCTAssertEqual(recipe.settings.material, "negative")
+        XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v1")
+        let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+        let restored = try decoded.replay(on: frame)
+        XCTAssertEqual(restored.index, index)
+        XCTAssertEqual(restored.manual, edit.manual)
+        XCTAssertEqual(restored.frozen, decision)
+        let variation = VirtualStock(name: "800T Draft", parent: stock.parent, revision: stock.revision,
+                                     renderer: stock.model, transform: Catalog.shared.transform,
+                                     changes: ["r.peak": -5, "g.contrast": 10])
+        XCTAssertTrue(variation.valid(for: stock))
+        var custom = edit
+        custom.virtual = variation
+        let customRecipe = Recipe(frame, edit: custom, decision: decision)
+        let customDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(customRecipe))
+        let customRestored = try customDecoded.replay(on: frame)
+        XCTAssertEqual(customRestored.virtual, variation)
+        let img = try await room.develop(frame, customRestored)
+        XCTAssertEqual(img.bitsPerComponent, 16)
     }
 
     func testLayouts() {

@@ -3,10 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
-from . import material as _material, spectra as _spectra
+from . import material as _material, spectra as _spectra, stocks as _stocks
 from .material import forward
 from .scene import Scene, _chroma
-from .types import Controls, FIELDS, STOCKS, SLIDES, INTENTS
+from .types import Controls, FIELDS, STOCKS, NEGATIVES, SLIDES, INTENTS
 
 VERSION = 'strips-3'
 _LUMA = np.array([.2126729,.7151522,.0721750])
@@ -111,7 +111,7 @@ class _Plan:
                 self.caution = 'The face has too little separation to rule out a silhouette.'
         # Automatic changes are additive to the current manual state. The
         # paper is not an available control on transparencies or neutral.
-        self.bounds = np.array([1., .46 if material=='negative' else 0.,
+        self.bounds = np.array([1., .46 if material in NEGATIVES.values() else 0.,
                                 .12 if color_ok else 0., .09 if color_ok else 0.])
         if material in SLIDES.values():
             self.bounds[0] = .72
@@ -213,9 +213,9 @@ class _Objective:
             if plan.material == 'neutral':
                 self._process = None
             else:
-                p = _material._process(plan.material)
+                p = _stocks.process(plan.material)
                 self._process = p
-                exposed = _spectra.expose(pts, _material._table(plan.material, spectrum, False))
+                exposed = _spectra.expose(pts, _stocks.table(plan.material, spectrum, False))
                 log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
                 diff = log_x - log_x.mean(axis=1, keepdims=True)
                 self._base_h = log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7)
@@ -494,7 +494,7 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
             if (fallback.status=='apply' and not disputed and not tie and
                     not any(proposed.vector()[2:]+fallback.delta.vector()[2:])):
                 def lightness(delta):
-                    rgb = forward(plan.points,target,plan.base+delta)
+                    rgb = _stocks.forward(plan.points,target,plan.base+delta) if forward is _material.forward else forward(plan.points,target,plan.base+delta)
                     return _ciel(rgb@_LUMA)
                 drift = np.abs(lightness(fallback.delta)-lightness(proposed))
                 audit['evaluations'] += 2

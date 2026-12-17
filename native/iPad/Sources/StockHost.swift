@@ -34,7 +34,7 @@ extension VirtualStock {
 extension Edit {
     var parentStock: Stock { Catalog.shared.stocks[index] }
     var stockName: String { virtual?.name ?? parentStock.name }
-    var material: String { parentStock.parent }
+    var material: String { parentStock.paper ? "negative" : parentStock.parent }
     var assist: Bool { assisted }
     private var useStockGrain: Bool { stockGrain == true && virtual == nil }
     func areaScale(_ stock: Stock) -> Double {

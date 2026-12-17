@@ -12,7 +12,7 @@ import tempfile
 from threading import Lock
 
 import numpy as np
-from . import fast, optics, spectra
+from . import fast, optics, spectra, stocks
 
 _HERE = Path(__file__).parent
 _HOST = _HERE/'metal_preview.mm'
@@ -102,7 +102,7 @@ def available():
 def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=False):
     # ABI shared with preview.metal and checked by tests/PreviewKernel.cpp.
     f = cfg.finish
-    optic = optics.PROPERTIES[cfg.stock]
+    optic = stocks.optic(cfg.stock)
     if region is not None:
         ox, oy, full_w, full_h = region
         pitch = f.gate_mm*1000./max(full_h, full_w)
