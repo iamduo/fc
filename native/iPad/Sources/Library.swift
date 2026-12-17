@@ -187,7 +187,10 @@ extension FilmRoll {
             next.reconcile(Set(byID.keys))
             if !save(next) { install(next) }
             if sheet == nil { browse() }
-            Task { await ContactCache.shared.remove(s.frame) }
+            Task {
+                await ContactCache.shared.remove(s.frame)
+                await Darkroom.shared.removeCached(s.frame)
+            }
         } catch { issue = error.localizedDescription }
     }
 

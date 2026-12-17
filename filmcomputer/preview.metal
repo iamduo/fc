@@ -62,10 +62,10 @@ inline float uniformWord(ulong x) {
     return (float(uint(x >> 40)) + .5f) * (1.f/16777216.f);
 }
 
-inline float4 noiseAt(uint i, constant Params &p) {
+inline float4 noiseAt(ulong pos, constant Params &p) {
     ulong k0 = (ulong(p.keys[1]) << 32) | p.keys[0];
     ulong k1 = (ulong(p.keys[3]) << 32) | p.keys[2];
-    ulong a = i+1, b = 0, c = 0, d = 0;
+    ulong a = pos+1, b = 0, c = 0, d = 0;
     const ulong ma = 0xD2E7470EE14C6C93ul, mc = 0xCA5A826395121157ul;
     for (int j=0; j<10; j++) {
         ulong nextA = productHigh(c, mc)^b^k0;
@@ -218,13 +218,46 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
             (op.horizontal ? a : b)[i] = val;
         }
     } else if (op.kind == 4) {
-        a[i] = noiseAt(i,p);
+        uint fw = op.initial ? op.initial : p.w;
+        ulong pos = ulong(op.radius + i / p.w) * ulong(fw) + ulong(op.channel + i % p.w);
+        a[i] = noiseAt(pos, p);
     } else if (op.kind == 10) {
         float4 value = a[i];
         for (uint c=0; c<3; c++) {
             float d = bound(rgb[c]*p.invFilm[c]);
             rgb[c] += p.gain*(p.common*value[3]+p.independent*value[c])*sqrt(4.f*d*(1.f-d));
         }
+    } else if (op.kind == 11) {
+        // Exact 81-band spectral contraction for native 1:1 inspection (matches reference without 3D LUT error).
+        float d0 = min(max(rgb[0], 0.f), 1.f/p.invFilm[0]);
+        float d1 = min(max(rgb[1], 0.f), 1.f/p.invFilm[1]);
+        float d2 = min(max(rgb[2], 0.f), 1.f/p.invFilm[2]);
+        float4 acc = {0.f, 0.f, 0.f, 0.f};
+        for (uint j=0; j<81; j++) {
+            float4 dye = lamp[j];
+            float t = exp(d0*dye[0] + d1*dye[1] + d2*dye[2]);
+            acc += t * lamp[81+j];
+        }
+        if (p.lampSize) {
+            float q0 = curve(log10(max(acc[0], 1.e-15f)) + p.paperEV, 0, paper);
+            float q1 = curve(log10(max(acc[1], 1.e-15f)) + p.paperEV, 1, paper);
+            float q2 = curve(log10(max(acc[2], 1.e-15f)) + p.paperEV, 2, paper);
+            acc = float4{0.f, 0.f, 0.f, 0.f};
+            for (uint j=0; j<81; j++) {
+                float4 dye = lamp[162+j];
+                float t = exp(q0*dye[0] + q1*dye[1] + q2*dye[2]);
+                acc += t * lamp[243+j];
+            }
+        }
+        float s0 = acc[0], s1 = acc[1], s2 = acc[2];
+        float l = bound(.2126390059f*s0 + .7151686788f*s1 + .0721923154f*s2);
+        float hi = max(s0, max(s1, s2)), lo = min(s0, min(s1, s2));
+        float edge = max((hi-l)/max(1.f-l, 1.e-12f), (l-lo)/max(l, 1.e-12f));
+        float over = max(0.f, edge-.85f);
+        float scale = edge <= .85f ? 1.f : (.85f + .15f*over/(.15f+over))/edge;
+        rgb[0] = bound(l + (s0-l)*scale);
+        rgb[1] = bound(l + (s1-l)*scale);
+        rgb[2] = bound(l + (s2-l)*scale);
     } else {
         // op.kind == 5 (legacy vertical/horizontal+apply) or op.kind == 9 (horizontal -> a[i] for caching)
         device float4 *src = op.horizontal ? b : a;

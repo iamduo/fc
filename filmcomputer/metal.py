@@ -99,12 +99,22 @@ def available():
         return not _disabled and _device() is not None
 
 
-def _plan_stages(h, w, cfg, t, *, split_grain=False):
+def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=False):
     # ABI shared with preview.metal and checked by tests/PreviewKernel.cpp.
     f = cfg.finish
     optic = optics.PROPERTIES[cfg.stock]
-    pitch = f.gate_mm*1000./max(h, w)
-    p = Params(w, h, spectra.N, fast._GRID_LIGHT if t.light is not None else 0, t.grid)
+    if region is not None:
+        ox, oy, full_w, full_h = region
+        pitch = f.gate_mm*1000./max(full_h, full_w)
+    else:
+        ox = oy = full_w = 0
+        pitch = f.gate_mm*1000./max(h, w)
+    if exact_finish:
+        has_paper = t.light is not None and len(t.light) >= 324
+        lamp_size = 1 if has_paper else 0
+    else:
+        lamp_size = fast._GRID_LIGHT if t.light is not None else 0
+    p = Params(w, h, spectra.N, lamp_size, t.grid)
     p.shift[:], p.strength, p.paperEV = t.shift, t.strength, t.paper_ev
     p.invFilm[:], p.invPaper[:], p.matrix[:] = t.inverse, t.paper_inverse, t.matrix.ravel()
 
@@ -184,13 +194,14 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False):
         p.common, p.independent = np.sqrt(optic.correlation), np.sqrt(1.-optic.correlation)
         keys = np.random.Philox(seed=f.seed).state['state']['key'].view(np.uint32)
         p.keys[:] = keys
-        grain_meta = (r, bytes(taps), bytes(keys))
+        grain_meta = (r, bytes(taps), bytes(keys), ox, oy, full_w)
+        noise_pass = Pass(4, channel=ox, radius=oy, initial=full_w)
         if split_grain:
-            grain_passes.extend([Pass(4), Pass(5, radius=r, taps=taps), Pass(9, radius=r, horizontal=1, taps=taps)])
+            grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(9, radius=r, horizontal=1, taps=taps)])
             fin_passes.append(Pass(10))
         else:
-            grain_passes.extend([Pass(4), Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
-    fin_passes.append(Pass(2))  # printing and viewing
+            grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
+    fin_passes.append(Pass(11 if exact_finish else 2))  # printing and viewing
     return p, opt_passes, den_passes, grain_passes, fin_passes, grain_meta
 
 
@@ -217,14 +228,15 @@ def _run(lib, rgb, cfg, t):
     return out
 
 
-def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None):
-    if not hasattr(lib, 'fc_run_cached') or source_key is None:
+def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None, region=None, exact_finish=False):
+    if not hasattr(lib, 'fc_run_cached') or (source_key is None and crop is None and out_size is None and region is None and not exact_finish):
         return _run(lib, rgb, cfg, t)
     x = fast._f(rgb)
     h, w, channels = x.shape
     if channels != 3 or not h*w or 3*h*w > 2**31-1:
         raise RuntimeError('Invalid Metal frame size')
-    params, opt_p, den_p, grain_p, fin_p, grain_meta = _plan_stages(h, w, cfg, t, split_grain=True)
+    params, opt_p, den_p, grain_p, fin_p, grain_meta = _plan_stages(
+        h, w, cfg, t, split_grain=True, region=region, exact_finish=exact_finish)
     data = (t.exposure, t.film, t.light if t.light is not None else t.exposure, t.paper, t.view)
     pointers = (C.c_void_p*5)(*(v.ctypes.data for v in data))
     lengths = (C.c_size_t*5)(*(v.nbytes for v in data))
@@ -234,7 +246,7 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None):
     else:
         lut_keys = (_U64*5)(0, 0, 0, 0, 0)
     f = cfg.finish
-    opt_key = _hash64('opt', source_key, w, h, lut_keys[0], cfg.stock, f.gate_mm, f.diffusion, f.halation)
+    opt_key = _hash64('opt', source_key, w, h, region, lut_keys[0], cfg.stock, f.gate_mm, f.diffusion, f.halation)
     den_key = _hash64('den', opt_key, lut_keys[1], bytes(params.shift), params.strength)
     grain_key = _hash64('grain', w, h, grain_meta) if grain_meta else 0
 
@@ -246,6 +258,10 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None):
         out_w, out_h = out_size
         cx, cy, cw, ch = crop if crop is not None else (0, 0, w, h)
         out = np.empty((out_h, out_w, 3), dtype=np.float32)
+    elif crop is not None:
+        cx, cy, cw, ch = crop
+        out_w = out_h = 0
+        out = np.empty((ch, cw, 3), dtype=np.float32)
     else:
         cx = cy = cw = ch = out_w = out_h = 0
         out = np.empty_like(x)
@@ -262,7 +278,7 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None):
     return out
 
 
-def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, out_size=None):
+def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, out_size=None, region=None, exact_finish=False):
     """Gate each stock and filter on this device before displaying GPU pixels."""
     global _disabled
     from .preview import cpu
@@ -271,7 +287,7 @@ def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, 
     if lib is None or _disabled:
         return None
     try:
-        if key not in _checked:
+        if key not in _checked and not exact_finish:
             probe = np.random.default_rng(137).random((13, 761, 3), dtype='f')**3
             probe[0, :3] = np.eye(3, dtype='f')
             test = replace(cfg, finish=replace(cfg.finish, gate_mm=8., grain=1., diffusion=1., halation=1.))
@@ -281,8 +297,9 @@ def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, 
                 raise RuntimeError('Metal preview parity check failed')
             _checked.add(key)
         checkpoint()
-        if source_key is not None or out_size is not None:
-            return _run_cached(lib, rgb, cfg, tables, source_key=source_key, crop=crop, out_size=out_size)
+        if source_key is not None or out_size is not None or crop is not None or region is not None or exact_finish:
+            return _run_cached(lib, rgb, cfg, tables, source_key=source_key, crop=crop,
+                               out_size=out_size, region=region, exact_finish=exact_finish)
         return _run(lib, rgb, cfg, tables)
     except OverflowError:
         return None  # This frame needs the CPU filter, leave other sizes enabled.

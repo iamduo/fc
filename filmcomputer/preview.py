@@ -1,6 +1,7 @@
 """Prepare preview-only tables for either device. Export and replay never import this module."""
 from dataclasses import dataclass, replace
 from functools import lru_cache
+import math
 import os
 import numpy as np
 
@@ -209,3 +210,70 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
                 result = framed(result, crop)
             return result, 'metal'
     return cpu(display.rgb, cfg, tables, checkpoint, cache if settled else None), 'cpu'
+
+
+def detail(recipe, photo, x, y, width, height, checkpoint):
+    """Render a native-resolution inspection tile on Metal GPU with full-frame coordinates."""
+    from . import metal
+    cfg = recipe.settings
+    if photo.digest != recipe.source or photo.anchor != recipe.anchor or cfg.renderer != recipe.model:
+        raise ValueError('The source and material must match the recipe')
+    h, w = photo.rgb.shape[:2]
+    if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
+        raise ValueError('A crop must be inside the frame')
+    if cfg.stock == 'neutral' or not metal.available():
+        return None
+    f = cfg.finish
+    optic = optics.PROPERTIES[cfg.stock]
+    pitch = f.gate_mm * 1000. / max(h, w)
+    pad = 0
+    if f.diffusion or f.halation:
+        from .detail import _margin
+        pad = _margin(optic, pitch, f)
+    if f.grain:
+        if cfg.use_area_grain:
+            from . import grain_v2
+            grain_pad = len(grain_v2.kernel(optic.grain_um, pitch)) // 2
+        else:
+            grain_pad = int(4 * math.sqrt((optic.grain_um / pitch) ** 2 + 1. / 12.) + 0.5)
+        if grain_pad > 24:
+            return None
+        pad = max(pad, grain_pad)
+    top, left = max(y - pad, 0), max(x - pad, 0)
+    bottom, right = min(h, y + height + pad), min(w, x + width + pad)
+    tables = prepare(recipe)
+    # Build exact 81-band spectral weights so 1:1 inspection matches the
+    # computational reference without 3D LUT interpolation error.
+    variation = getattr(cfg, 'virtual', None)
+    if variation and variation.changes:
+        from . import stock_lab
+        proc = stock_lab.process(variation)
+    else:
+        proc = material._process(cfg.stock)
+    ctl = recipe.final
+    bias = np.array([ctl.warmth, ctl.tint])
+    ln10 = math.log(10.)
+    if proc.paper:
+        spectral = np.zeros((324, 4), dtype=np.float32)
+        spectral[0:81, :3] = (-ln10) * proc.film.dye.T
+        spectral[81:162, :3] = proc.lamp * 10.**(proc.filters @ bias)[:, None]
+        spectral[162:243, :3] = (-ln10) * proc.paper.dye.T
+        spectral[243:324, :3] = proc.view
+    else:
+        spectral = np.zeros((162, 4), dtype=np.float32)
+        spectral[0:81, :3] = (-ln10) * proc.film.dye.T
+        spectral[81:162, :3] = proc.view
+    vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
+    exp_key, film_key, _, paper_key, view_key = tables.keys
+    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey)
+    exact_tables = replace(tables, light=spectral, keys=(exp_key, film_key, exact_lamp_key, paper_key, view_key))
+    checkpoint()
+    tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)
+    source_key = (id(photo.rgb), photo.digest, photo.anchor, photo.rgb.shape, left, top, right, bottom)
+    return metal.checked_render(
+        tile, cfg, exact_tables, checkpoint,
+        source_key=source_key,
+        crop=(x - left, y - top, width, height),
+        region=(left, top, w, h),
+        exact_finish=True,
+    )

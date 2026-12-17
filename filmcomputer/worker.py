@@ -101,7 +101,7 @@ class Workspace:
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
-                    while len(self._cache)>4:
+                    while len(self._cache)>12:
                         self._cache.popitem(last=False)
                     self._trim_native()
             self._native=entry.native
@@ -300,7 +300,17 @@ class Workspace:
                 # Inspect the same version as the fitted view. Keep the active
                 # recipe intact so inspecting Without assist never alters export.
                 inspected=room.resolve(replace(cfg,assist=False)) if request.get('unassisted') else recipe
-                emit([native_crop(self.full,inspected,left+x0,top+y0,cw,ch)])
+                frame=None
+                if self.preview_accelerated:
+                    try:
+                        frame=renderer.detail(inspected,self.full,left+x0,top+y0,cw,ch,checkpoint)
+                        if frame is not None:backends.add('metal')
+                    except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
+                        self.preview_accelerated=False
+                if frame is None:
+                    frame=native_crop(self.full,inspected,left+x0,top+y0,cw,ch)
+                    backends.add('reference')
+                emit([frame])
             else:emit([resize(recipe.render(self.full),2000)])
         else:
             edge=max(240,min(1440,int(request.get('edge',1160))))

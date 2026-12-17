@@ -47,7 +47,7 @@ double gaussian(double s,vector<float> &taps) {
 }
 
 // NumPy's SeedSequence for the single unsigned 32-bit seed in a .film.json.
-static array<uint64_t,2> philox(uint32_t seed) {
+array<uint64_t,2> philox(uint32_t seed) {
     using U=uint32_t;
     U k=0x43b0d7e5;
     auto scramble=[&](U v,U m) {
@@ -67,7 +67,7 @@ static array<uint64_t,2> philox(uint32_t seed) {
 
 // grain_v2.kernel factors the symmetric pixel-area covariance. The short
 // kernels here need only the real, even part of the discrete transform.
-static double grainKernel(vector<float> &taps,double t,double rms,double scale) {
+double grainKernel(vector<float> &taps,double t,double rms,double scale) {
     if (!scale) return gaussian(sqrt(.25/(t*t)+1./12.),taps)*rms;
     const double r=.5/t, pi=acos(-1.);
     const int extent=max(12,int(ceil(10*r))+2), n=8*extent;

@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Darwin
 
 struct MeterKey: Hashable {
     let wideTIFF: Bool
@@ -37,6 +38,192 @@ private final class SceneHandle {
 private struct WorkingKey: Hashable {
     let id: String
     let wideTIFF: Bool
+}
+
+// Replaceable on-device cache of 1440px linear Rec.2020 working negatives and
+// Vision face boxes. Shared between the Contact Sheet and Develop so opening a
+// previously seen or imported RAW skips LibRaw demosaic and face detection.
+private enum WorkingStore {
+    private static let magic: UInt64 = 0x4643574E_30303031
+    private static let maxBytes: Int64 = 512 * 1024 * 1024
+
+    private struct Header {
+        var magic: UInt64
+        var version: UInt64
+        var w: Int32
+        var h: Int32
+        var nativeWidth: Int32
+        var nativeHeight: Int32
+        var anchor: Double
+        var sourceSize: Int64
+    }
+
+    private struct SavedFaces: Codable {
+        let version: String
+        let faces: [Double]
+    }
+
+    private static var folder: URL {
+        Session.testing ? Frame.root.appendingPathComponent("Working")
+            : URL.cachesDirectory.appendingPathComponent("WorkingNegative-v1")
+    }
+
+    private static func versionHash() -> UInt64 {
+        var hash: UInt64 = 14695981039346656037
+        for byte in Catalog.shared.inputVersion.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return hash
+    }
+
+    private static func stem(_ id: String, wideTIFF: Bool) -> String {
+        "\(id)-\(wideTIFF ? "w" : "s")"
+    }
+
+    private static func rasterURL(_ id: String, wideTIFF: Bool) -> URL {
+        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF) + ".fcr")
+    }
+
+    private static func facesURL(_ id: String, wideTIFF: Bool) -> URL {
+        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF) + ".faces.json")
+    }
+
+    private static func sourceFileSize(_ url: URL) -> Int64? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else { return nil }
+        return size.int64Value
+    }
+
+    private static func readAll(_ fd: Int32, into ptr: UnsafeMutableRawPointer, count: Int) -> Bool {
+        var offset = 0
+        while offset < count {
+            let n = Darwin.read(fd, ptr.advanced(by: offset), count - offset)
+            if n <= 0 {
+                if n < 0 && errno == EINTR { continue }
+                return false
+            }
+            offset += n
+        }
+        return true
+    }
+
+    private static func writeAll(_ fd: Int32, from ptr: UnsafeRawPointer, count: Int) -> Bool {
+        var offset = 0
+        while offset < count {
+            let n = Darwin.write(fd, ptr.advanced(by: offset), count - offset)
+            if n <= 0 {
+                if n < 0 && errno == EINTR { continue }
+                return false
+            }
+            offset += n
+        }
+        return true
+    }
+
+    static func load(_ frame: Frame, wideTIFF: Bool) -> (Raster, [Double]?)? {
+        guard let srcSize = sourceFileSize(frame.url) else { return nil }
+        let url = rasterURL(frame.id, wideTIFF: wideTIFF)
+        let fd = Darwin.open(url.path, O_RDONLY)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+        var st = stat()
+        guard Darwin.fstat(fd, &st) == 0 else { return nil }
+        var header = Header(magic: 0, version: 0, w: 0, h: 0, nativeWidth: 0, nativeHeight: 0, anchor: 0, sourceSize: -1)
+        let headerSize = MemoryLayout<Header>.size
+        let okHeader = withUnsafeMutableBytes(of: &header) { buf in
+            readAll(fd, into: buf.baseAddress!, count: headerSize)
+        }
+        guard okHeader,
+              header.magic == magic,
+              header.version == versionHash(),
+              header.sourceSize == srcSize,
+              header.w > 0, header.h > 0, header.w <= 4096, header.h <= 4096,
+              Int(header.nativeWidth) == frame.width, Int(header.nativeHeight) == frame.height,
+              header.anchor.isFinite,
+              !frame.raw || abs(header.anchor - frame.anchor) <= 1e-12 else {
+            return nil
+        }
+        let bodyBytes = Int(header.w) * Int(header.h) * 12
+        guard st.st_size == off_t(headerSize + bodyBytes) else { return nil }
+        let raster = Raster(Int(header.w), Int(header.h), anchor: frame.anchor,
+                            nativeSize: (Int(header.nativeWidth), Int(header.nativeHeight)))
+        guard readAll(fd, into: raster.data, count: bodyBytes) else { return nil }
+        _ = utimes(url.path, nil)
+        let faces: [Double]?
+        if let data = try? Data(contentsOf: facesURL(frame.id, wideTIFF: wideTIFF)),
+           let saved = try? JSONDecoder().decode(SavedFaces.self, from: data),
+           saved.version == Catalog.shared.inputVersion {
+            faces = saved.faces
+        } else {
+            faces = nil
+        }
+        return (raster, faces)
+    }
+
+    static func save(_ raster: Raster, frame: Frame, wideTIFF: Bool) {
+        guard let srcSize = sourceFileSize(frame.url) else { return }
+        let dir = folder
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dst = rasterURL(frame.id, wideTIFF: wideTIFF)
+        let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString)")
+        let fd = Darwin.open(tmp.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        guard fd >= 0 else { return }
+        var header = Header(magic: magic, version: versionHash(),
+                            w: Int32(raster.w), h: Int32(raster.h),
+                            nativeWidth: Int32(raster.nativeWidth), nativeHeight: Int32(raster.nativeHeight),
+                            anchor: raster.anchor, sourceSize: srcSize)
+        let okH = withUnsafeBytes(of: &header) { buf in
+            writeAll(fd, from: buf.baseAddress!, count: MemoryLayout<Header>.size)
+        }
+        let okB = okH && writeAll(fd, from: raster.data, count: raster.count * 12)
+        Darwin.close(fd)
+        if okB, Darwin.rename(tmp.path, dst.path) == 0 {
+            trimIfNeeded(in: dir)
+        } else {
+            try? FileManager.default.removeItem(at: tmp)
+        }
+    }
+
+    static func saveFaces(_ faces: [Double], id: String, wideTIFF: Bool) {
+        let dir = folder
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let saved = SavedFaces(version: Catalog.shared.inputVersion, faces: faces)
+        if let data = try? JSONEncoder().encode(saved) {
+            try? data.write(to: facesURL(id, wideTIFF: wideTIFF), options: .atomic)
+        }
+    }
+
+    static func remove(_ id: String) {
+        let fm = FileManager.default
+        for wide in [false, true] {
+            try? fm.removeItem(at: rasterURL(id, wideTIFF: wide))
+            try? fm.removeItem(at: facesURL(id, wideTIFF: wide))
+        }
+    }
+
+    private static func trimIfNeeded(in dir: URL) {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys) else { return }
+        var entries: [(URL, Int64, Date)] = []
+        var total: Int64 = 0
+        for url in urls where url.pathExtension == "fcr" {
+            let vals = try? url.resourceValues(forKeys: Set(keys))
+            let size = Int64(vals?.fileSize ?? 0)
+            let date = vals?.contentModificationDate ?? .distantPast
+            entries.append((url, size, date))
+            total += size
+        }
+        guard total > maxBytes else { return }
+        entries.sort { $0.2 < $1.2 }
+        for (url, size, _) in entries where total > maxBytes {
+            try? fm.removeItem(at: url)
+            let faces = url.deletingPathExtension().appendingPathExtension("faces.json")
+            try? fm.removeItem(at: faces)
+            total -= size
+        }
+    }
 }
 
 private final class WorkingEntry {
@@ -134,14 +321,13 @@ private func framed(_ image: CGImage, _ edit: Edit) throws -> CGImage {
     return result
 }
 
-private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reuse: Bool = false,
-                    metal: MetalPreview? = nil, backend: PreviewBackend = .cpu, sourceEdge: Int = 0) throws -> CGImage {
-    try Task.checkCancellation()
+private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int, height: Int,
+                            sourceEdge: Int = 0) throws -> ([Double], Int32) {
     let finish = edit.finish
     let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
     var grain = finish.grain
-    if edit.areaScale(stock) > 0, grain > 0, sourceEdge > max(rgb.w, rgb.h) {
-        let gain = pad_preview_gain(process.pointer, finish.gate_mm, Int32(sourceEdge), Int32(max(rgb.w,rgb.h)))
+    if edit.areaScale(stock) > 0, grain > 0, sourceEdge > max(width, height) {
+        let gain = pad_preview_gain(process.pointer, finish.gate_mm, Int32(sourceEdge), Int32(max(width, height)))
         grain = min(2, grain * gain)
     }
     let controls = values + [grain, finish.halation, finish.diffusion, finish.gate_mm, edit.areaScale(stock)]
@@ -150,14 +336,22 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
         guard let index = Catalog.shared.lenses.firstIndex(of: lens) else { throw Failure("Missing lens filter.") }
         filter = Int32(index + 1)
     }
-    if let image = metal?.image(process, controls: controls, seed: finish.seed, filter: filter) {
+    return (controls, filter)
+}
+
+private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reuse: Bool = false,
+                    metal: MetalPreview? = nil, backend: PreviewBackend = .cpu, sourceEdge: Int = 0) throws -> CGImage {
+    try Task.checkCancellation()
+    let (controls, filter) = try renderControls(stock: stock, process: process, edit: edit,
+                                                width: rgb.w, height: rgb.h, sourceEdge: sourceEdge)
+    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter) {
         try Task.checkCancellation()
         return try framed(image, edit)
     }
     if backend == .metal { throw Failure("Metal preview failed.") }
     let result = reuse ? rgb : Raster(rgb.w, rgb.h)
     guard pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
-                     finish.seed, filter, result.data) == 1 else {
+                     edit.finish.seed, filter, result.data) == 1 else {
         throw Failure("The print could not be developed.")
     }
     try Task.checkCancellation()
@@ -171,28 +365,159 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
 // mutable stock tables. A cached negative is only ever read.
 private actor NativePrinter {
     private var full: (PrintKey, CGImage)?
-    private var material: (String, Film)?
+    private var material: (String, UInt64, Film)?
+    private var decoded: (WorkingKey, UInt64, Raster)?
+    private var cachedToken: (ObjectIdentifier, UInt64)?
+    private var tokenCounter: UInt64 = 1
+
+    private static var nativeBudget: UInt64 {
+        min(UInt64(768 << 20), ProcessInfo.processInfo.physicalMemory / 10)
+    }
+
+    private func nextToken() -> UInt64 {
+        tokenCounter &+= 1
+        if tokenCounter == 0 { tokenCounter = 1 }
+        return tokenCounter
+    }
 
     func discard() {
         full = nil
         material = nil
+        decoded = nil
+        cachedToken = nil
+        pad_gpu_trim()
     }
 
-    func develop(_ frame: Frame, stock: Stock, key: PrintKey, cached: Raster?) throws -> CGImage {
-        try Task.checkCancellation()
-        if let (last, image) = full, key == last { return image }
-        full = nil
-        let model = key.edit.model(stock)
-        if material?.0 != model { material = (model, try Film(stock, draft: key.edit.virtual)) }
-        let rgb = try cached ?? Raster.read(frame.url, anchor: frame.anchor, wideTIFF: key.edit.wideTIFF == true)
+    func remove(_ id: String) {
+        if full?.0.id == id { full = nil }
+        if decoded?.0.id == id { decoded = nil }
+    }
+
+    private func obtainFilm(_ stock: Stock, edit: Edit) throws -> (UInt64, Film) {
+        let model = edit.model(stock)
+        if let current = material, current.0 == model { return (current.1, current.2) }
+        let film = try Film(stock, draft: edit.virtual)
+        let tok = nextToken()
+        material = (model, tok, film)
+        return (tok, film)
+    }
+
+    private func obtainRaster(_ frame: Frame, wkey: WorkingKey, cached: Raster?) throws -> (Raster, UInt64, Bool) {
+        if let cached {
+            if decoded?.0 != wkey { decoded = nil }
+            let oid = ObjectIdentifier(cached)
+            let tok: UInt64
+            if let existing = cachedToken, existing.0 == oid {
+                tok = existing.1
+            } else {
+                tok = nextToken()
+                cachedToken = (oid, tok)
+            }
+            return (cached, tok, true)
+        }
+        if let existing = decoded, existing.0 == wkey {
+            return (existing.2, existing.1, true)
+        }
+        decoded = nil
+        let rgb = try Raster.read(frame.url, anchor: frame.anchor, wideTIFF: wkey.wideTIFF)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
+        let tok = nextToken()
+        if UInt64(rgb.count) * 12 <= Self.nativeBudget {
+            decoded = (wkey, tok, rgb)
+            return (rgb, tok, true)
+        }
+        return (rgb, tok, false)
+    }
+
+    func warm(_ frame: Frame, wkey: WorkingKey, cached: Raster?) {
+        if cached != nil || decoded?.0 == wkey { return }
+        let pixels = UInt64(frame.width) * UInt64(frame.height)
+        guard pixels <= 45_000_000, pixels * 12 <= Self.nativeBudget else { return }
+        guard !Task.isCancelled else { return }
+        decoded = nil
+        guard let rgb = try? Raster.read(frame.url, anchor: frame.anchor, wideTIFF: wkey.wideTIFF),
+              rgb.w == frame.width, rgb.h == frame.height else { return }
+        guard !Task.isCancelled else { return }
+        decoded = (wkey, nextToken(), rgb)
+    }
+
+    func develop(_ frame: Frame, stock: Stock, key: PrintKey, wkey: WorkingKey, cached: Raster?) throws -> CGImage {
+        try Task.checkCancellation()
+        if let (last, image) = full, key == last { return image }
+        full = nil
+        let (_, film) = try obtainFilm(stock, edit: key.edit)
+        let (rgb, _, retained) = try obtainRaster(frame, wkey: wkey, cached: cached)
         // fc_neutral and fc_expose consume a pixel before writing it. Reuse
-        // only a freshly decoded native buffer, never a cached source.
-        let image = try render(rgb, stock: stock, process: material!.1, edit: key.edit, reuse: cached == nil)
+        // only a freshly decoded unretained native buffer, never a cached source.
+        let image = try render(rgb, stock: stock, process: film, edit: key.edit, reuse: !retained)
         full = (key, image)
         return image
+    }
+
+    func developRegion(_ frame: Frame, stock: Stock, key: PrintKey, wkey: WorkingKey,
+                       visible: CGRect, cached: Raster?, backend: PreviewBackend) throws -> (CGRect, CGImage) {
+        try Task.checkCancellation()
+        let nativeSize = CGSize(width: frame.width, height: frame.height)
+        let framedRect = key.edit.crop.map { Framing($0).pixels(nativeSize) } ?? CGRect(origin: .zero, size: nativeSize)
+        let clamped = visible.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let target = clamped.isEmpty ? CGRect(x: 0, y: 0, width: 1, height: 1) : clamped
+        let minX = Int(framedRect.minX), minY = Int(framedRect.minY)
+        let maxX = Int(framedRect.maxX), maxY = Int(framedRect.maxY)
+        let x0 = max(minX, min(maxX - 1, Int(floor(framedRect.minX + target.minX * framedRect.width))))
+        let y0 = max(minY, min(maxY - 1, Int(floor(framedRect.minY + target.minY * framedRect.height))))
+        let x1 = max(x0 + 1, min(maxX, Int(ceil(framedRect.minX + target.maxX * framedRect.width))))
+        let y1 = max(y0 + 1, min(maxY, Int(ceil(framedRect.minY + target.maxY * framedRect.height))))
+        let regionW = x1 - x0
+        let regionH = y1 - y0
+        let covered = CGRect(
+            x: (CGFloat(x0) - framedRect.minX) / framedRect.width,
+            y: (CGFloat(y0) - framedRect.minY) / framedRect.height,
+            width: CGFloat(regionW) / framedRect.width,
+            height: CGFloat(regionH) / framedRect.height
+        )
+
+        if let (last, image) = full, key == last {
+            let cropRect = CGRect(x: x0 - minX, y: y0 - minY, width: regionW, height: regionH)
+            if let cropped = image.cropping(to: cropRect) { return (covered, cropped) }
+        }
+
+        let (stockTok, film) = try obtainFilm(stock, edit: key.edit)
+        let (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
+        try Task.checkCancellation()
+
+        if backend != .cpu {
+            let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
+                                                        width: rgb.w, height: rgb.h)
+            let byteCount = regionW * regionH * 8
+            if let rawBytes = malloc(byteCount) {
+                let ok = pad_gpu_render_region(rgb.data, Int32(rgb.w), Int32(rgb.h), srcTok,
+                                               Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                               film.pointer, stockTok, controls, key.edit.finish.seed, filter,
+                                               rawBytes.assumingMemoryBound(to: UInt16.self))
+                if ok == 1 {
+                    try Task.checkCancellation()
+                    if let provider = CGDataProvider(dataInfo: nil, data: rawBytes, size: byteCount,
+                                                     releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }),
+                       let cg = CGImage(width: regionW, height: regionH, bitsPerComponent: 16, bitsPerPixel: 64,
+                                        bytesPerRow: regionW * 8, space: Raster.srgb,
+                                        bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                                        decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
+                        return (covered, cg)
+                    }
+                    free(rawBytes)
+                } else {
+                    free(rawBytes)
+                }
+            }
+            if backend == .metal { throw Failure("Metal native region render failed.") }
+        }
+
+        let fullImage = try develop(frame, stock: stock, key: key, wkey: wkey, cached: cached)
+        let cropRect = CGRect(x: x0 - minX, y: y0 - minY, width: regionW, height: regionH)
+        guard let cropped = fullImage.cropping(to: cropRect) else { throw Failure("Could not crop the print.") }
+        return (covered, cropped)
     }
 }
 
@@ -235,6 +560,23 @@ actor Darkroom {
         await printer.discard()
     }
 
+    func removeCached(_ frame: Frame) async {
+        WorkingStore.remove(frame.id)
+        for wide in [false, true] {
+            let key = WorkingKey(id: frame.id, wideTIFF: wide)
+            workingCache.removeValue(forKey: key)
+            workingOrder.removeAll { $0 == key }
+            if negative?.0 == key { negative = nil }
+            if metal?.0 == key { metal = nil }
+            if small?.0 == key { small = nil }
+            if labPreview?.0 == key { labPreview = nil }
+        }
+        prints = prints.filter { $0.key.id != frame.id }
+        order.removeAll { $0.id == frame.id }
+        decisions = decisions.filter { $0.key.frame != frame.id }
+        await printer.remove(frame.id)
+    }
+
     private func film(_ stock: Stock, _ draft: VirtualStock? = nil) throws -> Film {
         if let draft {
             if let (last, film) = variation, last == draft { return film }
@@ -252,17 +594,27 @@ actor Darkroom {
         return result
     }
     @discardableResult
-    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true) -> WorkingEntry {
+    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true,
+                       persist: Bool = true, faces: [Double]? = nil) -> WorkingEntry {
         let key = WorkingKey(id: frame.id, wideTIFF: wideTIFF)
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
-        negative = !gallery && original.isNative && original.count * 12 <= budget ? (key, original) : nil
-        let entry = WorkingEntry(original.scaled(Int(previewEdge)))
+        if !gallery && original.isNative && original.count * 12 <= budget {
+            negative = (key, original)
+        } else if negative?.0 == key {
+            negative = nil
+        }
+        let working = original.scaled(Int(previewEdge))
+        if persist {
+            WorkingStore.save(working, frame: frame, wideTIFF: wideTIFF)
+        }
+        let entry = WorkingEntry(working)
+        entry.faces = faces
         workingCache[key] = entry
         workingOrder.removeAll { $0 == key }
         workingOrder.append(key)
-        let maxWorking = gallery ? 2 : 4
+        let maxWorking = gallery ? 2 : 8
         while workingOrder.count > maxWorking {
             let oldest = workingOrder.removeFirst()
             workingCache.removeValue(forKey: oldest)
@@ -284,6 +636,9 @@ actor Darkroom {
                 workingOrder.append(key)
             }
             return (key, existing)
+        }
+        if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF) {
+            return (key, cache(frame, saved, wideTIFF: key.wideTIFF, persist: false, faces: faces))
         }
         let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF)
         return (key, cache(frame, original, wideTIFF: key.wideTIFF))
@@ -323,10 +678,14 @@ actor Darkroom {
         if let frozen = edit.frozen { return frozen }
         let key = MeterKey(frame, edit)
         if let d = decisions[key] { return d }
-        let (_, item) = try entry(frame, edit)
+        let (wkey, item) = try entry(frame, edit)
         let rgb = item.raster
         let stock = try film(frame.stocks[edit.index])
-        if item.faces == nil && edit.subject == nil { item.faces = rgb.faces() }
+        if item.faces == nil && edit.subject == nil {
+            let detected = rgb.faces()
+            item.faces = detected
+            WorkingStore.saveFaces(detected, id: frame.id, wideTIFF: wkey.wideTIFF)
+        }
         let scene: SceneHandle
         if let cachedScene = item.scenes[edit.subject] {
             scene = cachedScene
@@ -434,7 +793,7 @@ actor Darkroom {
         let wkey = workingKey(frame, edit)
         if resolution == .native {
             let original = negative?.0 == wkey ? negative?.1 : nil
-            return try await printer.develop(frame, stock: stock, key: key, cached: original)
+            return try await printer.develop(frame, stock: stock, key: key, wkey: wkey, cached: original)
         }
         let (_, item) = try entry(frame, edit)
         let proof = item.raster
@@ -482,5 +841,22 @@ actor Darkroom {
         order.append(key)
         prints[key] = image
         return image
+    }
+
+    func warmNative(_ frame: Frame, _ edit: Edit) async {
+        let wkey = workingKey(frame, edit)
+        let original = negative?.0 == wkey ? negative?.1 : nil
+        await printer.warm(frame, wkey: wkey, cached: original)
+    }
+
+    func developRegion(_ frame: Frame, _ edit: Edit, visible: CGRect) async throws -> (CGRect, CGImage) {
+        try Task.checkCancellation()
+        var stock = frame.stocks[edit.index]
+        stock.decision = try resolve(frame, edit)
+        let wkey = workingKey(frame, edit)
+        let key = PrintKey(frame, edit, .native)
+        let original = negative?.0 == wkey ? negative?.1 : nil
+        return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
+                                               visible: visible, cached: original, backend: backend)
     }
 }

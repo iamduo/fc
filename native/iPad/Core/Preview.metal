@@ -21,6 +21,7 @@ static ushort4 display(float3 value, constant PrintParameters &p) {
 kernel void neutralPrint(constant PrintParameters &p [[buffer(0)]],
                          device const packed_float3 *src [[buffer(1)]],
                          device ushort4 *out [[buffer(2)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y*p.width + xy.x;
     float3 rgb = max(float3(src[i]), 0.0f) * triplet(p.shift);
     float y = dot(rgb, float3(0.262700212f, 0.6779980715f, 0.0593017165f));
@@ -33,6 +34,7 @@ kernel void exposeFilm(constant PrintParameters &p [[buffer(0)]],
                        device const packed_float3 *src [[buffer(1)]],
                        device float4 *field [[buffer(2)]],
                        device const float4 *table [[buffer(3)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y*p.width + xy.x;
     float3 rgb = max(float3(src[i]), 0.0f);
     float power = (rgb.x + rgb.y) + rgb.z;
@@ -56,12 +58,36 @@ static int reflectEdge(int i, int length) {
 kernel void scatterLight(constant PrintParameters &p [[buffer(0)]],
                          device const float4 *src [[buffer(1)]], device float4 *out [[buffer(2)]],
                          constant OpticalPass &k [[buffer(3)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     int i = int(xy.y)*p.width + int(xy.x);
     int stride = k.horizontal ? 1 : p.width;
     int n = k.horizontal ? p.width : p.height;
     int x = k.horizontal ? int(xy.x) : int(xy.y);
+    if (k.box == 2) {
+        int c = k.channel;
+        float sum = src[i][c];
+        if (x >= k.radius && x + k.radius < n) {
+            for (int j=1; j<=k.radius; j++) {
+                sum += src[i - j*stride][c] + src[i + j*stride][c];
+            }
+        } else {
+            int base = i - x*stride;
+            for (int j=1; j<=k.radius; j++) {
+                sum += src[base + reflectEdge(x-j, n)*stride][c] + src[base + reflectEdge(x+j, n)*stride][c];
+            }
+        }
+        sum /= float(2*k.radius+1);
+        float4 dst = out[i];
+        if (k.blend) {
+            float a = k.amount[c], old = dst[c];
+            sum = k.blend == 2 ? old + a*0.08f*tanh((old-sum)/0.08f) : old*(1-a) + sum*a;
+        }
+        dst[c] = sum;
+        out[i] = dst;
+        return;
+    }
     float3 sum = src[i].xyz;
-    if (k.box) {
+    if (k.box == 1) {
         if (x >= k.radius && x + k.radius < n) {
             for (int j=1; j<=k.radius; j++) {
                 sum += src[i - j*stride].xyz + src[i + j*stride].xyz;
@@ -107,11 +133,70 @@ static float3 develop(float3 x, device const float *profile) {
 kernel void developFilm(constant PrintParameters &p [[buffer(0)]],
                         device const float4 *field [[buffer(1)]], device float4 *out [[buffer(2)]],
                         device const float *profile [[buffer(3)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y*p.width + xy.x;
     float3 x = log10(max(field[i].xyz*(1.0f/0.18f), 1e-12f));
     float avg = (x.x+x.y+x.z)/3.0f;
     float3 h = x + triplet(p.shift) + p.strength*0.7f*tanh((x-avg)/0.7f);
     out[i] = float4(develop(h,profile), 0);
+}
+
+// Philox4x64-10 matching fast_kernel.cpp in global full-frame coordinates.
+static ulong productHigh(ulong x, ulong y) {
+    ulong a = x >> 32, b = uint(x), c = y >> 32, d = uint(y);
+    ulong mid = a*d + ((b*d) >> 32);
+    return a*c + (mid >> 32) + ((b*c + uint(mid)) >> 32);
+}
+
+static float uniformWord(ulong x) {
+    return (float(uint(x >> 40)) + 0.5f) * (1.0f / 16777216.0f);
+}
+
+kernel void grainNoise(constant PrintParameters &p [[buffer(0)]],
+                       device float4 *out [[buffer(2)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    ulong fw = p.fullWidth ? ulong(p.fullWidth) : ulong(p.width);
+    ulong pos = ulong(p.originY + xy.y) * fw + ulong(p.originX + xy.x);
+    ulong k0 = (ulong(p.keys[1]) << 32) | ulong(p.keys[0]);
+    ulong k1 = (ulong(p.keys[3]) << 32) | ulong(p.keys[2]);
+    ulong a = pos + 1, b = 0, c = 0, d = 0;
+    const ulong ma = 0xD2E7470EE14C6C93ul, mc = 0xCA5A826395121157ul;
+    for (int j = 0; j < 10; j++) {
+        ulong nextA = productHigh(c, mc) ^ b ^ k0;
+        ulong nextC = productHigh(a, ma) ^ d ^ k1;
+        b = c * mc; d = a * ma; a = nextA; c = nextC;
+        k0 += 0x9E3779B97F4A7C15ul; k1 += 0xBB67AE8584CAA73Bul;
+    }
+    float r = sqrt(-2.0f * log(uniformWord(a))), t = 6.283185307179586f * uniformWord(b);
+    float s = sqrt(-2.0f * log(uniformWord(c))), u = 6.283185307179586f * uniformWord(d);
+    out[xy.y * p.width + xy.x] = float4(r*cos(t), r*sin(t), s*cos(u), s*sin(u));
+}
+
+kernel void grainFilter(constant PrintParameters &p [[buffer(0)]],
+                        device const float4 *src [[buffer(1)]], device float4 *out [[buffer(2)]],
+                        constant GrainPass &g [[buffer(3)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    int i = int(xy.y) * p.width + int(xy.x);
+    int stride = g.horizontal ? 1 : p.width;
+    int n = g.horizontal ? p.width : p.height;
+    int x = g.horizontal ? int(xy.x) : int(xy.y);
+    float4 val = src[i] * g.taps[0];
+    if (x >= g.radius && x + g.radius < n) {
+        for (int j = 1; j <= g.radius; j++) {
+            val += (src[i - j*stride] + src[i + j*stride]) * g.taps[j];
+        }
+    } else {
+        int base = i - x*stride;
+        for (int j = 1; j <= g.radius; j++) {
+            val += (src[base + reflectEdge(x-j, n)*stride] + src[base + reflectEdge(x+j, n)*stride]) * g.taps[j];
+        }
+    }
+    if (g.horizontal) {
+        float3 combined = val.w * p.common + val.xyz * p.independent;
+        out[i] = float4(combined, 0.0f);
+    } else {
+        out[i] = val;
+    }
 }
 
 // Match fast_kernel's order of interpolation with full floating-point
@@ -129,15 +214,16 @@ static float3 tri(device const float4 *cells, int n, float3 d) {
 
 kernel void finishPrint(constant PrintParameters &p [[buffer(0)]],
                         device const float4 *density [[buffer(1)]], device ushort4 *out [[buffer(2)]],
-                        device const packed_float3 *noise [[buffer(3)]],
+                        device const float4 *noise [[buffer(3)]],
                         device const float4 *light [[buffer(4)]], device const float *paper [[buffer(5)]],
                         device const float4 *view [[buffer(6)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y*p.width + xy.x;
     float3 d = density[i].xyz;
     float3 inv = triplet(p.film);
     if (p.grain != 0) {
         float3 v = saturate(d * inv);
-        d += p.grain * float3(noise[i]) * sqrt(4.0f*v*(1.0f-v));
+        d += p.grain * noise[i].xyz * sqrt(4.0f*v*(1.0f-v));
     }
     float3 a = d*inv;
     if (p.paper) a = develop(tri(light,33,a)+p.paperEV,paper)*triplet(p.support);

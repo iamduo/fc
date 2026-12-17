@@ -162,3 +162,26 @@ class RendererChecks(TestCase):
                 delta = colour.delta_E(lab(image), lab(recipe.render(self.photo)))
                 self.assertLess(float(np.percentile(delta, 95)), .15)
                 self.assertLess(float(np.max(delta)), 1.)
+
+    def test_metal_detail_region_parity(self):
+        if not metal.available():
+            self.skipTest('Metal unavailable')
+        from filmcomputer.detail import native_crop
+        img = np.random.default_rng(19).random((180, 240, 3), dtype='f')**2.2
+        sample = Photo(Path('detail_chart'), 'detail_chart', img, {}, 0.)
+        room = Darkroom(sample)
+        for cfg in (
+            Settings('negative', False, manual=Controls(.35, -.05, .08, -.04),
+                     finish=Finish(.9, .8, 1., 18., 42)),
+            Settings('reversal', False, manual=Controls(-.2, 0., -.04, .06),
+                     finish=Finish(1.1, .9, 1.1, 24., 17), area_grain=False),
+            Settings('reversal', False, slide_stock='velvia100',
+                     finish=Finish(1., 1., 1., 36., 7)),
+        ):
+            recipe = room.resolve(cfg)
+            for x, y, cw, ch in ((0, 0, 51, 39), (33, 21, 57, 41), (180, 120, 60, 60)):
+                expected = native_crop(sample, recipe, x, y, cw, ch)
+                got = preview.detail(recipe, sample, x, y, cw, ch, lambda: None)
+                self.assertIsNotNone(got)
+                self.assertEqual(got.shape, expected.shape)
+                np.testing.assert_allclose(np.rint(got*65535), np.rint(expected*65535), atol=1, rtol=0)

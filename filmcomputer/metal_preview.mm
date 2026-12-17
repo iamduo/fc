@@ -151,18 +151,25 @@ struct Slot {
     }
 };
 
-// Slots 0..2 handle preview sizes (<= 2.5 MP); slot 3 handles full-size settled frames.
+// Slots 0..2 handle preview sizes (<= 2.5 MP); slot 3 handles medium/detail tiles (<= 10 MP);
+// slot 4 handles full-size settled frames (> 10 MP).
 static constexpr int kPreviewSlots = 3;
-static constexpr int kTotalSlots = 4;
-static constexpr size_t kLargeThreshold = 2500000;
+static constexpr int kDetailSlot = 3;
+static constexpr int kLargeSlot = 4;
+static constexpr int kTotalSlots = 5;
+static constexpr size_t kPreviewThreshold = 2500000;
+static constexpr size_t kDetailThreshold = 10000000;
 static std::mutex poolMutex;
 static Slot slots[kTotalSlots];
 static uint64_t slotClock = 0;
 
 static int acquireSlot(uint32_t w, uint32_t h, uint64_t optKey, uint64_t denKey) {
     const size_t count = size_t(w) * h;
-    if (count > kLargeThreshold) {
-        return kPreviewSlots;
+    if (count > kDetailThreshold) {
+        return kLargeSlot;
+    }
+    if (count > kPreviewThreshold) {
+        return kDetailSlot;
     }
     std::lock_guard<std::mutex> lock(poolMutex);
     // 1. Exact cache hit on an idle slot
@@ -332,6 +339,11 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         }
 
         const bool wantResize = out_w > 0 && out_h > 0 && crop_w > 0 && crop_h > 0;
+        const bool wantCrop = !wantResize && crop_w > 0 && crop_h > 0 &&
+                              (crop_x > 0 || crop_y > 0 || crop_w != int(w) || crop_h != int(h));
+        if (wantCrop && (crop_x < 0 || crop_y < 0 || crop_x + crop_w > int(w) || crop_y + crop_h > int(h))) {
+            return 0;
+        }
         if (wantResize) {
             const size_t midBytes = size_t(out_w) * crop_h * 16;
             const size_t outBytes = size_t(out_w) * out_h * 12;
@@ -451,6 +463,13 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         }
         if (wantResize) {
             memcpy(out, slot.resizeOut.contents, size_t(out_w) * out_h * 12);
+        } else if (wantCrop) {
+            const float *src = static_cast<const float *>(slot.frame.contents);
+            for (int row = 0; row < crop_h; ++row) {
+                memcpy(out + size_t(row) * crop_w * 3,
+                       src + (size_t(crop_y + row) * w + crop_x) * 3,
+                       size_t(crop_w) * 12);
+            }
         } else {
             memcpy(out, slot.frame.contents, bytes);
         }

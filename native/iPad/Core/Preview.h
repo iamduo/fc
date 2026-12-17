@@ -6,9 +6,17 @@ struct PrintParameters {
     int width, height, paper, grid;
     float shift[3], strength, film[3], support[3], matrix[9];
     float paperEV, grain;
+    unsigned int originX, originY, fullWidth, keys[4];
+    float common, independent;
 };
 
 struct OpticalPass {
     int radius, box, horizontal, blend;
     float weights[25][3], amount[3];
+    int channel;
+};
+
+struct GrainPass {
+    int radius, horizontal;
+    float taps[25];
 };

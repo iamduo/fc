@@ -340,6 +340,78 @@ import XCTest
         }
     }
 
+    func testNativeRegionMetalParity() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu), gpu = Darkroom(backend: .metal)
+        let regions = [
+            CGRect(x: 0.0, y: 0.0, width: 0.35, height: 0.35),
+            CGRect(x: 0.31, y: 0.27, width: 0.34, height: 0.38),
+            CGRect(x: 0.65, y: 0.60, width: 0.35, height: 0.40)
+        ]
+        let stockIndices = [0, frame.stocks.firstIndex(where: { $0.slide }) ?? 1]
+        for index in stockIndices {
+            let stock = frame.stocks[index]
+            var base = Edit(index: index, assisted: false)
+            base.manual = [.exposure: 0.25, .paper: -0.08, .warmth: 0.05, .tint: -0.03]
+            base.finish = Finish(grain: 1.2, halation: 1.1, diffusion: 1.0, gate_mm: 36, seed: 42)
+            var cropped = base
+            cropped.crop = [0.1, 0.12, 0.8, 0.76]
+            let fullRef = try await cpu.develop(frame, base, resolution: .native)
+            let refData = try XCTUnwrap(fullRef.dataProvider?.data)
+            let refPtr = try XCTUnwrap(CFDataGetBytePtr(refData))
+            let refStride = fullRef.bytesPerRow
+            for edit in [base, cropped] {
+                let framedRect = edit.crop.map {
+                    Framing($0).pixels(CGSize(width: frame.width, height: frame.height))
+                } ?? CGRect(x: 0, y: 0, width: frame.width, height: frame.height)
+                for rect in regions {
+                    let (covered, tile) = try await gpu.developRegion(frame, edit, visible: rect)
+                    let px = Int(framedRect.minX) + Int((covered.minX * framedRect.width).rounded())
+                    let py = Int(framedRect.minY) + Int((covered.minY * framedRect.height).rounded())
+                    let tileData = try XCTUnwrap(tile.dataProvider?.data)
+                    let tilePtr = try XCTUnwrap(CFDataGetBytePtr(tileData))
+                    let tileStride = tile.bytesPerRow
+                    var worst = 0, sum = 0, count = 0
+                    for row in 0..<tile.height {
+                        let refRow = refPtr + (py + row) * refStride + px * 8
+                        let tileRow = tilePtr + row * tileStride
+                        for col in 0..<tile.width {
+                            let i = col * 8
+                            for channel in [0, 2, 4] {
+                                let j = i + channel
+                                let delta = abs(Int(refRow[j]) - Int(tileRow[j]) + 256 * (Int(refRow[j+1]) - Int(tileRow[j+1])))
+                                worst = max(worst, delta)
+                                sum += delta
+                                count += 1
+                            }
+                        }
+                    }
+                    let mean = Double(sum) / Double(count)
+                    XCTAssertLessThan(mean, 0.1, "\(stock.id) region \(rect)")
+                    XCTAssertLessThanOrEqual(worst, 4, "\(stock.id) region \(rect)")
+                }
+            }
+        }
+    }
+
+    func testWorkingStoreRoundTrip() async throws {
+        let frame = try await fixture()
+        let edit = Edit(index: 0, assisted: true)
+        let room = Darkroom(backend: .cpu)
+        let firstDecision = try await room.resolve(frame, edit)
+        let firstPrint = try await room.develop(frame, edit)
+        await room.discard()
+        // Re-opening after discard reloads from WorkingStore on disk.
+        let secondDecision = try await room.resolve(frame, edit)
+        let secondPrint = try await room.develop(frame, edit)
+        XCTAssertEqual(firstDecision, secondDecision)
+        XCTAssertEqual(firstPrint.width, secondPrint.width)
+        XCTAssertEqual(firstPrint.height, secondPrint.height)
+        let a = try XCTUnwrap(firstPrint.dataProvider?.data)
+        let b = try XCTUnwrap(secondPrint.dataProvider?.data)
+        XCTAssertEqual(a as Data, b as Data)
+    }
+
     func testFullRangeAndRuler() async throws {
         let s = Session(try await fixture())
         for c in Control.allCases {

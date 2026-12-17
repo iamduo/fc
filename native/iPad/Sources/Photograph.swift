@@ -7,6 +7,26 @@ extension Color {
     static let rule = Color.white.opacity(0.21)
 }
 
+private struct RenderedSurface: Equatable {
+    let base: CGImage
+    let tileRect: CGRect?
+    let tile: CGImage?
+    static func == (lhs: RenderedSurface, rhs: RenderedSurface) -> Bool {
+        lhs.base === rhs.base && lhs.tile === rhs.tile && lhs.tileRect == rhs.tileRect
+    }
+}
+
+private struct NativeRequest: Hashable {
+    let key: PrintKey
+    let x: Int
+    let y: Int
+    let w: Int
+    let h: Int
+    var region: CGRect {
+        CGRect(x: CGFloat(x) / 64, y: CGFloat(y) / 64, width: CGFloat(w) / 64, height: CGFloat(h) / 64)
+    }
+}
+
 struct PrintView: View {
     let frame: Frame
     var edit: Edit
@@ -15,29 +35,64 @@ struct PrintView: View {
     var secondary = false
     var revealLens = false
     @State private var image: CGImage?
+    @State private var nativeTile: (PrintKey, CGRect, CGImage)?
     @State private var error: String?
     @State private var refining = false
     var aspect: CGFloat {
         let size = Framing(edit.crop).pixels(frame.size).size
         return size.width / size.height
     }
-    private func surface(_ image: CGImage) -> some View {
+    private func surface(_ rendered: RenderedSurface) -> some View {
         Canvas { context, size in
             let w = size.width / crop.width, h = size.height / crop.height
-            context.draw(Image(decorative: image, scale: 1),
+            context.draw(Image(decorative: rendered.base, scale: 1),
                          in: CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h))
+            if let rect = rendered.tileRect, let hi = rendered.tile {
+                context.draw(Image(decorative: hi, scale: 1),
+                             in: CGRect(x: (rect.minX - crop.minX) * w,
+                                        y: (rect.minY - crop.minY) * h,
+                                        width: rect.width * w,
+                                        height: rect.height * h))
+            }
         }.clipped()
     }
 
     var key: PrintKey { PrintKey(frame, edit, resolution) }
+    private var proofKey: PrintKey {
+        PrintKey(frame, edit, resolution == .interactive ? .interactive : .proof)
+    }
+    private var nativeKey: PrintKey { PrintKey(frame, edit, .native) }
+
+    private var nativeRequest: NativeRequest? {
+        guard resolution == .native, let image,
+              frame.width > image.width || frame.height > image.height else { return nil }
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let clamped = crop.intersection(unit)
+        let base = clamped.isEmpty ? unit : clamped
+        if let tile = nativeTile, tile.0 == nativeKey,
+           tile.1.insetBy(dx: -0.001, dy: -0.001).contains(base) {
+            return nil
+        }
+        let expanded = base.insetBy(dx: -base.width * 0.25, dy: -base.height * 0.25).intersection(unit)
+        if expanded.width * expanded.height >= 0.72 {
+            return NativeRequest(key: nativeKey, x: 0, y: 0, w: 64, h: 64)
+        }
+        let x0 = max(0, min(63, Int(floor(expanded.minX * 64))))
+        let y0 = max(0, min(63, Int(floor(expanded.minY * 64))))
+        let x1 = max(x0 + 1, min(64, Int(ceil(expanded.maxX * 64))))
+        let y1 = max(y0 + 1, min(64, Int(ceil(expanded.maxY * 64))))
+        return NativeRequest(key: nativeKey, x: x0, y: y0, w: x1 - x0, h: y1 - y0)
+    }
 
     var body: some View {
         ZStack {
             if let image {
+                let tile = (resolution == .native && nativeTile?.0 == nativeKey) ? nativeTile : nil
+                let rendered = RenderedSurface(base: image, tileRect: tile?.1, tile: tile?.2)
                 if revealLens {
-                    LensReveal(image: image, edit: edit, source: frame.id) { surface($0) }
+                    LensReveal(image: rendered, edit: edit, source: frame.id) { surface($0) }
                 } else {
-                    surface(image)
+                    surface(rendered)
                 }
             }
             if let error {
@@ -49,24 +104,41 @@ struct PrintView: View {
         .overlay(alignment: .topTrailing) {
             if refining { ProgressView().controlSize(.small).padding(10) }
         }
-        .task(id: key, priority: secondary ? .utility : .userInitiated) {
-            refining = false
+        .task(id: proofKey, priority: secondary ? .utility : .userInitiated) {
             error = nil
             do {
-                // Leave the queue open for the active picture during edits.
-                if secondary { try await Task.sleep(for: .milliseconds(24)) }
+                // Leave the queue open for the active picture during loads and edits.
+                if secondary { try await Task.sleep(for: .milliseconds(65)) }
                 let first: Resolution = resolution == .interactive ? .interactive : .proof
                 let proof = try await Darkroom.shared.develop(frame, edit, resolution: first)
                 try Task.checkCancellation()
                 image = proof
-                guard resolution == .native, frame.width > proof.width || frame.height > proof.height else { return }
-                try await Task.sleep(for: .milliseconds(350))
-                refining = true
-                let result = try await Darkroom.shared.develop(frame, edit, resolution: .native)
+                if nativeTile?.0 != nativeKey { nativeTile = nil }
+                if !secondary && resolution == .proof && !Session.testing {
+                    try await Task.sleep(for: .milliseconds(700))
+                    try Task.checkCancellation()
+                    await Darkroom.shared.warmNative(frame, edit)
+                }
+            } catch is CancellationError {
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
+            }
+        }
+        .task(id: nativeRequest, priority: .userInitiated) {
+            guard let request = nativeRequest else {
+                refining = false
+                return
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(80))
                 try Task.checkCancellation()
-                image = result
+                refining = true
+                let (covered, tile) = try await Darkroom.shared.developRegion(frame, edit, visible: request.region)
+                try Task.checkCancellation()
+                nativeTile = (request.key, covered, tile)
                 refining = false
             } catch is CancellationError {
+                refining = false
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
             }
