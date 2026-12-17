@@ -175,6 +175,14 @@ extern "C" void pad_scale(const float *src,int w,int h,float *dst,int width,int 
     resizeRows([&](int y, vector<float> &){ return src+size_t(3)*w*y; },w,h,dst,width,height);
 }
 
+extern "C" uint64_t pad_available_memory(void) {
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+    return uint64_t(os_proc_available_memory());
+#else
+    return 0;
+#endif
+}
+
 extern "C" const char *pad_raw_error(int code) {
     if (code==PAD_RAW_LIMIT) return "This RAW exceeds the 128 MP image or 160 MP sensor limit.";
     if (code==LIBRAW_UNSUFFICIENT_MEMORY) return "There isn’t enough memory to develop this RAW. Close other apps and try again.";

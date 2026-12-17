@@ -412,6 +412,28 @@ import XCTest
         XCTAssertEqual(a as Data, b as Data)
     }
 
+    func testRepeatedZoomMemoryStability() async throws {
+        let frame = try await fixture()
+        let edit = Edit(index: 0, assisted: false)
+        let room = Darkroom(backend: .metal)
+        let rects = [
+            CGRect(x: 0.0, y: 0.0, width: 1.0, height: 1.0),
+            CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8),
+            CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+            CGRect(x: 0.35, y: 0.35, width: 0.2, height: 0.2)
+        ]
+        for cycle in 0..<6 {
+            for rect in rects {
+                let (covered, tile) = try await room.developRegion(frame, edit, visible: rect)
+                XCTAssertGreaterThan(tile.width, 0, "cycle \(cycle)")
+                XCTAssertGreaterThan(tile.height, 0, "cycle \(cycle)")
+                XCTAssertLessThanOrEqual(max(tile.width, tile.height), 2880)
+                XCTAssertTrue(covered.insetBy(dx: -0.02, dy: -0.02).contains(rect))
+            }
+            await room.trimNativeScratch()
+        }
+    }
+
     func testFullRangeAndRuler() async throws {
         let s = Session(try await fixture())
         for c in Control.allCases {

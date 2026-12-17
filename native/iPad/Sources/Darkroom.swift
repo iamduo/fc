@@ -371,7 +371,12 @@ private actor NativePrinter {
     private var tokenCounter: UInt64 = 1
 
     private static var nativeBudget: UInt64 {
-        min(UInt64(768 << 20), ProcessInfo.processInfo.physicalMemory / 10)
+        min(UInt64(512 << 20), ProcessInfo.processInfo.physicalMemory / 16)
+    }
+
+    private static func hasHeadroom(for bytes: UInt64, reserve: UInt64 = 512 << 20) -> Bool {
+        let avail = pad_available_memory()
+        return avail == 0 || avail > bytes + reserve
     }
 
     private func nextToken() -> UInt64 {
@@ -386,6 +391,15 @@ private actor NativePrinter {
         decoded = nil
         cachedToken = nil
         pad_gpu_trim()
+    }
+
+    func trimScratch() {
+        full = nil
+        pad_gpu_trim()
+    }
+
+    func hasDecoded(_ wkey: WorkingKey) -> Bool {
+        decoded?.0 == wkey
     }
 
     func remove(_ id: String) {
@@ -418,13 +432,17 @@ private actor NativePrinter {
         if let existing = decoded, existing.0 == wkey {
             return (existing.2, existing.1, true)
         }
+        // Release all retained native and GPU scratch memory before LibRaw checks os_proc_available_memory().
+        full = nil
         decoded = nil
+        pad_gpu_trim()
         let rgb = try Raster.read(frame.url, anchor: frame.anchor, wideTIFF: wkey.wideTIFF)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
         let tok = nextToken()
-        if UInt64(rgb.count) * 12 <= Self.nativeBudget {
+        let bytes = UInt64(rgb.count) * 12
+        if bytes <= Self.nativeBudget && Self.hasHeadroom(for: bytes) {
             decoded = (wkey, tok, rgb)
             return (rgb, tok, true)
         }
@@ -434,13 +452,19 @@ private actor NativePrinter {
     func warm(_ frame: Frame, wkey: WorkingKey, cached: Raster?) {
         if cached != nil || decoded?.0 == wkey { return }
         let pixels = UInt64(frame.width) * UInt64(frame.height)
-        guard pixels <= 45_000_000, pixels * 12 <= Self.nativeBudget else { return }
+        let bytes = pixels * 12
+        guard pixels <= 45_000_000, bytes <= Self.nativeBudget,
+              Self.hasHeadroom(for: pixels * 24) else { return }
         guard !Task.isCancelled else { return }
+        full = nil
         decoded = nil
+        pad_gpu_trim()
         guard let rgb = try? Raster.read(frame.url, anchor: frame.anchor, wideTIFF: wkey.wideTIFF),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
-        decoded = (wkey, nextToken(), rgb)
+        if Self.hasHeadroom(for: bytes) {
+            decoded = (wkey, nextToken(), rgb)
+        }
     }
 
     func develop(_ frame: Frame, stock: Stock, key: PrintKey, wkey: WorkingKey, cached: Raster?) throws -> CGImage {
@@ -488,20 +512,34 @@ private actor NativePrinter {
         try Task.checkCancellation()
 
         if backend != .cpu {
+            // Cap wide zoomed-out tiles to 2880px max edge (~49 MB max CGImage)
+            // while keeping 1:1 and deep zooms at exact native pixels.
+            let maxEdge = 2880
+            let dstW: Int
+            let dstH: Int
+            if max(regionW, regionH) > maxEdge {
+                let ratio = Double(maxEdge) / Double(max(regionW, regionH))
+                dstW = max(1, Int((Double(regionW) * ratio).rounded()))
+                dstH = max(1, Int((Double(regionH) * ratio).rounded()))
+            } else {
+                dstW = regionW
+                dstH = regionH
+            }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
                                                         width: rgb.w, height: rgb.h)
-            let byteCount = regionW * regionH * 8
+            let byteCount = dstW * dstH * 8
             if let rawBytes = malloc(byteCount) {
                 let ok = pad_gpu_render_region(rgb.data, Int32(rgb.w), Int32(rgb.h), srcTok,
                                                Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                               Int32(dstW), Int32(dstH),
                                                film.pointer, stockTok, controls, key.edit.finish.seed, filter,
                                                rawBytes.assumingMemoryBound(to: UInt16.self))
                 if ok == 1 {
                     try Task.checkCancellation()
                     if let provider = CGDataProvider(dataInfo: nil, data: rawBytes, size: byteCount,
                                                      releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }),
-                       let cg = CGImage(width: regionW, height: regionH, bitsPerComponent: 16, bitsPerPixel: 64,
-                                        bytesPerRow: regionW * 8, space: Raster.srgb,
+                       let cg = CGImage(width: dstW, height: dstH, bitsPerComponent: 16, bitsPerPixel: 64,
+                                        bytesPerRow: dstW * 8, space: Raster.srgb,
                                         bitmapInfo: .init(rawValue: Raster.info), provider: provider,
                                         decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
                         return (covered, cg)
@@ -512,6 +550,9 @@ private actor NativePrinter {
                 }
             }
             if backend == .metal { throw Failure("Metal native region render failed.") }
+            if UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
+                throw Failure("There isn’t enough memory to refine this zoom level.")
+            }
         }
 
         let fullImage = try develop(frame, stock: stock, key: key, wkey: wkey, cached: cached)
@@ -614,7 +655,7 @@ actor Darkroom {
         workingCache[key] = entry
         workingOrder.removeAll { $0 == key }
         workingOrder.append(key)
-        let maxWorking = gallery ? 2 : 8
+        let maxWorking = gallery ? 2 : 6
         while workingOrder.count > maxWorking {
             let oldest = workingOrder.removeFirst()
             workingCache.removeValue(forKey: oldest)
@@ -831,8 +872,8 @@ actor Darkroom {
             image = try render(rgb, stock: stock, process: process, edit: edit,
                                metal: gpu, backend: backend, sourceEdge: max(frame.width,frame.height))
         }
-        // Keep the five strip proofs and stock thumbnails warm together.
-        let limit = resolution == .interactive ? 2 : 16
+        // Keep the five strip proofs and recent prints warm without bloating RAM.
+        let limit = resolution == .interactive ? 2 : 8
         let peers = order.filter { $0.resolution == resolution }
         if peers.count >= limit, let oldest = peers.first {
             prints.removeValue(forKey: oldest)
@@ -841,6 +882,10 @@ actor Darkroom {
         order.append(key)
         prints[key] = image
         return image
+    }
+
+    func trimNativeScratch() async {
+        await printer.trimScratch()
     }
 
     func warmNative(_ frame: Frame, _ edit: Edit) async {
@@ -855,6 +900,24 @@ actor Darkroom {
         stock.decision = try resolve(frame, edit)
         let wkey = workingKey(frame, edit)
         let key = PrintKey(frame, edit, .native)
+        // Never hold two different full-size native RAW buffers simultaneously.
+        if negative?.0 != wkey {
+            negative = nil
+            let hot = await printer.hasDecoded(wkey)
+            if !hot && UInt64(frame.width) * UInt64(frame.height) > 35_000_000 {
+                // Free expendable GPU and RAM caches before LibRaw decodes a very large RAW.
+                let keep = PrintKey(frame, edit, .proof)
+                prints = prints[keep].map { [keep: $0] } ?? [:]
+                order = prints.isEmpty ? [] : [keep]
+                metal = nil
+                small = nil
+                labPreview = nil
+                if let active = workingCache[wkey] {
+                    workingCache = [wkey: active]
+                    workingOrder = [wkey]
+                }
+            }
+        }
         let original = negative?.0 == wkey ? negative?.1 : nil
         return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
                                                visible: visible, cached: original, backend: backend)

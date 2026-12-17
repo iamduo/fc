@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     static let surround = Color(white: 0.062)
@@ -73,10 +74,7 @@ struct PrintView: View {
            tile.1.insetBy(dx: -0.001, dy: -0.001).contains(base) {
             return nil
         }
-        let expanded = base.insetBy(dx: -base.width * 0.25, dy: -base.height * 0.25).intersection(unit)
-        if expanded.width * expanded.height >= 0.72 {
-            return NativeRequest(key: nativeKey, x: 0, y: 0, w: 64, h: 64)
-        }
+        let expanded = base.insetBy(dx: -base.width * 0.15, dy: -base.height * 0.15).intersection(unit)
         let x0 = max(0, min(63, Int(floor(expanded.minX * 64))))
         let y0 = max(0, min(63, Int(floor(expanded.minY * 64))))
         let x1 = max(x0 + 1, min(64, Int(ceil(expanded.maxX * 64))))
@@ -127,6 +125,10 @@ struct PrintView: View {
         .task(id: nativeRequest, priority: .userInitiated) {
             guard let request = nativeRequest else {
                 refining = false
+                if resolution != .native {
+                    nativeTile = nil
+                    if !secondary { await Darkroom.shared.trimNativeScratch() }
+                }
                 return
             }
             do {
@@ -142,6 +144,19 @@ struct PrintView: View {
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
             }
+        }
+        .onChange(of: resolution) { _, next in
+            if next != .native {
+                nativeTile = nil
+                refining = false
+            }
+        }
+        .onDisappear {
+            nativeTile = nil
+            image = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            nativeTile = nil
         }
     }
 }

@@ -27,10 +27,11 @@ void *pad_gpu_render(void *preview, void *stock, const double *controls, uint32_
                      int filter, const uint16_t **rgba);
 void pad_gpu_release(void *surface);
 int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
-                          int x0, int y0, int regionW, int regionH,
+                          int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                           void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                           uint16_t *outRGBA);
 void pad_gpu_trim(void);
+uint64_t pad_available_memory(void);
 // Boxes are normalized x, y, width, height, confidence. count = -1 for a user ROI.
 // result = four deltas, gain, risk, source (scene / user / faces), status.
 int pad_meter(void *stock, const float *rgb, int w, int h, const char *intent, int locks,

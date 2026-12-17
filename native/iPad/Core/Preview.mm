@@ -457,11 +457,12 @@ struct RegionState {
     }
 
     bool render(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
-                int x0, int y0, int regionW, int regionH,
+                int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                 Material &m, uint64_t stockToken, const double *x, uint32_t seed, int filter, uint16_t *outRGBA) {
         const Kernels &k = sharedKernels();
-        if (!k.ready() || fullW <= 0 || fullH <= 0 || regionW <= 0 || regionH <= 0) return false;
+        if (!k.ready() || fullW <= 0 || fullH <= 0 || regionW <= 0 || regionH <= 0 || dstW <= 0 || dstH <= 0) return false;
         if (x0 < 0 || y0 < 0 || x0 + regionW > fullW || y0 + regionH > fullH) return false;
+        if (dstW > regionW || dstH > regionH) return false;
 
         double pitch = x[7] * 1000.0 / max(fullW, fullH);
         int pad = 0;
@@ -490,22 +491,30 @@ struct RegionState {
             }
         }
 
-        // Fit single tile directly whenever it stays within ~5.5 MP (~220 MB GPU scratch).
+        // Bound peak Metal scratch to ~180 MB (1.8M pixels * ~100 B/px across intermediates).
+        constexpr size_t kMaxTilePixels = 1800000;
+        const bool downsample = (dstW < regionW || dstH < regionH);
+        const double scaleX = double(regionW) / double(dstW);
+        const double scaleY = double(regionH) / double(dstH);
+
         int fullLeft = max(0, x0 - pad), fullTop = max(0, y0 - pad);
         int fullRight = min(fullW, x0 + regionW + pad), fullBottom = min(fullH, y0 + regionH + pad);
         size_t singlePixels = size_t(fullRight - fullLeft) * size_t(fullBottom - fullTop);
-        constexpr size_t kMaxTilePixels = 5500000;
+        const bool multiTile = singlePixels > kMaxTilePixels;
 
-        int stepW = regionW, stepH = regionH;
-        if (singlePixels > kMaxTilePixels) {
-            int maxPaddedSide = 2200;
-            int inner = max(256, maxPaddedSide - 2 * pad);
-            stepW = min(regionW, inner);
-            stepH = min(regionH, inner);
-            while (size_t(min(fullW, stepW + 2 * pad)) * size_t(min(fullH, stepH + 2 * pad)) > kMaxTilePixels &&
-                   (stepW > 256 || stepH > 256)) {
-                if (stepW >= stepH && stepW > 256) stepW = max(256, stepW * 3 / 4);
-                else if (stepH > 256) stepH = max(256, stepH * 3 / 4);
+        int dStepW = dstW, dStepH = dstH;
+        if (multiTile) {
+            int maxInnerSrc = max(192, 1340 - 2 * pad);
+            dStepW = max(32, min(dstW, int(floor(maxInnerSrc / scaleX))));
+            dStepH = max(32, min(dstH, int(floor(maxInnerSrc / scaleY))));
+            auto tileArea = [&](int dw, int dh) -> size_t {
+                int sw = min(fullW, int(ceil(dw * scaleX)) + 1 + 2 * pad);
+                int sh = min(fullH, int(ceil(dh * scaleY)) + 1 + 2 * pad);
+                return size_t(sw) * size_t(sh);
+            };
+            while (tileArea(dStepW, dStepH) > kMaxTilePixels && (dStepW > 32 || dStepH > 32)) {
+                if (dStepW >= dStepH && dStepW > 32) dStepW = max(32, dStepW * 3 / 4);
+                else if (dStepH > 32) dStepH = max(32, dStepH * 3 / 4);
             }
         }
 
@@ -516,18 +525,22 @@ struct RegionState {
             cachedStockToken = stockToken;
         }
 
-        for (int ty = y0; ty < y0 + regionH; ty += stepH) {
-            int th = min(stepH, y0 + regionH - ty);
-            int top = max(0, ty - pad);
-            int bottom = min(fullH, ty + th + pad);
+        for (int dy0 = 0; dy0 < dstH; dy0 += dStepH) {
+            int dy1 = min(dstH, dy0 + dStepH);
+            int sy0 = downsample ? (y0 + int(floor(dy0 * scaleY))) : (y0 + dy0);
+            int sy1 = downsample ? min(y0 + regionH, y0 + int(ceil(dy1 * scaleY))) : (y0 + dy1);
+            int top = max(0, sy0 - pad);
+            int bottom = min(fullH, sy1 + pad);
             int tileH = bottom - top;
-            for (int tx = x0; tx < x0 + regionW; tx += stepW) {
-                int tw = min(stepW, x0 + regionW - tx);
-                int left = max(0, tx - pad);
-                int right = min(fullW, tx + tw + pad);
+            for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) {
+                int dx1 = min(dstW, dx0 + dStepW);
+                int sx0 = downsample ? (x0 + int(floor(dx0 * scaleX))) : (x0 + dx0);
+                int sx1 = downsample ? min(x0 + regionW, x0 + int(ceil(dx1 * scaleX))) : (x0 + dx1);
+                int left = max(0, sx0 - pad);
+                int right = min(fullW, sx1 + pad);
                 int tileW = right - left;
 
-                bool inputHit = sourceToken != 0 && cachedToken == sourceToken &&
+                bool inputHit = !multiTile && sourceToken != 0 && cachedToken == sourceToken &&
                                 cachedLeft == left && cachedTop == top &&
                                 cachedW == tileW && cachedH == tileH &&
                                 engine->input != nil;
@@ -543,7 +556,7 @@ struct RegionState {
                         memcpy(dst + size_t(row) * tileW * 3, srcRow, size_t(tileW) * 12);
                     }
                     engine->invalidatePixels();
-                    cachedToken = sourceToken;
+                    cachedToken = multiTile ? 0 : sourceToken;
                     cachedLeft = left; cachedTop = top;
                     cachedW = tileW; cachedH = tileH;
                 }
@@ -551,19 +564,53 @@ struct RegionState {
                 if (!engine->renderInto(m, x, seed, m.slide ? filter : 0,
                                         pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
                                         false, tileOutput)) {
-                    engine->invalidate();
+                    engine->resetScratch();
+                    tileOutput = nil;
                     cachedToken = 0;
                     return false;
                 }
 
                 const auto *src = static_cast<const uint16_t *>(tileOutput.contents);
-                int ox = tx - left, oy = ty - top;
-                for (int row = 0; row < th; row++) {
-                    const uint16_t *srcRow = src + (size_t(oy + row) * tileW + ox) * 4;
-                    uint16_t *dstRow = outRGBA + (size_t(ty - y0 + row) * regionW + (tx - x0)) * 4;
-                    memcpy(dstRow, srcRow, size_t(tw) * 8);
+                if (!downsample) {
+                    int ox = sx0 - left, oy = sy0 - top;
+                    int tw = dx1 - dx0, th = dy1 - dy0;
+                    for (int row = 0; row < th; row++) {
+                        const uint16_t *srcRow = src + (size_t(oy + row) * tileW + ox) * 4;
+                        uint16_t *dstRow = outRGBA + (size_t(dy0 + row) * dstW + dx0) * 4;
+                        memcpy(dstRow, srcRow, size_t(tw) * 8);
+                    }
+                } else {
+                    for (int dy = dy0; dy < dy1; dy++) {
+                        int r0 = max(sy0, y0 + int(floor(dy * scaleY)));
+                        int r1 = min(sy1, max(r0 + 1, y0 + int(ceil((dy + 1) * scaleY))));
+                        uint16_t *dstRow = outRGBA + (size_t(dy) * dstW + dx0) * 4;
+                        for (int dx = dx0; dx < dx1; dx++, dstRow += 4) {
+                            int c0 = max(sx0, x0 + int(floor(dx * scaleX)));
+                            int c1 = min(sx1, max(c0 + 1, x0 + int(ceil((dx + 1) * scaleX))));
+                            uint64_t sr = 0, sg = 0, sb = 0;
+                            uint64_t count = uint64_t(r1 - r0) * uint64_t(c1 - c0);
+                            for (int ry = r0; ry < r1; ry++) {
+                                const uint16_t *p = src + (size_t(ry - top) * tileW + (c0 - left)) * 4;
+                                for (int rx = c0; rx < c1; rx++, p += 4) {
+                                    sr += p[0]; sg += p[1]; sb += p[2];
+                                }
+                            }
+                            dstRow[0] = uint16_t((sr + count / 2) / count);
+                            dstRow[1] = uint16_t((sg + count / 2) / count);
+                            dstRow[2] = uint16_t((sb + count / 2) / count);
+                            dstRow[3] = 65535;
+                        }
+                    }
                 }
             }
+        }
+        // Release scratch immediately after multi-tile passes since stage caches cannot hit across tiles.
+        if (multiTile) {
+            engine->resetScratch();
+            tileOutput = nil;
+            cachedToken = 0;
+            cachedLeft = cachedTop = -1;
+            cachedW = cachedH = 0;
         }
         return true;
     }
@@ -604,14 +651,14 @@ extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uin
 }
 
 extern "C" int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
-                                     int x0, int y0, int regionW, int regionH,
+                                     int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                                      void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                                      uint16_t *outRGBA) {
     @autoreleasepool {
         try {
             auto &m = *static_cast<pad::Material *>(stock);
             return pad::sharedRegion().render(rgb, fullW, fullH, sourceToken,
-                                              x0, y0, regionW, regionH,
+                                              x0, y0, regionW, regionH, dstW, dstH,
                                               m, stockToken, controls, seed, filter, outRGBA) ? 1 : 0;
         } catch (...) {
             pad::sharedRegion().trim();
