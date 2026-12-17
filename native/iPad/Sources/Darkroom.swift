@@ -47,7 +47,7 @@ private struct WorkingKey: Hashable {
 // Vision face boxes. Shared between the Contact Sheet and Develop so opening a
 // previously seen or imported RAW skips LibRaw demosaic and face detection.
 private enum WorkingStore {
-    private static let magic: UInt64 = 0x4643574E_30303031
+    private static let magic: UInt64 = 0x4643574E_30303032
     private static let maxBytes: Int64 = 512 * 1024 * 1024
 
     private struct Header {
@@ -59,6 +59,9 @@ private enum WorkingStore {
         var nativeHeight: Int32
         var anchor: Double
         var sourceSize: Int64
+        var sceneWB0: Double
+        var sceneWB1: Double
+        var sceneWB2: Double
     }
 
     private struct SavedFaces: Codable {
@@ -132,7 +135,8 @@ private enum WorkingStore {
         defer { Darwin.close(fd) }
         var st = stat()
         guard Darwin.fstat(fd, &st) == 0 else { return nil }
-        var header = Header(magic: 0, version: 0, w: 0, h: 0, nativeWidth: 0, nativeHeight: 0, anchor: 0, sourceSize: -1)
+        var header = Header(magic: 0, version: 0, w: 0, h: 0, nativeWidth: 0, nativeHeight: 0,
+                            anchor: 0, sourceSize: -1, sceneWB0: .nan, sceneWB1: .nan, sceneWB2: .nan)
         let headerSize = MemoryLayout<Header>.size
         let okHeader = withUnsafeMutableBytes(of: &header) { buf in
             readAll(fd, into: buf.baseAddress!, count: headerSize)
@@ -149,8 +153,10 @@ private enum WorkingStore {
         }
         let bodyBytes = Int(header.w) * Int(header.h) * 12
         guard st.st_size == off_t(headerSize + bodyBytes) else { return nil }
+        let wb: [Double]? = (header.sceneWB0.isFinite && header.sceneWB1.isFinite && header.sceneWB2.isFinite)
+            ? [header.sceneWB0, header.sceneWB1, header.sceneWB2] : nil
         let raster = Raster(Int(header.w), Int(header.h), anchor: oneLight ? header.anchor : frame.anchor,
-                            nativeSize: (Int(header.nativeWidth), Int(header.nativeHeight)))
+                            nativeSize: (Int(header.nativeWidth), Int(header.nativeHeight)), sceneWB: wb)
         guard readAll(fd, into: raster.data, count: bodyBytes) else { return nil }
         _ = utimes(url.path, nil)
         let faces: [Double]?
@@ -175,7 +181,10 @@ private enum WorkingStore {
         var header = Header(magic: magic, version: versionHash(),
                             w: Int32(raster.w), h: Int32(raster.h),
                             nativeWidth: Int32(raster.nativeWidth), nativeHeight: Int32(raster.nativeHeight),
-                            anchor: raster.anchor, sourceSize: srcSize)
+                            anchor: raster.anchor, sourceSize: srcSize,
+                            sceneWB0: raster.sceneWB?[0] ?? .nan,
+                            sceneWB1: raster.sceneWB?[1] ?? .nan,
+                            sceneWB2: raster.sceneWB?[2] ?? .nan)
         let okH = withUnsafeBytes(of: &header) { buf in
             writeAll(fd, from: buf.baseAddress!, count: MemoryLayout<Header>.size)
         }
@@ -242,12 +251,12 @@ private final class WorkingEntry {
 private final class Film {
     let pointer: UnsafeMutableRawPointer
     let profile: StockProfile?
-    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false) throws {
+    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil) throws {
         let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
-            let parent = try baseFilm ?? Film(stock, oneLight: oneLight)
+            let parent = try baseFilm ?? Film(stock, oneLight: oneLight, sceneWB: sceneWB)
             guard let ptr = pad_draft_from(parent.pointer, url.path, draft.controls, &data) else {
                 throw Failure("Could not develop the stock variation.")
             }
@@ -263,8 +272,13 @@ private final class Film {
             return
         }
         profile = stock.baseline
-        guard let p = pad_stock_mode(url.path, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
-        pointer = p
+        if !oneLight && stock.usesLabTiming, let wb = sceneWB, wb.count == 3 {
+            guard let p = pad_stock_timed(url.path, wb) else { throw Failure("Could not load \(stock.name).") }
+            pointer = p
+        } else {
+            guard let p = pad_stock_mode(url.path, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
+            pointer = p
+        }
     }
     deinit { pad_close(pointer) }
 }
@@ -413,10 +427,11 @@ private actor NativePrinter {
         if decoded?.0.id == id { decoded = nil }
     }
 
-    private func obtainFilm(_ stock: Stock, edit: Edit) throws -> (UInt64, Film) {
-        let model = edit.model(stock)
+    private func obtainFilm(_ stock: Stock, edit: Edit, sceneWB: [Double]? = nil) throws -> (UInt64, Film) {
+        let wb = (edit.oneLight != true && stock.usesLabTiming) ? sceneWB : nil
+        let model = edit.model(stock, sceneWB: wb)
         if let current = material, current.0 == model { return (current.1, current.2) }
-        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true)
+        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -442,7 +457,7 @@ private actor NativePrinter {
         full = nil
         decoded = nil
         pad_gpu_trim()
-        let rgb = try Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, oneLight: wkey.oneLight)
+        let rgb = try Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -465,7 +480,7 @@ private actor NativePrinter {
         full = nil
         decoded = nil
         pad_gpu_trim()
-        guard let rgb = try? Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, oneLight: wkey.oneLight),
+        guard let rgb = try? Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -477,8 +492,9 @@ private actor NativePrinter {
         try Task.checkCancellation()
         if let (last, image) = full, key == last { return image }
         full = nil
-        let (_, film) = try obtainFilm(stock, edit: key.edit)
         let (rgb, _, retained) = try obtainRaster(frame, wkey: wkey, cached: cached)
+        let wb = frame.raw ? rgb.sceneWB : nil
+        let (_, film) = try obtainFilm(stock, edit: key.edit, sceneWB: wb)
         // fc_neutral and fc_expose consume a pixel before writing it. Reuse
         // only a freshly decoded unretained native buffer, never a cached source.
         let image = try render(rgb, stock: stock, process: film, edit: key.edit, reuse: !retained)
@@ -513,8 +529,9 @@ private actor NativePrinter {
             if let cropped = image.cropping(to: cropRect) { return (covered, cropped) }
         }
 
-        let (stockTok, film) = try obtainFilm(stock, edit: key.edit)
         let (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
+        let wb = frame.raw ? rgb.sceneWB : nil
+        let (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: wb)
         try Task.checkCancellation()
 
         if backend != .cpu {
@@ -573,7 +590,7 @@ private actor NativePrinter {
 actor Darkroom {
     static let shared = Darkroom()
     private let previewEdge: Int32 = 1440
-    private var variation: (VirtualStock, Bool, Film)?
+    private var variation: (VirtualStock, Bool, String, Film)?
     private var films: [String: Film] = [:]
     private var workingCache: [WorkingKey: WorkingEntry] = [:]
     private var workingOrder: [WorkingKey] = []
@@ -626,21 +643,28 @@ actor Darkroom {
         await printer.remove(frame.id)
     }
 
-    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false) throws -> Film {
+    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil) throws -> Film {
         let ol = oneLight && stock.hasOneLightEnlarger
+        let wb: [Double]? = (!oneLight && stock.usesLabTiming) ? sceneWB.flatMap { $0.count == 3 ? $0 : nil } : nil
+        let wbKey = wb.map { String(format: "%.6f,%.6f,%.6f", $0[0], $0[1], $0[2]) } ?? ""
         if let draft {
-            if let (last, lastOL, film) = variation, last == draft, lastOL == ol { return film }
+            if let (last, lastOL, lastWB, film) = variation, last == draft, lastOL == ol, lastWB == wbKey { return film }
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
-            let parent = try film(stock, oneLight: ol)
-            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol)
-            variation = (draft, ol, result)
+            let parent = try film(stock, oneLight: ol, sceneWB: wb)
+            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb)
+            variation = (draft, ol, wbKey, result)
             return result
         }
-        let key = ol ? stock.id + "#ol" : stock.id
+        let key = ol ? stock.id + "#ol" : (wb != nil ? stock.id + "#t:" + wbKey : stock.id)
         if let result = films[key] { return result }
-        let result = try Film(stock, oneLight: ol)
+        if wb != nil && films.count >= 24 {
+            metal = nil
+            if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
+            films = films.filter { !$0.key.contains("#t:") }
+        }
+        let result = try Film(stock, oneLight: ol, sceneWB: wb)
         films[key] = result
         return result
     }
@@ -675,17 +699,22 @@ actor Darkroom {
         }
         return entry
     }
+    private func timingWB(_ frame: Frame, _ edit: Edit, _ stock: Stock, _ raster: Raster) -> [Double]? {
+        (frame.raw && edit.oneLight != true && stock.usesLabTiming) ? raster.sceneWB : nil
+    }
     private func workingKey(_ frame: Frame, _ edit: Edit) -> WorkingKey {
         let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
-        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true, oneLight: frame.raw && edit.oneLight == true)
+        let dg = frame.raw && (edit.oneLight == true || frame.stocks[edit.index].usesLabTiming)
+        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true, oneLight: dg)
     }
-    func workingAnchor(_ frame: Frame, oneLight: Bool, wideTIFF: Bool) throws -> Double {
-        if !oneLight { return frame.anchor }
-        guard frame.raw else { throw Failure("One-light mode requires a RAW photograph.") }
+    func workingMeta(_ frame: Frame, daylightGate: Bool, oneLight: Bool, wideTIFF: Bool) throws -> (Double, [Double]?) {
+        if !daylightGate { return (frame.anchor, nil) }
+        guard frame.raw else { throw Failure(oneLight ? "One-light mode requires a RAW photograph." : "Daylight gate requires a RAW photograph.") }
         var probe = Edit()
         probe.oneLight = true
         probe.wideTIFF = wideTIFF
-        return try entry(frame, probe).1.raster.anchor
+        let r = try entry(frame, probe).1.raster
+        return (r.anchor, r.sceneWB)
     }
     private func entry(_ frame: Frame, _ edit: Edit) throws -> (WorkingKey, WorkingEntry) {
         if edit.oneLight == true && !frame.raw { throw Failure("One-light mode requires a RAW photograph.") }
@@ -700,7 +729,7 @@ actor Darkroom {
         if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF, oneLight: key.oneLight) {
             return (key, cache(frame, saved, wideTIFF: key.wideTIFF, oneLight: key.oneLight, persist: false, faces: faces))
         }
-        let original = try Raster.read(frame.url, anchor: key.oneLight ? nil : frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, oneLight: key.oneLight)
+        let original = try Raster.read(frame.url, anchor: key.oneLight ? nil : frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, daylightGate: key.oneLight)
         return (key, cache(frame, original, wideTIFF: key.wideTIFF, oneLight: key.oneLight))
     }
 
@@ -740,7 +769,8 @@ actor Darkroom {
         if let d = decisions[key] { return d }
         let (wkey, item) = try entry(frame, edit)
         let rgb = item.raster
-        let stock = try film(frame.stocks[edit.index], oneLight: wkey.oneLight)
+        let def = frame.stocks[edit.index]
+        let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb))
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
             item.faces = detected
@@ -790,13 +820,14 @@ actor Darkroom {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let (wkey, item) = try entry(frame, edit)
+        let (_, item) = try entry(frame, edit)
         let rgb = item.contactRaster ?? {
             let scaled = item.raster.scaled(720)
             item.contactRaster = scaled
             return scaled
         }()
-        return try render(rgb, stock: stock, process: film(stock, edit.virtual, oneLight: wkey.oneLight), edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
+        let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster))
+        return try render(rgb, stock: stock, process: process, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
     }
 
     func labFrame(_ frame: Frame, _ edit: Edit) throws -> (CGImage, StockProfile) {
@@ -815,7 +846,7 @@ actor Darkroom {
             gpu = backend != .cpu ? MetalPreview(rgb) : nil
             labPreview = (wkey, rgb, gpu)
         }
-        let material = try film(stock, edit.virtual, oneLight: wkey.oneLight)
+        let material = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster))
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
         let result = try render(rgb, stock: stock, process: material, edit: edit, metal: gpu, sourceEdge: max(frame.width,frame.height))
         return (result, profile)
@@ -868,7 +899,7 @@ actor Darkroom {
            CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
             image = sample
         } else {
-            let process = try film(stock, edit.virtual, oneLight: wkey.oneLight)
+            let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, proof))
             let gpu: MetalPreview?
             if backend != .cpu {
                 if let active = metal, active.0 == wkey {

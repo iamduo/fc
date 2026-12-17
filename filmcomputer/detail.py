@@ -53,34 +53,36 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     f=cfg.finish
     a=photo.rgb
     h,w=a.shape[:2]
-    if photo.digest!=recipe.source or photo.anchor!=recipe.anchor or cfg.renderer!=recipe.model:
+    if photo.digest!=recipe.source or photo.anchor!=recipe.anchor or cfg.renderer_for(recipe.scene_wb)!=recipe.model:
         raise ValueError('The source and material must match the recipe')
     if not (0<=x<x+width<=w and 0<=y<y+height<=h):
         raise ValueError('A crop must be inside the frame')
     ctl=recipe.final
     spatial=bool(f.grain or f.diffusion or f.halation)
     one_light=bool(cfg.use_one_light)
+    scene_wb=balance.canonical_wb(recipe.scene_wb) if (not one_light and balance.uses_lab_timing(film)) else None
+    custom_lamp=one_light or scene_wb is not None
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
-        return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light)
+        return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb)
     pitch=f.gate_mm*1000/max(h,w)
     optic=stocks.optic(film)
     pad=_margin(optic,pitch,f,film)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
-    base_proc=balance.process(film,one_light=one_light)
+    base_proc=balance.process(film,one_light=one_light,scene_wb=scene_wb)
     if cfg.extra_filter:
         from . import stock_lab
         if cfg.virtual:
             vp=stock_lab.process(cfg.virtual)
-            process=replace(base_proc,film=vp.film,strength=vp.strength) if one_light else vp
+            process=replace(base_proc,film=vp.film,strength=vp.strength) if custom_lamp else vp
         else:
             process=base_proc
         exposure=balance.exposure(film,process.film.sensitivity,cfg.extra_filter)
     elif cfg.virtual:
         from . import stock_lab
         vp=stock_lab.process(cfg.virtual)
-        process=replace(base_proc,film=vp.film,strength=vp.strength) if one_light else vp
+        process=replace(base_proc,film=vp.film,strength=vp.strength) if custom_lamp else vp
         exposure=stocks.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
     else:
         exposure=stocks.table(film,0,cfg.filtered)

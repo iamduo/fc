@@ -45,6 +45,16 @@ TIR_SIGMAS_UM = (101.507, 124.532, 159.447, 248.006, 322.689)
 PLATE_SIGMA_UM = 230.0
 MAX_SIGMA_UM = max(*TIR_SIGMAS_UM, PLATE_SIGMA_UM)
 
+# Match cinestill800t-v2's calibration: the unchanged global default Halation
+# slider (0.7) maps to 1.0x physical remjet-free return (32.3% red / 3.4% green
+# at 3200 K), while keeping the stack inside the 20-35% physical triacetate TIR
+# range and staying strictly bounded (< 1.0) through slider 2.0 (57.7% red).
+DEFAULT_SLIDER = 0.7
+
+
+def effective_amount(amount: float) -> float:
+    return float(amount) / DEFAULT_SLIDER
+
 
 @dataclass(frozen=True)
 class FilmStack:
@@ -206,6 +216,7 @@ def apply_reference(
     """In-place spectral TIR + plate halation using the reference ``optics._blur``."""
     if amount <= 0.0:
         return
+    eff = effective_amount(amount)
     from . import optics
     h, w, _ = field.shape
     step = max(1, material._TILE // max(w, 1))
@@ -221,7 +232,7 @@ def apply_reference(
     expose_into(tbl_tir)
     for weight, sigma_um in zip(TIR_WEIGHTS, TIR_SIGMAS_UM):
         sigma = sigma_um / pitch
-        gain = float(amount * weight)
+        gain = float(eff * weight)
         for c in range(3):
             if sigma <= 0.001:
                 field[:, :, c] += gain * h_buf[:, :, c]
@@ -231,7 +242,7 @@ def apply_reference(
 
     expose_into(tbl_plate)
     sigma = PLATE_SIGMA_UM / pitch
-    gain = float(amount)
+    gain = float(eff)
     for c in range(3):
         if sigma <= 0.001:
             field[:, :, c] += gain * h_buf[:, :, c]
@@ -239,7 +250,7 @@ def apply_reference(
             optics._blur(h_buf[:, :, c], sigma, temp)
             field[:, :, c] += gain * temp
 
-    denom = (1.0 + float(amount) * np.asarray(ratios, dtype=np.float32))
+    denom = (1.0 + float(eff) * np.asarray(ratios, dtype=np.float32))
     np.maximum(field, 0.0, out=field)
     field /= denom[None, None, :]
 
@@ -258,6 +269,7 @@ def apply_fast(
     """In-place spectral TIR + plate halation using the compiled ``fc_mix`` kernel."""
     if amount <= 0.0:
         return
+    eff = effective_amount(amount)
     from . import fast
     h, w, _ = field.shape
     n = h * w
@@ -278,11 +290,11 @@ def apply_fast(
 
     native.fc_expose(n, rgb.ctypes.data, h_buf.ctypes.data, sp.N, tbl_tir_quad.ctypes.data)
     for weight, sigma_um in zip(TIR_WEIGHTS, TIR_SIGMAS_UM):
-        accumulate(sigma_um, float(amount * weight))
+        accumulate(sigma_um, float(eff * weight))
 
     native.fc_expose(n, rgb.ctypes.data, h_buf.ctypes.data, sp.N, tbl_plate_quad.ctypes.data)
-    accumulate(PLATE_SIGMA_UM, float(amount))
+    accumulate(PLATE_SIGMA_UM, float(eff))
 
-    denom = (1.0 + float(amount) * np.asarray(ratios, dtype=np.float32))
+    denom = (1.0 + float(eff) * np.asarray(ratios, dtype=np.float32))
     np.maximum(field, 0.0, out=field)
     field /= denom[None, None, :]

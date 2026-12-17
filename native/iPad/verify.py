@@ -23,6 +23,8 @@ def compare(lib):
     lib.pad_stock.restype = P
     lib.pad_stock_mode.argtypes = [S, I]
     lib.pad_stock_mode.restype = P
+    lib.pad_stock_timed.argtypes = [S, P]
+    lib.pad_stock_timed.restype = P
     lib.pad_draft_from.argtypes = [P, S, P, P]
     lib.pad_draft_from.restype = P
     lib.pad_preview_gain.argtypes = [P, c.c_double, I, I]
@@ -140,6 +142,35 @@ def compare(lib):
                         finally:
                             lib.pad_close(ol_draft)
                             lib.pad_close(ol_film)
+                    if balance.uses_lab_timing(key):
+                        for wb in ([1.22, 0.96, 0.47], [0.99, 1.01, 0.92]):
+                            wb_arr = np.array(wb, 'd')
+                            t_film = lib.pad_stock_timed(bytes(DATA / (code + ".fcp")), wb_arr.ctypes.data)
+                            assert t_film
+                            t_draft = lib.pad_draft_from(t_film, bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
+                            assert t_draft
+                            try:
+                                for target, variation, f_idx, f_code in [
+                                    (t_film, None, 0, None),
+                                    (t_film, None, 3, '85B'),
+                                    (t_draft, stock_lab.VirtualStock.draft(key, changes), 0, None),
+                                ]:
+                                    s = darkroom.Settings(
+                                        material='negative', negative_stock=code,
+                                        lens_filter=f_code, one_light=False,
+                                        finish=settings.finish, manual=cfg, virtual=variation)
+                                    cwb = balance.canonical_wb(wb)
+                                    job = darkroom.Recipe("", s.renderer_for(cwb), 0., s, Controls(), "{}", cwb)
+                                    xs[8] = 1.
+                                    ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                                    assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                          137, f_idx, actual.ctypes.data)
+                                    np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                                check_lab(lib, t_film, key, scene_wb=balance.canonical_wb(wb))
+                                print(key, "lab-timed OK", wb, flush=True)
+                            finally:
+                                lib.pad_close(t_draft)
+                                lib.pad_close(t_film)
                 finally:
                     lib.pad_close(draft)
             check_lab(lib,film,key)
@@ -147,7 +178,7 @@ def compare(lib):
             lib.pad_close(film)
 
 
-def check_lab(lib,film,key,one_light=False):
+def check_lab(lib,film,key,one_light=False,scene_wb=None):
     rng = np.random.default_rng(813)
     y,x = np.mgrid[:90,:140]
     z = (x+2*y)/320
@@ -163,7 +194,7 @@ def check_lab(lib,film,key,one_light=False):
         if i==9: rgb[:,:,:] = field*cast
         evidence = scene.analyze(rgb,subject=subject)
         rec = assistant.recommend(evidence,key,intent=intent,base=Controls(*manual),
-                                  locks=("film_ev",) if mask else (),one_light=one_light)
+                                  locks=("film_ev",) if mask else (),one_light=one_light,scene_wb=scene_wb)
         result = np.empty(8)
         reason = c.create_string_buffer(256)
         box = np.array([*roi,1.])

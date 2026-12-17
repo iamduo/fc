@@ -61,15 +61,43 @@
       "revision": "cinestill800t-v2",
       "name": "CineStill 800T with Portra Endura",
       "date": "2026-12-17",
-      "change": "Replace the two-Gaussian per-channel RGB halation mix with spectral layered-transport halation (81-band Beer-Lambert stack with oblique capture) and a 5-term separable Fresnel/TIR ring plus diffuse pressure-plate bounce PSF, leaving sensitometry, spectra, MTF diffusion/adjacency, grain, and all other stocks unchanged.",
-      "evidence": "Direct 3200 K spectral flat-field invariance exact (<=1.1e-16); 3200 K effective return f=r/(1+r) = (0.323, 0.034, <1e-5) emerges from 127 um CTA base (n=1.485, theta_c=42.3 deg, r_c=231.4 um). Strictly linear pre-development halo scaling (<=1.8e-7 across 2x-50x). Constrained 5-term separable Gaussian fit (sum(w)=1, non-negative everywhere, max sigma 322.7 um, 2.7% radial L2 error) matches exact FFT halation on public RAWs within mean abs 0.00017-0.00033. Verified across Python reference, compiled C++, Mac Metal (<=1.6e-6), iPad C++, and iPad Metal including One-light, spectral lens filters, and Stock Lab sensitivity shifts.",
+      "change": "Calibrate remjet-free halation return_fraction to (0.48, 0.045, 0.003) so the default 0.7 slider yields 33.6% red / 3.15% green return. Move the non-RAW fallback balanced enlarger from 4600 K to 4050 K (true perceptual mired midpoint between 3200 K and D55). RAWs in Balanced mode decode on the daylight gate and apply per-frame Lab Color Timing (40%) via balance.py; One-light stays strict 3200 K.",
+      "evidence": "20-scene full-frame visual evaluation across public CC BY-SA night, fluorescent, tungsten, dusk, mixed-light and daylight RAWs plus a 3-scene halation calibration study (0.5/0.7/1.0/1.4 at 36 mm). Measured night RAW highlight headroom (+4.8 to +5.7 stops) confirmed 34% red return matches triacetate TIR expectations (20-35%) without hazing midtones. Underlying Cs41 sensitometry (0.0027 D RMSE), Vision3 500T spectra/dyes/base, Kodak 5219 MTF and grain scaling are unchanged from v1.",
+      "reference_sha256": "8ff4913f25cd769ddb9e824311f5c5a36e168a2520436d11487207987659ac64",
+      "accelerated_sha256": "7e188c2e635e08d4312b1d26c22cb1df890ed60ae38288aa60a05e32d706d61a",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Vision3 500T sensitivities, dyes and base remain a starting assumption for C-41 cross-processed 800T. Halation return weights/radius, grain size/correlation and the 40% lab-timing fraction remain modeled hypotheses. Independent physical photographic validation pending."
+    },
+    {
+      "revision": "cinestill800t-v2-spectral-draft",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-17",
+      "change": "Superseded pre-merge spectral layered-transport TIR halation draft on top of ed37502 (4600 K fallback, prior to merging cinestill800t-v2's Lab Timing 40% and 0.7-slider calibration). Retained for archive traceability of commit 786ab5a.",
+      "evidence": "Direct 3200 K spectral flat-field invariance (<=1.1e-16), linear scaling (<=1.8e-7), Mac Metal parity (<=1.6e-6), iPad C++/Metal parity (<=1/65535), and private visual log run 000016.",
       "reference_sha256": "939995b8de06bfb8db765b3481675248e96901c3abbc1adc0f69525536d207f5",
       "accelerated_sha256": "2701f85064096afbd615434a898096ca2fa3d7cc62dd65d298f3012074363c00",
       "profiles": {
         "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
-      "uncertainty": "Unprocessed layer absorption optical densities, turbidity, yellow-filter cutoff, internal scatter fraction, emulsion scatter blur, and camera pressure-plate reflectance are modeled hypotheses (not published by Kodak or CineStill). RGB inputs retain metamerism and highlight-clipping limits. Independent physical photographic validation pending."
+      "uncertainty": "Superseded immediately by cinestill800t-v3 once merged with cinestill800t-v2."
+    },
+    {
+      "revision": "cinestill800t-v3",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-17",
+      "change": "Combine cinestill800t-v2's per-frame Lab Color Timing (40% on RAWs, 4050 K non-RAW fallback) and default-0.7 halation strength calibration with 81-band spectral layered-transport halation (Beer-Lambert stack with oblique capture) and a 5-term separable Fresnel/TIR ring plus diffuse pressure-plate bounce PSF. DEFAULT_SLIDER = 0.7 maps the unchanged default slider to 1.0x physical return (32.3% red / 3.4% green at 3200 K, matching v2's 33.6% / 3.15% calibration while staying inside 20-35% physical triacetate TIR and strictly bounded at slider 2.0).",
+      "evidence": "Inherits v1/v2 Cs41 sensitometry (0.0027 D RMSE), 5219 MTF/grain, and v2's 20-scene Lab Timing (40%) and 0.7-slider calibration. Direct 3200 K spectral flat-field invariance exact (<=1.1e-16); linear pre-development scaling (<=1.8e-7); constrained 5-term separable Gaussian fit (sum(w)=1, non-negative everywhere, max sigma 322.7 um, 2.7% radial L2 error) matches exact FFT on public RAWs within mean abs 0.00017-0.00033. Verified across Python reference, compiled C++, Mac Metal, iPad C++, and iPad Metal (schema 0x46435006) including Lab Timing scene_wb, One-light, all 6 spectral lens filters, and Stock Lab sensitivity shifts.",
+      "reference_sha256": "ddfbe81f13d4b9516576cc892fc069ccacc72399a25efc2f3899d2d489cd4005",
+      "accelerated_sha256": "126800c617a98cb4eff5da5aa762f9814d5efbfc8f1e0b122a60111a4c4619e1",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Unprocessed layer absorption optical densities, turbidity, yellow-filter cutoff, internal scatter fraction, emulsion scatter blur, pressure-plate reflectance, and the 40% lab-timing fraction remain modeled hypotheses. RGB inputs retain metamerism and highlight-clipping limits. Independent physical photographic validation pending."
     }
   ],
   "reversal": [

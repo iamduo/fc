@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from filmcomputer import darkroom, photo
+from filmcomputer import balance, darkroom, photo
 from filmcomputer.types import Controls
 from research import spectral_halation as sh
 
@@ -83,7 +83,7 @@ def save_grid(out_path: Path, title: str, tiles: list[tuple[str, str, Image.Imag
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out-dir', type=Path, required=True)
-    ap.add_argument('--mode', default='v2', choices=('v2', *sh.MODES))
+    ap.add_argument('--mode', default='v3', choices=('v3', 'v2', *sh.MODES))
     args = ap.parse_args()
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -113,9 +113,10 @@ def main():
         crop_box: tuple[float, float, float, float] | None = None,
         halo_mode: str | None = None,
     ) -> Image.Image:
-        ph = load_raw(key, one_light=one_light, edge=edge)
-        if material == 'negative' and neg == 'cinestill800t' and (halo_mode or args.mode) != 'v2':
-            m = halo_mode or args.mode
+        m = halo_mode or args.mode
+        daylight_gate = one_light or (material == 'negative' and neg == 'cinestill800t' and m == 'v3')
+        ph = load_raw(key, one_light=daylight_gate, edge=edge)
+        if material == 'negative' and neg == 'cinestill800t' and m not in ('v2', 'v3'):
             lin = sh.render(
                 ph.rgb,
                 mode=m,

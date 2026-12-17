@@ -17,7 +17,7 @@ from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
 from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
-from . import preview as renderer
+from . import balance, preview as renderer
 from .strips import exposure_choices, scale_choices, warning
 from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
@@ -60,11 +60,11 @@ class Workspace:
         return self._native.photo
 
     @staticmethod
-    def _sample_or_decode(p,wide_tiff,with_native=True,one_light=False):
+    def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
-        if not one_light and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs':
+        if not daylight_gate and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs':
             from research.library import HOME, cached
             path=HOME/'.work/cache/sources.json'
             if path.is_file():
@@ -72,8 +72,8 @@ class Workspace:
                 if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
                     return cached(entry,1440),None
         if with_native:
-            return load(p,with_native=True,wide_tiff=wide_tiff,one_light=one_light)
-        return load(p,with_native=False,wide_tiff=wide_tiff,one_light=one_light),None
+            return load(p,with_native=True,wide_tiff=wide_tiff,daylight_gate=daylight_gate)
+        return load(p,with_native=False,wide_tiff=wide_tiff,daylight_gate=daylight_gate),None
 
     def _trim_native(self):
         total=0
@@ -86,14 +86,12 @@ class Workspace:
                 else:
                     total+=nbytes
 
-    def _open(self,source,wide_tiff=True,*,with_native=True,one_light=False):
+    def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
         is_raw=p.suffix.lower()[1:] in RAWS
-        if one_light and not is_raw:
-            raise ValueError('One-light mode requires a RAW photograph')
         tiff_flag=bool(wide_tiff) and p.suffix.lower() in ('.tif','.tiff')
-        raw_flag=bool(one_light) and is_raw
+        raw_flag=bool(daylight_gate) and is_raw
         key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag)
         if key!=self.key:
             with self._cache_lock:
@@ -101,7 +99,7 @@ class Workspace:
                 if entry is not None:
                     self._cache.move_to_end(key)
             if entry is None:
-                working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,one_light=raw_flag)
+                working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,daylight_gate=raw_flag)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
@@ -146,7 +144,13 @@ class Workspace:
                 cfg=replace(cfg,wide_tiff=recipe.settings.wide_tiff)
             if mode=='load' or 'one_light' not in request.get('settings',{}):
                 cfg=replace(cfg,one_light=recipe.settings.one_light)
-        room=self._open(request['source'],cfg.wide_tiff,with_native=not request.get('contact'),one_light=cfg.one_light)
+        is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
+        if cfg.one_light and not is_raw:
+            raise ValueError('One-light mode requires a RAW photograph')
+        daylight_gate=balance.needs_daylight_gate(cfg.stock,cfg.one_light,is_raw)
+        if (mode=='load' or 'frozen' in request) and recipe.scene_wb is not None:
+            daylight_gate=True
+        room=self._open(request['source'],cfg.wide_tiff,with_native=not request.get('contact'),daylight_gate=daylight_gate)
         photo=room.photo
         if mode=='load' or 'frozen' in request:
             if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
@@ -164,7 +168,7 @@ class Workspace:
                 # Metering precedes glass. Keep a replayed decision intact on lens changes.
                 if replace(recipe.settings, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter) != cfg:
                     raise ValueError('Settings differ from the saved decision.')
-                recipe=replace(recipe,settings=cfg,model=cfg.renderer)
+                recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
             cfg=recipe.settings
         elif self.last is not None and self.last.settings==cfg and not request.get('resolve'):
             recipe=self.last
@@ -202,7 +206,7 @@ class Workspace:
             if self.full is None:
                 with self._native.lock:
                     if self.full is None:
-                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light)
+                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
             return self.full
         backends=set()
         def preview(item,edge,*,settled=False):
@@ -247,8 +251,28 @@ class Workspace:
             for stock in request['stocks']:
                 checkpoint()
                 candidate=replace(cfg, **stock, virtual=None)
-                result=recipe if candidate==cfg else room.resolve(candidate)
-                images.append(preview(result,560))
+                need_dg=balance.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
+                cand_room=room if need_dg==daylight_gate else self._open(request['source'],cfg.wide_tiff,with_native=False,daylight_gate=need_dg)
+                cand_photo=cand_room.photo
+                result=recipe if (candidate==cfg and cand_room is room) else cand_room.resolve(candidate)
+                if cand_room is room:
+                    images.append(preview(result,560))
+                else:
+                    disp=replace(cand_photo,rgb=resize(cand_photo.rgb,560))
+                    if result.settings.use_area_grain:
+                        from .grain_preview import for_display
+                        result=for_display(result,disp)
+                    img=None
+                    if self.preview_accelerated:
+                        try:
+                            img,_=renderer.render(result,disp,False,checkpoint,None)
+                        except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
+                            pass
+                    if img is None:img=result.full_frame(disp)
+                    if result.settings.crop is not None:img=framed(img,result.settings.crop)
+                    images.append(img)
+            if self.room is not room:
+                self._open(request['source'],cfg.wide_tiff,with_native=False,daylight_gate=daylight_gate)
             emit(images)
         elif mode=='lab':
             # Never remeter a candidate. Every frame inherits this photo's accepted
@@ -257,7 +281,7 @@ class Workspace:
             draft=replace(base,name='Draft',changes=request['changes'])
             def variation(stock):
                 settings=replace(cfg,virtual=stock)
-                return replace(recipe,settings=settings,model=settings.renderer)
+                return replace(recipe,settings=settings,model=settings.renderer_for(recipe.scene_wb))
             reply.update(frozen=variation(draft).as_dict(),axes=stock_lab.axes(cfg.stock),
                          profiles=[],baseline=stock_lab.profile(base))
             frames=[]

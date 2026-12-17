@@ -18,18 +18,20 @@ final class Raster {
     var isNative: Bool { w == nativeWidth && h == nativeHeight }
     let data: UnsafeMutablePointer<Float>
     let anchor: Double
+    let sceneWB: [Double]?
     private let rawAllocation: Bool
     var count: Int { w * h }
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
     static let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
 
     init(_ w: Int, _ h: Int, anchor: Double = 0, raw: UnsafeMutablePointer<Float>? = nil,
-         nativeSize: (Int, Int)? = nil) {
+         nativeSize: (Int, Int)? = nil, sceneWB: [Double]? = nil) {
         nativeWidth = nativeSize?.0 ?? w
         nativeHeight = nativeSize?.1 ?? h
         self.w = w
         self.h = h
         self.anchor = anchor
+        self.sceneWB = sceneWB
         rawAllocation = raw != nil
         data = raw ?? .allocate(capacity: w * h * 3)
     }
@@ -61,17 +63,21 @@ final class Raster {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true, oneLight: Bool = false) throws -> Raster {
+    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true,
+                     oneLight: Bool = false, daylightGate: Bool? = nil) throws -> Raster {
         if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
             var nw: Int32 = 0, nh: Int32 = 0
-            let status = pad_raw_mode(url.path, previewEdge, oneLight ? 1 : 0, &pixels, &w, &h, &nw, &nh, &meter)
+            var wb: [Double] = [.nan, .nan, .nan]
+            let gate = daylightGate ?? oneLight
+            let status = pad_raw_timed(url.path, previewEdge, gate ? 1 : 0, &pixels, &w, &h, &nw, &nh, &meter, &wb)
             guard status == 0, let pixels else {
                 let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
                 throw Failure("Could not develop the RAW. \(reason)")
             }
-            return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)))
+            let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
+            return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)), sceneWB: ratio)
         }
         if oneLight { throw Failure("One-light mode requires a RAW photograph.") }
         if wideTIFF && ["tif", "tiff"].contains(url.pathExtension.lowercased()) {
@@ -121,7 +127,7 @@ final class Raster {
         if ratio >= 1 { return self }
         let small = Raster(max(1, Int((Double(w)*ratio).rounded(.toNearestOrEven))),
                            max(1, Int((Double(h)*ratio).rounded(.toNearestOrEven))), anchor: anchor,
-                           nativeSize: (nativeWidth, nativeHeight))
+                           nativeSize: (nativeWidth, nativeHeight), sceneWB: sceneWB)
         pad_scale(data, Int32(w), Int32(h), small.data, Int32(small.w), Int32(small.h))
         return small
     }

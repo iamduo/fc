@@ -787,7 +787,7 @@ import XCTest
         let recipe = Recipe(frame, edit: edit, decision: decision)
         XCTAssertEqual(recipe.settings.material, "negative")
         XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
-        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v2")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v3")
         let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
         let restored = try decoded.replay(on: frame)
         XCTAssertEqual(restored.index, index)
@@ -844,26 +844,36 @@ import XCTest
             XCTAssertTrue(error.localizedDescription.contains("RAW"))
         }
 
-        // One-light on Reference RAW if available
-        let refDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".work/ipad/Reference")
-        if let rawURL = (try? FileManager.default.contentsOfDirectory(at: refDir, includingPropertiesForKeys: nil))?
+        // One-light & Lab Timing on Reference RAW if bundled
+        if let refDir = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil),
+           let rawURL = (try? FileManager.default.contentsOfDirectory(at: refDir, includingPropertiesForKeys: nil))?
             .first(where: { Catalog.shared.raw.contains($0.pathExtension.lowercased()) }) {
             let rawFrame = try await cpu.importPhoto(rawURL, name: "OneLightRef")
+            defer { if !rawFrame.example && Session.testing { try? FileManager.default.removeItem(at: rawFrame.folder) } }
             let bal = Edit(index: csIndex, assisted: false)
             var ol = bal
             ol.oneLight = true
             var ol85b = ol
             ol85b.lens = .amber
             let imgBal = try await cpu.develop(rawFrame, bal)
+            let imgBalGpu = try await gpu.develop(rawFrame, bal)
             let imgOL = try await cpu.develop(rawFrame, ol)
             let imgOLGpu = try await gpu.develop(rawFrame, ol)
             let img85b = try await cpu.develop(rawFrame, ol85b)
             let img85bGpu = try await gpu.develop(rawFrame, ol85b)
             XCTAssertGreaterThan(meanAbsDiff(imgBal, imgOL), 200.0)
             XCTAssertGreaterThan(meanAbsDiff(imgOL, img85b), 200.0)
+            XCTAssertLessThan(meanAbsDiff(imgBal, imgBalGpu), 3.0)
             XCTAssertLessThan(meanAbsDiff(imgOL, imgOLGpu), 3.0)
             XCTAssertLessThan(meanAbsDiff(img85b, img85bGpu), 3.0)
+            // Balanced (Lab Timing 40%) recipe export/replay preserves scene_wb and replays identically
+            let balURLs = try await cpu.export(rawFrame, bal, format: .jpeg, sidecar: true)
+            let balRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: balURLs[1]))
+            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v3")
+            XCTAssertEqual(balRecipe.scene_wb?.count, 3)
+            XCTAssertNotEqual(balRecipe.scene_wb, [1.0, 1.0, 1.0])
+            let balReplayed = try await cpu.readRecipe(balURLs[1], for: rawFrame)
+            XCTAssertNotEqual(balReplayed.oneLight, true)
             let urls = try await cpu.export(rawFrame, ol85b, format: .jpeg, sidecar: true)
             let replayed = try await cpu.readRecipe(urls[1], for: rawFrame)
             XCTAssertEqual(replayed.oneLight, true)

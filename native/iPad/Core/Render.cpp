@@ -7,6 +7,9 @@
 #include <numeric>
 #include "Draft.hpp"
 
+extern "C" void *pad_stock_timed(const char *path, const double *sceneWB) {
+    try { return new pad::Material(path, 0, sceneWB); } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_mode(const char *path, int oneLight) {
     try { return new pad::Material(path, oneLight); } catch (...) { return nullptr; }
 }
@@ -174,6 +177,7 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
             shift[c]=m.offsets[c]+logTwo*x[0]+(m.paper?0:m.bias(m.correction[c],x));
         }
         if (m.hasSpectralHalation && halation>0) {
+            double eff=halation/m.halSliderRef;
             vector<Pixel> hbuf(n);
             auto hf=reinterpret_cast<float*>(hbuf.data());
             auto accum=[&](double sigmaUm,double gain) {
@@ -194,11 +198,11 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
                 }
             };
             fc_expose(n,in,hbuf.data(),36,m.halTir.at(filter).data());
-            for (int k=0;k<5;k++) accum(m.tirSigmas[k],halation*m.tirWeights[k]);
+            for (int k=0;k<5;k++) accum(m.tirSigmas[k],eff*m.tirWeights[k]);
             fc_expose(n,in,hbuf.data(),36,m.halPlate.at(filter).data());
-            accum(m.plateSigma,halation);
+            accum(m.plateSigma,eff);
             float invD[3];
-            for (int c=0;c<3;c++) invD[c]=float(1.0/(1.0+halation*m.halRatios[c]));
+            for (int c=0;c<3;c++) invD[c]=float(1.0/(1.0+eff*m.halRatios[c]));
             parallel(n,16384,[&](int first,int end) {
                 for (int i=first;i<end;i++)
                     for (int c=0;c<3;c++)

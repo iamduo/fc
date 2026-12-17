@@ -371,21 +371,22 @@ struct TileEngine {
                 }
                 if (m.hasSpectralHalation) {
                     if (x[5] > 0) {
+                        double eff = x[5] / m.halSliderRef;
                         if (!halBuf) halBuf = privateBuffer(capacity * 16);
                         [e setBuffer:halTirTable offset:0 atIndex:3];
                         launch(e, kernels.expose, input, halBuf);
                         for (int k = 0; k < 5; k++) {
                             double s = m.tirSigmas[k] / pitch;
-                            double g = x[5] * m.tirWeights[k];
+                            double g = eff * m.tirWeights[k];
                             blurFrom(e, halBuf, exposure, {s, s, s}, {g, g, g}, 3);
                         }
                         [e setBuffer:halPlateTable offset:0 atIndex:3];
                         launch(e, kernels.expose, input, halBuf);
                         double sp = m.plateSigma / pitch;
-                        blurFrom(e, halBuf, exposure, {sp, sp, sp}, {x[5], x[5], x[5]}, 3);
+                        blurFrom(e, halBuf, exposure, {sp, sp, sp}, {eff, eff, eff}, 3);
                         OpticalPass norm{};
                         norm.blend = 4;
-                        for (int c = 0; c < 3; c++) norm.amount[c] = float(1.0 / (1.0 + x[5] * m.halRatios[c]));
+                        for (int c = 0; c < 3; c++) norm.amount[c] = float(1.0 / (1.0 + eff * m.halRatios[c]));
                         [e setBytes:&norm length:sizeof(norm) atIndex:3];
                         launch(e, kernels.scatter, exposure, exposure);
                     }
