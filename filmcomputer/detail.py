@@ -3,10 +3,10 @@
 Local optical support accumulates along the full chain. The noise counter stays
 in the original image coordinate system, independent of which detail is viewed.
 """
-from dataclasses import asdict
+from dataclasses import replace
 import math
 import numpy as np
-from . import optics,material,spectra,stocks
+from . import balance,optics,material,spectra,stocks
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish):
@@ -56,25 +56,32 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         raise ValueError('A crop must be inside the frame')
     ctl=recipe.final
     spatial=bool(f.grain or f.diffusion or f.halation)
+    one_light=bool(cfg.use_one_light)
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
-        return stocks.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
+        return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light)
     pitch=f.gate_mm*1000/max(h,w)
     optic=stocks.optic(film)
     pad=_margin(optic,pitch,f)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
+    base_proc=balance.process(film,one_light=one_light)
     if cfg.extra_filter:
-        from . import stock_lab, filters
-        process=stock_lab.process(cfg.virtual) if cfg.virtual else stocks.process(film)
-        exposure=filters.exposure(process.film.sensitivity,cfg.extra_filter)
+        from . import stock_lab
+        if cfg.virtual:
+            vp=stock_lab.process(cfg.virtual)
+            process=replace(base_proc,film=vp.film,strength=vp.strength) if one_light else vp
+        else:
+            process=base_proc
+        exposure=balance.exposure(film,process.film.sensitivity,cfg.extra_filter)
     elif cfg.virtual:
         from . import stock_lab
-        process=stock_lab.process(cfg.virtual)
+        vp=stock_lab.process(cfg.virtual)
+        process=replace(base_proc,film=vp.film,strength=vp.strength) if one_light else vp
         exposure=stocks.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
     else:
         exposure=stocks.table(film,0,cfg.filtered)
-        process=stocks.process(film)
+        process=base_proc
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
     if not spatial:

@@ -15,23 +15,40 @@ struct FinishPanel: View {
             HStack {
                 PanelHeading(title: "Film finish", caption: session.filmName)
                 if session.stock.id != "neutral" {
-                    Button("Reset") { session.update { $0.finish = Finish(); $0.lens = nil; $0.stockGrain = nil } }
+                    Button("Reset") { session.update { $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.stockGrain = nil } }
                         .frame(minHeight: 44).foregroundStyle(Color.marker)
-                        .disabled(value == Finish() && session.edit.lens == nil && session.edit.stockGrain != true)
+                        .disabled(value == Finish() && session.edit.lens == nil && session.edit.oneLight != true && session.edit.stockGrain != true)
                 }
             }
             if session.stock.id == "neutral" {
                 Text("Select a film to adjust grain, halation and diffusion.")
                     .foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
             } else {
-                if session.stock.slide {
-                    SpectralFilters(mounted: Binding(get: { session.edit.lens }, set: { lens in
-                        session.update { $0.lens = lens }
-                    })) {
-                        let port = Viewport(size: .zero, aspect: session.aspect)
-                        session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                SpectralFilters(mounted: Binding(get: { session.edit.lens }, set: { lens in
+                    session.update { $0.lens = lens }
+                })) {
+                    let port = Viewport(size: .zero, aspect: session.aspect)
+                    session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Lab balance")
+                        Spacer()
+                        if !session.frame.raw {
+                            Text("Requires RAW").font(.subheadline).foregroundStyle(Color.silver)
+                        }
                     }
-                    Divider()
+                    HStack(spacing: 0) {
+                        PanelOption(title: "Balanced", selected: session.edit.oneLight != true) {
+                            session.update { $0.oneLight = nil }
+                        }
+                        PanelOption(title: "One-light", selected: session.edit.oneLight == true) {
+                            session.update { $0.oneLight = true }
+                        }
+                        .disabled(!session.frame.raw)
+                    }
+                    .opacity(session.frame.raw ? 1 : 0.45)
                 }
                 GeometryReader { geo in
                     let port = Viewport(size: geo.size, aspect: session.aspect)

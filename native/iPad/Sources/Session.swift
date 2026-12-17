@@ -93,6 +93,7 @@ struct Stock: Decodable, Identifiable {
     var decision: Decision?
     var paper: Bool { family == "Negative" }
     var slide: Bool { family == "Reversal" }
+    var hasOneLightEnlarger: Bool { id == "cinestill800t" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }
@@ -105,6 +106,7 @@ struct Catalog: Decodable {
     let compatible: [String]
     let lenses: [LensFilter]
     let lensModel: String
+    let balanceModel: String
     let inputVersion, transform: String
     static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
     static let shared: Catalog = {
@@ -195,6 +197,7 @@ struct Edit: Codable, Hashable {
     // Missing in pre-v2 saved edits. Only freshly created edits default to area sampling.
     var areaGrain: Bool? = true
     var wideTIFF: Bool? = true
+    var oneLight: Bool?
     var stockGrain: Bool?
     var virtual: VirtualStock?
     var frozen: Decision?

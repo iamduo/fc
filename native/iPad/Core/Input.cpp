@@ -205,8 +205,8 @@ extern "C" void pad_framing(const char *path, int *data) {
     } catch (...) { /* Optional metadata. Full negative remains available. */ }
 }
 
-extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,int *height,
-                       int *nativeWidth,int *nativeHeight,double *anchor) {
+extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
+                            int *nativeWidth,int *nativeHeight,double *anchor) {
     constexpr int64_t maxImage=128000000;
     try {
         auto raw=make_unique<LibRaw>();
@@ -227,7 +227,7 @@ extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,i
         // unpacking. Earlier camera-WB selection changes the input matrix
         // on cameras with their own embedded matrix, including Hasselblad.
         auto &p=raw->imgdata.params;
-        p.use_camera_wb=1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
+        p.use_camera_wb=oneLight ? 0 : 1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
         p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
         if (int e=raw->dcraw_process()) return e;
 
@@ -279,5 +279,9 @@ extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,i
         return LIBRAW_SUCCESS;
     } catch (const bad_alloc &) { return LIBRAW_UNSUFFICIENT_MEMORY; }
     catch (...) { return LIBRAW_UNSPECIFIED_ERROR; }
+}
+extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,int *height,
+                       int *nativeWidth,int *nativeHeight,double *anchor) {
+    return pad_raw_mode(path, previewEdge, 0, out, width, height, nativeWidth, nativeHeight, anchor);
 }
 extern "C" void pad_release(float *p) { delete[] p; }

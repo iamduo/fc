@@ -129,7 +129,7 @@ class Photo:
         return {**self.info,'name':self.path.name,'sha256':self.digest,'anchor_ev':self.anchor,
                 'width':self.rgb.shape[1],'height':self.rgb.shape[0],'version':INPUT_VERSION}
 
-def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True):
+def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True, one_light=False):
     """Optionally return (working photo, native photo) from one decode and meter."""
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
@@ -138,18 +138,20 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
     if expected and digest!=expected:raise ValueError('Recipe belongs to a different source photo')
     if path.suffix.lower()[1:] in RAWS:
         with rawpy.imread(str(path)) as raw:
-            a=raw.postprocess(use_camera_wb=True,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
+            a=raw.postprocess(use_camera_wb=not one_light,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
                  gamma=(1,1),output_bps=16,output_color=rawpy.ColorSpace.Rec2020,
                  highlight_mode=rawpy.HighlightMode.Blend,bright=1.)
             sample=a[::4,::4]
-            info=dict(profile='camera WB to linear Rec.2020',latitude='raw',
+            info=dict(profile='daylight WB to linear Rec.2020' if one_light else 'camera WB to linear Rec.2020',latitude='raw',
                  camera_wb=list(map(float,raw.camera_whitebalance)),white_level=int(raw.white_level),
                  source_peak_fraction=float(np.mean(sample.max(axis=-1)==65535)),
                  decoder=f'rawpy {rawpy.__version__} / LibRaw '+'.'.join(map(str,rawpy.libraw_version)))
+            if one_light:info['one_light']=True
         if anchor is None:
             step=max(1,round(max(a.shape[:2])/512))
             anchor=meter_ev(a[::step,::step].astype('f')/65535)
     else:
+        if one_light:raise ValueError('One-light mode requires a RAW photograph')
         if wide_tiff and path.suffix.lower() in ('.tif','.tiff'):
             from .tiff import read
             a,info=read(path)

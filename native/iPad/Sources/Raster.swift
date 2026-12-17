@@ -61,18 +61,19 @@ final class Raster {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true) throws -> Raster {
+    static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true, oneLight: Bool = false) throws -> Raster {
         if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
             var nw: Int32 = 0, nh: Int32 = 0
-            let status = pad_raw(url.path, previewEdge, &pixels, &w, &h, &nw, &nh, &meter)
+            let status = pad_raw_mode(url.path, previewEdge, oneLight ? 1 : 0, &pixels, &w, &h, &nw, &nh, &meter)
             guard status == 0, let pixels else {
                 let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
                 throw Failure("Could not develop the RAW. \(reason)")
             }
             return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)))
         }
+        if oneLight { throw Failure("One-light mode requires a RAW photograph.") }
         if wideTIFF && ["tif", "tiff"].contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, nw: Int32 = 0, nh: Int32 = 0

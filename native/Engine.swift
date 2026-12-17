@@ -27,6 +27,7 @@ struct Edit: Codable, Equatable {
     var stock_grain: Bool?
     var area_grain: Bool? = true
     var wide_tiff: Bool? = true
+    var one_light: Bool?
     var crop: [Double]?
     var subject: [Double]?
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]
@@ -581,6 +582,7 @@ struct Inspection {
     @Published var status="ready"
     @Published var subjectText=""
     @Published var meta=""
+    @Published var isRaw=false
     @Published var values:[String:Double]=[:]
     @Published var mode="current"
     @Published var picking=false
@@ -616,7 +618,7 @@ struct Inspection {
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=active.edit;mode="current"
-        meta="";info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
+        meta="";isRaw=false;info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
         update(extra: ["resolve": true])
     }
     func sample(){
@@ -848,7 +850,9 @@ struct Inspection {
                     } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
                 }
                 self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
-                let latitude=p["latitude"] as? String=="raw" ? "RAW":"SDR · limited latitude"
+                let raw=p["latitude"] as? String=="raw"
+                self.isRaw=raw
+                let latitude=raw ? "RAW":"SDR · limited latitude"
                 self.meta="\(Int(self.nativeSize.width)) × \(Int(self.nativeSize.height))    \(latitude)"
                 let backends = reply["preview_backends"] as? [String] ?? ["reference"]
                 let label = backends.map { ["cpu":"CPU", "metal":"Metal", "reference":"Reference"][$0] ?? $0 }

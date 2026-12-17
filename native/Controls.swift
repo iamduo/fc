@@ -25,10 +25,11 @@ struct FilmControl: View {
 
     var name: String { m.edit.stockName }
     var description: String {
-        if m.edit.material == "neutral" { return "sRGB" }
+        let gate = m.edit.one_light == true ? " · One-light" : ""
+        if m.edit.material == "neutral" { return "sRGB" + gate }
         let family = ["negative": "Negative", "reversal": "Reversal", "original": "Positive"][m.edit.material] ?? ""
-        let lens = m.edit.material == "reversal" ? m.edit.lens : nil
-        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + (lens.map { " · " + $0.rawValue } ?? "")
+        let lens = m.edit.lens
+        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + (lens.map { " · " + $0.rawValue } ?? "") + gate
     }
     func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
         Binding(get: { m.edit.finish[keyPath: property] }, set: {
@@ -121,11 +122,12 @@ struct FilmControl: View {
                 Button("Reset") {
                     m.edit.finish = Edit.Finish()
                     m.edit.lens = nil
+                    m.edit.one_light = nil
                     m.edit.stock_grain = nil
                     m.changed()
                 }
             }
-            if m.edit.material == "reversal" {
+            if m.edit.material != "neutral" {
                 SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
                     m.edit.lens = $0
                     m.changed()
@@ -134,9 +136,22 @@ struct FilmControl: View {
                         LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
                     }
                 }
-            }
-            if m.edit.material != "neutral" {
                 Divider()
+                HStack {
+                    Text("Lab balance")
+                    Spacer()
+                    if !m.isRaw {
+                        Text("Requires RAW").font(.caption).foregroundStyle(silver)
+                    }
+                }
+                Picker("Lab balance", selection: Binding(get: { m.edit.one_light == true }, set: {
+                    m.edit.one_light = $0 ? true : nil
+                    m.changed()
+                })) {
+                    Text("Balanced").tag(false)
+                    Text("One-light").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(height: 26).disabled(!m.isRaw)
+                    .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film with no balance correction (RAW only).")
                 Picker("Film format", selection: effect(\.gate_mm)) {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                 }.labelsHidden().pickerStyle(.segmented).frame(height: 26).help("Larger formats give finer grain and narrower halos.")

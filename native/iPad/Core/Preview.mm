@@ -561,7 +561,7 @@ struct RegionState {
                     cachedW = tileW; cachedH = tileH;
                 }
 
-                if (!engine->renderInto(m, x, seed, m.slide ? filter : 0,
+                if (!engine->renderInto(m, x, seed, m.filtered.empty() ? 0 : filter,
                                         pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
                                         false, tileOutput)) {
                     engine->resetScratch();
@@ -642,7 +642,7 @@ extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uin
     @autoreleasepool {
         try {
             auto &m = *static_cast<pad::Material *>(stock);
-            auto result = gpu.render(m, x, seed, m.slide ? filter : 0);
+            auto result = gpu.render(m, x, seed, m.filtered.empty() ? 0 : filter);
             if (!result) return nullptr;
             *rgba = static_cast<const uint16_t *>(result.contents);
             return (__bridge_retained void *)result;

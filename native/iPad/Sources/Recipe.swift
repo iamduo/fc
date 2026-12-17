@@ -17,7 +17,7 @@ struct Recipe: Codable {
         let negative_stock: String?
         let filter_81c: Bool
         let lens_filter: LensFilter?
-        let area_grain, stock_grain, wide_tiff: Bool?
+        let area_grain, stock_grain, wide_tiff, one_light: Bool?
         let virtual: VirtualStock?
     }
     struct Evidence: Codable {
@@ -36,7 +36,7 @@ struct Recipe: Codable {
     let suggested, resolved: [String: Double]
     let evidence: Evidence
 
-    init(_ frame: Frame, edit: Edit, decision: Decision) {
+    init(_ frame: Frame, edit: Edit, decision: Decision, anchor: Double? = nil) {
         let stock = frame.stocks[edit.index]
         platform = "ipad"
         schema = "filmcomputer.photo.1"
@@ -44,7 +44,7 @@ struct Recipe: Codable {
         source_sha256 = frame.id
         renderer_sha256 = edit.model(stock)
         stock_revision = edit.revision(stock)
-        anchor_ev = frame.anchor
+        anchor_ev = anchor ?? frame.anchor
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
         settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : stock.id), assist: edit.assisted,
@@ -53,7 +53,7 @@ struct Recipe: Codable {
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
                             negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
-                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, virtual: edit.virtual)
+                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
             let value = !stock.paper && control == .paper ? 0 : edit.offset(control)
@@ -63,15 +63,16 @@ struct Recipe: Codable {
                                             subject_source: decision.source, gain: decision.gain, risk: decision.risk))
     }
 
-    func replay(on frame: Frame) throws -> Edit {
+    func replay(on frame: Frame, anchor: Double? = nil) throws -> Edit {
         guard frame.id == source_sha256 else { throw Failure("Open the original that belongs to this recipe.") }
         let s = settings, f = s.finish
+        if s.one_light == true && !frame.raw { throw Failure("One-light mode requires a RAW photograph.") }
         let id: String
         if s.material == "reversal" { id = s.slide_stock }
         else if s.material == "negative", let neg = s.negative_stock, neg != "portra400" { id = neg }
         else { id = s.material }
         guard schema == "filmcomputer.photo.1", input_version == Catalog.shared.inputVersion,
-              abs(anchor_ev - frame.anchor) <= 1e-7,
+              abs(anchor_ev - (anchor ?? frame.anchor)) <= 1e-7,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
               frame.stocks[index].paper == (s.material == "negative"),
               frame.stocks[index].slide == (s.material == "reversal"),
@@ -89,7 +90,7 @@ struct Recipe: Codable {
         if let crop = s.crop, !Framing.valid(crop) { throw invalid }
         var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
-                        wideTIFF: s.wide_tiff ?? false, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
+                        wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
         guard edit.model(frame.stocks[index]) == renderer_sha256,
               edit.revision(frame.stocks[index]) == stock_revision else {
             throw Failure("The source meter or film revision differs from this recipe.")
@@ -127,7 +128,9 @@ extension Darkroom {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url)
-        return try JSONDecoder().decode(Recipe.self, from: data).replay(on: frame)
+        let recipe = try JSONDecoder().decode(Recipe.self, from: data)
+        let anchor = try workingAnchor(frame, oneLight: recipe.settings.one_light == true, wideTIFF: recipe.settings.wide_tiff ?? false)
+        return try recipe.replay(on: frame, anchor: anchor)
     }
 
     func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool) async throws -> [URL] {
@@ -148,7 +151,8 @@ extension Darkroom {
             CGImageDestinationAddImage(dst, image, options as CFDictionary)
             guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }
             if !sidecar { return [url] }
-            let recipe = Recipe(frame, edit: edit, decision: decision)
+            let anchor = try workingAnchor(frame, oneLight: edit.oneLight == true, wideTIFF: edit.wideTIFF ?? false)
+            let recipe = Recipe(frame, edit: edit, decision: decision, anchor: anchor)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let json = url.appendingPathExtension("film.json")

@@ -60,11 +60,11 @@ class Workspace:
         return self._native.photo
 
     @staticmethod
-    def _sample_or_decode(p,wide_tiff,with_native=True):
+    def _sample_or_decode(p,wide_tiff,with_native=True,one_light=False):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
-        if p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs':
+        if not one_light and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs':
             from research.library import HOME, cached
             path=HOME/'.work/cache/sources.json'
             if path.is_file():
@@ -72,8 +72,8 @@ class Workspace:
                 if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
                     return cached(entry,1440),None
         if with_native:
-            return load(p,with_native=True,wide_tiff=wide_tiff)
-        return load(p,with_native=False,wide_tiff=wide_tiff),None
+            return load(p,with_native=True,wide_tiff=wide_tiff,one_light=one_light)
+        return load(p,with_native=False,wide_tiff=wide_tiff,one_light=one_light),None
 
     def _trim_native(self):
         total=0
@@ -86,18 +86,22 @@ class Workspace:
                 else:
                     total+=nbytes
 
-    def _open(self,source,wide_tiff=True,*,with_native=True):
+    def _open(self,source,wide_tiff=True,*,with_native=True,one_light=False):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
+        is_raw=p.suffix.lower()[1:] in RAWS
+        if one_light and not is_raw:
+            raise ValueError('One-light mode requires a RAW photograph')
         tiff_flag=bool(wide_tiff) and p.suffix.lower() in ('.tif','.tiff')
-        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag)
+        raw_flag=bool(one_light) and is_raw
+        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag)
         if key!=self.key:
             with self._cache_lock:
                 entry=self._cache.get(key)
                 if entry is not None:
                     self._cache.move_to_end(key)
             if entry is None:
-                working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native)
+                working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,one_light=raw_flag)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
@@ -140,7 +144,9 @@ class Workspace:
             recipe=Recipe.parse(saved)
             if mode=='load' or 'wide_tiff' not in request.get('settings',{}):
                 cfg=replace(cfg,wide_tiff=recipe.settings.wide_tiff)
-        room=self._open(request['source'],cfg.wide_tiff,with_native=not request.get('contact'))
+            if mode=='load' or 'one_light' not in request.get('settings',{}):
+                cfg=replace(cfg,one_light=recipe.settings.one_light)
+        room=self._open(request['source'],cfg.wide_tiff,with_native=not request.get('contact'),one_light=cfg.one_light)
         photo=room.photo
         if mode=='load' or 'frozen' in request:
             if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
@@ -196,7 +202,7 @@ class Workspace:
             if self.full is None:
                 with self._native.lock:
                     if self.full is None:
-                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff)
+                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light)
             return self.full
         backends=set()
         def preview(item,edge,*,settled=False):

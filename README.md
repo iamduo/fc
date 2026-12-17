@@ -10,7 +10,9 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
-Both editors share [Spectral filters](native/SpectralFilters.swift). On Mac open the film name. On iPad open **Film finish**. Both use the same compensated transmission tables, including for Stock Lab. Tap, drag, exchange and removal were exercised in iPad Simulator. Physical iPad gestures remain unverified.
+Both editors share [Spectral filters](native/SpectralFilters.swift) across all film stocks (off by default). On Mac open the film name. On iPad open **Film finish**. Both use the same compensated Wratten transmission tables normalized to each stock's reference white (D55 for daylight stocks, 3200 K for CineStill 800T), including for Stock Lab. Legacy Reversal `81C` recipes retain their original renderer identity. Tap, drag, exchange and removal were exercised in iPad Simulator. Physical iPad gestures remain unverified.
+
+**Lab balance (`Balanced` | `One-light`)** sits inside **Film finish** on both Mac and iPad (and via `--one-light` on the CLI). **Balanced** (default) preserves camera as-shot white balance and CineStill 800T's 4600 K lab-balanced enlarger filtration, leaving all existing edits and frozen stock hashes unchanged. **One-light** (RAW only; disabled on JPEGs/HEICs/PNGs/TIFFs with a *"Requires RAW"* note) decodes RAWs with fixed daylight white balance (`use_camera_wb = False`, `use_auto_wb = False`) across all stocks and switches CineStill 800T's enlarger to strict 3200 K. Active `One-light` and mounted lens filters appear in the stock subtitle on the deck and are saved in `.film.json` recipes (`one_light`, omitted when false).
 
 **CineStill 800T** (`cinestill800t-v1`) is available alongside Portra 400 under Negative on Mac, iPad and the CLI (`--negative-stock cinestill800t`). Both platforms run the same Cs41 sensitometry, Vision3 500T spectral sensitivities/dyes/base, 3200 K tungsten emulsion with 4600 K photo-lab Portra Endura print balance, Kodak 5219 MTF spread/adjacency, remjet-free red-dominant halation, pixel-area grain, Stock Lab, Lab Tech and `.film.json` recipe replay (`negative_stock`). On iPad it is appended after existing stock entries so saved edit indices remain unchanged while appearing beside Portra 400 in the picker. Cross-platform C++/Mac parity, Metal parity and recipe replay were verified on Mac and iPad Simulator; physical iPad hardware remains unverified.
 
@@ -75,7 +77,7 @@ The film picker offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velv
 
 ### Spectral filters
 
-Choose slide film. Drag a filter onto the round lens or tap its code. Tap **Remove** or the lens to put the glass back. Drop outside the lens to cancel. Each swap is one undo step. The glass shows its estimated tint against white. The main photograph reveals the new render as the ring seats. Reduce Motion skips the transition.
+Choose any film stock (non-Neutral). Drag a filter onto the round lens or tap its code. Tap **Remove** or the lens to put the glass back. Drop outside the lens to cancel. Each swap is one undo step. The glass shows its estimated tint against white. The main photograph reveals the new render as the ring seats. Reduce Motion skips the transition.
 
 | Filter | Effect | Included exposure |
 |---|---|---|
@@ -86,7 +88,7 @@ Choose slide film. Drag a filter onto the round lens or tap its code. Tap **Remo
 | 82B | Cooling | +⅔ stop |
 | 80A | Strong blue conversion | +2 stops |
 
-Lab Tech meters the unfiltered slide. Swapping glass preserves the recommendation and manual exposure. The [estimated curves](research/Materials.md#lens-filters) act on the reconstructed light before it reaches film. RAW starts with camera white balance. D55 supplies a reference for estimating spectra, and a D50 lightbox illuminates the finished slide. Neither imposes a Kelvin setting on the photograph. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant outside Reversal.
+Lab Tech meters the unfiltered film. Swapping glass preserves the recommendation and manual exposure. The [estimated curves](research/Materials.md#lens-filters) act on the reconstructed light before it reaches film, normalized to each stock's reference white (so `85B` converts daylight toward 3200 K on CineStill 800T, while `80A` cools tungsten toward daylight on daylight stocks). In **Balanced** mode, RAW starts with camera white balance; in **One-light** mode (RAW only), RAW starts with fixed daylight white balance (`use_camera_wb = False`) so scene light reaches the emulsion un-neutralized. For a view with no assisted color adjustment choose **Preserve as metered** or turn off Lab Tech. The filter and stock are saved with the recipe and are dormant only on Neutral.
 
 [90 mm Ektachrome example with and without the filter](output/Ektachrome-81C.png) · [Greek fishing boats by TerryD](https://discuss.pixls.us/t/greek-fishing-boats/60317) · [Original and adaptations under CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
@@ -173,6 +175,7 @@ Run these from the project folder, substituting your own photo. Use `./film --he
 ```sh
 ./film photo.raf print.tif --accelerated
 ./film photo.raf night.tif --material negative --negative-stock cinestill800t
+./film photo.raf day800t.tif --material negative --negative-stock cinestill800t --one-light --filter 85B
 ./film photo.raf copy.tif --replay print.tif.film.json
 ./film photo.raf slide.png --material reversal --manual --film-ev -0.25
 ./film photo.raf slide.png --material reversal --slide-stock ektachrome100 --filter 81C --gate 90

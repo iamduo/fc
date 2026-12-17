@@ -67,11 +67,11 @@ struct Optics {
     double back,local,grain,rms,correlation;
 };
 struct Material {
-    int paper,slide,grid,neutral;
-    Bias neutralBias[3],correction[3],filters[81];
+    int paper,slide,grid,neutral,hasOneLight = 0;
+    Bias neutralBias[3],correction[3],filters[81],oneLightFilters[81];
     V screen[3],displayY,recY,offsets;
     double strength;
-    Spectrum view,lamp;
+    Spectrum view,lamp,oneLightLamp;
     Layer film,support;
     shared_ptr<vector<double>> transmission;
     vector<V> spectral[3];
@@ -86,9 +86,9 @@ struct Material {
     Bias cached{};
 
     streamoff draftOffset = 0;
-    explicit Material(const char *path) {
+    explicit Material(const char *path, int oneLight = 0) {
         Reader r(path);
-        if (r.integer()!=0x46435003) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435004) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -99,6 +99,14 @@ struct Material {
             support.load(r);
             transmission = make_shared<vector<double>>();
             r.read(lamp); r.read(filters); r.read(*transmission,lampSize*81);
+            hasOneLight = r.integer();
+            if (hasOneLight) {
+                r.read(oneLightLamp); r.read(oneLightFilters);
+                if (oneLight) {
+                    lamp = oneLightLamp;
+                    copy_n(oneLightFilters, 81, filters);
+                }
+            }
         }
         for (auto &s:spectral) r.read(s,tableSize);
         r.read(optic);
@@ -106,13 +114,11 @@ struct Material {
         r.read(filmCurve,3*16385); r.read(finv);
         r.read(paperCurve,3*16385); r.read(pinv);
         r.read(display,grid*grid*grid); r.read(matrix);
-        if (slide) {
-            int count=r.integer();
-            if (count<1 || count>64) throw runtime_error("Lens catalog");
-            filtered.resize(count);
-            for (auto &t:filtered) r.read(t,tableSize);
-            if (grid!=81) r.read(fine,81*81*81);
-        }
+        int count=r.integer();
+        if (count<1 || count>64) throw runtime_error("Lens catalog");
+        filtered.resize(count);
+        for (auto &t:filtered) r.read(t,tableSize);
+        if (grid!=81) r.read(fine,81*81*81);
         draftOffset = r.input.tellg();
     }
     static double bias(Bias b, Knobs x) { return b[0]*x[2]+b[1]*x[3]; }

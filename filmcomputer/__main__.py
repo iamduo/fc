@@ -15,11 +15,12 @@ def main():
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
     from .filters import CODES
     glass=parser.add_mutually_exclusive_group()
-    glass.add_argument('--filter',type=str.upper,choices=CODES,help='Compensated lens filter on slides')
+    glass.add_argument('--filter',type=str.upper,choices=CODES,help='Compensated Wratten lens filter')
     glass.add_argument('--filter-81c',dest='filter',action='store_const',const='81C')
     parser.add_argument('--intent',choices=INTENTS,default='auto')
     parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
     parser.add_argument('--manual',action='store_true',help='Use only manual adjustments')
+    parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
     parser.add_argument('--film-ev',type=float,default=0.)
     parser.add_argument('--print-ev',type=float,default=0.,help='Positive means more exposure on the paper, darkening a print')
@@ -49,26 +50,28 @@ def main():
                 if not matching_renderer(data['export']['implementation_sha256'],recipe.settings.implementation,recipe.settings):
                     raise ValueError('The CPU accelerator differs from this recipe')
             edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
-            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff)
+            photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,one_light=recipe.settings.one_light)
             jobs=[(args.output,recipe)]
         else:
-            if args.material!='reversal' and (args.filter or args.slide_stock!='ektachrome100'):
-                parser.error('Use --material reversal for slides and lens filters')
+            if args.material!='reversal' and args.slide_stock!='ektachrome100':
+                parser.error('Use --material reversal for slide stocks')
+            if args.material=='neutral' and args.filter:
+                parser.error('Select a film stock for lens filters')
             if args.material!='negative' and args.negative_stock!='portra400':
                 parser.error('Use --material negative for negative stocks')
             edge=args.edge or 0
-            working,photo=load(args.source,with_native=True) if edge==0 else (load(args.source),None)
+            working,photo=load(args.source,with_native=True,one_light=args.one_light) if edge==0 else (load(args.source,one_light=args.one_light),None)
             if photo is None:photo=working
             desk=Darkroom(working)
             settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
                 args.slide_stock,args.negative_stock,args.filter=='81C',stock_grain=args.stock_grain,
-                lens_filter=None if args.filter=='81C' else args.filter)
+                lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]
-                if edge not in (0,1440):photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest)
+                if edge not in (0,1440):photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,one_light=args.one_light)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
             export(recipe,photo,target,edge=edge,accelerated=accelerated)

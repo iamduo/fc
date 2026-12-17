@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import filters, grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, filters, grain_sampling, grain_v2, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -40,7 +40,7 @@ def pack(path, key):
         slide = key in SLIDES.values()
         paper_flag = stocks.is_negative(key)
         grid = 49 if key in MATERIALS else 81
-        write(0x46435003, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        write(0x46435004, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -51,18 +51,22 @@ def pack(path, key):
         if p.paper:
             layer(p.paper)
             write(p.lamp, p.filters, transmission)
+            has_ol = int(balance.has_one_light_enlarger(key))
+            write(has_ol, dtype="<i4")
+            if has_ol:
+                ol = balance.process(key, one_light=True)
+                write(ol.lamp, ol.filters)
         for spectrum in range(3):
             write(stocks.table(key, spectrum))
         o = stocks.optic(key)
         write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
               o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
         write(table, curve, inv, paper, pinv, view, matrix, dtype="<f4")
-        if slide:
-            write(len(filters.CODES), dtype="<i4")
-            for code in filters.CODES:
-                write(fast._quad(filters.exposure(p.film.sensitivity, code)), dtype="<f4")
-            if grid != 81:
-                write(fast._prepared(key, 81)[8], dtype="<f4")
+        write(len(filters.CODES), dtype="<i4")
+        for code in filters.CODES:
+            write(fast._quad(balance.exposure(key, p.film.sensitivity, code)), dtype="<f4")
+        if grid != 81:
+            write(fast._prepared(key, 81)[8], dtype="<f4")
 
         # The draft editor derives new tables from the original spectral
         # coordinates, never from displayed colors or the fitted preview LUT.
@@ -71,9 +75,8 @@ def pack(path, key):
         mesh = np.zeros((38, 38, 81))
         mesh[i, j] = basis
         write(mesh, spectra._cie()[1], stocks.reference_white(key))
-        if slide:
-            for code in filters.CODES:
-                write(filters.transmission(code))
+        for code in filters.CODES:
+            write(filters.transmission(code))
 
 
 def main():
@@ -121,7 +124,7 @@ def main():
                                  width=src.info["native_width"], height=src.info["native_height"],
                                  anchor=src.anchor))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
-        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
+        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), balanceModel=balance.fingerprint(), compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                        inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(catalog, indent=2))
         for file in ("COPYRIGHT", "LICENSE.CDDL"):

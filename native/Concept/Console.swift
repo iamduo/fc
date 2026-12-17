@@ -18,8 +18,9 @@ struct StockBay: View {
                     if m.edit.material == "neutral" {
                         Text("sRGB").font(Field.data)
                     } else {
-                        let filter = m.edit.material == "reversal" ? m.edit.lens : nil
-                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? ""))
+                        let filter = m.edit.lens
+                        let gate = m.edit.one_light == true ? " · One-light" : ""
+                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate)
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
                     }
@@ -63,8 +64,19 @@ struct StockBay: View {
                         ForEach([16, 36, 56, 90], id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                     }.pickerStyle(.segmented)
                         .help("Larger formats make the grain finer and narrow the halos.")
-                }
-                if m.edit.material == "reversal" {
+                    HStack {
+                        Text("Lab balance").font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        if !m.isRaw { Text("Requires RAW").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Picker("Lab balance", selection: Binding(get: { m.edit.one_light == true }, set: {
+                        m.edit.one_light = $0 ? true : nil
+                        m.changed()
+                    })) {
+                        Text("Balanced").tag(false)
+                        Text("One-light").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).disabled(!m.isRaw)
+                        .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film (RAW only).")
                     SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
                         m.changed()

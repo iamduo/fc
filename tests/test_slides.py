@@ -103,12 +103,18 @@ class SlideTests(unittest.TestCase):
         self.assertEqual(len({tuple(c) for c in colors}),len(SLIDES))
 
     def test_switching_family_and_replay(self):
-        for family in ('neutral','negative','original'):
+        cfg=replace(self.cfg,material='neutral')
+        self.assertFalse(cfg.filtered)
+        self.assertIsNone(cfg.active_filter)
+        np.testing.assert_array_equal(self.room.resolve(cfg).render(self.photo),
+                                      self.room.resolve(replace(cfg,filter_81c=False)).render(self.photo))
+        for family in ('negative','original'):
             cfg=replace(self.cfg,material=family)
             self.assertFalse(cfg.filtered)
+            self.assertEqual(cfg.active_filter,'81C')
             r=self.room.resolve(cfg)
             default=self.room.resolve(replace(cfg,filter_81c=False))
-            np.testing.assert_array_equal(r.render(self.photo),default.render(self.photo))
+            self.assertGreater(float(np.max(np.abs(r.render(self.photo)-default.render(self.photo)))),1e-2)
         with self.assertRaises(ValueError):replace(self.cfg,slide_stock='missing')
         with self.assertRaises(ValueError):replace(self.cfg,filter_81c='false')
         for accelerated in (False,True):

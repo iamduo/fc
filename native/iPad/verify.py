@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import filters, grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, filters, grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +21,10 @@ P, I, S = c.c_void_p, c.c_int, c.c_char_p
 def compare(lib):
     lib.pad_stock.argtypes = [S]
     lib.pad_stock.restype = P
+    lib.pad_stock_mode.argtypes = [S, I]
+    lib.pad_stock_mode.restype = P
+    lib.pad_draft_from.argtypes = [P, S, P, P]
+    lib.pad_draft_from.restype = P
     lib.pad_preview_gain.argtypes = [P, c.c_double, I, I]
     lib.pad_preview_gain.restype = c.c_double
     lib.pad_close.argtypes = [P]
@@ -92,18 +96,50 @@ def compare(lib):
                                               137, filt, actual.ctypes.data)
                         print(key, "Stock Lab" if custom else "film", area, experiment, np.max(abs(ref-actual)), flush=True)
                         np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
-                    if filt:
-                        for index, lens in enumerate(filters.CODES[1:], start=2):
-                            for target, variation in [(film, None), (draft, stock_lab.VirtualStock.draft(key, changes))]:
-                                s = darkroom.Settings(material='reversal', slide_stock=code, lens_filter=lens,
+                    for index, lens in enumerate(filters.CODES, start=1):
+                        if key in SLIDES.values() and index == 1:
+                            continue
+                        for target, variation in [(film, None), (draft, stock_lab.VirtualStock.draft(key, changes))]:
+                            s = darkroom.Settings(
+                                material='reversal' if key in SLIDES.values() else ('negative' if stocks.is_negative(key) else key),
+                                slide_stock=code if key in SLIDES.values() else 'ektachrome100',
+                                negative_stock=code if stocks.is_negative(key) and key != 'negative' else 'portra400',
+                                filter_81c=(lens == '81C'),
+                                lens_filter=None if lens == '81C' else lens,
+                                finish=settings.finish, manual=cfg, virtual=variation)
+                            job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                            xs[8] = 1.
+                            ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                            assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                  137, index, actual.ctypes.data)
+                            np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                    print(key, "lens filters OK", flush=True)
+                    if balance.has_one_light_enlarger(key):
+                        ol_film = lib.pad_stock_mode(bytes(DATA / (code + ".fcp")), 1)
+                        assert ol_film
+                        ol_draft = lib.pad_draft_from(ol_film, bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
+                        assert ol_draft
+                        try:
+                            for target, variation, f_idx, f_code in [
+                                (ol_film, None, 0, None),
+                                (ol_film, None, 3, '85B'),
+                                (ol_draft, stock_lab.VirtualStock.draft(key, changes), 3, '85B'),
+                            ]:
+                                s = darkroom.Settings(
+                                    material='negative', negative_stock=code,
+                                    lens_filter=f_code, one_light=True,
                                     finish=settings.finish, manual=cfg, virtual=variation)
                                 job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
                                 xs[8] = 1.
                                 ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
                                 assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
-                                                      137, index, actual.ctypes.data)
+                                                      137, f_idx, actual.ctypes.data)
                                 np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
-                        print(key, "lens filters OK", flush=True)
+                            check_lab(lib, ol_film, key, one_light=True)
+                            print(key, "one-light OK", flush=True)
+                        finally:
+                            lib.pad_close(ol_draft)
+                            lib.pad_close(ol_film)
                 finally:
                     lib.pad_close(draft)
             check_lab(lib,film,key)
@@ -111,7 +147,7 @@ def compare(lib):
             lib.pad_close(film)
 
 
-def check_lab(lib,film,key):
+def check_lab(lib,film,key,one_light=False):
     rng = np.random.default_rng(813)
     y,x = np.mgrid[:90,:140]
     z = (x+2*y)/320
@@ -127,7 +163,7 @@ def check_lab(lib,film,key):
         if i==9: rgb[:,:,:] = field*cast
         evidence = scene.analyze(rgb,subject=subject)
         rec = assistant.recommend(evidence,key,intent=intent,base=Controls(*manual),
-                                  locks=("film_ev",) if mask else ())
+                                  locks=("film_ev",) if mask else (),one_light=one_light)
         result = np.empty(8)
         reason = c.create_string_buffer(256)
         box = np.array([*roi,1.])

@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import material, filters, stocks
+from . import balance, material, filters, stocks
 from .types import MATERIALS, NEGATIVES, SLIDES, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -79,11 +79,24 @@ class Settings:
     wide_tiff: bool=True
     crop: tuple | None=None
     lens_filter: str | None=None
+    one_light: bool=False
+
+    @property
+    def active_filter(self):
+        if self.material == 'neutral':
+            return None
+        return '81C' if self.filter_81c else self.lens_filter
 
     @property
     def extra_filter(self):
-        # 81C stays on its original path and retains its recipe identity.
-        return self.lens_filter if self.material == 'reversal' else None
+        # 81C on reversal stays on its original path and retains its recipe identity.
+        if self.material == 'reversal':
+            return self.lens_filter
+        return self.active_filter
+
+    @property
+    def use_one_light(self):
+        return self.one_light and balance.has_one_light_enlarger(self.stock)
 
     @property
     def use_area_grain(self):
@@ -100,7 +113,8 @@ class Settings:
 
     @property
     def implementation(self):
-        return filters.model(self.base_implementation, self.extra_filter)
+        base = filters.model(self.base_implementation, self.extra_filter)
+        return balance.model(base, self.stock, one_light=self.one_light)
 
     @property
     def base_implementation(self):
@@ -113,7 +127,8 @@ class Settings:
 
     @property
     def renderer(self):
-        return filters.model(self.base_renderer, self.extra_filter)
+        base = filters.model(self.base_renderer, self.extra_filter)
+        return balance.model(base, self.stock, one_light=self.one_light)
 
     @property
     def base_renderer(self):
@@ -132,7 +147,7 @@ class Settings:
     def revision(self, model):
         if self.virtual:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
-        return stock_revision(self.stock, self.base_renderer if self.extra_filter else model)
+        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light) else model)
 
     @property
     def stock(self):
@@ -155,6 +170,7 @@ class Settings:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
                    'The virtual stock belongs to a different film.')
         _check(type(self.wide_tiff) is bool,'Invalid TIFF decoder')
+        _check(type(self.one_light) is bool,'One-light balance must be on or off')
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
@@ -198,6 +214,7 @@ class Recipe:
     def as_dict(self):
         settings=asdict(self.settings)
         if self.settings.lens_filter is None:settings.pop('lens_filter')
+        if not self.settings.one_light:settings.pop('one_light')
         if self.settings.negative_stock=='portra400':settings.pop('negative_stock')
         if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
@@ -239,10 +256,10 @@ class Recipe:
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.settings.renderer==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        if self.settings.extra_filter and accelerated:
+        if (self.settings.extra_filter or self.settings.use_one_light) and accelerated:
             from . import preview
             return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
-        if self.settings.virtual or self.settings.extra_filter:
+        if self.settings.virtual or self.settings.extra_filter or self.settings.use_one_light:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if stocks.is_custom(self.settings.stock):
@@ -267,20 +284,22 @@ class Darkroom:
         self.scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
         self._meter=lru_cache(maxsize=48)(self._meter)
 
-    def _meter(self,roi,material_name,intent,locks):
+    def _meter(self,roi,material_name,intent,locks,one_light=False):
         # Manual corrections remain independent offsets. Locked values are included
         # in the assisted forward pass, all unlocked offsets are applied afterward.
         base=Controls(**dict(locks))
-        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks))
+        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light)
 
     def resolve(self,settings=Settings()):
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
+        if settings.one_light and self.photo.info.get('latitude')!='raw':
+            raise ValueError('One-light mode requires a RAW photograph')
         name=settings.stock
         locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
         delta=Controls()
         if settings.assist:
-            rec=self._meter(settings.subject,name,settings.intent,locks)
+            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light)
             decision=rec.as_dict()
             delta=rec.delta
             if self.photo.info['latitude']=='display-limited' and any(

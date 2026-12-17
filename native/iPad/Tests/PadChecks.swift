@@ -807,6 +807,95 @@ import XCTest
         XCTAssertEqual(img.bitsPerComponent, 16)
     }
 
+    func testOneLightAndUniversalFilters() async throws {
+        let frame = try await fixture()
+        let ids = frame.stocks.map(\.id)
+        let csIndex = try XCTUnwrap(ids.firstIndex(of: "cinestill800t"))
+        let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
+        let origIndex = try XCTUnwrap(ids.firstIndex(of: "original"))
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+
+        // Universal lens filters across negative and positive stocks (CPU + Metal parity + Recipe replay)
+        for (idx, lens) in [(portraIndex, LensFilter.blue), (portraIndex, .warm), (csIndex, .amber), (csIndex, .warm), (origIndex, .cool)] {
+            var bare = Edit(index: idx, assisted: false)
+            var filtered = bare
+            filtered.lens = lens
+            let stock = frame.stocks[idx]
+            XCTAssertNotEqual(bare.model(stock), filtered.model(stock))
+            let a = try await cpu.develop(frame, filtered)
+            let b = try await gpu.develop(frame, filtered)
+            let bareImg = try await cpu.develop(frame, bare)
+            let delta = meanAbsDiff(a, b)
+            XCTAssertLessThan(delta, 3.0, "Metal parity failed for \(stock.id) + \(lens.rawValue)")
+            XCTAssertGreaterThan(meanAbsDiff(a, bareImg), 200.0, "Filter had no effect on \(stock.id) + \(lens.rawValue)")
+            let recipe = Recipe(frame, edit: filtered, decision: Decision())
+            let restored = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe)).replay(on: frame)
+            XCTAssertEqual(restored.lens, lens)
+        }
+
+        // One-light rejected on non-RAW fixtures
+        var bad = Edit(index: csIndex, assisted: false)
+        bad.oneLight = true
+        do {
+            _ = try await cpu.develop(frame, bad)
+            XCTFail("One-light must fail on non-RAW images")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("RAW"))
+        }
+
+        // One-light on Reference RAW if available
+        let refDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".work/ipad/Reference")
+        if let rawURL = (try? FileManager.default.contentsOfDirectory(at: refDir, includingPropertiesForKeys: nil))?
+            .first(where: { Catalog.shared.raw.contains($0.pathExtension.lowercased()) }) {
+            let rawFrame = try await cpu.importPhoto(rawURL, name: "OneLightRef")
+            let bal = Edit(index: csIndex, assisted: false)
+            var ol = bal
+            ol.oneLight = true
+            var ol85b = ol
+            ol85b.lens = .amber
+            let imgBal = try await cpu.develop(rawFrame, bal)
+            let imgOL = try await cpu.develop(rawFrame, ol)
+            let imgOLGpu = try await gpu.develop(rawFrame, ol)
+            let img85b = try await cpu.develop(rawFrame, ol85b)
+            let img85bGpu = try await gpu.develop(rawFrame, ol85b)
+            XCTAssertGreaterThan(meanAbsDiff(imgBal, imgOL), 200.0)
+            XCTAssertGreaterThan(meanAbsDiff(imgOL, img85b), 200.0)
+            XCTAssertLessThan(meanAbsDiff(imgOL, imgOLGpu), 3.0)
+            XCTAssertLessThan(meanAbsDiff(img85b, img85bGpu), 3.0)
+            let urls = try await cpu.export(rawFrame, ol85b, format: .jpeg, sidecar: true)
+            let replayed = try await cpu.readRecipe(urls[1], for: rawFrame)
+            XCTAssertEqual(replayed.oneLight, true)
+            XCTAssertEqual(replayed.lens, .amber)
+        }
+    }
+
+    private func meanAbsDiff(_ a: CGImage, _ b: CGImage) -> Double {
+        let w = a.width, h = a.height
+        var bufA = [UInt16](repeating: 0, count: w * h * 4)
+        var bufB = [UInt16](repeating: 0, count: w * h * 4)
+        let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        bufA.withUnsafeMutableBytes { p in
+            if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                ctx.draw(a, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+        }
+        bufB.withUnsafeMutableBytes { p in
+            if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                ctx.draw(b, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+        }
+        var sum = 0.0
+        for i in 0..<(w * h) {
+            for c in 0..<3 {
+                sum += abs(Double(bufA[i * 4 + c]) - Double(bufB[i * 4 + c]))
+            }
+        }
+        return sum / Double(w * h * 3)
+    }
+
     func testLayouts() {
         for (w, h) in [(1210,834), (834,1210), (1376,1032), (375,810), (1133,744)] {
             let layout = Layout(size: CGSize(width: w, height: h))

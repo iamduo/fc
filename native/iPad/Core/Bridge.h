@@ -5,6 +5,7 @@ extern "C" {
 // All buffers are tightly packed, top row first. Each stock belongs to
 // one serial rendering queue because the printer lamp cache is mutable.
 void *pad_stock(const char *file);
+void *pad_stock_mode(const char *file, int oneLight);
 // RGB records × eight Stock Lab controls, then interlayer interaction.
 // Profile = three 81-band sensitivities, three dyes and three 97-point curves.
 void *pad_draft(const char *file, const double *changes, double *profile);
@@ -48,6 +49,8 @@ void pad_framing(const char *path, int *data);
 const char *pad_raw_error(int code);
 int pad_raw(const char *path, int previewEdge, float **out, int *width, int *height,
             int *nativeWidth, int *nativeHeight, double *anchor);
+int pad_raw_mode(const char *path, int previewEdge, int oneLight, float **out, int *width, int *height,
+                 int *nativeWidth, int *nativeHeight, double *anchor);
 void pad_release(float *rgb);
 void pad_scale(const float *src, int w, int h, float *dst, int width, int height);
 #ifdef __cplusplus

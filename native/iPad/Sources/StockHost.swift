@@ -42,10 +42,17 @@ extension Edit {
         return areaGrain == true && stock.areaModel != nil ? 1 : 0
     }
     func model(_ stock: Stock) -> String {
-        let base = baseModel(stock)
-        guard stock.slide, let lens_filter else { return base }
-        return SHA256.hash(data: Data((base + Catalog.shared.lensModel + lens_filter.rawValue).utf8))
-            .map { String(format: "%02x", $0) }.joined()
+        var digest = baseModel(stock)
+        let extraFilter: LensFilter? = stock.id == "neutral" ? nil : (stock.slide ? lens_filter : lens)
+        if let extraFilter {
+            digest = SHA256.hash(data: Data((digest + Catalog.shared.lensModel + extraFilter.rawValue).utf8))
+                .map { String(format: "%02x", $0) }.joined()
+        }
+        if oneLight == true && stock.hasOneLightEnlarger {
+            digest = SHA256.hash(data: Data((digest + Catalog.shared.balanceModel + "one_light").utf8))
+                .map { String(format: "%02x", $0) }.joined()
+        }
+        return digest
     }
     private func baseModel(_ stock: Stock) -> String {
         if let virtual {

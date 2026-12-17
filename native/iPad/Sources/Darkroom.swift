@@ -4,6 +4,7 @@ import Darwin
 
 struct MeterKey: Hashable {
     let wideTIFF: Bool
+    let oneLight: Bool
     let frame: String
     let index: Int
     let intent: Intent
@@ -14,6 +15,7 @@ struct MeterKey: Hashable {
 
     init(_ frame: Frame, _ edit: Edit) {
         wideTIFF = edit.wideTIFF == true
+        oneLight = frame.raw && edit.oneLight == true
         self.frame = frame.id
         index = edit.index
         intent = edit.intent
@@ -38,6 +40,7 @@ private final class SceneHandle {
 private struct WorkingKey: Hashable {
     let id: String
     let wideTIFF: Bool
+    let oneLight: Bool
 }
 
 // Replaceable on-device cache of 1440px linear Rec.2020 working negatives and
@@ -77,16 +80,16 @@ private enum WorkingStore {
         return hash
     }
 
-    private static func stem(_ id: String, wideTIFF: Bool) -> String {
-        "\(id)-\(wideTIFF ? "w" : "s")"
+    private static func stem(_ id: String, wideTIFF: Bool, oneLight: Bool = false) -> String {
+        "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")"
     }
 
-    private static func rasterURL(_ id: String, wideTIFF: Bool) -> URL {
-        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF) + ".fcr")
+    private static func rasterURL(_ id: String, wideTIFF: Bool, oneLight: Bool = false) -> URL {
+        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF, oneLight: oneLight) + ".fcr")
     }
 
-    private static func facesURL(_ id: String, wideTIFF: Bool) -> URL {
-        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF) + ".faces.json")
+    private static func facesURL(_ id: String, wideTIFF: Bool, oneLight: Bool = false) -> URL {
+        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF, oneLight: oneLight) + ".faces.json")
     }
 
     private static func sourceFileSize(_ url: URL) -> Int64? {
@@ -121,9 +124,9 @@ private enum WorkingStore {
         return true
     }
 
-    static func load(_ frame: Frame, wideTIFF: Bool) -> (Raster, [Double]?)? {
+    static func load(_ frame: Frame, wideTIFF: Bool, oneLight: Bool = false) -> (Raster, [Double]?)? {
         guard let srcSize = sourceFileSize(frame.url) else { return nil }
-        let url = rasterURL(frame.id, wideTIFF: wideTIFF)
+        let url = rasterURL(frame.id, wideTIFF: wideTIFF, oneLight: oneLight)
         let fd = Darwin.open(url.path, O_RDONLY)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
@@ -141,17 +144,17 @@ private enum WorkingStore {
               header.w > 0, header.h > 0, header.w <= 4096, header.h <= 4096,
               Int(header.nativeWidth) == frame.width, Int(header.nativeHeight) == frame.height,
               header.anchor.isFinite,
-              !frame.raw || abs(header.anchor - frame.anchor) <= 1e-12 else {
+              !frame.raw || oneLight || abs(header.anchor - frame.anchor) <= 1e-12 else {
             return nil
         }
         let bodyBytes = Int(header.w) * Int(header.h) * 12
         guard st.st_size == off_t(headerSize + bodyBytes) else { return nil }
-        let raster = Raster(Int(header.w), Int(header.h), anchor: frame.anchor,
+        let raster = Raster(Int(header.w), Int(header.h), anchor: oneLight ? header.anchor : frame.anchor,
                             nativeSize: (Int(header.nativeWidth), Int(header.nativeHeight)))
         guard readAll(fd, into: raster.data, count: bodyBytes) else { return nil }
         _ = utimes(url.path, nil)
         let faces: [Double]?
-        if let data = try? Data(contentsOf: facesURL(frame.id, wideTIFF: wideTIFF)),
+        if let data = try? Data(contentsOf: facesURL(frame.id, wideTIFF: wideTIFF, oneLight: oneLight)),
            let saved = try? JSONDecoder().decode(SavedFaces.self, from: data),
            saved.version == Catalog.shared.inputVersion {
             faces = saved.faces
@@ -161,11 +164,11 @@ private enum WorkingStore {
         return (raster, faces)
     }
 
-    static func save(_ raster: Raster, frame: Frame, wideTIFF: Bool) {
+    static func save(_ raster: Raster, frame: Frame, wideTIFF: Bool, oneLight: Bool = false) {
         guard let srcSize = sourceFileSize(frame.url) else { return }
         let dir = folder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dst = rasterURL(frame.id, wideTIFF: wideTIFF)
+        let dst = rasterURL(frame.id, wideTIFF: wideTIFF, oneLight: oneLight)
         let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString)")
         let fd = Darwin.open(tmp.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
         guard fd >= 0 else { return }
@@ -185,20 +188,22 @@ private enum WorkingStore {
         }
     }
 
-    static func saveFaces(_ faces: [Double], id: String, wideTIFF: Bool) {
+    static func saveFaces(_ faces: [Double], id: String, wideTIFF: Bool, oneLight: Bool = false) {
         let dir = folder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let saved = SavedFaces(version: Catalog.shared.inputVersion, faces: faces)
         if let data = try? JSONEncoder().encode(saved) {
-            try? data.write(to: facesURL(id, wideTIFF: wideTIFF), options: .atomic)
+            try? data.write(to: facesURL(id, wideTIFF: wideTIFF, oneLight: oneLight), options: .atomic)
         }
     }
 
     static func remove(_ id: String) {
         let fm = FileManager.default
         for wide in [false, true] {
-            try? fm.removeItem(at: rasterURL(id, wideTIFF: wide))
-            try? fm.removeItem(at: facesURL(id, wideTIFF: wide))
+            for ol in [false, true] {
+                try? fm.removeItem(at: rasterURL(id, wideTIFF: wide, oneLight: ol))
+                try? fm.removeItem(at: facesURL(id, wideTIFF: wide, oneLight: ol))
+            }
         }
     }
 
@@ -237,12 +242,13 @@ private final class WorkingEntry {
 private final class Film {
     let pointer: UnsafeMutableRawPointer
     let profile: StockProfile?
-    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil) throws {
+    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false) throws {
         let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
-            guard let ptr = pad_draft_from(baseFilm?.pointer, url.path, draft.controls, &data) else {
+            let parent = try baseFilm ?? Film(stock, oneLight: oneLight)
+            guard let ptr = pad_draft_from(parent.pointer, url.path, draft.controls, &data) else {
                 throw Failure("Could not develop the stock variation.")
             }
             pointer = ptr
@@ -257,7 +263,7 @@ private final class Film {
             return
         }
         profile = stock.baseline
-        guard let p = pad_stock(url.path) else { throw Failure("Could not load \(stock.name).") }
+        guard let p = pad_stock_mode(url.path, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
         pointer = p
     }
     deinit { pad_close(pointer) }
@@ -332,7 +338,7 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
     }
     let controls = values + [grain, finish.halation, finish.diffusion, finish.gate_mm, edit.areaScale(stock)]
     var filter: Int32 = 0
-    if stock.slide, let lens = edit.lens {
+    if stock.id != "neutral", let lens = edit.lens {
         guard let index = Catalog.shared.lenses.firstIndex(of: lens) else { throw Failure("Missing lens filter.") }
         filter = Int32(index + 1)
     }
@@ -410,7 +416,7 @@ private actor NativePrinter {
     private func obtainFilm(_ stock: Stock, edit: Edit) throws -> (UInt64, Film) {
         let model = edit.model(stock)
         if let current = material, current.0 == model { return (current.1, current.2) }
-        let film = try Film(stock, draft: edit.virtual)
+        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -436,7 +442,7 @@ private actor NativePrinter {
         full = nil
         decoded = nil
         pad_gpu_trim()
-        let rgb = try Raster.read(frame.url, anchor: frame.anchor, wideTIFF: wkey.wideTIFF)
+        let rgb = try Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, oneLight: wkey.oneLight)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -459,7 +465,7 @@ private actor NativePrinter {
         full = nil
         decoded = nil
         pad_gpu_trim()
-        guard let rgb = try? Raster.read(frame.url, anchor: frame.anchor, wideTIFF: wkey.wideTIFF),
+        guard let rgb = try? Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, oneLight: wkey.oneLight),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -567,7 +573,7 @@ private actor NativePrinter {
 actor Darkroom {
     static let shared = Darkroom()
     private let previewEdge: Int32 = 1440
-    private var variation: (VirtualStock, Film)?
+    private var variation: (VirtualStock, Bool, Film)?
     private var films: [String: Film] = [:]
     private var workingCache: [WorkingKey: WorkingEntry] = [:]
     private var workingOrder: [WorkingKey] = []
@@ -604,13 +610,15 @@ actor Darkroom {
     func removeCached(_ frame: Frame) async {
         WorkingStore.remove(frame.id)
         for wide in [false, true] {
-            let key = WorkingKey(id: frame.id, wideTIFF: wide)
-            workingCache.removeValue(forKey: key)
-            workingOrder.removeAll { $0 == key }
-            if negative?.0 == key { negative = nil }
-            if metal?.0 == key { metal = nil }
-            if small?.0 == key { small = nil }
-            if labPreview?.0 == key { labPreview = nil }
+            for ol in [false, true] {
+                let key = WorkingKey(id: frame.id, wideTIFF: wide, oneLight: ol)
+                workingCache.removeValue(forKey: key)
+                workingOrder.removeAll { $0 == key }
+                if negative?.0 == key { negative = nil }
+                if metal?.0 == key { metal = nil }
+                if small?.0 == key { small = nil }
+                if labPreview?.0 == key { labPreview = nil }
+            }
         }
         prints = prints.filter { $0.key.id != frame.id }
         order.removeAll { $0.id == frame.id }
@@ -618,26 +626,28 @@ actor Darkroom {
         await printer.remove(frame.id)
     }
 
-    private func film(_ stock: Stock, _ draft: VirtualStock? = nil) throws -> Film {
+    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false) throws -> Film {
+        let ol = oneLight && stock.hasOneLightEnlarger
         if let draft {
-            if let (last, film) = variation, last == draft { return film }
+            if let (last, lastOL, film) = variation, last == draft, lastOL == ol { return film }
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
-            let parent = try film(stock)
-            let result = try Film(stock, draft: draft, baseFilm: parent)
-            variation = (draft, result)
+            let parent = try film(stock, oneLight: ol)
+            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol)
+            variation = (draft, ol, result)
             return result
         }
-        if let result = films[stock.id] { return result }
-        let result = try Film(stock)
-        films[stock.id] = result
+        let key = ol ? stock.id + "#ol" : stock.id
+        if let result = films[key] { return result }
+        let result = try Film(stock, oneLight: ol)
+        films[key] = result
         return result
     }
     @discardableResult
-    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true,
+    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true, oneLight: Bool = false,
                        persist: Bool = true, faces: [Double]? = nil) -> WorkingEntry {
-        let key = WorkingKey(id: frame.id, wideTIFF: wideTIFF)
+        let key = WorkingKey(id: frame.id, wideTIFF: wideTIFF, oneLight: oneLight)
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
@@ -648,7 +658,7 @@ actor Darkroom {
         }
         let working = original.scaled(Int(previewEdge))
         if persist {
-            WorkingStore.save(working, frame: frame, wideTIFF: wideTIFF)
+            WorkingStore.save(working, frame: frame, wideTIFF: wideTIFF, oneLight: oneLight)
         }
         let entry = WorkingEntry(working)
         entry.faces = faces
@@ -667,9 +677,18 @@ actor Darkroom {
     }
     private func workingKey(_ frame: Frame, _ edit: Edit) -> WorkingKey {
         let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
-        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true)
+        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true, oneLight: frame.raw && edit.oneLight == true)
+    }
+    func workingAnchor(_ frame: Frame, oneLight: Bool, wideTIFF: Bool) throws -> Double {
+        if !oneLight { return frame.anchor }
+        guard frame.raw else { throw Failure("One-light mode requires a RAW photograph.") }
+        var probe = Edit()
+        probe.oneLight = true
+        probe.wideTIFF = wideTIFF
+        return try entry(frame, probe).1.raster.anchor
     }
     private func entry(_ frame: Frame, _ edit: Edit) throws -> (WorkingKey, WorkingEntry) {
+        if edit.oneLight == true && !frame.raw { throw Failure("One-light mode requires a RAW photograph.") }
         let key = workingKey(frame, edit)
         if let existing = workingCache[key] {
             if workingOrder.last != key {
@@ -678,11 +697,11 @@ actor Darkroom {
             }
             return (key, existing)
         }
-        if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF) {
-            return (key, cache(frame, saved, wideTIFF: key.wideTIFF, persist: false, faces: faces))
+        if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF, oneLight: key.oneLight) {
+            return (key, cache(frame, saved, wideTIFF: key.wideTIFF, oneLight: key.oneLight, persist: false, faces: faces))
         }
-        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF)
-        return (key, cache(frame, original, wideTIFF: key.wideTIFF))
+        let original = try Raster.read(frame.url, anchor: key.oneLight ? nil : frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, oneLight: key.oneLight)
+        return (key, cache(frame, original, wideTIFF: key.wideTIFF, oneLight: key.oneLight))
     }
 
     func importPhoto(_ url: URL, name: String? = nil) async throws -> Frame {
@@ -721,11 +740,11 @@ actor Darkroom {
         if let d = decisions[key] { return d }
         let (wkey, item) = try entry(frame, edit)
         let rgb = item.raster
-        let stock = try film(frame.stocks[edit.index])
+        let stock = try film(frame.stocks[edit.index], oneLight: wkey.oneLight)
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
             item.faces = detected
-            WorkingStore.saveFaces(detected, id: frame.id, wideTIFF: wkey.wideTIFF)
+            WorkingStore.saveFaces(detected, id: frame.id, wideTIFF: wkey.wideTIFF, oneLight: wkey.oneLight)
         }
         let scene: SceneHandle
         if let cachedScene = item.scenes[edit.subject] {
@@ -771,13 +790,13 @@ actor Darkroom {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let (_, item) = try entry(frame, edit)
+        let (wkey, item) = try entry(frame, edit)
         let rgb = item.contactRaster ?? {
             let scaled = item.raster.scaled(720)
             item.contactRaster = scaled
             return scaled
         }()
-        return try render(rgb, stock: stock, process: film(stock, edit.virtual), edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
+        return try render(rgb, stock: stock, process: film(stock, edit.virtual, oneLight: wkey.oneLight), edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
     }
 
     func labFrame(_ frame: Frame, _ edit: Edit) throws -> (CGImage, StockProfile) {
@@ -796,7 +815,7 @@ actor Darkroom {
             gpu = backend != .cpu ? MetalPreview(rgb) : nil
             labPreview = (wkey, rgb, gpu)
         }
-        let material = try film(stock, edit.virtual)
+        let material = try film(stock, edit.virtual, oneLight: wkey.oneLight)
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
         let result = try render(rgb, stock: stock, process: material, edit: edit, metal: gpu, sourceEdge: max(frame.width,frame.height))
         return (result, profile)
@@ -849,7 +868,7 @@ actor Darkroom {
            CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
             image = sample
         } else {
-            let process = try film(stock, edit.virtual)
+            let process = try film(stock, edit.virtual, oneLight: wkey.oneLight)
             let gpu: MetalPreview?
             if backend != .cpu {
                 if let active = metal, active.0 == wkey {

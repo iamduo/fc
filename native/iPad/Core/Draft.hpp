@@ -118,7 +118,7 @@ static void customize(Material &m,const char *path,const double *changes,double 
         });
     };
     grid(m.paper?33:m.grid,m.display);
-    if (!m.fine.empty()) grid(81,m.fine);
+    if (!m.paper && !m.fine.empty()) grid(81,m.fine);
 }
 }
 
