@@ -7,6 +7,22 @@ actor ContactCache {
     private let room = Darkroom(gallery: true)
     private let folder = Session.testing ? Frame.root.appendingPathComponent("Proofs")
         : URL.cachesDirectory.appendingPathComponent("ContactSheet-v1")
+    private let memory: NSCache<NSString, MemoryEntry> = {
+        let c = NSCache<NSString, MemoryEntry>()
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    private final class MemoryEntry {
+        let edit: Edit
+        let revision: String
+        let image: CGImage
+        init(edit: Edit, revision: String, image: CGImage) {
+            self.edit = edit
+            self.revision = revision
+            self.image = image
+        }
+    }
 
     private struct Proof: Codable {
         let edit: Edit
@@ -15,20 +31,30 @@ actor ContactCache {
     }
 
     func remove(_ frame: Frame) {
+        memory.removeObject(forKey: frame.id as NSString)
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(frame.id))
     }
 
-    func discard() async { await room.discard() }
+    func discard() async {
+        memory.removeAllObjects()
+        await room.discard()
+    }
 
     func image(_ frame: Frame, edit: Edit) async throws -> CGImage {
         try Task.checkCancellation()
         let url = folder.appendingPathComponent(frame.id)
         let key = PrintKey(frame, edit, .proof).edit
         let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion
+        if let cached = memory.object(forKey: frame.id as NSString),
+           cached.edit == key, cached.revision == revision {
+            return cached.image
+        }
         if let data = try? Data(contentsOf: url),
            let saved = try? PropertyListDecoder().decode(Proof.self, from: data),
            saved.edit == key, saved.revision == revision,
            let proof = UIImage(data: saved.jpeg)?.cgImage {
+            memory.setObject(MemoryEntry(edit: key, revision: revision, image: proof),
+                             forKey: frame.id as NSString, cost: proof.bytesPerRow * proof.height)
             return proof
         }
         let proof: CGImage
@@ -38,6 +64,8 @@ actor ContactCache {
             proof = try await room.contactPrint(frame, key)
         }
         try Task.checkCancellation()
+        memory.setObject(MemoryEntry(edit: key, revision: revision, image: proof),
+                         forKey: frame.id as NSString, cost: proof.bytesPerRow * proof.height)
         if let bytes = UIImage(cgImage: proof).jpegData(compressionQuality: 0.9) {
             let item = Proof(edit: key, revision: revision, jpeg: bytes)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

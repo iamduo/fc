@@ -36,11 +36,15 @@ struct Kernels {
 struct Preview {
     const Kernels &kernels;
     int w, h;
-    Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve;
+    Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve, exposureTable, lampBuffer;
     Material *stock = nullptr;
     int filtered = 0;
-    double gate = 0, diffusion = 0, halation = 0, grainGate = 0, grainScale = 0, areaScale = 0;
+    double gate = 0, diffusion = 0, halation = 0;
+    double grainUm = 0, grainCorr = 0, grainGate = 0, grainScale = 0, areaScale = 0;
     uint32_t grainSeed = 0;
+    bool densityValid = false;
+    float densityShift[3] = {0, 0, 0};
+    double lampWarmth = 0, lampTint = 0;
 
     Buffer buffer(size_t size, const void *data = nullptr) const {
         Buffer b = data ? [kernels.device newBufferWithBytes:data length:size options:MTLResourceStorageModeShared]
@@ -48,11 +52,23 @@ struct Preview {
         if (!b) throw bad_alloc();
         return b;
     }
+    Buffer privateBuffer(size_t size) const {
+        Buffer b = [kernels.device newBufferWithLength:size options:MTLResourceStorageModePrivate];
+        if (!b) throw bad_alloc();
+        return b;
+    }
     template<class T> Buffer upload(const vector<T> &values) const {
         return buffer(values.size()*sizeof(T),values.data());
     }
     Preview(const Kernels &k,const float *rgb,int width,int height)
-        : kernels(k),w(width),h(height),input(buffer(width*height*12,rgb)) {}
+        : kernels(k),w(width),h(height),input(buffer(size_t(width)*height*12,rgb)) {}
+
+    void invalidate() {
+        stock = nullptr;
+        densityValid = false;
+        lampBuffer = nil;
+        exposureTable = nil;
+    }
 
     void launch(Encoder encoder, Pipeline pipeline, Buffer src, Buffer dst) const {
         [encoder setComputePipelineState:pipeline];
@@ -74,7 +90,7 @@ struct Preview {
             launch(e,kernels.scatter,src,dst);
         };
         if (sigma[0]>6 && sigma[0]==sigma[1] && sigma[1]==sigma[2]) {
-            if (!boxes) boxes=buffer(w*h*16);
+            if (!boxes) boxes=privateBuffer(size_t(w)*h*16);
             double v=3*sigma[0]*sigma[0]+1;
             int low=int((sqrt(v)-1)/2)*2+1;
             int count=int(lrint(4*(v-low*low)/(4*low+4)));
@@ -104,7 +120,7 @@ struct Preview {
         PrintParameters p{};
         p.width=w; p.height=h; p.paper=m.paper; p.grid=filter?81:m.grid;
         Knobs controls{x[0],x[1],x[2],x[3]};
-        Buffer output=buffer(w*h*8);
+        Buffer output=buffer(size_t(w)*h*8);
         id<MTLCommandBuffer> command=[kernels.queue commandBuffer];
         Encoder e=[command computeCommandEncoder];
         if (!e) return nil;
@@ -120,19 +136,23 @@ struct Preview {
             const auto &o=m.optic;
             double pitch=x[7]*1000/max(h,w);
             if (!exposure || !density || !temp) {
-                exposure=buffer(w*h*16);
-                density=buffer(w*h*16);
-                temp=buffer(w*h*16);
+                exposure=privateBuffer(size_t(w)*h*16);
+                density=privateBuffer(size_t(w)*h*16);
+                temp=privateBuffer(size_t(w)*h*16);
             }
             if (changed) {
                 view=upload(filter && !m.fine.empty() ? m.fine : m.display);
                 filmCurve=upload(m.filmCurve);
                 paperCurve=upload(m.paperCurve);
-                grainGate=0;
+                exposureTable=upload(m.exposure(filter));
+                lampBuffer=nil;
+                densityValid=false;
             }
-            if (x[4] && (grainGate!=x[7] || grainSeed!=seed || areaScale!=x[8])) {
-                if (!grain) grain=buffer(w*h*12);
+            if (x[4] && (!grain || grainUm!=o.grain || grainCorr!=o.correlation ||
+                         grainGate!=x[7] || grainSeed!=seed || areaScale!=x[8])) {
+                if (!grain) grain=buffer(size_t(w)*h*12);
                 grainScale=previewGrain(static_cast<float *>(grain.contents),w,h,o,pitch,seed,x[8]);
+                grainUm=o.grain; grainCorr=o.correlation;
                 areaScale=x[8];
                 grainGate=x[7]; grainSeed=seed;
             }
@@ -148,8 +168,9 @@ struct Preview {
 
             // EV and printer adjustments happen after the optical exposure.
             // Preserve that plane across all five steps and subsequent drags.
-            if (changed || gate!=x[7] || diffusion!=x[6] || halation!=x[5]) {
-                [e setBuffer:upload(m.exposure(filter)) offset:0 atIndex:3];
+            bool opticalDirty = changed || gate!=x[7] || diffusion!=x[6] || halation!=x[5];
+            if (opticalDirty) {
+                [e setBuffer:exposureTable offset:0 atIndex:3];
                 launch(e,kernels.expose,input,exposure);
                 V scatter{},tail{},near{},far{};
                 for (int c=0;c<3;c++) {
@@ -167,14 +188,26 @@ struct Preview {
                 double a=o.back/pitch,b=o.back*2.6/pitch;
                 blur(e,exposure,{a,a,a},near);
                 blur(e,exposure,{b,b,b},far);
+                densityValid=false;
             }
-            [e setBuffer:filmCurve offset:0 atIndex:3];
-            launch(e,kernels.develop,exposure,density);
-            double r=o.local/pitch;
-            V inhibition=o.inhibition;
-            for (double &v:inhibition) v*=x[6];
-            blur(e,density,{r,r,r},inhibition,true);
-            Buffer lamp=m.paper ? buffer(lampSize*sizeof(Texel),printerLUT(m,controls)) : view;
+            bool shiftChanged = !densityValid ||
+                densityShift[0]!=p.shift[0] || densityShift[1]!=p.shift[1] || densityShift[2]!=p.shift[2];
+            if (shiftChanged) {
+                [e setBuffer:filmCurve offset:0 atIndex:3];
+                launch(e,kernels.develop,exposure,density);
+                double r=o.local/pitch;
+                V inhibition=o.inhibition;
+                for (double &v:inhibition) v*=x[6];
+                blur(e,density,{r,r,r},inhibition,true);
+            }
+            Buffer lamp = view;
+            if (m.paper) {
+                if (!lampBuffer || lampWarmth!=x[2] || lampTint!=x[3]) {
+                    lampBuffer=buffer(lampSize*sizeof(Texel),printerLUT(m,controls));
+                    lampWarmth=x[2]; lampTint=x[3];
+                }
+                lamp=lampBuffer;
+            }
             [e setBuffer:grain ?: input offset:0 atIndex:3];
             [e setBuffer:lamp offset:0 atIndex:4];
             [e setBuffer:paperCurve offset:0 atIndex:5];
@@ -187,6 +220,8 @@ struct Preview {
         if (command.status!=MTLCommandBufferStatusCompleted) return nil;
         if (!m.neutral) {
             stock=&m; filtered=filter; gate=x[7]; diffusion=x[6]; halation=x[5];
+            densityValid=true;
+            copy_n(p.shift,3,densityShift);
         }
         return output;
     }
@@ -213,9 +248,9 @@ extern "C" void *pad_gpu_render(void *preview,void *stock,const double *x,uint32
         try {
             auto &m=*static_cast<pad::Material *>(stock);
             auto result=gpu.render(m,x,seed,m.slide ? filter : 0);
-            if (!result) { gpu.stock=nullptr; return nullptr; }
+            if (!result) { gpu.invalidate(); return nullptr; }
             *rgba=static_cast<const uint16_t *>(result.contents);
             return (__bridge_retained void *)result;
-        } catch (...) { gpu.stock=nullptr; return nullptr; }
+        } catch (...) { gpu.invalidate(); return nullptr; }
     }
 }

@@ -5,6 +5,7 @@ from functools import lru_cache
 import hashlib
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ from . import fast, optics, spectra
 _HERE = Path(__file__).parent
 _HOST = _HERE/'metal_preview.mm'
 _SHADER = _HERE/'preview.metal'
-_U, _F = C.c_uint32, C.c_float
+_U, _F, _U64, _I = C.c_uint32, C.c_float, C.c_uint64, C.c_int
 _lock = Lock()
 _checked = set()
 _disabled = False
@@ -35,11 +36,31 @@ class Pass(C.Structure):
                 ('initial', _U), ('combine', _U), ('amount', _F), ('taps', _F*25)]
 
 
+def _hash64(*parts):
+    h = hashlib.blake2b(digest_size=8)
+    for part in parts:
+        if isinstance(part, bytes):
+            h.update(part)
+        else:
+            h.update(repr(part).encode())
+        h.update(b'\0')
+    v = int.from_bytes(h.digest(), 'little')
+    return v or 1
+
+
 def _bind(path):
     lib = C.CDLL(str(path))
     lib.fc_run.argtypes = [C.POINTER(Params), C.POINTER(Pass), _U, C.c_void_p, C.c_void_p,
                            C.POINTER(C.c_void_p), C.POINTER(C.c_size_t)]
     lib.fc_run.restype = C.c_int
+    if hasattr(lib, 'fc_run_cached'):
+        lib.fc_run_cached.argtypes = [
+            _U64, _U64, _U64, C.POINTER(_U64), C.POINTER(Params),
+            C.c_void_p, _U, C.c_void_p, _U, C.c_void_p, _U, C.c_void_p, _U,
+            C.c_void_p, C.c_void_p, C.POINTER(C.c_void_p), C.POINTER(C.c_size_t),
+            _I, _I, _I, _I, _I, _I
+        ]
+        lib.fc_run_cached.restype = C.c_int
     return lib
 
 
@@ -78,7 +99,7 @@ def available():
         return not _disabled and _device() is not None
 
 
-def _plan(h, w, cfg, t):
+def _plan_stages(h, w, cfg, t, *, split_grain=False):
     # ABI shared with preview.metal and checked by tests/PreviewKernel.cpp.
     f = cfg.finish
     optic = optics.PROPERTIES[cfg.stock]
@@ -86,35 +107,63 @@ def _plan(h, w, cfg, t):
     p = Params(w, h, spectra.N, fast._GRID_LIGHT if t.light is not None else 0, t.grid)
     p.shift[:], p.strength, p.paperEV = t.shift, t.strength, t.paper_ev
     p.invFilm[:], p.invPaper[:], p.matrix[:] = t.inverse, t.paper_inverse, t.matrix.ravel()
-    passes = [Pass(0)]  # exposure
 
-    def blur(c, sigma, amount, inhibit=False):
+    opt_passes = [Pass(0)]  # exposure
+
+    def blur(target, c, sigma, amount, inhibit=False):
         if not amount or (not inhibit and sigma <= .001):
             return
         radius, taps = fast._kernel(sigma)
-        # Wide kernels are four uniform boxes. Use one weight per box.
         boxes = radius < 0
         radii = [int(x) for x in taps] if boxes else [radius]
         for i, r in enumerate(radii):
             weights = (_F*25)(1./(2*r+1)) if boxes else (_F*25)(*taps)
             kind = 6 if boxes else 3
             combine = (2 if inhibit else 1) if i == len(radii)-1 else 0
-            passes.append(Pass(kind, c, r, 1, i == 0, 0, amount, weights))
-            passes.append(Pass(kind, c, r, 0, 0, combine, amount, weights))
+            target.append(Pass(kind, c, r, 1, i == 0, 0, amount, weights))
+            target.append(Pass(kind, c, r, 0, 0, combine, amount, weights))
 
-    for c in range(3):
-        if f.diffusion:
-            width = np.sqrt(f.diffusion)/pitch
-            blur(c, optic.scatter_um[c]*width, 1.)
-            blur(c, optic.tail_um[c]*width, optic.tail_fraction[c])
-        if f.halation:
-            energy = optic.return_fraction[c]*f.halation
-            blur(c, optic.return_um/pitch, .76*energy)
-            blur(c, optic.return_um*2.6/pitch, .24*energy/(1.-.76*energy))
-    passes.append(Pass(1))  # development
+    def blur_rgb(target, sigma, amounts, inhibit=False):
+        if not any(amounts) or (not inhibit and sigma <= .001):
+            return
+        radius, taps = fast._kernel(sigma)
+        if radius < 0:
+            radii = [int(x) for x in taps]
+            for i, r in enumerate(radii):
+                weights = (_F*25)(1./(2*r+1), amounts[0], amounts[1], amounts[2])
+                combine = (2 if inhibit else 1) if i == len(radii)-1 else 0
+                target.append(Pass(7, 0, r, 1, i == 0, 0, 0., weights))
+                target.append(Pass(7, 0, r, 0, 0, combine, 0., weights))
+        elif radius <= 21:
+            weights = (_F*25)(*taps)
+            weights[22], weights[23], weights[24] = amounts[0], amounts[1], amounts[2]
+            combine = 2 if inhibit else 1
+            target.append(Pass(8, 0, radius, 1, 1, 0, 0., weights))
+            target.append(Pass(8, 0, radius, 0, 0, combine, 0., weights))
+        else:
+            for c in range(3):
+                blur(target, c, sigma, amounts[c], inhibit)
+
     if f.diffusion:
+        width = np.sqrt(f.diffusion)/pitch
         for c in range(3):
-            blur(c, optic.inhibition_um/pitch, optic.inhibition[c]*f.diffusion, True)
+            blur(opt_passes, c, optic.scatter_um[c]*width, 1.)
+            blur(opt_passes, c, optic.tail_um[c]*width, optic.tail_fraction[c])
+    if f.halation:
+        near = [.76*optic.return_fraction[c]*f.halation for c in range(3)]
+        far = [.24*(optic.return_fraction[c]*f.halation)/(1.-.76*(optic.return_fraction[c]*f.halation))
+               for c in range(3)]
+        blur_rgb(opt_passes, optic.return_um/pitch, near)
+        blur_rgb(opt_passes, optic.return_um*2.6/pitch, far)
+
+    den_passes = [Pass(1)]  # development
+    if f.diffusion:
+        inh = [optic.inhibition[c]*f.diffusion for c in range(3)]
+        blur_rgb(den_passes, optic.inhibition_um/pitch, inh, True)
+
+    grain_passes = []
+    fin_passes = []
+    grain_meta = None
     if f.grain:
         if cfg.use_area_grain:
             from . import grain_v2
@@ -133,9 +182,21 @@ def _plan(h, w, cfg, t):
             raise OverflowError('Grain filter exceeds Metal tap capacity')
         taps = (_F*25)(*weights[r:])
         p.common, p.independent = np.sqrt(optic.correlation), np.sqrt(1.-optic.correlation)
-        p.keys[:] = np.random.Philox(seed=f.seed).state['state']['key'].view(np.uint32)
-        passes.extend([Pass(4), Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
-    passes.append(Pass(2))  # printing and viewing
+        keys = np.random.Philox(seed=f.seed).state['state']['key'].view(np.uint32)
+        p.keys[:] = keys
+        grain_meta = (r, bytes(taps), bytes(keys))
+        if split_grain:
+            grain_passes.extend([Pass(4), Pass(5, radius=r, taps=taps), Pass(9, radius=r, horizontal=1, taps=taps)])
+            fin_passes.append(Pass(10))
+        else:
+            grain_passes.extend([Pass(4), Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
+    fin_passes.append(Pass(2))  # printing and viewing
+    return p, opt_passes, den_passes, grain_passes, fin_passes, grain_meta
+
+
+def _plan(h, w, cfg, t):
+    p, opt_p, den_p, grain_p, fin_p, _ = _plan_stages(h, w, cfg, t, split_grain=False)
+    passes = opt_p + den_p + grain_p + fin_p
     return p, (Pass*len(passes))(*passes)
 
 
@@ -156,7 +217,52 @@ def _run(lib, rgb, cfg, t):
     return out
 
 
-def checked_render(rgb, cfg, tables, checkpoint):
+def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None):
+    if not hasattr(lib, 'fc_run_cached') or source_key is None:
+        return _run(lib, rgb, cfg, t)
+    x = fast._f(rgb)
+    h, w, channels = x.shape
+    if channels != 3 or not h*w or 3*h*w > 2**31-1:
+        raise RuntimeError('Invalid Metal frame size')
+    params, opt_p, den_p, grain_p, fin_p, grain_meta = _plan_stages(h, w, cfg, t, split_grain=True)
+    data = (t.exposure, t.film, t.light if t.light is not None else t.exposure, t.paper, t.view)
+    pointers = (C.c_void_p*5)(*(v.ctypes.data for v in data))
+    lengths = (C.c_size_t*5)(*(v.nbytes for v in data))
+    tkeys = getattr(t, 'keys', None)
+    if tkeys and len(tkeys) == 5:
+        lut_keys = (_U64*5)(*(_hash64(i, k) for i, k in enumerate(tkeys)))
+    else:
+        lut_keys = (_U64*5)(0, 0, 0, 0, 0)
+    f = cfg.finish
+    opt_key = _hash64('opt', source_key, w, h, lut_keys[0], cfg.stock, f.gate_mm, f.diffusion, f.halation)
+    den_key = _hash64('den', opt_key, lut_keys[1], bytes(params.shift), params.strength)
+    grain_key = _hash64('grain', w, h, grain_meta) if grain_meta else 0
+
+    def arr(ops):
+        return (Pass*len(ops))(*ops) if ops else None
+
+    opt_arr, den_arr, grain_arr, fin_arr = arr(opt_p), arr(den_p), arr(grain_p), arr(fin_p)
+    if out_size is not None:
+        out_w, out_h = out_size
+        cx, cy, cw, ch = crop if crop is not None else (0, 0, w, h)
+        out = np.empty((out_h, out_w, 3), dtype=np.float32)
+    else:
+        cx = cy = cw = ch = out_w = out_h = 0
+        out = np.empty_like(x)
+    ok = lib.fc_run_cached(
+        opt_key, den_key, grain_key, lut_keys, params,
+        opt_arr, len(opt_p), den_arr, len(den_p), grain_arr, len(grain_p), fin_arr, len(fin_p),
+        x.ctypes.data, out.ctypes.data, pointers, lengths,
+        cx, cy, cw, ch, out_w, out_h
+    )
+    if not ok:
+        raise RuntimeError('Metal command failed')
+    if not np.isfinite(out).all():
+        raise RuntimeError('Non-finite Metal result')
+    return out
+
+
+def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, out_size=None):
     """Gate each stock and filter on this device before displaying GPU pixels."""
     global _disabled
     from .preview import cpu
@@ -175,6 +281,8 @@ def checked_render(rgb, cfg, tables, checkpoint):
                 raise RuntimeError('Metal preview parity check failed')
             _checked.add(key)
         checkpoint()
+        if source_key is not None or out_size is not None:
+            return _run_cached(lib, rgb, cfg, tables, source_key=source_key, crop=crop, out_size=out_size)
         return _run(lib, rgb, cfg, tables)
     except OverflowError:
         return None  # This frame needs the CPU filter, leave other sizes enabled.

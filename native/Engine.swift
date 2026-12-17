@@ -278,10 +278,14 @@ struct Inspection {
     @Published var interval = 0.0
     private var history: [String: ([Snapshot], [Snapshot])] = [:]
 
+    static var onPreviewRendered: ((MacFrame, NSImage) -> Void)?
+
     init(libraryURL: URL? = nil) {
         self.libraryURL = libraryURL
         guard let libraryURL else { return }
         browsing = true
+        let transport = engine
+        queue.async { _ = try? transport.call(["mode": "warmup"]) }
         guard FileManager.default.fileExists(atPath: libraryURL.path) else { return }
         do {
             library = try JSONDecoder().decode(MacLibrary.self, from: Data(contentsOf: libraryURL))
@@ -497,8 +501,10 @@ struct Inspection {
         request["job"] = id
         do {
             var result = try await send(request)
+            var pollDelay = 3
             while result.0["pending"] as? Bool == true {
-                try await Task.sleep(for: .milliseconds(16))
+                try await Task.sleep(for: .milliseconds(pollDelay))
+                pollDelay = min(12, pollDelay * 2)
                 result = try await send(["mode": "poll", "job": id])
             }
             try Task.checkCancellation()
@@ -800,12 +806,19 @@ struct Inspection {
                 if let p=reply["photo"] as? Object,let w=p["native_width"] as? Int,let h=p["native_height"] as? Int,w>0,h>0 {
                     self.originalSize=CGSize(width:w,height:h)
                 }
-                if proofs.count==1 && shown.region==nil { self.overview=proofs.first }
+                if proofs.count==1 && shown.region==nil {
+                    self.overview=proofs.first
+                    if request["gesture"] == nil && request["mode"] as? String == "current",
+                       let id = self.currentID, let frame = self.library.frames[id],
+                       let img = proofs.first {
+                        Studio.onPreviewRendered?(frame, img)
+                    }
+                }
                 self.presentation=shown
                 self.settled=reply["settled"] as? Bool == true
                 if request["gesture"] == nil && !self.settled && ["current","unassisted"].contains(self.mode) {
                     // Never let an older full-size pass replace a newer edit.
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.18) {
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.14) {
                         guard self.number==index, !self.exporting else{return}
                         self.update(extra:["settled":true])
                     }

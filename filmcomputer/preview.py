@@ -22,6 +22,7 @@ class Tables:
     strength: float
     paper_ev: float
     grid: int
+    keys: tuple = ()
 
 
 @lru_cache(maxsize=12)
@@ -76,8 +77,15 @@ def prepare(recipe):
     if p.paper and light is None:
         light = fast._print_lut(name, *bias)
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
+    vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
+    exp_key = (name, cfg.extra_filter or cfg.filtered, vkey)
+    film_key = (name, vkey)
+    lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey) if p.paper else exp_key
+    paper_key = (name,)
+    view_key = (name, grid, vkey)
     return Tables(exposure, film, inv, paper, pinv, light, view, matrix, shift,
-                  p.strength, material._LOG2 * ctl.print_ev, grid)
+                  p.strength, material._LOG2 * ctl.print_ev, grid,
+                  (exp_key, film_key, lamp_key, paper_key, view_key))
 
 
 class ExposureCache:
@@ -162,7 +170,7 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
     return field
 
 
-def render(recipe, display, settled, checkpoint, cache=None):
+def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, target_edge=None):
     from . import metal
     cfg = recipe.settings
     if display.digest != recipe.source or display.anchor != recipe.anchor:
@@ -179,7 +187,25 @@ def render(recipe, display, settled, checkpoint, cache=None):
     tables = prepare(recipe)
     checkpoint()
     if device:
-        result = metal.checked_render(display.rgb, cfg, tables, checkpoint)
+        rgb = display.rgb
+        h, w = rgb.shape[:2]
+        crop_box = None
+        out_size = None
+        if target_edge and max(h, w) > target_edge:
+            from .framing import bounds
+            cx, cy, cw, ch = bounds(crop, w, h)
+            if max(cw, ch) > target_edge:
+                scale = target_edge / max(cw, ch)
+                out_size = (max(1, round(cw * scale)), max(1, round(ch * scale)))
+                crop_box = (cx, cy, cw, ch)
+        flat = rgb.ravel()
+        sample = (flat[:3].tobytes(), flat[-3:].tobytes()) if flat.size >= 3 else ()
+        source_key = (id(rgb), display.digest, display.anchor, rgb.shape, display.info.get('decoder'), sample)
+        result = metal.checked_render(rgb, cfg, tables, checkpoint,
+                                      source_key=source_key, crop=crop_box, out_size=out_size)
         if result is not None:
+            if target_edge and out_size is None:
+                from .framing import frame as framed
+                result = framed(result, crop)
             return result, 'metal'
     return cpu(display.rgb, cfg, tables, checkpoint, cache if settled else None), 'cpu'

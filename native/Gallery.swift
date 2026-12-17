@@ -1,25 +1,78 @@
+import CryptoKit
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 // A separate serial worker keeps browsing from replacing the active RAW decode.
-private actor ContactPrinter {
+// Memory + disk cache avoids re-decoding RAWs across scrolls, tabs and launches.
+actor ContactPrinter {
     static let shared = ContactPrinter()
-    let engine = PipeEngine()
-    let cache = NSCache<NSData, NSImage>()
-    init() { cache.totalCostLimit = 96 * 1024 * 1024 }
-    func image(_ frame: MacFrame) throws -> NSImage {
-        try Task.checkCancellation()
+    private let engine = PipeEngine()
+    private let cache = NSCache<NSString, NSImage>()
+    private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("FilmComputer/ContactSheet-v1")
+
+    init() { cache.totalCostLimit = 128 * 1024 * 1024 }
+
+    private static func digestKey(_ frame: MacFrame) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        var key = try encoder.encode(frame)
-        let date = try frame.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        key.append(try encoder.encode(date))
-        if let result = cache.object(forKey: key as NSData) { return result }
+        var data = try encoder.encode(frame)
+        let values = try frame.url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        if let date = values.contentModificationDate { data.append(try encoder.encode(date)) }
+        if let size = values.fileSize { data.append(try encoder.encode(size)) }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func cached(_ frame: MacFrame) -> NSImage? {
+        guard let key = try? Self.digestKey(frame) else { return nil }
+        if let hit = cache.object(forKey: key as NSString) { return hit }
+        if let url = folder?.appendingPathComponent(key + ".jpg"),
+           let data = try? Data(contentsOf: url),
+           let img = NSImage(data: data) {
+            cache.setObject(img, forKey: key as NSString, cost: data.count * 4)
+            return img
+        }
+        return nil
+    }
+
+    func store(_ frame: MacFrame, image: NSImage) {
+        guard let key = try? Self.digestKey(frame) else { return }
+        let cost = Int(image.size.width * image.size.height * 4)
+        cache.setObject(image, forKey: key as NSString, cost: max(1, cost))
+        guard let folder, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let url = folder.appendingPathComponent(key + ".jpg")
+        if FileManager.default.fileExists(atPath: url.path) { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let out = NSMutableData()
+        guard let dst = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return }
+        let opts: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: 0.9,
+            kCGImageDestinationImageMaxPixelSize: 480
+        ]
+        CGImageDestinationAddImage(dst, cg, opts as CFDictionary)
+        if CGImageDestinationFinalize(dst) {
+            try? (out as Data).write(to: url, options: .atomic)
+        }
+    }
+
+    func image(_ frame: MacFrame) throws -> NSImage {
+        try Task.checkCancellation()
+        let key = try Self.digestKey(frame)
+        if let result = cache.object(forKey: key as NSString) { return result }
+        if let url = folder?.appendingPathComponent(key + ".jpg"),
+           let data = try? Data(contentsOf: url),
+           let img = NSImage(data: data) {
+            cache.setObject(img, forKey: key as NSString, cost: data.count * 4)
+            return img
+        }
         var job: Object = ["source": frame.id, "settings": frame.edit.json, "mode": "current",
-                           "edge": 480, "linear_surface": true]
+                           "edge": 480, "linear_surface": true, "contact": true]
         job["frozen"] = frame.frozen
         let (reply, bytes) = try engine.call(job)
         guard let result = try proofImages(bytes, reply: reply).first else { throw Problem("Missing contact print") }
-        cache.setObject(result, forKey: key as NSData, cost: bytes.first?.count ?? 0)
+        cache.setObject(result, forKey: key as NSString, cost: bytes.first?.count ?? 0)
+        store(frame, image: result)
         return result
     }
 }
@@ -42,9 +95,13 @@ private struct PrintCard: View {
         .overlay { if selected { Rectangle().strokeBorder(accent, lineWidth: 2) } }
         .task(id: frame) {
             failed = false
+            if let hit = await ContactPrinter.shared.cached(frame) {
+                if !Task.isCancelled { image = hit }
+                return
+            }
             image = nil
             do {
-                try await Task.sleep(for: .milliseconds(65))
+                try await Task.sleep(for: .milliseconds(30))
                 let result = try await ContactPrinter.shared.image(frame)
                 if !Task.isCancelled { image = result }
             } catch { if !Task.isCancelled { failed = true } }

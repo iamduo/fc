@@ -1,30 +1,80 @@
 """Local face boxes for metering. No identities or pixels are retained."""
+import atexit
 import functools
 import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
+from threading import Lock
 import numpy as np
 from PIL import Image
 
 EXE = Path(__file__).resolve().parents[1]/'.work/face-detector'
 VISION_DISABLED = False
+_vision_lock = Lock()
+_vision_proc = None
+
+
+def _close_vision():
+    global _vision_proc
+    proc = _vision_proc
+    _vision_proc = None
+    if proc is not None:
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=1)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+atexit.register(_close_vision)
+
 
 def _rect(x,y,w,h,c):
     x0,y0,x1,y1=np.clip([x,y,x+w,y+h],0.,1.)
     return (float(x0),float(y0),float(x1-x0),float(y1-y0),float(c))
 
+
 def _vision(a):
-    global VISION_DISABLED
+    global VISION_DISABLED, _vision_proc
     if VISION_DISABLED or not EXE.is_file() or os.getenv('FC_DETECTOR')=='cascade': return None
     h,w=a.shape[:2]
-    try:
-        p=subprocess.run([EXE,str(w),str(h)],input=a.tobytes(),capture_output=True,timeout=7,check=True)
-        return [_rect(*b) for b in json.loads(p.stdout) if b[4]>.50]
-    except (subprocess.SubprocessError, OSError,ValueError):
-        VISION_DISABLED=True
-        return None
+    payload=a.tobytes()
+    with _vision_lock:
+        for attempt in range(2):
+            try:
+                if _vision_proc is None or _vision_proc.poll() is not None:
+                    _vision_proc=subprocess.Popen(
+                        [EXE,'--daemon'],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                    )
+                _vision_proc.stdin.write(struct.pack('<II',w,h))
+                _vision_proc.stdin.write(payload)
+                _vision_proc.stdin.flush()
+                line=_vision_proc.stdout.readline()
+                if not line:
+                    raise EOFError('Vision helper exited')
+                return [_rect(*b) for b in json.loads(line) if b[4]>.50]
+            except (subprocess.SubprocessError, OSError, ValueError, EOFError):
+                _close_vision()
+                if attempt == 0:
+                    continue
+        # Fall back once to single-shot invocation (e.g. if an older binary is present).
+        try:
+            p=subprocess.run([EXE,str(w),str(h)],input=payload,capture_output=True,timeout=7,check=True)
+            return [_rect(*b) for b in json.loads(p.stdout) if b[4]>.50]
+        except (subprocess.SubprocessError, OSError, ValueError):
+            VISION_DISABLED=True
+            return None
 
 @functools.lru_cache(maxsize=1)
 def _cascade():

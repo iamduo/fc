@@ -19,9 +19,10 @@ const Texel *printerLUT(Material &m, Knobs x) {
     if (!m.light.empty() && m.cached==bias) return m.light.data();
     auto lamp=m.printer(x);
     m.light.resize(lampSize);
+    const double *trans = m.transmission->data();
     parallel(lampSize,1024,[&](int first,int end) {
         for (int i=first;i<end;i++) {
-            const double *t=&m.transmission[i*81];
+            const double *t=&trans[i*81];
             V sum{};
             for (int j=0;j<81;j++)
                 for (int c=0;c<3;c++) sum[c]+=lamp[j][c]*t[j];

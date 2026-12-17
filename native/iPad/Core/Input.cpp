@@ -1,5 +1,6 @@
 #include "Scene.hpp"
 #include "libraw/libraw.h"
+#include <dispatch/dispatch.h>
 #include <memory>
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
@@ -7,6 +8,16 @@
 #endif
 
 using namespace pad;
+
+namespace {
+template<typename F> void parallelInput(int n, int threshold, F fn) {
+    int workers = min(10, max(1, n / max(1, threshold)));
+    if (workers <= 1) { fn(0, n); return; }
+    auto task = [&](size_t i) { fn(int(int64_t(i) * n / workers), int(int64_t(i + 1) * n / workers)); };
+    dispatch_apply_f(workers, DISPATCH_APPLY_AUTO, &task,
+                     [](void *f, size_t i) { (*static_cast<decltype(task) *>(f))(i); });
+}
+} // namespace
 
 extern "C" void pad_sdr(const uint16_t *rgba,int n,float *dst) {
     // photo._rendered after ColorSync conversion and compositing over white.
@@ -18,25 +29,33 @@ extern "C" void pad_sdr(const uint16_t *rgba,int n,float *dst) {
         }
         return values;
     }();
-    for (int i=0;i<n;i++,rgba+=4,dst+=3) {
-        float r=lut[rgba[0]],g=lut[rgba[1]],b=lut[rgba[2]];
-        float y=.2126f*r+.7152f*g+.0722f*b;
-        float s=y>.18f?(.18f+(y-.18f)*.82f/max(1-y,.14f))/y:1;
-        dst[0]=(.6274039f*r+.3292830f*g+.0433131f*b)*s;
-        dst[1]=(.0690973f*r+.9195404f*g+.0113623f*b)*s;
-        dst[2]=(.0163914f*r+.0880133f*g+.8955953f*b)*s;
-    }
+    parallelInput(n, 32768, [&](int begin, int end) {
+        const uint16_t *in = rgba + size_t(begin) * 4;
+        float *out = dst + size_t(begin) * 3;
+        for (int i=begin;i<end;i++,in+=4,out+=3) {
+            float r=lut[in[0]],g=lut[in[1]],b=lut[in[2]];
+            float y=.2126f*r+.7152f*g+.0722f*b;
+            float s=y>.18f?(.18f+(y-.18f)*.82f/max(1.f-y,.14f))/y:1.f;
+            out[0]=(.6274039f*r+.3292830f*g+.0433131f*b)*s;
+            out[1]=(.0690973f*r+.9195404f*g+.0113623f*b)*s;
+            out[2]=(.0163914f*r+.0880133f*g+.8955953f*b)*s;
+        }
+    });
 }
 
 extern "C" void pad_encode(const float *src,int n,uint16_t *rgba) {
-    for (int i=0;i<n;i++,src+=3,rgba+=4) {
-        for (int c=0;c<3;c++) {
-            float v=clamp(src[c],0.f,1.f);
-            float code=v<=.0031308f?12.92f*v:1.055f*powf(v,1.f/2.4f)-.055f;
-            rgba[c]=uint16_t(lrintf(code*65535));
+    parallelInput(n, 16384, [&](int begin, int end) {
+        const float *in = src + size_t(begin) * 3;
+        uint16_t *out = rgba + size_t(begin) * 4;
+        for (int i=begin;i<end;i++,in+=3,out+=4) {
+            for (int c=0;c<3;c++) {
+                float v=clamp(in[c],0.f,1.f);
+                float code=v<=.0031308f?12.92f*v:1.055f*powf(v,1.f/2.4f)-.055f;
+                out[c]=uint16_t(lrintf(code*65535));
+            }
+            out[3]=65535;
         }
-        rgba[3]=65535;
-    }
+    });
 }
 
 extern "C" int pad_face_input(const float *src,int n,uint8_t *out) {
@@ -117,28 +136,43 @@ static void resizeRows(ReadRow read,int w,int h,float *dst,int width,int height)
     auto kx=kernel(w,width),ky=kernel(h,height);
     int capacity=0;
     for (const auto &taps:ky) capacity=max(capacity,taps.back().index-taps.front().index+1);
-    vector<float> rows(3*width*capacity);
-    int next=0;
-    for (int y=0;y<height;y++) {
-        for (;next<=ky[y].back().index;next++) {
-            const float *src=read(next);
-            auto mid=rows.data()+3*width*(next%capacity);
-            fill_n(mid,3*width,0.f);
-            for (int x=0;x<width;x++) for (auto tap:kx[x])
-                for (int c=0;c<3;c++) mid[3*x+c]+=src[3*tap.index+c]*tap.weight;
+    const int minRowsPerWorker = max(1, 24000 / max(1, width));
+    parallelInput(height, minRowsPerWorker, [&](int yBegin, int yEnd) {
+        vector<float> rows(size_t(3)*width*capacity);
+        vector<float> scratch;
+        int next=ky[yBegin].front().index;
+        for (int y=yBegin;y<yEnd;y++) {
+            for (;next<=ky[y].back().index;next++) {
+                const float *src=read(next, scratch);
+                auto mid=rows.data()+size_t(3)*width*(next%capacity);
+                fill_n(mid,size_t(3)*width,0.f);
+                for (int x=0;x<width;x++) {
+                    float r=0.f, g=0.f, b=0.f;
+                    for (auto tap:kx[x]) {
+                        const float *p = src + size_t(3)*tap.index;
+                        r += p[0]*tap.weight;
+                        g += p[1]*tap.weight;
+                        b += p[2]*tap.weight;
+                    }
+                    mid[3*x] = r;
+                    mid[3*x+1] = g;
+                    mid[3*x+2] = b;
+                }
+            }
+            auto row=dst+size_t(3)*width*y;
+            fill_n(row,size_t(3)*width,0.f);
+            for (auto tap:ky[y]) {
+                const float *mid=rows.data()+size_t(3)*width*(tap.index%capacity);
+                const float weight=tap.weight;
+                for (int x=0;x<width*3;x++) row[x]+=mid[x]*weight;
+            }
+            for (int x=0;x<width*3;x++) row[x]=max(0.f,row[x]);
         }
-        auto row=dst+3*width*y;
-        fill_n(row,3*width,0.f);
-        for (auto tap:ky[y]) {
-            const float *mid=rows.data()+3*width*(tap.index%capacity);
-            for (int x=0;x<width*3;x++) row[x]+=mid[x]*tap.weight;
-        }
-        for (int x=0;x<width*3;x++) row[x]=max(0.f,row[x]);
-    }
+    });
 }
 
 extern "C" void pad_scale(const float *src,int w,int h,float *dst,int width,int height) {
-    resizeRows([&](int y){ return src+3*w*y; },w,h,dst,width,height);
+    resizeRows([&](int y, vector<float> &){ return src+size_t(3)*w*y; },w,h,dst,width,height);
 }
 
 extern "C" const char *pad_raw_error(int code) {
@@ -199,24 +233,38 @@ extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,i
         RawView view{raw->imgdata};
         if (!isfinite(*anchor)) *anchor=meter(view,w,h);
         float gain=float(exp2(*anchor));
+        const int flip = s.flip;
         auto convert=[&](int y,float *row) {
-            for (int x=0;x<w;x++) {
-                auto pixel=view(x,y);
-                for (int c=0;c<3;c++) row[3*x+c]=(pixel[c]*(1.f/65535))*gain;
+            if (flip == 0) {
+                const auto *src = raw->imgdata.image + size_t(y) * s.width;
+                for (int x=0;x<w;x++) {
+                    row[3*x]=(src[x][0]*(1.f/65535))*gain;
+                    row[3*x+1]=(src[x][1]*(1.f/65535))*gain;
+                    row[3*x+2]=(src[x][2]*(1.f/65535))*gain;
+                }
+            } else {
+                for (int x=0;x<w;x++) {
+                    auto pixel=view(x,y);
+                    row[3*x]=(pixel[0]*(1.f/65535))*gain;
+                    row[3*x+1]=(pixel[1]*(1.f/65535))*gain;
+                    row[3*x+2]=(pixel[2]*(1.f/65535))*gain;
+                }
             }
         };
 
         double ratio=compact?min(1.,double(previewEdge)/max(w,h)):1.;
         int dw=max(1,int(lrint(w*ratio))), dh=max(1,int(lrint(h*ratio)));
-        unique_ptr<float[]> result(new float[3*dw*dh]);
+        unique_ptr<float[]> result(new float[size_t(3)*dw*dh]);
         if (ratio<1) {
-            vector<float> row(3*w);
-            resizeRows([&](int y) {
+            resizeRows([&](int y, vector<float> &row) {
+                if (row.empty()) row.resize(size_t(3)*w);
                 convert(y,row.data());
                 return row.data();
             },w,h,result.get(),dw,dh);
         } else {
-            for (int y=0;y<h;y++) convert(y,result.get()+3*w*y);
+            parallelInput(h, max(1, 32768 / max(1, w)), [&](int y0, int y1) {
+                for (int y=y0;y<y1;y++) convert(y,result.get()+size_t(3)*w*y);
+            });
         }
         *out=result.release(); *width=dw; *height=dh;
         *nativeWidth=w; *nativeHeight=h;

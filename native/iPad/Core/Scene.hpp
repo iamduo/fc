@@ -43,17 +43,55 @@ struct Scene {
         double sum=0;
         for (int j=-r;j<=r;j++) { kernel.push_back(exp(-.5*sq(j/sigma))); sum+=kernel.back(); }
         for (auto &v:kernel) v/=sum;
+        Series dkernel(2*r+1);
+        for (int j=-r;j<=r;j++) dkernel[r+j]=kernel[r+j]*(j/sq(sigma));
         for (int axis=1;axis<=2;axis++) {
-            int length=axis==1?h:w,stride=axis==1?w:1;
-            for (int i=0;i<n;i++) {
-                int x=(i/stride)%length;
-                double total=0;
-                for (int j=-r;j<=r;j++) {
-                    int u=(x+j+2*length*(r+1))%(2*length);
-                    if (u>=length) u=2*length-1-u;
-                    total+=a[i+(u-x)*stride]*kernel[r+j]*(derivative==axis?j/sq(sigma):1.);
+            const int length=axis==1?h:w, stride=axis==1?w:1;
+            const double *wt=(derivative==axis?dkernel:kernel).data()+r;
+            if (axis==2) {
+                for (int y=0;y<h;y++) {
+                    const double *src=a.data()+y*w;
+                    double *dst=out.data()+y*w;
+                    const int innerStart=min(r,w), innerEnd=max(innerStart,w-r);
+                    for (int x=0;x<innerStart;x++) {
+                        double total=0;
+                        for (int j=-r;j<=r;j++) {
+                            int u=(x+j+2*w*(r+1))%(2*w);
+                            if (u>=w) u=2*w-1-u;
+                            total+=src[u]*wt[j];
+                        }
+                        dst[x]=total;
+                    }
+                    for (int x=innerStart;x<innerEnd;x++) {
+                        double total=0;
+                        for (int j=-r;j<=r;j++) total+=src[x+j]*wt[j];
+                        dst[x]=total;
+                    }
+                    for (int x=innerEnd;x<w;x++) {
+                        double total=0;
+                        for (int j=-r;j<=r;j++) {
+                            int u=(x+j+2*w*(r+1))%(2*w);
+                            if (u>=w) u=2*w-1-u;
+                            total+=src[u]*wt[j];
+                        }
+                        dst[x]=total;
+                    }
                 }
-                out[i]=total;
+            } else {
+                for (int y=0;y<h;y++) {
+                    double *dst=out.data()+y*w;
+                    fill_n(dst,w,0.);
+                    for (int j=-r;j<=r;j++) {
+                        int u=y+j;
+                        if (u<0 || u>=h) {
+                            u=(u+2*h*(r+1))%(2*h);
+                            if (u>=h) u=2*h-1-u;
+                        }
+                        const double *src=a.data()+u*w;
+                        const double k=wt[j];
+                        for (int x=0;x<w;x++) dst[x]+=src[x]*k;
+                    }
+                }
             }
             swap(out,a);
         }

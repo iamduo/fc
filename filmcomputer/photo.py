@@ -160,6 +160,11 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
     h,w=a.shape[:2]
     info.update(native_width=w,native_height=h)
     def normalized(size):
+        if a.dtype==np.uint16 and (not size or max(h,w)<=size):
+            rgb=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+            rgb*=np.float32(2.**anchor)
+            rgb.setflags(write=False)
+            return Photo(path,digest,rgb,info,float(anchor))
         rgb=resize(a,size)
         np.maximum(rgb,0,out=rgb)
         rgb*=np.float32(2.**anchor)

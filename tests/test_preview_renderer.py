@@ -89,6 +89,40 @@ class RendererChecks(TestCase):
             self.skipTest('No active Metal renderer')
         self.compare(metal._device())
 
+    def test_metal_stage_cache_and_gpu_resize_parity(self):
+        if not metal.available():
+            self.skipTest('No active Metal renderer')
+        from filmcomputer.photo import resize
+        from filmcomputer.framing import frame as framed
+        photo = Photo(Path('chart2'), 'chart2',
+                      np.random.default_rng(19).random((220, 340, 3), dtype='f')**2.4, {}, 0.)
+        room = Darkroom(photo)
+        sequence = [
+            Settings(material='negative', assist=False, manual=Controls(0.0, 0.0, 0.0, 0.0)),
+            Settings(material='negative', assist=False, manual=Controls(0.0, 0.5, 0.0, 0.0)),
+            Settings(material='negative', assist=False, manual=Controls(0.0, 0.5, 0.08, -0.04)),
+            Settings(material='negative', assist=False, manual=Controls(0.4, 0.5, 0.08, -0.04)),
+            Settings(material='negative', assist=False, manual=Controls(0.4, 0.5, 0.08, -0.04),
+                     finish=Finish(grain=1.3, halation=0.7, diffusion=1.0)),
+            Settings(material='negative', assist=False, manual=Controls(0.4, 0.5, 0.08, -0.04),
+                     finish=Finish(grain=1.3, halation=1.4, diffusion=0.4)),
+            Settings(material='reversal', slide_stock='velvia100', assist=False, manual=Controls(-0.2, 0.0, 0.05, 0.02)),
+            Settings(material='reversal', slide_stock='velvia100', assist=False, manual=Controls(-0.2, 0.0, -0.05, 0.04)),
+        ]
+        for cfg in sequence:
+            recipe = room.resolve(cfg)
+            expected = recipe.render(photo, accelerated=True)
+            got, backend = preview.render(recipe, photo, False, lambda: None)
+            self.assertEqual(backend, 'metal')
+            np.testing.assert_allclose(got, expected, atol=2.e-4, rtol=0)
+        crop = (0.1, 0.15, 0.75, 0.7)
+        recipe = room.resolve(replace(sequence[3], crop=crop))
+        got_resized, backend = preview.render(recipe, photo, True, lambda: None, crop=crop, target_edge=160)
+        self.assertEqual(backend, 'metal')
+        expected_resized = resize(framed(recipe.full_frame(photo, accelerated=True), crop), 160)
+        self.assertEqual(got_resized.shape, expected_resized.shape)
+        np.testing.assert_allclose(got_resized, expected_resized, atol=2.5e-4, rtol=0)
+
     def test_device_mismatch_disables_acceleration_and_keeps_cpu(self):
         recipe = self.room.resolve(Settings(assist=False))
         with patch.object(metal, '_device', return_value=object()), patch.object(metal, '_checked', set()), \

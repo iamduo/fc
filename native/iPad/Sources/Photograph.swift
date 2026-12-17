@@ -60,7 +60,7 @@ struct PrintView: View {
                 try Task.checkCancellation()
                 image = proof
                 guard resolution == .native, frame.width > proof.width || frame.height > proof.height else { return }
-                try await Task.sleep(for: .milliseconds(650))
+                try await Task.sleep(for: .milliseconds(350))
                 refining = true
                 let result = try await Darkroom.shared.develop(frame, edit, resolution: .native)
                 try Task.checkCancellation()

@@ -23,15 +23,41 @@ struct MeterKey: Hashable {
     }
 }
 
+private final class SceneHandle {
+    let pointer: UnsafeMutableRawPointer
+    init(_ rgb: Raster, boxes: [Double], count: Int32) throws {
+        guard let p = pad_scene_create(rgb.data, Int32(rgb.w), Int32(rgb.h), boxes, count) else {
+            throw Failure("Could not analyze the photograph.")
+        }
+        pointer = p
+    }
+    deinit { pad_scene_close(pointer) }
+}
+
+private struct WorkingKey: Hashable {
+    let id: String
+    let wideTIFF: Bool
+}
+
+private final class WorkingEntry {
+    let raster: Raster
+    var faces: [Double]?
+    var scenes: [[Double]?: SceneHandle] = [:]
+    var contactRaster: Raster?
+    init(_ raster: Raster) { self.raster = raster }
+}
+
 private final class Film {
     let pointer: UnsafeMutableRawPointer
     let profile: StockProfile?
-    init(_ stock: Stock, draft: VirtualStock? = nil) throws {
+    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil) throws {
         let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
-            guard let ptr = pad_draft(url.path, draft.controls, &data) else { throw Failure("Could not develop the stock variation.") }
+            guard let ptr = pad_draft_from(baseFilm?.pointer, url.path, draft.controls, &data) else {
+                throw Failure("Could not develop the stock variation.")
+            }
             pointer = ptr
             func rows(_ start: Int, _ count: Int) -> [[Double]] {
                 (0..<3).map { i in
@@ -177,16 +203,16 @@ actor Darkroom {
     private let previewEdge: Int32 = 1440
     private var variation: (VirtualStock, Film)?
     private var films: [String: Film] = [:]
-    private var wideTIFF = true
-    private var working: (String, Raster)?
-    private var negative: (String, Raster)?
-    private var faces: [Double]?
+    private var workingCache: [WorkingKey: WorkingEntry] = [:]
+    private var workingOrder: [WorkingKey] = []
+    private var negative: (WorkingKey, Raster)?
     private var decisions: [MeterKey: Decision] = [:]
     private var prints: [PrintKey: CGImage] = [:]
     private var order: [PrintKey] = []
-    private var small: Raster?
+    private var small: (WorkingKey, Raster)?
     private let printer = NativePrinter()
-    private var metal: MetalPreview?
+    private var metal: (WorkingKey, MetalPreview)?
+    private var labPreview: (WorkingKey, Raster, MetalPreview?)?
     private let backend: PreviewBackend
 
     private let gallery: Bool
@@ -199,10 +225,11 @@ actor Darkroom {
         prints.removeAll()
         order.removeAll()
         metal = nil
+        labPreview = nil
         small = nil
-        working = nil
+        workingCache.removeAll()
+        workingOrder.removeAll()
         negative = nil
-        faces = nil
         variation = nil
         films.removeAll()
         await printer.discard()
@@ -213,54 +240,71 @@ actor Darkroom {
             if let (last, film) = variation, last == draft { return film }
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
-            let film = try Film(stock, draft: draft)
-            variation = (draft, film)
-            return film
+            if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
+            let parent = try film(stock)
+            let result = try Film(stock, draft: draft, baseFilm: parent)
+            variation = (draft, result)
+            return result
         }
         if let result = films[stock.id] { return result }
         let result = try Film(stock)
         films[stock.id] = result
         return result
     }
-    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true) {
-        self.wideTIFF = wideTIFF
+    @discardableResult
+    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true) -> WorkingEntry {
+        let key = WorkingKey(id: frame.id, wideTIFF: wideTIFF)
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
-        negative = !gallery && original.isNative && original.count * 12 <= budget ? (frame.id, original) : nil
-        metal = nil
-        small = nil
-        working = (frame.id, original.scaled(Int(previewEdge)))
-        faces = nil
+        negative = !gallery && original.isNative && original.count * 12 <= budget ? (key, original) : nil
+        let entry = WorkingEntry(original.scaled(Int(previewEdge)))
+        workingCache[key] = entry
+        workingOrder.removeAll { $0 == key }
+        workingOrder.append(key)
+        let maxWorking = gallery ? 2 : 4
+        while workingOrder.count > maxWorking {
+            let oldest = workingOrder.removeFirst()
+            workingCache.removeValue(forKey: oldest)
+            if metal?.0 == oldest { metal = nil }
+            if small?.0 == oldest { small = nil }
+            if labPreview?.0 == oldest { labPreview = nil }
+        }
+        return entry
     }
-    private func source(_ frame: Frame, _ edit: Edit) throws -> Raster {
-        let wide = edit.wideTIFF == true
-        if let (key, raster) = working, key == frame.id, wide == wideTIFF { return raster }
-        negative = nil
-        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge, wideTIFF: wide)
-        cache(frame, original, wideTIFF: wide)
-        return working!.1
+    private func workingKey(_ frame: Frame, _ edit: Edit) -> WorkingKey {
+        let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
+        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true)
+    }
+    private func entry(_ frame: Frame, _ edit: Edit) throws -> (WorkingKey, WorkingEntry) {
+        let key = workingKey(frame, edit)
+        if let existing = workingCache[key] {
+            if workingOrder.last != key {
+                workingOrder.removeAll { $0 == key }
+                workingOrder.append(key)
+            }
+            return (key, existing)
+        }
+        let original = try Raster.read(frame.url, anchor: frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF)
+        return (key, cache(frame, original, wideTIFF: key.wideTIFF))
     }
 
     func importPhoto(_ url: URL, name: String? = nil) async throws -> Frame {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let id = try Raster.digest(url)
         await printer.discard()
-        if let frame = Frame.localFrame(id) ?? Catalog.shared.examples.first(where: { $0.id == id }) {
-            return frame
-        }
         try FileManager.default.createDirectory(at: Frame.root, withIntermediateDirectories: true)
         let fm = FileManager.default
-        let folder = Frame.root.appendingPathComponent(id)
         let staging = Frame.root.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
         let file = "source." + url.pathExtension.lowercased()
         let target = staging.appendingPathComponent(file)
-        try fm.copyItem(at: url, to: target)
-        guard try Raster.digest(target) == id else { throw Failure("The original changed during import.") }
-        negative = nil
+        let id = try Raster.copyAndDigest(from: url, to: target)
+        if let frame = Frame.localFrame(id) ?? Catalog.shared.examples.first(where: { $0.id == id }) {
+            return frame
+        }
+        let folder = Frame.root.appendingPathComponent(id)
         let original = try Raster.read(target, previewEdge: previewEdge)
         let crop = Catalog.shared.raw.contains(target.pathExtension.lowercased())
             ? Framing.cameraCrop(cameraMetadata(target)) : nil
@@ -268,7 +312,8 @@ actor Darkroom {
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false, initialCrop: crop)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
-        cache(frame, original)
+        let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
+        cache(frame, original, wideTIFF: isTIFF)
         return frame
     }
 
@@ -278,20 +323,30 @@ actor Darkroom {
         if let frozen = edit.frozen { return frozen }
         let key = MeterKey(frame, edit)
         if let d = decisions[key] { return d }
-        let rgb = try source(frame, edit)
+        let (_, item) = try entry(frame, edit)
+        let rgb = item.raster
         let stock = try film(frame.stocks[edit.index])
-        if faces == nil && edit.subject == nil { faces = rgb.faces() }
-        let boxes = edit.subject.map { $0 + [1] } ?? faces ?? []
-        let count = edit.subject == nil ? boxes.count / 5 : -1
+        if item.faces == nil && edit.subject == nil { item.faces = rgb.faces() }
+        let scene: SceneHandle
+        if let cachedScene = item.scenes[edit.subject] {
+            scene = cachedScene
+        } else {
+            let boxes = edit.subject.map { $0 + [1] } ?? item.faces ?? []
+            let count = edit.subject == nil ? boxes.count / 5 : -1
+            let built = try SceneHandle(rgb, boxes: boxes, count: Int32(count))
+            if item.scenes.count >= 6 { item.scenes.removeAll() }
+            item.scenes[edit.subject] = built
+            scene = built
+        }
         let mask = Control.allCases.enumerated().reduce(0) {
             $0 | (edit.pins.contains($1.element) ? 1 << $1.offset : 0)
         }
         var result = [Double](repeating: 0, count: 8)
         var message = [CChar](repeating: 0, count: 256)
         try Task.checkCancellation()
-        guard pad_meter(stock.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), edit.intent.rawValue,
-                        Int32(mask), Control.allCases.map(edit.offset), boxes, Int32(count),
-                        frame.raw ? 0 : 1, &result, &message, 256) == 1 else {
+        guard pad_meter_scene(stock.pointer, scene.pointer, edit.intent.rawValue,
+                              Int32(mask), Control.allCases.map(edit.offset),
+                              frame.raw ? 0 : 1, &result, &message, 256) == 1 else {
             throw Failure("Could not meter the photograph.")
         }
         let d = Decision(delta: Dictionary(uniqueKeysWithValues: zip(Control.allCases.map(\.id), result)),
@@ -305,7 +360,8 @@ actor Darkroom {
     // Reuse a just-edited RAW on return to the sheet. Never load a different
     // negative here, since that would evict the editor's working buffers.
     func warmContactPrint(_ frame: Frame, _ edit: Edit) throws -> CGImage? {
-        guard working?.0 == frame.id else { return nil }
+        let key = workingKey(frame, edit)
+        guard workingCache[key] != nil else { return nil }
         return try contactPrint(frame, edit)
     }
 
@@ -315,7 +371,12 @@ actor Darkroom {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let rgb = try source(frame, edit).scaled(720)
+        let (_, item) = try entry(frame, edit)
+        let rgb = item.contactRaster ?? {
+            let scaled = item.raster.scaled(720)
+            item.contactRaster = scaled
+            return scaled
+        }()
         return try render(rgb, stock: stock, process: film(stock, edit.virtual), edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
     }
 
@@ -323,10 +384,21 @@ actor Darkroom {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
-        let rgb = try source(frame, edit).scaled(680)
+        let (wkey, item) = try entry(frame, edit)
+        let rgb: Raster
+        let gpu: MetalPreview?
+        if let cached = labPreview, cached.0 == wkey {
+            rgb = cached.1
+            gpu = cached.2 ?? (backend != .cpu ? MetalPreview(rgb) : nil)
+            if cached.2 == nil && gpu != nil { labPreview = (wkey, rgb, gpu) }
+        } else {
+            rgb = item.raster.scaled(680)
+            gpu = backend != .cpu ? MetalPreview(rgb) : nil
+            labPreview = (wkey, rgb, gpu)
+        }
         let material = try film(stock, edit.virtual)
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
-        let result = try render(rgb, stock: stock, process: material, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
+        let result = try render(rgb, stock: stock, process: material, edit: edit, metal: gpu, sourceEdge: max(frame.width,frame.height))
         return (result, profile)
     }
 
@@ -359,11 +431,13 @@ actor Darkroom {
         if let image = cached(key) { return image }
         var stock = frame.stocks[edit.index]
         stock.decision = try resolve(frame, edit)
+        let wkey = workingKey(frame, edit)
         if resolution == .native {
-            let original = negative?.0 == frame.id && wideTIFF == (edit.wideTIFF == true) ? negative?.1 : nil
+            let original = negative?.0 == wkey ? negative?.1 : nil
             return try await printer.develop(frame, stock: stock, key: key, cached: original)
         }
-        let proof = try source(frame, edit)
+        let (_, item) = try entry(frame, edit)
+        let proof = item.raster
         let image: CGImage
         // Metal keeps the full proof sharp during a gesture. Promote the
         // last sample directly on release, without another development.
@@ -372,17 +446,34 @@ actor Darkroom {
             image = sample
         } else {
             let process = try film(stock, edit.virtual)
-            if backend != .cpu && metal == nil { metal = MetalPreview(proof) }
+            let gpu: MetalPreview?
+            if backend != .cpu {
+                if let active = metal, active.0 == wkey {
+                    gpu = active.1
+                } else if let created = MetalPreview(proof) {
+                    metal = (wkey, created)
+                    gpu = created
+                } else {
+                    gpu = nil
+                }
+            } else {
+                gpu = nil
+            }
             var rgb = proof
-            if resolution == .interactive && metal == nil {
-                if small == nil { small = proof.scaled(640) }
-                rgb = small!
+            if resolution == .interactive && gpu == nil {
+                if let s = small, s.0 == wkey {
+                    rgb = s.1
+                } else {
+                    let scaled = proof.scaled(640)
+                    small = (wkey, scaled)
+                    rgb = scaled
+                }
             }
             image = try render(rgb, stock: stock, process: process, edit: edit,
-                               metal: metal, backend: backend, sourceEdge: max(frame.width,frame.height))
+                               metal: gpu, backend: backend, sourceEdge: max(frame.width,frame.height))
         }
-        // Keep the five strip proofs warm while dragging through many values.
-        let limit = resolution == .interactive ? 2 : 9
+        // Keep the five strip proofs and stock thumbnails warm together.
+        let limit = resolution == .interactive ? 2 : 16
         let peers = order.filter { $0.resolution == resolution }
         if peers.count >= limit, let oldest = peers.first {
             prints.removeValue(forKey: oldest)

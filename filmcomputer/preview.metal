@@ -123,28 +123,138 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         device const float *src = op.initial ? pixels :
             (op.horizontal ? (device float *)b : (device float *)a);
         uint stride = op.initial ? 3u : 1u, offset = op.initial ? c : 0u;
+        int w = int(p.w), h = int(p.h), r = int(op.radius);
+        int x = int(i % p.w), y = int(i / p.w);
+        int coord = op.horizontal ? x : y;
+        int len = op.horizontal ? w : h;
+        int step = op.horizontal ? 1 : w;
         float value = src[stride*i+offset]*op.taps[0];
-        for (int j=1; j<=int(op.radius); j++) {
-            uint left = neighbor(i,-j,op.horizontal,p), right = neighbor(i,j,op.horizontal,p);
-            float weight = op.taps[op.kind == 6 ? 0 : j];
-            value += (src[stride*left+offset]+src[stride*right+offset])*weight;
+        if (coord >= r && coord + r < len) {
+            int pstep = int(stride)*step;
+            int center = int(stride*i+offset);
+            if (op.kind == 6) {
+                float w0 = op.taps[0];
+                for (int j=1; j<=r; j++)
+                    value += (src[center-j*pstep]+src[center+j*pstep])*w0;
+            } else {
+                for (int j=1; j<=r; j++)
+                    value += (src[center-j*pstep]+src[center+j*pstep])*op.taps[j];
+            }
+        } else {
+            int base = op.horizontal ? (y*w) : x;
+            for (int j=1; j<=r; j++) {
+                uint left = uint(base + mirror(coord-j, len)*step);
+                uint right = uint(base + mirror(coord+j, len)*step);
+                float weight = op.taps[op.kind == 6 ? 0 : j];
+                value += (src[stride*left+offset]+src[stride*right+offset])*weight;
+            }
         }
         if (op.combine == 1) rgb[c] = rgb[c]*(1.f-op.amount)+value*op.amount;
         else if (op.combine == 2) rgb[c] += op.amount*.08f*tanh((rgb[c]-value)/.08f);
         else ((device float *)(op.horizontal ? a : b))[i] = value;
+    } else if (op.kind == 7 || op.kind == 8) {
+        // Packed 3-channel separable blur (kind 7 = box, kind 8 = symmetric Gaussian with r <= 21).
+        int w = int(p.w), h = int(p.h), r = int(op.radius);
+        int x = int(i % p.w), y = int(i / p.w);
+        int coord = op.horizontal ? x : y;
+        int len = op.horizontal ? w : h;
+        int step = op.horizontal ? 1 : w;
+        float4 val;
+        if (op.initial) {
+            val = float4{rgb[0], rgb[1], rgb[2], 0.f} * op.taps[0];
+            if (coord >= r && coord + r < len) {
+                int pstep = 3*step;
+                int center = int(3*i);
+                for (int j=1; j<=r; j++) {
+                    float weight = op.taps[op.kind == 7 ? 0 : j];
+                    int lo = center - j*pstep, hi = center + j*pstep;
+                    val[0] += (pixels[lo]+pixels[hi])*weight;
+                    val[1] += (pixels[lo+1]+pixels[hi+1])*weight;
+                    val[2] += (pixels[lo+2]+pixels[hi+2])*weight;
+                }
+            } else {
+                int base = op.horizontal ? (y*w) : x;
+                for (int j=1; j<=r; j++) {
+                    float weight = op.taps[op.kind == 7 ? 0 : j];
+                    uint lo = 3u*uint(base + mirror(coord-j, len)*step);
+                    uint hi = 3u*uint(base + mirror(coord+j, len)*step);
+                    val[0] += (pixels[lo]+pixels[hi])*weight;
+                    val[1] += (pixels[lo+1]+pixels[hi+1])*weight;
+                    val[2] += (pixels[lo+2]+pixels[hi+2])*weight;
+                }
+            }
+        } else {
+            device const float4 *src = op.horizontal ? b : a;
+            val = src[i] * op.taps[0];
+            if (coord >= r && coord + r < len) {
+                int center = int(i);
+                for (int j=1; j<=r; j++) {
+                    float weight = op.taps[op.kind == 7 ? 0 : j];
+                    val += (src[center-j*step]+src[center+j*step])*weight;
+                }
+            } else {
+                int base = op.horizontal ? (y*w) : x;
+                for (int j=1; j<=r; j++) {
+                    float weight = op.taps[op.kind == 7 ? 0 : j];
+                    uint lo = uint(base + mirror(coord-j, len)*step);
+                    uint hi = uint(base + mirror(coord+j, len)*step);
+                    val += (src[lo]+src[hi])*weight;
+                }
+            }
+        }
+        if (op.combine == 1) {
+            uint baseAmt = op.kind == 7 ? 1u : 22u;
+            for (uint c=0; c<3; c++) {
+                float amt = op.taps[baseAmt+c];
+                rgb[c] = rgb[c]*(1.f-amt)+val[c]*amt;
+            }
+        } else if (op.combine == 2) {
+            uint baseAmt = op.kind == 7 ? 1u : 22u;
+            for (uint c=0; c<3; c++) {
+                float amt = op.taps[baseAmt+c];
+                rgb[c] += amt*.08f*tanh((rgb[c]-val[c])/.08f);
+            }
+        } else {
+            (op.horizontal ? a : b)[i] = val;
+        }
     } else if (op.kind == 4) {
         a[i] = noiseAt(i,p);
-    } else {
-        device float4 *src = op.horizontal ? b : a;
-        float4 value = src[i]*op.taps[0];
-        for (int j=1; j<=int(op.radius); j++) {
-            uint l = neighbor(i,-j,op.horizontal,p), r = neighbor(i,j,op.horizontal,p);
-            value += (src[l]+src[r])*op.taps[j];
-        }
-        if (!op.horizontal) b[i] = value;
-        else for (uint c=0; c<3; c++) {
+    } else if (op.kind == 10) {
+        float4 value = a[i];
+        for (uint c=0; c<3; c++) {
             float d = bound(rgb[c]*p.invFilm[c]);
             rgb[c] += p.gain*(p.common*value[3]+p.independent*value[c])*sqrt(4.f*d*(1.f-d));
+        }
+    } else {
+        // op.kind == 5 (legacy vertical/horizontal+apply) or op.kind == 9 (horizontal -> a[i] for caching)
+        device float4 *src = op.horizontal ? b : a;
+        int w = int(p.w), h = int(p.h), r = int(op.radius);
+        int x = int(i % p.w), y = int(i / p.w);
+        int coord = op.horizontal ? x : y;
+        int len = op.horizontal ? w : h;
+        int step = op.horizontal ? 1 : w;
+        float4 value = src[i]*op.taps[0];
+        if (coord >= r && coord + r < len) {
+            int center = int(i);
+            for (int j=1; j<=r; j++)
+                value += (src[center-j*step]+src[center+j*step])*op.taps[j];
+        } else {
+            int base = op.horizontal ? (y*w) : x;
+            for (int j=1; j<=r; j++) {
+                uint lo = uint(base + mirror(coord-j, len)*step);
+                uint hi = uint(base + mirror(coord+j, len)*step);
+                value += (src[lo]+src[hi])*op.taps[j];
+            }
+        }
+        if (op.kind == 9) {
+            a[i] = value;
+        } else if (!op.horizontal) {
+            b[i] = value;
+        } else {
+            for (uint c=0; c<3; c++) {
+                float d = bound(rgb[c]*p.invFilm[c]);
+                rgb[c] += p.gain*(p.common*value[3]+p.independent*value[c])*sqrt(4.f*d*(1.f-d));
+            }
         }
     }
 }
@@ -157,5 +267,66 @@ kernel void develop(uint i [[thread_position_in_grid]],
                     device const float4 *lamp [[buffer(6)]], device const float *paper [[buffer(7)]],
                     device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]]) {
     pixel(i, pixels, a, b, p, exposure, film, lamp, paper, view, op);
+}
+
+kernel void develop2d(uint2 xy [[thread_position_in_grid]],
+                      device float *pixels [[buffer(0)]], device float4 *a [[buffer(1)]],
+                      device float4 *b [[buffer(2)]], constant Params &p [[buffer(3)]],
+                      device const float4 *exposure [[buffer(4)]], device const float *film [[buffer(5)]],
+                      device const float4 *lamp [[buffer(6)]], device const float *paper [[buffer(7)]],
+                      device const float4 *view [[buffer(8)]], constant Pass &op [[buffer(9)]]) {
+    if (xy.x >= p.w || xy.y >= p.h) return;
+    pixel(xy.y*p.w + xy.x, pixels, a, b, p, exposure, film, lamp, paper, view, op);
+}
+
+struct ResizeParams {
+    uint srcW, srcH, cropX, cropY, cropW, cropH, dstW, dstH;
+};
+
+struct ResizeTap {
+    int index;
+    float weight;
+};
+
+struct ResizeSpan {
+    uint offset;
+    uint count;
+};
+
+kernel void resizeH(uint2 xy [[thread_position_in_grid]],
+                    device const float *src [[buffer(0)]],
+                    device float4 *mid [[buffer(1)]],
+                    constant ResizeParams &rp [[buffer(2)]],
+                    device const ResizeSpan *spans [[buffer(3)]],
+                    device const ResizeTap *taps [[buffer(4)]]) {
+    if (xy.x >= rp.dstW || xy.y >= rp.cropH) return;
+    ResizeSpan sp = spans[xy.x];
+    uint rowOffset = (rp.cropY + xy.y) * rp.srcW;
+    float3 acc = float3(0.f);
+    for (uint k = 0; k < sp.count; k++) {
+        ResizeTap t = taps[sp.offset + k];
+        uint idx = (rowOffset + rp.cropX + uint(t.index)) * 3u;
+        acc += float3(src[idx], src[idx+1], src[idx+2]) * t.weight;
+    }
+    mid[xy.y * rp.dstW + xy.x] = float4(acc, 0.f);
+}
+
+kernel void resizeV(uint2 xy [[thread_position_in_grid]],
+                    device const float4 *mid [[buffer(0)]],
+                    device float *dst [[buffer(1)]],
+                    constant ResizeParams &rp [[buffer(2)]],
+                    device const ResizeSpan *spans [[buffer(3)]],
+                    device const ResizeTap *taps [[buffer(4)]]) {
+    if (xy.x >= rp.dstW || xy.y >= rp.dstH) return;
+    ResizeSpan sp = spans[xy.y];
+    float3 acc = float3(0.f);
+    for (uint k = 0; k < sp.count; k++) {
+        ResizeTap t = taps[sp.offset + k];
+        acc += mid[uint(t.index) * rp.dstW + xy.x].xyz * t.weight;
+    }
+    uint outIdx = (xy.y * rp.dstW + xy.x) * 3u;
+    dst[outIdx] = acc.x;
+    dst[outIdx+1] = acc.y;
+    dst[outIdx+2] = acc.z;
 }
 #endif

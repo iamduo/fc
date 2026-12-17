@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
+from . import material as _material, spectra as _spectra
 from .material import forward
 from .scene import Scene, _chroma
 from .types import Controls, FIELDS, STOCKS, SLIDES, INTENTS
@@ -182,6 +183,19 @@ class _Result:
         return float(self.residuals@self.residuals)
 
 
+def _eval_curves(curves, x, lo, hi):
+    xc = np.clip(x, lo, hi)
+    out = np.empty_like(xc)
+    for k, curve in enumerate(curves):
+        xk = xc[:, k]
+        knots = curve.x
+        idx = np.clip(np.searchsorted(knots, xk, side='right') - 1, 0, len(knots) - 2)
+        dx = xk - knots[idx]
+        c = curve.c
+        out[:, k] = ((c[0, idx] * dx + c[1, idx]) * dx + c[2, idx]) * dx + c[3, idx]
+    return out
+
+
 class _Objective:
     def __init__(self, plan, spectrum):
         self.plan = plan
@@ -190,7 +204,41 @@ class _Objective:
         self.start_separation = {}
         self.calls = 0
         self.cache = {}
+        self._fast = forward is _material.forward
+        if self._fast:
+            pts = np.maximum(np.asarray(plan.points, float), 0.)
+            if not np.isfinite(pts).all():
+                raise ValueError('non-finite input')
+            self._points = pts
+            if plan.material == 'neutral':
+                self._process = None
+            else:
+                p = _material._process(plan.material)
+                self._process = p
+                exposed = _spectra.expose(pts, _material._table(plan.material, spectrum, False))
+                log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
+                diff = log_x - log_x.mean(axis=1, keepdims=True)
+                self._base_h = log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7)
         self.baseline = self(_ZERO)
+
+    def _eval_forward(self, controls):
+        if not self._fast:
+            return forward(self.plan.points, self.plan.material, controls, spectrum=self.spectrum)
+        bias = np.array([controls.warmth, controls.tint])
+        p = self._process
+        if p is None:
+            return _material._neutral(self._points, controls, bias)
+        h = self._base_h + _material._LOG2 * controls.film_ev
+        if not p.paper:
+            h = h + p.correction @ bias
+        d = _eval_curves(p.film.curves, h, p.film.lo, p.film.hi)
+        if p.paper:
+            lamp = p.lamp * 10.**(p.filters @ bias)[:, None]
+            paper_x = _material._transmit(d, p.film.dye, lamp)
+            pd = _eval_curves(p.paper.curves, np.log10(np.maximum(paper_x, 1.e-15)) + _material._LOG2 * controls.print_ev,
+                              p.paper.lo, p.paper.hi)
+            return _material._gamut(_material._transmit(pd, p.paper.dye, p.view))
+        return _material._gamut(_material._transmit(d, p.film.dye, p.view))
 
     def __call__(self, x):
         key = tuple(x)
@@ -198,7 +246,7 @@ class _Objective:
             return self.cache[key]
         self.calls += 1
         plan = self.plan
-        out = forward(plan.points,plan.material,plan.control(x),spectrum=self.spectrum)
+        out = self._eval_forward(plan.control(x))
         if not np.isfinite(out).all():
             raise ValueError('Nonfinite pointwise renderer output')
         l = _ciel(out@_LUMA)

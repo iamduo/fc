@@ -60,14 +60,32 @@ kernel void scatterLight(constant PrintParameters &p [[buffer(0)]],
     int stride = k.horizontal ? 1 : p.width;
     int n = k.horizontal ? p.width : p.height;
     int x = k.horizontal ? int(xy.x) : int(xy.y);
-    int base = i - x*stride;
     float3 sum = src[i].xyz;
-    if (!k.box) sum *= triplet(k.weights[0]);
-    for (int j=1; j<=k.radius; j++) {
-        float3 pair = src[base+reflectEdge(x-j,n)*stride].xyz + src[base+reflectEdge(x+j,n)*stride].xyz;
-        sum += k.box ? pair : pair * triplet(k.weights[j]);
+    if (k.box) {
+        if (x >= k.radius && x + k.radius < n) {
+            for (int j=1; j<=k.radius; j++) {
+                sum += src[i - j*stride].xyz + src[i + j*stride].xyz;
+            }
+        } else {
+            int base = i - x*stride;
+            for (int j=1; j<=k.radius; j++) {
+                sum += src[base + reflectEdge(x-j, n)*stride].xyz + src[base + reflectEdge(x+j, n)*stride].xyz;
+            }
+        }
+        sum /= float(2*k.radius+1);
+    } else {
+        sum *= triplet(k.weights[0]);
+        if (x >= k.radius && x + k.radius < n) {
+            for (int j=1; j<=k.radius; j++) {
+                sum += (src[i - j*stride].xyz + src[i + j*stride].xyz) * triplet(k.weights[j]);
+            }
+        } else {
+            int base = i - x*stride;
+            for (int j=1; j<=k.radius; j++) {
+                sum += (src[base + reflectEdge(x-j, n)*stride].xyz + src[base + reflectEdge(x+j, n)*stride].xyz) * triplet(k.weights[j]);
+            }
+        }
     }
-    if (k.box) sum /= float(2*k.radius+1);
     if (k.blend) {
         float3 a = triplet(k.amount), old = out[i].xyz;
         sum = k.blend == 2 ? old + a*0.08f*tanh((old-sum)/0.08f) : old*(1-a) + sum*a;

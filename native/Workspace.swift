@@ -279,22 +279,33 @@ struct Desktop: View {
     }
 
     var body: some View {
-        if m.inStockLab {
-            StockLab(m: m, titleInset: titleInset)
-        } else {
-            Group {
-                if m.browsing { Gallery(m: m, inset: titleInset) }
-                else { workbench }
+        Group {
+            if m.inStockLab {
+                StockLab(m: m, titleInset: titleInset)
+            } else {
+                Group {
+                    if m.browsing { Gallery(m: m, inset: titleInset) }
+                    else { workbench }
+                }
+                .disabled(m.importing)
+                .overlay {
+                    if m.importing { ProgressView("Reading camera framing…").padding().background(.regularMaterial) }
+                }
+                .dropDestination(for: URL.self) { urls, _ in
+                    guard !m.importing, !m.exporting, !urls.isEmpty else { return false }
+                    m.intake(urls)
+                    return true
+                } isTargeted: { m.over = $0 }
             }
-            .disabled(m.importing)
-            .overlay {
-                if m.importing { ProgressView("Reading camera framing…").padding().background(.regularMaterial) }
+        }
+        .onAppear {
+            if Studio.onPreviewRendered == nil {
+                Studio.onPreviewRendered = { frame, image in
+                    Task.detached(priority: .utility) {
+                        await ContactPrinter.shared.store(frame, image: image)
+                    }
+                }
             }
-            .dropDestination(for: URL.self) { urls, _ in
-                guard !m.importing, !m.exporting, !urls.isEmpty else { return false }
-                m.intake(urls)
-                return true
-            } isTargeted: { m.over = $0 }
         }
     }
 

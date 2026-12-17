@@ -95,17 +95,22 @@ static void customize(Material &m,const char *path,const double *changes,double 
         m.finv[c]=inv;
     }
     if (!rebuild) return;
+    if (m.paper) {
+        m.transmission = make_shared<vector<double>>(lampSize*81);
+        m.light.clear();
+    }
     auto grid=[&](int n,vector<Texel> &target) {
         vector<Band> terms(3*n);
         for (int c=0;c<3;c++) for (int i=0;i<n;i++) for (int j=0;j<81;j++)
             terms[c*n+i][j]=pow(10.,-film.dye[c][j]*ceiling[c]*i/(n-1));
+        double *trans = m.paper ? m.transmission->data() : nullptr;
         parallel(n*n*n,1024,[&](int first,int last) {
             for (int i=first;i<last;i++) {
                 auto &a=terms[i/(n*n)], &b=terms[n+(i/n)%n], &d=terms[2*n+i%n];
                 V xyz{};
                 for (int j=0;j<81;j++) {
                     double light=a[j]*b[j]*d[j];
-                    if (m.paper) m.transmission[i*81+j]=light;
+                    if (m.paper) trans[i*81+j]=light;
                     else for (int c=0;c<3;c++) xyz[c]+=observer[j][c]*light;
                 }
                 if (!m.paper) for (int c=0;c<3;c++) target[i][c]=log2(xyz[c]);
@@ -120,6 +125,15 @@ static void customize(Material &m,const char *path,const double *changes,double 
 extern "C" void *pad_draft(const char *path,const double *changes,double *profile) {
     try {
         auto m=std::make_unique<pad::Material>(path);
+        pad::customize(*m,path,changes,profile);
+        return m.release();
+    } catch (...) { return nullptr; }
+}
+
+extern "C" void *pad_draft_from(void *baseStock,const char *path,const double *changes,double *profile) {
+    try {
+        auto m = baseStock ? std::make_unique<pad::Material>(*static_cast<const pad::Material*>(baseStock))
+                           : std::make_unique<pad::Material>(path);
         pad::customize(*m,path,changes,profile);
         return m.release();
     } catch (...) { return nullptr; }

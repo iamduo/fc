@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <memory>
 #include <vector>
 
 namespace pad {
@@ -72,7 +73,7 @@ struct Material {
     double strength;
     Spectrum view,lamp;
     Layer film,support;
-    vector<double> transmission;
+    shared_ptr<vector<double>> transmission;
     vector<V> spectral[3];
     Optics optic;
     vector<Texel> table,display,fine,light;
@@ -96,7 +97,8 @@ struct Material {
         film.load(r);
         if (paper) {
             support.load(r);
-            r.read(lamp); r.read(filters); r.read(transmission,lampSize*81);
+            transmission = make_shared<vector<double>>();
+            r.read(lamp); r.read(filters); r.read(*transmission,lampSize*81);
         }
         for (auto &s:spectral) r.read(s,tableSize);
         r.read(optic);

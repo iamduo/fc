@@ -36,9 +36,22 @@ struct FilmControl: View {
             m.changed(slow: true)
         })
     }
+    private struct FilmSheetKey: Equatable {
+        let source: String?
+        let edit: Edit
+    }
     @ViewState private var proofs: [NSImage] = []
+    @ViewState private var proofsKey: FilmSheetKey?
     @ViewState private var detail = false
     @ViewState private var problem = ""
+
+    private var filmSheetKey: FilmSheetKey {
+        var k = m.edit
+        k.material = "negative"
+        k.slide_stock = "ektachrome100"
+        k.virtual = nil
+        return FilmSheetKey(source: m.source?.path, edit: k)
+    }
 
     func choose(_ stock: String) {
         if let id = m.currentID, m.currentRoll != nil {
@@ -80,11 +93,17 @@ struct FilmControl: View {
             }
             if !problem.isEmpty { Text(problem).foregroundStyle(accent).font(.caption) }
         }.frame(width: 300)
-        .task(id: m.edit) {
+        .task(id: filmSheetKey) {
+            let target = filmSheetKey
+            if proofsKey == target && proofs.count == selectableStocks.count { return }
             do {
-                try await Task.sleep(for: .milliseconds(180))
+                try await Task.sleep(for: .milliseconds(45))
                 let images = try await m.filmFrames()
-                if !Task.isCancelled { proofs = images; problem = "" }
+                if !Task.isCancelled {
+                    proofs = images
+                    proofsKey = target
+                    problem = ""
+                }
             } catch { if !Task.isCancelled { problem = error.localizedDescription } }
         }
     }

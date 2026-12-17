@@ -98,7 +98,7 @@ struct ScaleRequest: Equatable {
         if rendered?.session != request.session || rendered?.axis != request.axis { clear() }
         do {
             // Give the main image priority while editing or rapidly moving through the controls.
-            try await Task.sleep(for: .milliseconds(120))
+            try await Task.sleep(for: .milliseconds(45))
             guard request == key(m), m.hasImage else { return }
             let response = try await m.scaleFrames(axis: request.axis.rawValue, stops: request.stops)
             guard !Task.isCancelled, request == key(m) else { return }

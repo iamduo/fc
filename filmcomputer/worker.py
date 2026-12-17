@@ -1,8 +1,10 @@
 """Private, local, newline-delimited JSON channel between the desktop window and the renderer."""
+from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from contextlib import closing
 from threading import Lock
 import json
+import os
 import subprocess
 from pathlib import Path
 import sys
@@ -29,6 +31,13 @@ class NativeSource:
     exposure: renderer.ExposureCache = field(default_factory=renderer.ExposureCache)
 
 
+@dataclass
+class _OpenedPhoto:
+    room: Darkroom
+    native: NativeSource
+    sizes: dict = field(default_factory=dict)
+
+
 class Workspace:
     def __init__(self,root):
         self.root=Path(root)
@@ -38,13 +47,20 @@ class Workspace:
         self._native=NativeSource()
         self.preview_accelerated=True
         self.sizes={}
+        self._cache=OrderedDict()
+        self._cache_lock=Lock()
+        try:
+            ram=os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
+        except (AttributeError,ValueError,OSError):
+            ram=0
+        self._native_budget=min(1024<<20,ram//16) if ram else (256<<20)
 
     @property
     def full(self):
         return self._native.photo
 
     @staticmethod
-    def _sample_or_decode(p,wide_tiff):
+    def _sample_or_decode(p,wide_tiff,with_native=True):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
@@ -55,17 +71,42 @@ class Workspace:
                 entry=json.loads(path.read_text())['p02']
                 if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
                     return cached(entry,1440),None
-        return load(p,with_native=True,wide_tiff=wide_tiff)
+        if with_native:
+            return load(p,with_native=True,wide_tiff=wide_tiff)
+        return load(p,with_native=False,wide_tiff=wide_tiff),None
 
-    def _open(self,source,wide_tiff=True):
+    def _trim_native(self):
+        total=0
+        for item in reversed(self._cache.values()):
+            photo=item.native.photo
+            if photo is not None and photo is not item.room.photo:
+                nbytes=photo.rgb.nbytes
+                if total+nbytes>self._native_budget:
+                    item.native.photo=None
+                else:
+                    total+=nbytes
+
+    def _open(self,source,wide_tiff=True,*,with_native=True):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
-        key=(p,stat.st_mtime_ns,stat.st_size,wide_tiff)
+        tiff_flag=bool(wide_tiff) and p.suffix.lower() in ('.tif','.tiff')
+        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag)
         if key!=self.key:
-            working,full=self._sample_or_decode(p,wide_tiff)
-            self._native=NativeSource(full)
-            self.sizes.clear()
-            self.room=Darkroom(working)
+            with self._cache_lock:
+                entry=self._cache.get(key)
+                if entry is not None:
+                    self._cache.move_to_end(key)
+            if entry is None:
+                working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native)
+                entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
+                with self._cache_lock:
+                    self._cache[key]=entry
+                    while len(self._cache)>4:
+                        self._cache.popitem(last=False)
+                    self._trim_native()
+            self._native=entry.native
+            self.sizes=entry.sizes
+            self.room=entry.room
             self.key=key
             self.last=None
         return self.room
@@ -74,6 +115,13 @@ class Workspace:
         checkpoint()
         start=time.monotonic()
         mode=request.get('mode','current')
+        if mode=='warmup':
+            from . import metal, material, spectra
+            metal.available()
+            for k in (0, 1, 2):
+                spectra.reconstruction(k)
+            material._process('negative')
+            return dict(ok=True,mode='warmup',seconds=time.monotonic()-start)
         if mode=='framing':
             # Inspect headers only. A roll can contain many large negatives.
             crops={}
@@ -92,7 +140,7 @@ class Workspace:
             recipe=Recipe.parse(saved)
             if mode=='load' or 'wide_tiff' not in request.get('settings',{}):
                 cfg=replace(cfg,wide_tiff=recipe.settings.wide_tiff)
-        room=self._open(request['source'],cfg.wide_tiff)
+        room=self._open(request['source'],cfg.wide_tiff,with_native=not request.get('contact'))
         photo=room.photo
         if mode=='load' or 'frozen' in request:
             if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
@@ -166,16 +214,23 @@ class Workspace:
             checkpoint()
             frame=None
             backend='reference'
+            crop=None if request.get('uncropped') else item.settings.crop
+            gpu_final=False
             if self.preview_accelerated:
                 try:
-                    frame,backend=renderer.render(item,display,settled,checkpoint,self._native.exposure)
+                    frame,backend=renderer.render(
+                        item,display,settled,checkpoint,self._native.exposure,
+                        crop=crop,target_edge=edge if settled else None)
+                    gpu_final=settled and backend=='metal'
                 except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                     self.preview_accelerated=False
             if frame is None:frame=item.full_frame(display)
             backends.add(backend)
             checkpoint()
-            if not request.get('uncropped'):
-                frame=framed(frame,item.settings.crop)
+            if gpu_final:
+                return frame
+            if crop is not None:
+                frame=framed(frame,crop)
             return resize(frame,edge) if settled else frame
         if mode=='export':
             reply['export']=export(recipe,self.full or photo,request['target'],
@@ -268,6 +323,9 @@ def main():
             except Exception as e:
                 print(traceback.format_exc(),file=sys.stderr,flush=True)
                 response=freeze(dict(ok=False,error=str(e) or type(e).__name__))
-            print(response,flush=True)
+            try:
+                print(response,flush=True)
+            except BrokenPipeError:
+                break
 
 if __name__=='__main__':main()

@@ -45,6 +45,22 @@ final class Raster {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    static func copyAndDigest(from sourceURL: URL, to destinationURL: URL) throws -> String {
+        let source = try FileHandle(forReadingFrom: sourceURL)
+        defer { try? source.close() }
+        guard FileManager.default.createFile(atPath: destinationURL.path, contents: nil) else {
+            throw Failure("Could not stage the imported original.")
+        }
+        let target = try FileHandle(forWritingTo: destinationURL)
+        defer { try? target.close() }
+        var hash = SHA256()
+        while let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty {
+            hash.update(data: bytes)
+            try target.write(contentsOf: bytes)
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true) throws -> Raster {
         if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?

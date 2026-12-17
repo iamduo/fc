@@ -337,19 +337,40 @@ static Decision recommend(Plan plan) {
 }
 } // namespace pad
 
+static int meterScene(void *ptr, const pad::Scene &scene, const char *intent, int locks,
+                      const double *manual, int limited, double *result, char *reason, int capacity) {
+    pad::Plan plan(scene, *static_cast<pad::Material*>(ptr), intent, locks, manual);
+    auto d = pad::recommend(plan);
+    pad::Knobs limits{.33, .2, .07, .06};
+    if (limited) for (int i = 0; i < 4; i++) if (std::abs(d.x[i]) > limits[i])
+        d = {2, "The rendered source has limited highlight latitude.", {}, d.gain, d.risk};
+    std::copy(d.x.begin(), d.x.end(), result);
+    result[4] = d.gain; result[5] = d.risk; result[6] = scene.source; result[7] = d.status;
+    std::snprintf(reason, capacity, "%s", d.reason.c_str());
+    return 1;
+}
+
+extern "C" void *pad_scene_create(const float *rgb, int w, int h, const double *boxes, int count) {
+    try { return new pad::Scene(rgb, w, h, boxes, count); } catch (...) { return nullptr; }
+}
+
+extern "C" void pad_scene_close(void *scene) {
+    delete static_cast<pad::Scene*>(scene);
+}
+
+extern "C" int pad_meter_scene(void *ptr, const void *scene, const char *intent, int locks,
+                               const double *manual, int limited, double *result, char *reason, int capacity) {
+    try {
+        return meterScene(ptr, *static_cast<const pad::Scene*>(scene), intent, locks, manual,
+                          limited, result, reason, capacity);
+    } catch (...) { return 0; }
+}
+
 extern "C" int pad_meter(void *ptr,const float *rgb,int w,int h,const char *intent,int locks,
                          const double *manual,const double *boxes,int count,int limited,
                          double *result,char *reason,int capacity) {
     try {
         pad::Scene scene(rgb,w,h,boxes,count);
-        pad::Plan plan(scene,*static_cast<pad::Material*>(ptr),intent,locks,manual);
-        auto d=pad::recommend(plan);
-        pad::Knobs limits{.33,.2,.07,.06};
-        if (limited) for (int i=0;i<4;i++) if (std::abs(d.x[i])>limits[i])
-            d={2,"The rendered source has limited highlight latitude.",{},d.gain,d.risk};
-        std::copy(d.x.begin(),d.x.end(),result);
-        result[4]=d.gain; result[5]=d.risk; result[6]=scene.source; result[7]=d.status;
-        std::snprintf(reason,capacity,"%s",d.reason.c_str());
-        return 1;
+        return meterScene(ptr,scene,intent,locks,manual,limited,result,reason,capacity);
     } catch (...) { return 0; }
 }
