@@ -80,15 +80,21 @@ struct VisualScale: View {
         return min(4, Int(p.x * 5 / layout.stripWidth))
     }
 
+    private var visibleChoices: [Double] {
+        guard scrubbingRange, let active = session.audition else { return session.choices }
+        return session.axis.stops(centeredAt: session.axis.center(around: active), value: active)
+    }
+
     var crops: some View {
-        let choices = session.choices
+        let choices = visibleChoices
         let port = Viewport(size: .zero, aspect: session.aspect)
         let crop = port.crop(point: session.point, tileAspect: layout.tileAspect)
         return HStack(spacing: 3) {
-            ForEach(0..<5, id: \.self) { i in
-                let trial = session.variant(choices[i], axis: session.axis)
-                let selected = abs((session.audition ?? session.current) - choices[i]) < 0.005
+            ForEach(Array(choices.enumerated()), id: \.element) { i, stop in
+                let trial = session.variant(stop, axis: session.axis)
+                let selected = abs((session.audition ?? session.current) - stop) < 0.005
                 PrintView(frame: trial.frame, edit: trial.edit, crop: crop, secondary: true)
+                    .id("\(session.axis.id)-\(stop)")
                     .frame(width: layout.tileWidth, height: layout.tileHeight)
                     .clipped()
                     .overlay {
@@ -98,10 +104,10 @@ struct VisualScale: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("proof-\(i)")
-                    .accessibilityLabel("\(session.axis.name) \(session.axis.label(choices[i], unit: true))")
+                    .accessibilityLabel("\(session.axis.name) \(session.axis.label(stop, unit: true))")
                     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                     .accessibilityAction {
-                        session.preview(choices[i])
+                        session.preview(stop)
                         session.apply()
                     }
             }
@@ -133,7 +139,7 @@ struct VisualScale: View {
     }
 
     var ruler: some View {
-        let choices = session.choices
+        let choices = visibleChoices
         let axis = session.axis
         let left = layout.tileWidth / 2
         let travel = layout.stripWidth - left * 2
@@ -211,9 +217,7 @@ struct VisualScale: View {
         let active = session.audition ?? session.current
         let domain = axis.domain(at: active)
         let span = max(1e-8, domain.upperBound - domain.lowerBound)
-        let windowStops = scrubbingRange
-            ? axis.stops(centeredAt: axis.center(around: active), value: active)
-            : session.choices
+        let windowStops = visibleChoices
         let leftLabel = axis.shortLabel(domain.lowerBound, unit: false)
         let rightLabel = axis.shortLabel(domain.upperBound, unit: true)
         let inset = min(56, max(38, layout.stripWidth * 0.085))

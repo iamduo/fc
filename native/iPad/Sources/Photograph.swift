@@ -105,9 +105,15 @@ struct PrintView: View {
         .task(id: proofKey, priority: secondary ? .utility : .userInitiated) {
             error = nil
             do {
+                let first: Resolution = resolution == .interactive ? .interactive : .proof
+                if secondary, let hit = await Darkroom.shared.cachedProof(frame, edit, resolution: first) {
+                    try Task.checkCancellation()
+                    image = hit
+                    if nativeTile?.0 != nativeKey { nativeTile = nil }
+                    return
+                }
                 // Leave the queue open for the active picture during loads and edits.
                 if secondary { try await Task.sleep(for: .milliseconds(65)) }
-                let first: Resolution = resolution == .interactive ? .interactive : .proof
                 let proof = try await Darkroom.shared.develop(frame, edit, resolution: first)
                 try Task.checkCancellation()
                 image = proof

@@ -824,6 +824,10 @@ actor Darkroom {
         return (image, frame.raw ? Framing.camera(cameraMetadata(frame.url)) : nil)
     }
 
+    func cachedProof(_ frame: Frame, _ edit: Edit, resolution: Resolution = .proof) -> CGImage? {
+        cached(PrintKey(frame, edit, resolution))
+    }
+
     func develop(_ frame: Frame, _ edit: Edit, resolution: Resolution = .proof) async throws -> CGImage {
         try Task.checkCancellation()
         let key = PrintKey(frame, edit, resolution)

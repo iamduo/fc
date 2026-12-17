@@ -125,18 +125,25 @@ struct ScaleRequest: Equatable {
         hover = nil
         problem = ""
     }
-    func refresh(_ m: Studio, request: ScaleRequest) async {
-        guard !Task.isCancelled, request == key(m) else { return }
+    func refresh(_ m: Studio, request: ScaleRequest, liveWindow: Bool = false) async {
+        func matches() -> Bool {
+            let current = key(m)
+            if !liveWindow { return request == current }
+            return request.session == current.session && request.axis == current.axis && request.stops == current.stops
+        }
+        guard !Task.isCancelled, matches() else { return }
         hover = nil
         problem = ""
         if rendered == request && items.count == 5 { return }
+        if liveWindow, rendered?.session == request.session, rendered?.axis == request.axis,
+           rendered?.stops == request.stops, items.count == 5 { return }
         if rendered?.session != request.session || rendered?.axis != request.axis { clear() }
         do {
             // Give the main image priority while editing or rapidly moving through the controls.
             try await Task.sleep(for: .milliseconds(45))
-            guard request == key(m), m.hasImage else { return }
+            guard matches(), m.hasImage else { return }
             let response = try await m.scaleFrames(axis: request.axis.rawValue, stops: request.stops)
-            guard !Task.isCancelled, request == key(m) else { return }
+            guard !Task.isCancelled, matches() else { return }
             if centersDocument != m.document {
                 centers = [:]
                 centersDocument = m.document
@@ -146,7 +153,7 @@ struct ScaleRequest: Equatable {
             items = response
             rendered = request
         } catch {
-            if !Task.isCancelled && request == key(m) {
+            if !Task.isCancelled && matches() {
                 clear()
                 problem = error.localizedDescription
             }
@@ -194,8 +201,19 @@ struct VisualStrip: View {
         return rendered.count == 5 ? rendered : request.stops
     }
     var ready: Bool { scale.rendered == request && scale.items.count == 5 }
+    var stopsAligned: Bool {
+        scale.rendered?.session == request.session && scale.rendered?.axis == request.axis
+            && scale.rendered?.stops == request.stops && scale.items.count == 5
+    }
     var dragging: Bool { drag != nil || fullDrag }
     var activeValue: Double { scale.audition(m)?.metadata["value"] ?? axis.read(m.edit) }
+    private var refreshTaskID: ScaleRequest? {
+        guard m.hasImage, drag == nil else { return nil }
+        if !fullDrag { return request }
+        var edit = request.edit
+        edit.manual[request.axis.rawValue] = 0
+        return ScaleRequest(session: request.session, edit: edit, axis: request.axis, stops: request.stops)
+    }
 
     func tickLabel(_ value: Double, end: Bool) -> String {
         if abs(value) < 0.00001 { return "0" }
@@ -211,7 +229,10 @@ struct VisualStrip: View {
                     LinkedCrop(image: item.image, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
                         .frame(width: (width - 8) / 5, height: height)
                         .overlay {
-                            if scale.hover == item.id || (scale.hover == nil && item.metadata["delta"] == 0) { Rectangle().strokeBorder(accent, lineWidth: 1.5) }
+                            let isSelected = fullDrag
+                                ? (item.metadata["value"].map { abs($0 - activeValue) < 0.005 } ?? false)
+                                : (scale.hover == nil && item.metadata["delta"] == 0)
+                            if scale.hover == item.id || isSelected { Rectangle().strokeBorder(accent, lineWidth: 1.5) }
                         }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .onHover { inside in
@@ -224,7 +245,7 @@ struct VisualStrip: View {
         }
         .frame(width: width, height: height)
         .background(Color.white.opacity(0.045))
-        .opacity(ready || drag != nil ? 1 : 0.58)
+        .opacity(ready || drag != nil || (fullDrag && stopsAligned) ? 1 : 0.58)
         .disabled(!ready || fullDrag)
         .overlay {
             if !scale.problem.isEmpty {
@@ -427,10 +448,10 @@ struct VisualStrip: View {
             }
         }
         .frame(height: height + 64)
-        .task(id: m.hasImage && !dragging ? request : nil) {
+        .task(id: refreshTaskID) {
             guard m.hasImage else { scale.clear(); return }
-            guard !dragging else { return }
-            await scale.refresh(m, request: request)
+            guard drag == nil else { return }
+            await scale.refresh(m, request: request, liveWindow: fullDrag)
         }
         .id(retry)
         .onChange(of: m.mode) { _, _ in scale.hover = nil }
