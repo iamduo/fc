@@ -281,7 +281,7 @@ struct FilterDataSheet: View {
                     HStack {
                         Text("FC-OPT-\(selected.rawValue)  ·  \(spec.series)")
                         Spacer()
-                        Text("filmcomputer/filters.py")
+                        Text("Modeled · Wratten 2 reference")
                     }
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(sheetSilver)
@@ -608,7 +608,7 @@ struct FilterDataSheet: View {
                 HStack {
                     Text(info.title).font(.system(size: 15, weight: .semibold))
                     Spacer()
-                    Text(info.source)
+                    Text(info.stageLabel)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(sheetSilver)
                 }
@@ -620,27 +620,27 @@ struct FilterDataSheet: View {
         }
     }
 
-    private func stageExplanation(for index: Int) -> (title: String, source: String, body: String) {
+    private func stageExplanation(for index: Int) -> (title: String, stageLabel: String, body: String) {
         let sh = spec.evShifts(for: activeStock)
         switch index {
         case 0:
-            return ("Incident light · Metering", "spectra.py · assistant.py",
+            return ("Incident light · Metering", "Stage 1 of 6",
                     "Incoming RGB pixels are reconstructed onto an 81-band spectrum (380–780 nm at 5 nm) under the smooth D55 prior. Lab Tech meters the unfiltered stock here before the glass is applied so the filter’s intentional warmth or cooling is preserved.")
         case 1:
-            return ("\(selected.rawValue) optical glass · \(selected.compensation)", "filters.py · stocks.py",
+            return ("\(selected.rawValue) optical glass · \(selected.compensation)", "Stage 2 of 6",
                     String(format: "Each 5 nm band is multiplied by T(λ) = 10^(−D(λ)) (%.1f%% D55 luminous transmittance, %.2f EV raw loss), then multiplied once by %.2f× (2^(%d/3)). The exposure denominator keeps %@’s unfiltered %@ reference white (D55 for daylight stocks, 3200 K for CineStill 800T).",
                            spec.lumT, spec.lumStops, spec.factor, spec.thirds, activeStock.rawValue, activeStock.referenceWhite))
         case 2:
-            return ("Blue-sensitive record · Yellow dye", "stocks.py · material.py",
+            return ("Blue-sensitive record · Yellow dye", "Stage 3 of 6",
                     "Filtered light integrates against \(activeStock.rawValue)’s blue sensitivity curve. Under D55 with compensation, \(selected.rawValue) shifts this layer by \(OpticalInk.signed(sh[2])) EV before development.")
         case 3:
-            return ("Green-sensitive record · Magenta dye", "stocks.py · material.py",
+            return ("Green-sensitive record · Magenta dye", "Stage 4 of 6",
                     "Filtered light integrates against \(activeStock.rawValue)’s green sensitivity curve. Under D55 with compensation, \(selected.rawValue) shifts this layer by \(OpticalInk.signed(sh[1])) EV before development.")
         case 4:
-            return ("Red-sensitive record · Cyan dye", "stocks.py · material.py",
+            return ("Red-sensitive record · Cyan dye", "Stage 5 of 6",
                     "Filtered light integrates against \(activeStock.rawValue)’s red sensitivity curve. Under D55 with compensation, \(selected.rawValue) shifts this layer by \(OpticalInk.signed(sh[0])) EV before development.")
         default:
-            return ("Development & viewing · \(activeStock.finish)", "optics.py · darkroom.py",
+            return ("Development & viewing · \(activeStock.finish)", "Stage 6 of 6",
                     "Spatial optics (halation, diffusion, grain) and \(activeStock.process) development run after filtration and layer exposure. Because each layer enters its toe and shoulder at a different level, strong glass like 85B or 80A behaves like physical filtration rather than a post-hoc tint.")
         }
     }
