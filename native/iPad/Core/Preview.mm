@@ -579,7 +579,7 @@ struct RegionState {
             int top = max(0, sy0 - pad);
             int bottom = min(fullH, sy1 + pad);
             int tileH = bottom - top;
-            for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) {
+            for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) @autoreleasepool {
                 int dx1 = min(dstW, dx0 + dStepW);
                 int sx0 = downsample ? (x0 + int(floor(dx0 * scaleX))) : (x0 + dx0);
                 int sx1 = downsample ? min(x0 + regionW, x0 + int(ceil(dx1 * scaleX))) : (x0 + dx1);
@@ -680,8 +680,12 @@ extern "C" void *pad_gpu_create(const float *rgb, int w, int h) {
         } catch (...) { return nullptr; }
     }
 }
-extern "C" void pad_gpu_close(void *preview) { delete static_cast<pad::Preview *>(preview); }
-extern "C" void pad_gpu_release(void *surface) { CFRelease(surface); }
+extern "C" void pad_gpu_close(void *preview) {
+    @autoreleasepool { delete static_cast<pad::Preview *>(preview); }
+}
+extern "C" void pad_gpu_release(void *surface) {
+    @autoreleasepool { CFRelease(surface); }
+}
 
 extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uint32_t seed,
                                 int filter, const uint16_t **rgba) {

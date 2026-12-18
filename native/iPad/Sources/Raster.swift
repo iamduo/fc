@@ -4,6 +4,7 @@ import ImageIO
 import Vision
 import CoreML
 import CryptoKit
+import Darwin
 
 struct Failure: LocalizedError {
     let message: String
@@ -43,7 +44,11 @@ final class Raster {
         let source = try FileHandle(forReadingFrom: url)
         defer { try? source.close() }
         var hash = SHA256()
-        while let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty { hash.update(data: bytes) }
+        while try autoreleasepool(invoking: {
+            guard let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty else { return false }
+            hash.update(data: bytes)
+            return true
+        }) {}
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -56,10 +61,12 @@ final class Raster {
         let target = try FileHandle(forWritingTo: destinationURL)
         defer { try? target.close() }
         var hash = SHA256()
-        while let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty {
+        while try autoreleasepool(invoking: {
+            guard let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty else { return false }
             hash.update(data: bytes)
             try target.write(contentsOf: bytes)
-        }
+            return true
+        }) {}
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -114,6 +121,7 @@ final class Raster {
             let pixels = UInt64(width) * UInt64(height)
             let compact = previewEdge > 0 && pixels > 40_000_000
             if !compact {
+                if pixels > 20_000_000 { malloc_zone_pressure_relief(nil, 0) }
                 let available = pad_available_memory()
                 if available > 0 && pixels * 20 > available {
                     throw Failure("There isn’t enough memory to decode this image at full resolution. Close other apps and try again.")

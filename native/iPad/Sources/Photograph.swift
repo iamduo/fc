@@ -158,8 +158,12 @@ struct PrintView: View {
             }
         }
         .onDisappear {
+            let hadTile = nativeTile != nil
             nativeTile = nil
             image = nil
+            if !secondary && (hadTile || resolution == .native) {
+                Task { await Darkroom.shared.trimNativeScratch() }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             nativeTile = nil

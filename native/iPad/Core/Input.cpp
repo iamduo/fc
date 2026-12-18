@@ -3,7 +3,9 @@
 #include <cmath>
 #include <dispatch/dispatch.h>
 #include <limits>
+#include <malloc/malloc.h>
 #include <memory>
+#include <mutex>
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
 #include <os/proc.h>
@@ -265,6 +267,14 @@ extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float
         auto size=raw->imgdata.sizes;
         int64_t pixels=int64_t(size.width)*size.height;
         if (pixels>maxImage || int64_t(size.raw_width)*size.raw_height>240000000) return PAD_RAW_LIMIT;
+        // Serialize large RAW decodes across Develop, Zoom/Export, and Contact Sheet
+        // so two 100+ MP LibRaw buffers can never overlap in RAM.
+        static mutex largeRawMutex;
+        unique_lock<mutex> largeGuard(largeRawMutex, defer_lock);
+        if (pixels>20000000) {
+            largeGuard.lock();
+            malloc_zone_pressure_relief(nullptr, 0);
+        }
         // Retain the native negative for smaller files, where Swift can
         // cache it. Large RAWs go straight to the working size on import.
         bool compact=previewEdge>0 && pixels>40000000;
@@ -275,6 +285,7 @@ extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float
 #endif
         if (int e=raw->unpack()) return e;
         if (sceneWB) computeSceneWB(raw->imgdata.color, sceneWB);
+        raw->recycle_datastream();
         // rawpy applies postprocessing options after identification and
         // unpacking. Earlier camera-WB selection changes the input matrix
         // on cameras with their own embedded matrix, including Hasselblad.

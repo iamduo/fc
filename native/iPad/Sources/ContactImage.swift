@@ -49,10 +49,12 @@ actor ContactCache {
            cached.edit == key, cached.revision == revision {
             return cached.image
         }
-        if let data = try? Data(contentsOf: url),
-           let saved = try? PropertyListDecoder().decode(Proof.self, from: data),
-           saved.edit == key, saved.revision == revision,
-           let proof = UIImage(data: saved.jpeg)?.cgImage {
+        if let proof: CGImage = autoreleasepool(invoking: {
+            guard let data = try? Data(contentsOf: url),
+                  let saved = try? PropertyListDecoder().decode(Proof.self, from: data),
+                  saved.edit == key, saved.revision == revision else { return nil }
+            return UIImage(data: saved.jpeg)?.cgImage
+        }) {
             memory.setObject(MemoryEntry(edit: key, revision: revision, image: proof),
                              forKey: frame.id as NSString, cost: proof.bytesPerRow * proof.height)
             return proof
@@ -66,10 +68,12 @@ actor ContactCache {
         try Task.checkCancellation()
         memory.setObject(MemoryEntry(edit: key, revision: revision, image: proof),
                          forKey: frame.id as NSString, cost: proof.bytesPerRow * proof.height)
-        if let bytes = UIImage(cgImage: proof).jpegData(compressionQuality: 0.9) {
-            let item = Proof(edit: key, revision: revision, jpeg: bytes)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? PropertyListEncoder().encode(item).write(to: url, options: .atomic)
+        autoreleasepool {
+            if let bytes = UIImage(cgImage: proof).jpegData(compressionQuality: 0.9) {
+                let item = Proof(edit: key, revision: revision, jpeg: bytes)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? PropertyListEncoder().encode(item).write(to: url, options: .atomic)
+            }
         }
         return proof
     }

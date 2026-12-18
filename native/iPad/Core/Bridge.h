@@ -7,6 +7,7 @@ extern "C" {
 void *pad_stock(const char *file);
 void *pad_stock_mode(const char *file, int oneLight);
 void *pad_stock_timed(const char *file, const double *sceneWB);
+void *pad_stock_timed_from(void *baseStock, const double *sceneWB);
 // RGB records × eight Stock Lab controls, then interlayer interaction.
 // Profile = three 81-band sensitivities, three dyes and three 97-point curves.
 void *pad_draft(const char *file, const double *changes, double *profile);
