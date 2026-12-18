@@ -98,6 +98,20 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Unprocessed layer absorption optical densities, turbidity, yellow-filter cutoff, internal scatter fraction, emulsion scatter blur, pressure-plate reflectance, and the 40% lab-timing fraction remain modeled hypotheses. RGB inputs retain metamerism and highlight-clipping limits. Independent physical photographic validation pending."
+    },
+    {
+      "revision": "cinestill800t-v4",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-18",
+      "change": "Upgrade CineStill 800T's Fresnel/TIR halation radial PSF from a single-bounce 5-term fit (truncated at 1.06 mm, max sigma 322.7 um) to a multi-bounce 8-term float32-stable fit (MB-Mod: coherent specular bounces k = 1..4 with r_spec = 0.12, exact infinite diffuse emulsion-base re-scatter rho_diff = 0.30, base_radial_od_per_mm = 0.25, extended out to 4.5 mm, max sigma 1457.0 um; plate_sigma_um = 340.0 um). Keeps the exact 3200 K total return (32.3% red / 3.4% green), DEFAULT_SLIDER = 0.7, 40% Lab Timing, 4050 K non-RAW fallback, and pure linear pre-development superposition with no highlight-clipping heuristic. Bumps iPad .fcp schema from 0x46435006 to 0x46435007 to store a variable tirCount length prefix, and guards iPad multi-tile budget against tiny 32x32 collapse when high-resolution pad >= 512 px.",
+      "evidence": "Inherits v1/v2/v3 Cs41 sensitometry, 5219 MTF/grain, Lab Timing (40%), and 81-band spectral layered-transport LUTs. Constrained 8-term separable Gaussian fit (|w| <= 4.0, sum(w) = 1.0 exact, strictly positive everywhere min/peak = +1.32e-5) achieves 1.93% radial L2 error (vs 2.72% in v3) and 0.013 dex log10 RMSE across 4.5 decades. Calibrated visually against 12 verified 35mm CineStill 800T frames from Lomography's canonical gallery: on a synthetic 36 mm HDR point ramp at 0.7, visible halo radius (dR >= 15) stays 0.00% at +2 EV, 1.30-2.04% at +4 to +6 EV (matching handheld Lomography 1.2-2.2%), and expands smoothly to 3.06-4.07% at +8 to +10 EV (matching long-exposure Lomography 3.0-4.5%, where v3 stalled at 2.69%), while slightly softening peak daylight edge bleed (p17 dR max 167.2 -> 155.4, p04 65.4 -> 63.6).",
+      "reference_sha256": "53d07e0b86329724591aac921ba3c10b0fc156f2428157c392fb31015ce5cc5a",
+      "accelerated_sha256": "600985cf49eff974b02453314958d6589de2dc3c5c85e043fa1aed4c7c72185d",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Multi-bounce diffuse re-scatter fraction (0.30), specular bounce reflectance (0.12), base lateral attenuation (0.25 OD/mm), and pressure-plate blur (340 um) remain modeled hypotheses alongside v3's unprocessed stack parameters. Single-exposure clipped RAWs still cap bare-emitter intensity unless manually raised with the Halation slider (1.0-1.4). Independent physical photographic validation pending."
     }
   ],
   "reversal": [

@@ -375,7 +375,7 @@ struct TileEngine {
                         if (!halBuf) halBuf = privateBuffer(capacity * 16);
                         [e setBuffer:halTirTable offset:0 atIndex:3];
                         launch(e, kernels.expose, input, halBuf);
-                        for (int k = 0; k < 5; k++) {
+                        for (size_t k = 0; k < m.tirWeights.size(); k++) {
                             double s = m.tirSigmas[k] / pitch;
                             double g = eff * m.tirWeights[k];
                             blurFrom(e, halBuf, exposure, {s, s, s}, {g, g, g}, 3);
@@ -552,6 +552,11 @@ struct RegionState {
         int dStepW = dstW, dStepH = dstH;
         if (multiTile) {
             int maxInnerSrc = max(192, 1340 - 2 * pad);
+            size_t tileBudget = kMaxTilePixels;
+            if (2 * pad >= 1024) {
+                size_t minTile = size_t(min(fullW, 2 * pad + 256)) * size_t(min(fullH, 2 * pad + 256));
+                tileBudget = max(kMaxTilePixels, minTile);
+            }
             dStepW = max(32, min(dstW, int(floor(maxInnerSrc / scaleX))));
             dStepH = max(32, min(dstH, int(floor(maxInnerSrc / scaleY))));
             auto tileArea = [&](int dw, int dh) -> size_t {
@@ -559,7 +564,7 @@ struct RegionState {
                 int sh = min(fullH, int(ceil(dh * scaleY)) + 1 + 2 * pad);
                 return size_t(sw) * size_t(sh);
             };
-            while (tileArea(dStepW, dStepH) > kMaxTilePixels && (dStepW > 32 || dStepH > 32)) {
+            while (tileArea(dStepW, dStepH) > tileBudget && (dStepW > 32 || dStepH > 32)) {
                 if (dStepW >= dStepH && dStepW > 32) dStepW = max(32, dStepW * 3 / 4);
                 else if (dStepH > 32) dStepH = max(32, dStepH * 3 / 4);
             }

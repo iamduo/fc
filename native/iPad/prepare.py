@@ -40,7 +40,7 @@ def pack(path, key):
         slide = key in SLIDES.values()
         paper_flag = stocks.is_negative(key)
         grid = 49 if key in MATERIALS else 81
-        write(0x46435006, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        write(0x46435007, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -77,6 +77,7 @@ def pack(path, key):
         has_sh = int(halation.has_spectral(key))
         write(has_sh, dtype="<i4")
         if has_sh:
+            write(len(halation.TIR_WEIGHTS), dtype="<i4")
             write(halation.TIR_WEIGHTS, halation.TIR_SIGMAS_UM, halation.PLATE_SIGMA_UM,
                   halation.DEFAULT_SLIDER, halation.reference_ratios(key))
             wt, wp = halation.spectral_weights(key)

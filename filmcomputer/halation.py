@@ -17,11 +17,14 @@ halation PSF):
 
 Because wavelength integration and 2-D spatial convolution commute, each bounce
 mode is pre-integrated into a 38x38 chromaticity exposure LUT (reusing
-``spectra.reconstruction(0)``). The softened Fresnel+TIR radial PSF is fitted
-with a strictly non-negative 5-term separable signed Gaussian sum (``sum(w) = 1``
-exact, 2.7% radial L2 error, max sigma 322.7 um) plus one Gaussian for the
-diffuse pressure-plate tail, so Python reference, C++, Mac Metal, and iPad
-Metal execute the exact same separable blur primitive without 2-D FFTs.
+``spectra.reconstruction(0)``). The softened multi-bounce Fresnel+TIR radial
+PSF (coherent specular bounces k = 1..4 plus exact infinite diffuse
+emulsion-base re-scatter out to 4.5 mm) is fitted with a float32-stable,
+strictly non-negative 8-term separable signed Gaussian sum (``sum(w) = 1``
+exact, ``|w| <= 4.0``, 1.93% radial L2 error, 0.013 dex log-RMSE across 4.5
+decades, max sigma 1457.0 um) plus one Gaussian for the diffuse pressure-plate
+tail, so Python reference, C++, Mac Metal, and iPad Metal execute the exact
+same separable blur primitive without 2-D FFTs.
 """
 from __future__ import annotations
 
@@ -37,12 +40,13 @@ from . import filters, material, spectra as sp
 
 SPECTRAL_STOCKS = frozenset(('cinestill800t',))
 
-# Tuned 5-term constrained separable Gaussian fit to the exact Fresnel+TIR PSF
-# of DEFAULT_STACK (sum(weights) == 1.0 exact, min_val > 0 everywhere,
-# relative 2-D L2 error 0.0272).
-TIR_WEIGHTS = (1.017686, -3.080836, 2.554056, -0.277346, 0.786440)
-TIR_SIGMAS_UM = (101.507, 124.532, 159.447, 248.006, 322.689)
-PLATE_SIGMA_UM = 230.0
+# Tuned 8-term float32-stable constrained separable Gaussian fit to the exact
+# multi-bounce Fresnel+TIR + infinite diffuse emulsion-base re-scatter PSF of
+# DEFAULT_STACK (sum(weights) == 1.0 exact, |w| <= 4.0, min_val > 0 everywhere,
+# relative 2-D L2 error 0.0193, log10 RMSE 0.013 dex).
+TIR_WEIGHTS = (1.71914, -4.0, 3.45555, -1.8872, 1.20773, 0.36046, 0.12121, 0.02311)
+TIR_SIGMAS_UM = (110.9, 125.8, 155.8, 200.7, 251.7, 494.5, 829.2, 1457.0)
+PLATE_SIGMA_UM = 340.0
 MAX_SIGMA_UM = max(*TIR_SIGMAS_UM, PLATE_SIGMA_UM)
 
 # Match cinestill800t-v2's calibration: the unchanged global default Halation
@@ -77,7 +81,10 @@ class FilmStack:
     plate_reflectance: float = 0.09
     emulsion_blur_um: float = 58.0
     plate_sigma_um: float = PLATE_SIGMA_UM
-    base_radial_od_per_mm: float = 0.55
+    base_radial_od_per_mm: float = 0.25
+    diffuse_rescatter: float = 0.30
+    specular_bounce_reflectance: float = 0.12
+    specular_bounces: int = 4
 
 
 DEFAULT_STACK = FilmStack()

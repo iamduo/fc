@@ -787,7 +787,7 @@ import XCTest
         let recipe = Recipe(frame, edit: edit, decision: decision)
         XCTAssertEqual(recipe.settings.material, "negative")
         XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
-        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v3")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v4")
         let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
         let restored = try decoded.replay(on: frame)
         XCTAssertEqual(restored.index, index)
@@ -869,7 +869,7 @@ import XCTest
             // Balanced (Lab Timing 40%) recipe export/replay preserves scene_wb and replays identically
             let balURLs = try await cpu.export(rawFrame, bal, format: .jpeg, sidecar: true)
             let balRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: balURLs[1]))
-            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v3")
+            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v4")
             XCTAssertEqual(balRecipe.scene_wb?.count, 3)
             XCTAssertNotEqual(balRecipe.scene_wb, [1.0, 1.0, 1.0])
             let balReplayed = try await cpu.readRecipe(balURLs[1], for: rawFrame)

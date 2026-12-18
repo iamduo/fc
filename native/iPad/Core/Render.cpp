@@ -198,7 +198,7 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
                 }
             };
             fc_expose(n,in,hbuf.data(),36,m.halTir.at(filter).data());
-            for (int k=0;k<5;k++) accum(m.tirSigmas[k],eff*m.tirWeights[k]);
+            for (size_t k=0;k<m.tirWeights.size();k++) accum(m.tirSigmas[k],eff*m.tirWeights[k]);
             fc_expose(n,in,hbuf.data(),36,m.halPlate.at(filter).data());
             accum(m.plateSigma,eff);
             float invD[3];

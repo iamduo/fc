@@ -85,9 +85,16 @@ class FilmStack:
     # Lateral emulsion scatter sigma (um) softening the TIR ring + double pass.
     emulsion_blur_um: float = 58.0
     # Broad pressure-plate diffuse bounce sigma (um).
-    plate_sigma_um: float = 230.0
+    plate_sigma_um: float = 340.0
     # Weak exponential attenuation in the base/interface to bound extreme r.
-    base_radial_od_per_mm: float = 0.55
+    base_radial_od_per_mm: float = 0.25
+    # Fraction of upward TIR flux diffusely back-scattered by the turbid red
+    # emulsion into subsequent CTA-base bounces: K_spec / (1 - rho * K_1).
+    diffuse_rescatter: float = 0.30
+    # Coherent specular bounce reflectance at the emulsion-base interface.
+    specular_bounce_reflectance: float = 0.12
+    # Number of coherent specular bounces k = 1..specular_bounces.
+    specular_bounces: int = 4
 
     @property
     def critical_angle_rad(self) -> float:
@@ -267,29 +274,64 @@ def radial_kernels(
     ``k_plate`` is the broad diffuse pressure-plate Gaussian veil.
     """
     pitch = max(float(pitch_um), 0.5)
-    max_r_um = max(stack.critical_radius_um + 5.5 * stack.emulsion_blur_um, 4.6 * stack.plate_sigma_um)
-    rad = max(8, min(int(math.ceil(max_r_um / pitch)), 384))
+    multi = (stack.diffuse_rescatter > 0.0 or stack.specular_bounces > 1)
+    max_r_um = max(
+        stack.critical_radius_um + 5.5 * stack.emulsion_blur_um,
+        4.6 * stack.plate_sigma_um,
+        4500.0 if multi else 0.0,
+    )
+    rad = max(8, min(int(math.ceil(max_r_um / pitch)), 512 if multi else 384))
     coords = np.arange(-rad, rad + 1, dtype=np.float64) * pitch
     yy, xx = np.meshgrid(coords, coords, indexing='ij')
     r = np.hypot(xx, yy)
     r_max = rad * pitch
-    # Smooth circular cosine taper on the outer 12% so extreme HDR point sources
+    # Smooth circular cosine taper on the outer 10-12% so extreme HDR point sources
     # never reveal the square kernel boundary.
-    t_edge = np.clip((r - 0.88 * r_max) / max(0.12 * r_max, 1e-6), 0.0, 1.0)
+    taper_start = 0.90 if multi else 0.88
+    t_edge = np.clip((r - taper_start * r_max) / max((1.0 - taper_start) * r_max, 1e-6), 0.0, 1.0)
     taper = 0.5 * (1.0 + np.cos(math.pi * t_edge))
 
-    # Exact base-air Fresnel + TIR 2-D PSF for Lambertian-scattered light.
-    two_d = 2.0 * stack.base_um
-    s = r / two_d
-    cos_t = 1.0 / np.sqrt(1.0 + s * s)
-    rf = fresnel_unpolarized(cos_t, stack.n_base, 1.0)
-    path_mm = (two_d * np.sqrt(1.0 + s * s)) / 1000.0
-    atten = 10.0 ** (-stack.base_radial_od_per_mm * path_mm)
-    k_tir = rf * atten / ((1.0 + s * s) ** 2)
+    # Exact base-air Fresnel + TIR 2-D PSF (coherent specular bounces k = 1..N)
+    # for Lambertian-scattered light.
+    k_tir = np.zeros_like(r)
+    k1_raw = None
+    n_spec = max(1, int(stack.specular_bounces))
+    for k in range(1, n_spec + 1):
+        two_kd = 2.0 * k * stack.base_um
+        s = r / two_kd
+        cos_t = 1.0 / np.sqrt(1.0 + s * s)
+        rf = fresnel_unpolarized(cos_t, stack.n_base, 1.0)
+        path_mm = (two_kd * np.sqrt(1.0 + s * s)) / 1000.0
+        atten = 10.0 ** (-stack.base_radial_od_per_mm * path_mm)
+        kk = (rf ** k) * (stack.specular_bounce_reflectance ** (k - 1)) * atten / (
+            ((1.0 + s * s) ** 2) * (k * k)
+        )
+        if k == 1:
+            k1_raw = kk.copy()
+        k_tir += kk
     # Soften by two-pass emulsion scatter sigma (in pixels).
     sig_em_px = stack.emulsion_blur_um / pitch
     if sig_em_px > 0.2:
         k_tir = gaussian_filter(k_tir, sig_em_px, mode='constant', cval=0.0)
+    if stack.diffuse_rescatter > 0.0 and k1_raw is not None:
+        k1 = gaussian_filter(k1_raw, sig_em_px, mode='constant', cval=0.0) if sig_em_px > 0.2 else k1_raw
+        k1_sum = max(float(k1.sum()), 1e-18)
+        k1 = k1 / k1_sum
+        sz = 2 * rad + 1
+        n_fft = next_fast_len(2 * sz)
+        k1_pad = np.zeros((n_fft, n_fft), dtype=np.float64)
+        k1_pad[:sz, :sz] = k1
+        k1_pad = np.roll(k1_pad, (-rad, -rad), axis=(0, 1))
+        ks_pad = np.zeros((n_fft, n_fft), dtype=np.float64)
+        ks_pad[:sz, :sz] = k_tir / max(float(k_tir.sum()), 1e-18)
+        ks_pad = np.roll(ks_pad, (-rad, -rad), axis=(0, 1))
+        K1 = rfft2(k1_pad)
+        k_full = np.roll(
+            irfft2(rfft2(ks_pad) / (1.0 - stack.diffuse_rescatter * K1), s=(n_fft, n_fft)),
+            (rad, rad),
+            axis=(0, 1),
+        )
+        k_tir = k_full[:sz, :sz]
     k_tir = np.maximum(k_tir * taper, 0.0)
     k_tir /= max(float(k_tir.sum()), 1e-18)
 

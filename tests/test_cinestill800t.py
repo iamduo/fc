@@ -44,7 +44,8 @@ class CineStill800TTests(unittest.TestCase):
         revs = [e['revision'] for e in reg['cinestill800t']]
         self.assertIn('cinestill800t-v1', revs)
         self.assertIn('cinestill800t-v2', revs)
-        self.assertEqual(revs[-1], 'cinestill800t-v3')
+        self.assertIn('cinestill800t-v3', revs)
+        self.assertEqual(revs[-1], 'cinestill800t-v4')
         for stock in (*MATERIALS, *SLIDES.values()):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
@@ -135,7 +136,7 @@ class CineStill800TTests(unittest.TestCase):
                        manual=Controls(.15, -.1, .2, -.03), finish=Finish(.8, .9, 1., 36., 42))
         recipe = self.room.resolve(cfg)
         data = recipe.as_dict()
-        self.assertEqual(data['stock_revision'], 'cinestill800t-v3')
+        self.assertEqual(data['stock_revision'], 'cinestill800t-v4')
         self.assertEqual(data['settings']['material'], 'negative')
         self.assertEqual(data['settings']['negative_stock'], 'cinestill800t')
         self.assertEqual(Recipe.parse(json.loads(freeze(data))), recipe)
@@ -197,17 +198,19 @@ class CineStill800TTests(unittest.TestCase):
                         '--material', 'negative', '--negative-stock', 'cinestill800t', '--plain'],
                        check=True, capture_output=True)
         sidecar = json.loads(Path(str(cli_out) + '.film.json').read_text())
-        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v3')
+        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v4')
         self.assertEqual(sidecar['settings']['negative_stock'], 'cinestill800t')
 
     def test_spectral_halation_invariants_and_v1_history(self):
         from filmcomputer import fast, halation
         from filmcomputer.versions import history
+        self.assertEqual(len(halation.TIR_WEIGHTS), 8)
         self.assertAlmostEqual(sum(halation.TIR_WEIGHTS), 1.0, places=9)
         revs = [e['revision'] for e in history()['cinestill800t']]
         self.assertIn('cinestill800t-v1', revs)
         self.assertIn('cinestill800t-v2', revs)
-        self.assertEqual(revs[-1], 'cinestill800t-v3')
+        self.assertIn('cinestill800t-v3', revs)
+        self.assertEqual(revs[-1], 'cinestill800t-v4')
 
         # Direct 3200 K spectral flat-field invariance.
         sens = stocks.process('cinestill800t').film.sensitivity

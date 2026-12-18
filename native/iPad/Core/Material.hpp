@@ -68,7 +68,7 @@ struct Optics {
 };
 struct Material {
     int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0;
-    array<double,5> tirWeights{}, tirSigmas{};
+    vector<double> tirWeights, tirSigmas;
     double plateSigma = 0, halSliderRef = 1.0;
     V halRatios{};
     double halWeightTir[3][81]{}, halWeightPlate[3][81]{};
@@ -93,7 +93,7 @@ struct Material {
     streamoff draftOffset = 0;
     explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr) {
         Reader r(path);
-        if (r.integer()!=0x46435006) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435007) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -128,7 +128,10 @@ struct Material {
         if (grid!=81) r.read(fine,81*81*81);
         hasSpectralHalation = r.integer();
         if (hasSpectralHalation) {
-            r.read(tirWeights); r.read(tirSigmas); r.read(plateSigma); r.read(halSliderRef); r.read(halRatios);
+            int tirCount = r.integer();
+            if (tirCount < 1 || tirCount > 32) throw runtime_error("Material halation");
+            r.read(tirWeights, tirCount); r.read(tirSigmas, tirCount);
+            r.read(plateSigma); r.read(halSliderRef); r.read(halRatios);
             r.read(halWeightTir); r.read(halWeightPlate);
             halTir.resize(count + 1);
             halPlate.resize(count + 1);
