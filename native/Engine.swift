@@ -28,6 +28,7 @@ struct Edit: Codable, Equatable {
     var area_grain: Bool? = true
     var wide_tiff: Bool? = true
     var one_light: Bool?
+    var paper: String?
     var crop: [Double]?
     var subject: [Double]?
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]

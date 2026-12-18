@@ -666,7 +666,7 @@ struct StockLab: View {
                         } else if !lab.ready {
                             Text("Updating preview…")
                         } else {
-                            Text("Working preview · " + (m.edit.material == "negative" ? "Endura print" : "D50 lightbox"))
+                            Text("Working preview · " + (m.edit.material == "negative" ? (m.edit.paper == "crystal_archive" ? "Crystal Archive print" : "Endura print") : "D50 lightbox"))
                         }
                     }.font(.caption).foregroundStyle(silver).padding(.horizontal,22).frame(height: 22)
                     Divider()

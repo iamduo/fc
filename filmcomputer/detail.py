@@ -61,16 +61,17 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     spatial=bool(f.grain or f.diffusion or f.halation)
     one_light=bool(cfg.use_one_light)
     scene_wb=balance.canonical_wb(recipe.scene_wb) if (not one_light and balance.uses_lab_timing(film)) else None
-    custom_lamp=one_light or scene_wb is not None
+    paper_code=cfg.active_paper
+    custom_lamp=one_light or scene_wb is not None or bool(paper_code)
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
-        return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb)
+        return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     pitch=f.gate_mm*1000/max(h,w)
     optic=stocks.optic(film)
     pad=_margin(optic,pitch,f,film)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
-    base_proc=balance.process(film,one_light=one_light,scene_wb=scene_wb)
+    base_proc=balance.process(film,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     if cfg.extra_filter:
         from . import stock_lab
         if cfg.virtual:

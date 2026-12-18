@@ -20,7 +20,8 @@ struct StockBay: View {
                     } else {
                         let filter = m.edit.lens
                         let gate = m.edit.one_light == true ? " · One-light" : ""
-                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate)
+                        let output = (m.edit.material == "negative" && m.edit.paper == "crystal_archive") ? " · CA II" : ""
+                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
                     }
@@ -77,6 +78,17 @@ struct StockBay: View {
                         Text("One-light").tag(true)
                     }.labelsHidden().pickerStyle(.segmented).disabled(!m.isRaw)
                         .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film (RAW only).")
+                    if m.edit.material == "negative" {
+                        Text("Output").font(.system(size: 12, weight: .medium))
+                        Picker("Output", selection: Binding(get: { m.edit.paper ?? "" }, set: {
+                            m.edit.paper = $0.isEmpty ? nil : $0
+                            m.changed()
+                        })) {
+                            Text("Endura").tag("")
+                            Text("Crystal Archive").tag("crystal_archive")
+                        }.labelsHidden().pickerStyle(.segmented)
+                            .help("Print paper for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II.")
+                    }
                     SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
                         m.changed()
@@ -89,7 +101,7 @@ struct StockBay: View {
                     .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
                 HStack {
-                    Text(["negative": "Portra Endura paper", "reversal": "D50 lightbox",
+                    Text(["negative": m.edit.paper == "crystal_archive" ? "Crystal Archive II paper" : "Portra Endura paper", "reversal": "D50 lightbox",
                           "neutral": "sRGB baseline", "original": "Direct positive"][m.edit.material] ?? "")
                         .foregroundStyle(.secondary)
                     Spacer()

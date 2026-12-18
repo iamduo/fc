@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, filters, grain_sampling, grain_v2, halation, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, filters, grain_sampling, grain_v2, halation, papers, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -25,7 +25,7 @@ STOCKS = {
 }
 
 
-def pack(path, key):
+def pack(path, key, paper_code=None):
     # Wire format consumed by Material.hpp. Keep spectral matrices in double
     # precision for the assistant and the fast path in its native precision.
     with path.open("wb") as f:
@@ -45,7 +45,9 @@ def pack(path, key):
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
             return
-        p, table, curve, inv, _, transmission, paper, pinv, view, matrix = stocks.prepared(key, grid)
+        p, table, curve, inv, _, transmission, paper, pinv, view, matrix = (
+            papers.prepared(key, grid, paper_code) if paper_code else stocks.prepared(key, grid)
+        )
         write(p.offsets, p.strength, p.correction, p.view)
         layer(p.film)
         if p.paper:
@@ -54,7 +56,7 @@ def pack(path, key):
             has_ol = int(balance.has_one_light_enlarger(key))
             write(has_ol, dtype="<i4")
             if has_ol:
-                ol = balance.process(key, one_light=True)
+                ol = balance.process(key, one_light=True, paper=paper_code)
                 source = stocks._planck(3200.)
                 basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
                 basis /= basis.sum(axis=1, keepdims=True)
@@ -73,7 +75,7 @@ def pack(path, key):
         for code in filters.CODES:
             write(fast._quad(balance.exposure(key, p.film.sensitivity, code)), dtype="<f4")
         if grid != 81:
-            write(fast._prepared(key, 81)[8], dtype="<f4")
+            write((papers.prepared(key, 81, paper_code) if paper_code else fast._prepared(key, 81))[8], dtype="<f4")
         has_sh = int(halation.has_spectral(key))
         write(has_sh, dtype="<i4")
         if has_sh:
@@ -135,6 +137,9 @@ def main():
                     )
             stocks_out.append(stocks_list_entry)
             pack(folder / (code + ".fcp"), key)
+            if stocks.is_negative(key):
+                for pcode in papers.CODES:
+                    pack(folder / f"{code}-{pcode}.fcp", key, pcode)
             print(name, stocks_out[-1]["revision"], flush=True)
         for i, path in enumerate(args.photos):
             file = f"example-{i}{path.suffix.lower()}"
@@ -144,7 +149,8 @@ def main():
                                  width=src.info["native_width"], height=src.info["native_height"],
                                  anchor=src.anchor))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
-        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), balanceModel=balance.fingerprint(), compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
+        paper_models = {pcode: papers.fingerprint(pcode) for pcode in papers.CODES}
+        catalog = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), balanceModel=balance.fingerprint(), paperModels=paper_models, compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                        inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(catalog, indent=2))
         for file in ("COPYRIGHT", "LICENSE.CDDL"):
@@ -153,6 +159,9 @@ def main():
         if dest.exists():
             expected = {"catalog.json", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
             expected.update(code + ".fcp" for code in STOCKS)
+            for code in STOCKS:
+                if stocks.is_negative(SLIDES.get(code, code)):
+                    expected.update(f"{code}-{pcode}.fcp" for pcode in papers.CODES)
             if dest.is_symlink() or not (dest / "catalog.json").is_file() or any(
                 item.is_symlink() or not item.is_file() or
                 (item.name not in expected and not re.fullmatch(r"example-\d+\.[a-z0-9]+", item.name))

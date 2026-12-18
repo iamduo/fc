@@ -62,11 +62,12 @@ struct Deck: View {
     private var stockDetail: String {
         let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
+        let output = (session.stock.paper && session.edit.paper == "crystal_archive") ? "  CA II" : ""
         if let roll = library.editorRoll {
-            return (roll.follows(session) ? "Following roll" : "This frame only") + lens + gate
+            return (roll.follows(session) ? "Following roll" : "This frame only") + lens + gate + output
         }
         if session.stock.id == "neutral" { return "sRGB" + gate }
-        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + lens + gate
+        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + lens + gate + output
     }
 
     var stock: some View {

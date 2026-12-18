@@ -15,9 +15,9 @@ struct FinishPanel: View {
             HStack {
                 PanelHeading(title: "Film finish", caption: session.filmName)
                 if session.stock.id != "neutral" {
-                    Button("Reset") { session.update { $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.stockGrain = nil } }
+                    Button("Reset") { session.update { $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.paper = nil; $0.stockGrain = nil } }
                         .frame(minHeight: 44).foregroundStyle(Color.marker)
-                        .disabled(value == Finish() && session.edit.lens == nil && session.edit.oneLight != true && session.edit.stockGrain != true)
+                        .disabled(value == Finish() && session.edit.lens == nil && session.edit.oneLight != true && session.edit.paper == nil && session.edit.stockGrain != true)
                 }
             }
             if session.stock.id == "neutral" {
@@ -49,6 +49,19 @@ struct FinishPanel: View {
                         .disabled(!session.frame.raw)
                     }
                     .opacity(session.frame.raw ? 1 : 0.45)
+                }
+                if session.stock.paper {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Output")
+                        HStack(spacing: 0) {
+                            PanelOption(title: "Endura", selected: session.edit.paper == nil) {
+                                session.update { $0.paper = nil }
+                            }
+                            PanelOption(title: "Crystal Archive", selected: session.edit.paper == "crystal_archive") {
+                                session.update { $0.paper = "crystal_archive" }
+                            }
+                        }
+                    }
                 }
                 GeometryReader { geo in
                     let port = Viewport(size: geo.size, aspect: session.aspect)

@@ -56,6 +56,10 @@ extension Edit {
             digest = SHA256.hash(data: Data((digest + Catalog.shared.balanceModel + tag).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
+        if stock.paper, let paper, let pm = Catalog.shared.paperModels[paper] {
+            digest = SHA256.hash(data: Data((digest + pm + paper).utf8))
+                .map { String(format: "%02x", $0) }.joined()
+        }
         return digest
     }
     private func baseModel(_ stock: Stock) -> String {

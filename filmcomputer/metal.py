@@ -309,7 +309,7 @@ def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, 
     """Gate each stock and filter on this device before displaying GPU pixels."""
     global _disabled
     from .preview import cpu
-    key = cfg.stock, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)), cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False))
+    key = cfg.stock, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)), cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False)), getattr(cfg, 'active_paper', None)
     lib = _device()
     if lib is None or _disabled:
         return None

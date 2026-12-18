@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, material, filters, stocks
+from . import balance, material, filters, papers, stocks
 from .types import MATERIALS, NEGATIVES, SLIDES, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -80,6 +80,7 @@ class Settings:
     crop: tuple | None=None
     lens_filter: str | None=None
     one_light: bool=False
+    paper: str | None=None
 
     @property
     def active_filter(self):
@@ -95,16 +96,22 @@ class Settings:
         return self.active_filter
 
     @property
+    def active_paper(self):
+        return self.paper if self.material == 'negative' else None
+
+    @property
     def use_one_light(self):
         return self.one_light and balance.has_one_light_enlarger(self.stock)
 
     def renderer_for(self, scene_wb=None):
         base = filters.model(self.base_renderer, self.extra_filter)
-        return balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+        base = balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+        return papers.model(base, self.stock, self.active_paper)
 
     def implementation_for(self, scene_wb=None):
         base = filters.model(self.base_implementation, self.extra_filter)
-        return balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+        base = balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+        return papers.model(base, self.stock, self.active_paper)
 
     @property
     def use_area_grain(self):
@@ -121,8 +128,7 @@ class Settings:
 
     @property
     def implementation(self):
-        base = filters.model(self.base_implementation, self.extra_filter)
-        return balance.model(base, self.stock, one_light=self.one_light)
+        return self.implementation_for(None)
 
     @property
     def base_implementation(self):
@@ -135,8 +141,7 @@ class Settings:
 
     @property
     def renderer(self):
-        base = filters.model(self.base_renderer, self.extra_filter)
-        return balance.model(base, self.stock, one_light=self.one_light)
+        return self.renderer_for(None)
 
     @property
     def base_renderer(self):
@@ -156,7 +161,7 @@ class Settings:
         if self.virtual:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
         timed = not self.one_light and balance.uses_lab_timing(self.stock) and scene_wb is not None
-        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed) else model)
+        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed or self.active_paper) else model)
 
     @property
     def stock(self):
@@ -175,6 +180,7 @@ class Settings:
         _check(self.slide_stock in SLIDES and self.negative_stock in NEGATIVES and type(self.filter_81c) is bool,'Invalid stock or filter')
         _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
                'Unknown or conflicting lens filter')
+        _check(self.paper is None or self.paper in papers.CODES, 'Unknown print paper')
         if self.virtual is not None:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
                    'The virtual stock belongs to a different film.')
@@ -225,6 +231,7 @@ class Recipe:
         settings=asdict(self.settings)
         if self.settings.lens_filter is None:settings.pop('lens_filter')
         if not self.settings.one_light:settings.pop('one_light')
+        if self.settings.paper is None:settings.pop('paper')
         if self.settings.negative_stock=='portra400':settings.pop('negative_stock')
         if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
@@ -271,10 +278,10 @@ class Recipe:
         _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
         timed = self.scene_wb is not None and not self.settings.one_light and balance.uses_lab_timing(self.settings.stock)
-        if (self.settings.extra_filter or self.settings.use_one_light or timed) and accelerated:
+        if (self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper) and accelerated:
             from . import preview
             return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
-        if self.settings.virtual or self.settings.extra_filter or self.settings.use_one_light or timed:
+        if self.settings.virtual or self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if stocks.is_custom(self.settings.stock):
@@ -299,11 +306,11 @@ class Darkroom:
         self.scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
         self._meter=lru_cache(maxsize=48)(self._meter)
 
-    def _meter(self,roi,material_name,intent,locks,one_light=False,scene_wb=None):
+    def _meter(self,roi,material_name,intent,locks,one_light=False,scene_wb=None,paper=None):
         # Manual corrections remain independent offsets. Locked values are included
         # in the assisted forward pass, all unlocked offsets are applied afterward.
         base=Controls(**dict(locks))
-        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb)
+        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb,paper=paper)
 
     def resolve(self,settings=Settings()):
         # Meter the selected stock before any intentional lens filter.
@@ -320,7 +327,7 @@ class Darkroom:
         locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
         delta=Controls()
         if settings.assist:
-            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb)
+            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb,settings.active_paper)
             decision=rec.as_dict()
             delta=rec.delta
             if self.photo.info['latitude']=='display-limited' and any(

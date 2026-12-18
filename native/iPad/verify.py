@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, filters, grain_preview, optics, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, filters, grain_preview, optics, papers, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -173,12 +173,77 @@ def compare(lib):
                                 lib.pad_close(t_film)
                 finally:
                     lib.pad_close(draft)
+                if stocks.is_negative(key):
+                    neg_stock = code if key != 'negative' else 'portra400'
+                    for pcode in papers.CODES:
+                        p_path = bytes(DATA / f"{code}-{pcode}.fcp")
+                        p_film = lib.pad_stock(p_path)
+                        assert p_film, f"missing {p_path!r}"
+                        p_draft = lib.pad_draft(p_path, values.ctypes.data, profile.ctypes.data)
+                        assert p_draft
+                        try:
+                            for target, variation, f_idx, f_code in [
+                                (p_film, None, 0, None),
+                                (p_film, None, 3, '85B'),
+                                (p_draft, stock_lab.VirtualStock.draft(key, changes), 0, None),
+                            ]:
+                                s = darkroom.Settings(
+                                    material='negative', negative_stock=neg_stock,
+                                    lens_filter=f_code, paper=pcode,
+                                    finish=settings.finish, manual=cfg, virtual=variation)
+                                job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                                xs[8] = 1.
+                                ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                                assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                      137, f_idx, actual.ctypes.data)
+                                np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                            if balance.has_one_light_enlarger(key):
+                                p_ol = lib.pad_stock_mode(p_path, 1)
+                                assert p_ol
+                                try:
+                                    for f_idx, f_code in [(0, None), (3, '85B')]:
+                                        s = darkroom.Settings(
+                                            material='negative', negative_stock=neg_stock,
+                                            lens_filter=f_code, one_light=True, paper=pcode,
+                                            finish=settings.finish, manual=cfg)
+                                        job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                                        xs[8] = 1.
+                                        ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                                        assert lib.pad_render(p_ol, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                              137, f_idx, actual.ctypes.data)
+                                        np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                                finally:
+                                    lib.pad_close(p_ol)
+                            if balance.uses_lab_timing(key):
+                                wb = [1.22, 0.96, 0.47]
+                                wb_arr = np.array(wb, 'd')
+                                p_timed = lib.pad_stock_timed(p_path, wb_arr.ctypes.data)
+                                assert p_timed
+                                try:
+                                    s = darkroom.Settings(
+                                        material='negative', negative_stock=neg_stock,
+                                        one_light=False, paper=pcode,
+                                        finish=settings.finish, manual=cfg)
+                                    cwb = balance.canonical_wb(wb)
+                                    job = darkroom.Recipe("", s.renderer_for(cwb), 0., s, Controls(), "{}", cwb)
+                                    xs[8] = 1.
+                                    ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                                    assert lib.pad_render(p_timed, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                          137, 0, actual.ctypes.data)
+                                    np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                                finally:
+                                    lib.pad_close(p_timed)
+                            check_lab(lib, p_film, key, paper=pcode)
+                            print(key, f"paper={pcode} OK", flush=True)
+                        finally:
+                            lib.pad_close(p_draft)
+                            lib.pad_close(p_film)
             check_lab(lib,film,key)
         finally:
             lib.pad_close(film)
 
 
-def check_lab(lib,film,key,one_light=False,scene_wb=None):
+def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):
     rng = np.random.default_rng(813)
     y,x = np.mgrid[:90,:140]
     z = (x+2*y)/320
@@ -194,17 +259,17 @@ def check_lab(lib,film,key,one_light=False,scene_wb=None):
         if i==9: rgb[:,:,:] = field*cast
         evidence = scene.analyze(rgb,subject=subject)
         rec = assistant.recommend(evidence,key,intent=intent,base=Controls(*manual),
-                                  locks=("film_ev",) if mask else (),one_light=one_light,scene_wb=scene_wb)
+                                  locks=("film_ev",) if mask else (),one_light=one_light,scene_wb=scene_wb,paper=paper)
         result = np.empty(8)
         reason = c.create_string_buffer(256)
         box = np.array([*roi,1.])
         assert lib.pad_meter(film,rgb.ctypes.data,140,90,intent.encode(),mask,
                              manual.ctypes.data,box.ctypes.data,-1 if subject else 0,0,
                              result.ctypes.data,reason,256)
-        assert rec.reason == reason.value.decode(), (key,i,rec.reason,reason.value,result)
+        assert rec.reason == reason.value.decode(), (key,paper,i,rec.reason,reason.value,result)
         np.testing.assert_allclose(result[:4],rec.delta.vector(),atol=2e-5,rtol=0,
-                                   err_msg=f"{key} {intent} {i}")
-    print(key,"Lab Tech OK",flush=True)
+                                   err_msg=f"{key} paper={paper} {intent} {i}")
+    print(key,"Lab Tech OK" if paper is None else f"Lab Tech ({paper}) OK",flush=True)
 
 
 def reference(path):

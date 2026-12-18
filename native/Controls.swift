@@ -123,6 +123,7 @@ struct FilmControl: View {
                     m.edit.finish = Edit.Finish()
                     m.edit.lens = nil
                     m.edit.one_light = nil
+                    m.edit.paper = nil
                     m.edit.stock_grain = nil
                     m.changed()
                 }
@@ -152,6 +153,17 @@ struct FilmControl: View {
                     Text("One-light").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(height: 26).disabled(!m.isRaw)
                     .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film with no balance correction (RAW only).")
+                if m.edit.material == "negative" {
+                    Text("Output")
+                    Picker("Output", selection: Binding(get: { m.edit.paper ?? "" }, set: {
+                        m.edit.paper = $0.isEmpty ? nil : $0
+                        m.changed()
+                    })) {
+                        Text("Endura").tag("")
+                        Text("Crystal Archive").tag("crystal_archive")
+                    }.labelsHidden().pickerStyle(.segmented).frame(height: 26)
+                        .help("Print paper for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II.")
+                }
                 Picker("Film format", selection: effect(\.gate_mm)) {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                 }.labelsHidden().pickerStyle(.segmented).frame(height: 26).help("Larger formats give finer grain and narrower halos.")

@@ -14,9 +14,11 @@ def main():
     parser.add_argument('--negative-stock',choices=tuple(NEGATIVES),default='portra400')
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
     from .filters import CODES
+    from .papers import CODES as PAPER_CODES
     glass=parser.add_mutually_exclusive_group()
     glass.add_argument('--filter',type=str.upper,choices=CODES,help='Compensated Wratten lens filter')
     glass.add_argument('--filter-81c',dest='filter',action='store_const',const='81C')
+    parser.add_argument('--paper',choices=PAPER_CODES,default=None,help='Alternate RA-4 print paper for color negatives (default: Portra Endura)')
     parser.add_argument('--intent',choices=INTENTS,default='auto')
     parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
     parser.add_argument('--manual',action='store_true',help='Use only manual adjustments')
@@ -60,6 +62,8 @@ def main():
                 parser.error('Select a film stock for lens filters')
             if args.material!='negative' and args.negative_stock!='portra400':
                 parser.error('Use --material negative for negative stocks')
+            if args.material!='negative' and args.paper:
+                parser.error('Use --material negative for alternate print papers')
             edge=args.edge or 0
             from . import balance
             is_raw=args.source.suffix.lower()[1:] in RAWS
@@ -72,7 +76,7 @@ def main():
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
                 args.slide_stock,args.negative_stock,args.filter=='81C',stock_grain=args.stock_grain,
-                lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light)
+                lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

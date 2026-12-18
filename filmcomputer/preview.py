@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, fast, halation, material, optics, spectra, stocks
+from . import balance, fast, halation, material, optics, papers, spectra, stocks
 from .types import MATERIALS
 
 
@@ -30,9 +30,9 @@ class Tables:
 
 
 @lru_cache(maxsize=12)
-def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None):
+def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None, paper_code=None):
     """Only a dye or density range change requires a new transmission grid."""
-    p = balance.process(name, one_light=one_light, scene_wb=scene_wb)
+    p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     dye = np.frombuffer(dye_bytes, np.float64).reshape(3, -1)
     layer = replace(p.film, dye=dye)
     weights = (p.lamp * 10.**(p.filters @ bias)[:, None] if p.paper
@@ -53,12 +53,13 @@ def prepare(recipe):
     bias = np.array([ctl.warmth, ctl.tint])
     one_light = bool(getattr(cfg, 'one_light', False)) and balance.has_one_light_enlarger(name)
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(name)) else None
-    custom_lamp = one_light or scene_wb is not None
+    paper_code = getattr(cfg, 'active_paper', None)
+    custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     grid = 81 if (cfg.filtered or cfg.extra_filter) or name not in MATERIALS else fast._GRID_VIEW
-    base = stocks.prepared(name, grid)
+    base = papers.prepared(name, grid, paper_code) if paper_code else stocks.prepared(name, grid)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if custom_lamp:
-        p = balance.process(name, one_light=one_light, scene_wb=scene_wb)
+        p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     if cfg.filtered and not cfg.extra_filter:
         exposure = fast._filtered_table(name)
     light = None
@@ -78,20 +79,20 @@ def prepare(recipe):
         if not (np.array_equal(ceiling, maximum) and np.array_equal(p.film.dye, base[0].film.dye)):
             dye = np.asarray(p.film.dye, np.float64).tobytes()
             if p.paper:
-                light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias), one_light, scene_wb)
+                light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias), one_light, scene_wb, paper_code)
             else:
-                view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None)
+                view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None)
     if cfg.extra_filter:
         exposure = fast._quad(balance.exposure(name, p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
-        light = balance.print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb)
+        light = balance.print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key = (name, cfg.extra_filter or cfg.filtered, vkey)
     film_key = (name, vkey)
-    lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb) if p.paper else exp_key
-    paper_key = (name,)
-    view_key = (name, grid, vkey)
+    lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code) if p.paper else exp_key
+    paper_key = (name, paper_code)
+    view_key = (name, grid, vkey, paper_code)
     hal_tir = hal_plate = hal_ratios = None
     if halation.has_spectral(name):
         sens = p.film.sensitivity if (variation and variation.changes) else None
@@ -267,14 +268,15 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     # computational reference without 3D LUT interpolation error.
     one_light = bool(getattr(cfg, 'one_light', False)) and balance.has_one_light_enlarger(cfg.stock)
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(cfg.stock)) else None
-    custom_lamp = one_light or scene_wb is not None
+    paper_code = getattr(cfg, 'active_paper', None)
+    custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     variation = getattr(cfg, 'virtual', None)
     if variation and variation.changes:
         from . import stock_lab
         vp = stock_lab.process(variation)
-        proc = replace(balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb), film=vp.film, strength=vp.strength) if custom_lamp else vp
+        proc = replace(balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code), film=vp.film, strength=vp.strength) if custom_lamp else vp
     else:
-        proc = balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb)
+        proc = balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     ctl = recipe.final
     bias = np.array([ctl.warmth, ctl.tint])
     ln10 = math.log(10.)
@@ -290,7 +292,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         spectral[81:162, :3] = proc.view
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key, film_key, _, paper_key, view_key = tables.keys
-    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb)
+    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code)
     exact_tables = replace(tables, light=spectral, keys=(exp_key, film_key, exact_lamp_key, paper_key, view_key))
     checkpoint()
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)

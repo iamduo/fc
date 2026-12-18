@@ -18,6 +18,7 @@ struct Recipe: Codable {
         let filter_81c: Bool
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff, one_light: Bool?
+        let paper: String?
         let virtual: VirtualStock?
     }
     struct Evidence: Codable {
@@ -55,7 +56,7 @@ struct Recipe: Codable {
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
                             negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
-                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, virtual: edit.virtual)
+                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, paper: stock.paper ? edit.paper : nil, virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
             let value = !stock.paper && control == .paper ? 0 : edit.offset(control)
@@ -93,9 +94,12 @@ struct Recipe: Codable {
         if let wb = scene_wb {
             guard wb.count == 3, wb.allSatisfy({ $0.isFinite && $0 >= 0.05 && $0 <= 10.0 }) else { throw invalid }
         }
+        if let paper = s.paper, Catalog.shared.paperModels[paper] == nil {
+            throw Failure("Unknown print paper.")
+        }
         var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
-                        wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
+                        wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil, paper: s.paper, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
         guard edit.model(frame.stocks[index], sceneWB: scene_wb) == renderer_sha256,
               edit.revision(frame.stocks[index], sceneWB: scene_wb) == stock_revision else {
             throw Failure("The source meter or film revision differs from this recipe.")

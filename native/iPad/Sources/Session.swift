@@ -108,6 +108,7 @@ struct Catalog: Decodable {
     let lenses: [LensFilter]
     let lensModel: String
     let balanceModel: String
+    let paperModels: [String: String]
     let inputVersion, transform: String
     static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
     static let shared: Catalog = {
@@ -199,6 +200,7 @@ struct Edit: Codable, Hashable {
     var areaGrain: Bool? = true
     var wideTIFF: Bool? = true
     var oneLight: Bool?
+    var paper: String?
     var stockGrain: Bool?
     var virtual: VirtualStock?
     var frozen: Decision?

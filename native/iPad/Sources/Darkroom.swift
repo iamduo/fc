@@ -5,6 +5,7 @@ import Darwin
 struct MeterKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
+    let paper: String?
     let frame: String
     let index: Int
     let intent: Intent
@@ -16,6 +17,7 @@ struct MeterKey: Hashable {
     init(_ frame: Frame, _ edit: Edit) {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
+        paper = frame.stocks[edit.index].paper ? edit.paper : nil
         self.frame = frame.id
         index = edit.index
         intent = edit.intent
@@ -251,12 +253,13 @@ private final class WorkingEntry {
 private final class Film {
     let pointer: UnsafeMutableRawPointer
     let profile: StockProfile?
-    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil) throws {
-        let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
+    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil) throws {
+        let pcode = (stock.paper && paper != nil && Catalog.shared.paperModels[paper!] != nil) ? paper : nil
+        let url = Catalog.folder.appendingPathComponent((pcode.map { "\(stock.id)-\($0)" } ?? stock.id) + ".fcp")
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
-            let parent = try baseFilm ?? Film(stock, oneLight: oneLight, sceneWB: sceneWB)
+            let parent = try baseFilm ?? Film(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode)
             guard let ptr = pad_draft_from(parent.pointer, url.path, draft.controls, &data) else {
                 throw Failure("Could not develop the stock variation.")
             }
@@ -431,7 +434,7 @@ private actor NativePrinter {
         let wb = (edit.oneLight != true && stock.usesLabTiming) ? sceneWB : nil
         let model = edit.model(stock, sceneWB: wb)
         if let current = material, current.0 == model { return (current.1, current.2) }
-        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb)
+        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb, paper: edit.paper)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -590,7 +593,7 @@ private actor NativePrinter {
 actor Darkroom {
     static let shared = Darkroom()
     private let previewEdge: Int32 = 1440
-    private var variation: (VirtualStock, Bool, String, Film)?
+    private var variation: (VirtualStock, Bool, String, String, Film)?
     private var films: [String: Film] = [:]
     private var workingCache: [WorkingKey: WorkingEntry] = [:]
     private var workingOrder: [WorkingKey] = []
@@ -643,28 +646,31 @@ actor Darkroom {
         await printer.remove(frame.id)
     }
 
-    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil) throws -> Film {
+    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil) throws -> Film {
         let ol = oneLight && stock.hasOneLightEnlarger
         let wb: [Double]? = (!oneLight && stock.usesLabTiming) ? sceneWB.flatMap { $0.count == 3 ? $0 : nil } : nil
         let wbKey = wb.map { String(format: "%.6f,%.6f,%.6f", $0[0], $0[1], $0[2]) } ?? ""
+        let pcode = (stock.paper && paper != nil && Catalog.shared.paperModels[paper!] != nil) ? paper : nil
+        let pKey = pcode ?? ""
         if let draft {
-            if let (last, lastOL, lastWB, film) = variation, last == draft, lastOL == ol, lastWB == wbKey { return film }
+            if let (last, lastOL, lastWB, lastP, film) = variation, last == draft, lastOL == ol, lastWB == wbKey, lastP == pKey { return film }
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
-            let parent = try film(stock, oneLight: ol, sceneWB: wb)
-            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb)
-            variation = (draft, ol, wbKey, result)
+            let parent = try film(stock, oneLight: ol, sceneWB: wb, paper: pcode)
+            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode)
+            variation = (draft, ol, wbKey, pKey, result)
             return result
         }
-        let key = ol ? stock.id + "#ol" : (wb != nil ? stock.id + "#t:" + wbKey : stock.id)
+        let baseKey = pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id
+        let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
         if let result = films[key] { return result }
         if wb != nil && films.count >= 24 {
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
             films = films.filter { !$0.key.contains("#t:") }
         }
-        let result = try Film(stock, oneLight: ol, sceneWB: wb)
+        let result = try Film(stock, oneLight: ol, sceneWB: wb, paper: pcode)
         films[key] = result
         return result
     }
@@ -770,7 +776,7 @@ actor Darkroom {
         let (wkey, item) = try entry(frame, edit)
         let rgb = item.raster
         let def = frame.stocks[edit.index]
-        let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb))
+        let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb), paper: edit.paper)
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
             item.faces = detected
@@ -826,7 +832,7 @@ actor Darkroom {
             item.contactRaster = scaled
             return scaled
         }()
-        let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster))
+        let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster), paper: edit.paper)
         return try render(rgb, stock: stock, process: process, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
     }
 
@@ -846,7 +852,7 @@ actor Darkroom {
             gpu = backend != .cpu ? MetalPreview(rgb) : nil
             labPreview = (wkey, rgb, gpu)
         }
-        let material = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster))
+        let material = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster), paper: edit.paper)
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
         let result = try render(rgb, stock: stock, process: material, edit: edit, metal: gpu, sourceEdge: max(frame.width,frame.height))
         return (result, profile)
@@ -899,7 +905,7 @@ actor Darkroom {
            CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
             image = sample
         } else {
-            let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, proof))
+            let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, proof), paper: edit.paper)
             let gpu: MetalPreview?
             if backend != .cpu {
                 if let active = metal, active.0 == wkey {
