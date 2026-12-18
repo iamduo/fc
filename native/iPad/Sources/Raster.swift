@@ -12,6 +12,11 @@ struct Failure: LocalizedError {
     var errorDescription: String? { message }
 }
 
+struct RawMemoryFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 // Owned by Darkroom. Work in linear Rec.2020 until the renderer returns linear sRGB.
 final class Raster {
     let w, h: Int
@@ -80,7 +85,9 @@ final class Raster {
             let gate = daylightGate ?? oneLight
             let status = pad_raw_timed(url.path, previewEdge, gate ? 1 : 0, &pixels, &w, &h, &nw, &nh, &meter, &wb)
             guard status == 0, let pixels else {
+                if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
                 let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
+                if Int(status) == PAD_RAW_MEMORY { throw RawMemoryFailure(message: "Could not develop the RAW. \(reason)") }
                 throw Failure("Could not develop the RAW. \(reason)")
             }
             let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
@@ -151,6 +158,25 @@ final class Raster {
             pad_sdr(bytes.assumingMemoryBound(to: UInt16.self), Int32(raster.count), raster.data)
             return raster
         }
+    }
+
+    static func readRegion(_ url: URL, x: Int, y: Int, width: Int, height: Int,
+                           anchor: Double?, daylightGate: Bool, cancelToken: UInt64) throws -> Raster {
+        var pixels: UnsafeMutablePointer<Float>?
+        var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
+        var nw: Int32 = 0, nh: Int32 = 0
+        var wb: [Double] = [.nan, .nan, .nan]
+        let status = pad_raw_region(url.path, daylightGate ? 1 : 0,
+                                    Int32(x), Int32(y), Int32(width), Int32(height),
+                                    cancelToken, &pixels, &w, &h, &nw, &nh, &meter, &wb)
+        guard status == 0, let pixels else {
+            if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
+            let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
+            if Int(status) == PAD_RAW_MEMORY { throw RawMemoryFailure(message: "Could not develop the RAW. \(reason)") }
+            throw Failure("Could not develop the RAW. \(reason)")
+        }
+        let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
+        return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)), sceneWB: ratio)
     }
 
     func scaled(_ edge: Int) -> Raster {

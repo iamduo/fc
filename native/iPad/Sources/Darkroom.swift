@@ -510,8 +510,10 @@ private actor NativePrinter {
     }
 
     func developRegion(_ frame: Frame, stock: Stock, key: PrintKey, wkey: WorkingKey,
-                       visible: CGRect, cached: Raster?, backend: PreviewBackend) throws -> (CGRect, CGImage) {
+                       visible: CGRect, cached: Raster?, backend: PreviewBackend,
+                       knownWB: [Double]? = nil, cancelToken: UInt64 = 0) throws -> (CGRect, CGImage) {
         try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         let nativeSize = CGSize(width: frame.width, height: frame.height)
         let framedRect = key.edit.crop.map { Framing($0).pixels(nativeSize) } ?? CGRect(origin: .zero, size: nativeSize)
         let clamped = visible.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -536,10 +538,52 @@ private actor NativePrinter {
             if let cropped = image.cropping(to: cropRect) { return (covered, cropped) }
         }
 
-        let (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
-        let wb = frame.raw ? rgb.sceneWB : nil
-        let (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: wb)
+        let pixels = UInt64(frame.width) * UInt64(frame.height)
+        let rgb: Raster
+        let srcTok: UInt64
+        let bufX: Int
+        let bufY: Int
+        var stockTok: UInt64
+        var film: Film
+        if backend != .cpu && frame.raw && cached == nil && decoded?.0 != wkey && pixels > 45_000_000 {
+            // Decode only the padded visible region instead of allocating the full
+            // 100+ MP float32 raster (~1.2 GB), cutting peak zoom RAM roughly in half.
+            (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: knownWB)
+            let (probeControls, _) = try renderControls(stock: stock, process: film, edit: key.edit,
+                                                        width: frame.width, height: frame.height)
+            let pad = Int(pad_gpu_region_pad(film.pointer, Int32(frame.width), Int32(frame.height), probeControls))
+            if pad >= 0 {
+                bufX = max(0, x0 - pad)
+                bufY = max(0, y0 - pad)
+                let bufW = min(frame.width, x0 + regionW + pad) - bufX
+                let bufH = min(frame.height, y0 + regionH + pad) - bufY
+                full = nil
+                decoded = nil
+                pad_gpu_trim()
+                malloc_zone_pressure_relief(nil, 0)
+                try Task.checkCancellation()
+                rgb = try Raster.readRegion(frame.url, x: bufX, y: bufY, width: bufW, height: bufH,
+                                            anchor: wkey.oneLight ? nil : frame.anchor,
+                                            daylightGate: wkey.oneLight, cancelToken: cancelToken)
+                guard rgb.nativeWidth == frame.width, rgb.nativeHeight == frame.height else {
+                    throw Failure("Decoded dimensions differ from the imported photograph.")
+                }
+                srcTok = 0
+                if let wb = rgb.sceneWB, wb != knownWB {
+                    (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: wb)
+                }
+            } else {
+                (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
+                bufX = 0; bufY = 0
+                (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: frame.raw ? rgb.sceneWB : nil)
+            }
+        } else {
+            (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
+            bufX = 0; bufY = 0
+            (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: frame.raw ? rgb.sceneWB : nil)
+        }
         try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
 
         if backend != .cpu {
             // Cap wide zoomed-out tiles to 2880px max edge (~49 MB max CGImage)
@@ -556,17 +600,20 @@ private actor NativePrinter {
                 dstH = regionH
             }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
-                                                        width: rgb.w, height: rgb.h)
+                                                        width: frame.width, height: frame.height)
             let byteCount = dstW * dstH * 8
             if let rawBytes = malloc(byteCount) {
                 var owned: UnsafeMutableRawPointer? = rawBytes
                 defer { if let owned { free(owned) } }
-                let ok = pad_gpu_render_region(rgb.data, Int32(rgb.w), Int32(rgb.h), srcTok,
-                                               Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
-                                               Int32(dstW), Int32(dstH),
-                                               film.pointer, stockTok, controls, key.edit.finish.seed, filter,
-                                               rawBytes.assumingMemoryBound(to: UInt16.self))
-                if ok == 1 {
+                let status = pad_gpu_render_subregion(rgb.data, Int32(rgb.w), Int32(rgb.h),
+                                                      Int32(bufX), Int32(bufY),
+                                                      Int32(frame.width), Int32(frame.height), srcTok,
+                                                      Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                      Int32(dstW), Int32(dstH),
+                                                      film.pointer, stockTok, controls, key.edit.finish.seed, filter,
+                                                      cancelToken, rawBytes.assumingMemoryBound(to: UInt16.self))
+                if status == 2 { throw CancellationError() }
+                if status == 1 {
                     try Task.checkCancellation()
                     if let provider = CGDataProvider(dataInfo: nil, data: rawBytes, size: byteCount,
                                                      releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) {
@@ -582,7 +629,7 @@ private actor NativePrinter {
                 }
             }
             if backend == .metal { throw Failure("Metal native region render failed.") }
-            if UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
+            if pixels > 20_000_000 {
                 throw Failure("There isn’t enough memory to refine this zoom level.")
             }
         }
@@ -1001,6 +1048,7 @@ actor Darkroom {
     }
 
     func trimNativeScratch() async {
+        pad_zoom_cancel()
         await printer.trimScratch()
     }
 
@@ -1010,22 +1058,44 @@ actor Darkroom {
         await printer.warm(frame, wkey: wkey, cached: original)
     }
 
-    func developRegion(_ frame: Frame, _ edit: Edit, visible: CGRect) async throws -> (CGRect, CGImage) {
+    func developRegion(_ frame: Frame, _ edit: Edit, visible: CGRect, cancelToken: UInt64 = 0) async throws -> (CGRect, CGImage) {
         try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         var stock = frame.stocks[edit.index]
         stock.decision = try await resolve(frame, edit)
+        try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         let wkey = workingKey(frame, edit)
         let key = PrintKey(frame, edit, .native)
+        let knownWB = frame.raw ? workingCache[wkey]?.raster.sceneWB : nil
+        let keep = PrintKey(frame, edit, .proof)
+        let large = UInt64(frame.width) * UInt64(frame.height) > 20_000_000
         // Never hold two different full-size native RAW buffers simultaneously.
         if negative?.0 != wkey {
             negative = nil
             let hot = await printer.hasDecoded(wkey)
-            if !hot && UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
-                await prepareForLargeDecode(keeping: PrintKey(frame, edit, .proof), keepingWorking: wkey)
+            try Task.checkCancellation()
+            if !hot && large {
+                await prepareForLargeDecode(keeping: keep, keepingWorking: wkey)
+                try Task.checkCancellation()
             }
         }
         let original = negative?.0 == wkey ? negative?.1 : nil
-        return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
-                                               visible: visible, cached: original, backend: backend)
+        do {
+            return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
+                                                   visible: visible, cached: original, backend: backend,
+                                                   knownWB: knownWB, cancelToken: cancelToken)
+        } catch is RawMemoryFailure {
+            // Give iOS a brief moment to reclaim just-freed pages during rapid zoom cycling, then retry once.
+            try Task.checkCancellation()
+            if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(160))
+            try Task.checkCancellation()
+            if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
+            await prepareForLargeDecode(keeping: keep, keepingWorking: wkey)
+            return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
+                                                   visible: visible, cached: nil, backend: backend,
+                                                   knownWB: knownWB, cancelToken: cancelToken)
+        }
     }
 }

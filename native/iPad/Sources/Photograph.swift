@@ -32,6 +32,7 @@ struct PrintView: View {
     let frame: Frame
     var edit: Edit
     var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
+    var destRect: CGRect? = nil
     var resolution: Resolution = .proof
     var secondary = false
     var revealLens = false
@@ -45,15 +46,20 @@ struct PrintView: View {
     }
     private func surface(_ rendered: RenderedSurface) -> some View {
         Canvas { context, size in
-            let w = size.width / crop.width, h = size.height / crop.height
-            context.draw(Image(decorative: rendered.base, scale: 1),
-                         in: CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h))
+            let full: CGRect
+            if let dest = destRect {
+                full = dest
+            } else {
+                let w = size.width / crop.width, h = size.height / crop.height
+                full = CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h)
+            }
+            context.draw(Image(decorative: rendered.base, scale: 1), in: full)
             if let rect = rendered.tileRect, let hi = rendered.tile {
                 context.draw(Image(decorative: hi, scale: 1),
-                             in: CGRect(x: (rect.minX - crop.minX) * w,
-                                        y: (rect.minY - crop.minY) * h,
-                                        width: rect.width * w,
-                                        height: rect.height * h))
+                             in: CGRect(x: full.minX + rect.minX * full.width,
+                                        y: full.minY + rect.minY * full.height,
+                                        width: rect.width * full.width,
+                                        height: rect.height * full.height))
             }
         }.clipped()
     }
@@ -132,16 +138,25 @@ struct PrintView: View {
             guard let request = nativeRequest else {
                 refining = false
                 if resolution != .native {
+                    if !secondary { pad_zoom_cancel() }
                     nativeTile = nil
                     if !secondary { await Darkroom.shared.trimNativeScratch() }
                 }
                 return
             }
             do {
-                try await Task.sleep(for: .milliseconds(80))
+                error = nil
+                // Wait past the zoom transition and rapid zoom-in/out bounces before
+                // starting a native RAW decode or tiled GPU render.
+                try await Task.sleep(for: .milliseconds(260))
                 try Task.checkCancellation()
                 refining = true
-                let (covered, tile) = try await Darkroom.shared.developRegion(frame, edit, visible: request.region)
+                let token = secondary ? 0 : pad_zoom_cancel_begin()
+                let (covered, tile) = try await withTaskCancellationHandler {
+                    try await Darkroom.shared.developRegion(frame, edit, visible: request.region, cancelToken: token)
+                } onCancel: {
+                    if !secondary { pad_zoom_cancel() }
+                }
                 try Task.checkCancellation()
                 nativeTile = (request.key, covered, tile)
                 refining = false
@@ -151,17 +166,21 @@ struct PrintView: View {
                 if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
             }
         }
-        .onChange(of: resolution) { _, next in
+        .onChange(of: resolution) { old, next in
             if next != .native {
+                if !secondary { pad_zoom_cancel() }
                 nativeTile = nil
+                if old == .native { error = nil }
                 refining = false
             }
         }
         .onDisappear {
             let hadTile = nativeTile != nil
             nativeTile = nil
+            error = nil
             image = nil
             if !secondary && (hadTile || resolution == .native) {
+                pad_zoom_cancel()
                 Task { await Darkroom.shared.trimNativeScratch() }
             }
         }
@@ -173,14 +192,15 @@ struct PrintView: View {
 
 extension Session {
     func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false,
-                   revealLens: Bool = false, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> PrintView {
+                   revealLens: Bool = false, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
+                   destRect: CGRect? = nil) -> PrintView {
         var value = custom ?? live
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
             value.virtual = nil
             value.index = index
             value.frozen = nil
         }
-        return PrintView(frame: frame, edit: value, crop: crop,
+        return PrintView(frame: frame, edit: value, crop: crop, destRect: destRect,
                          resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof), revealLens: revealLens)
     }
     func variant(_ value: Double, axis: Control) -> PrintView {
@@ -462,29 +482,29 @@ private struct ZoomCanvas: View, Animatable {
     var body: some View {
         let rect = port.area(factor, offset: CGSize(width: offsetX, height: offsetY))
         let visible = rect.intersection(CGRect(origin: .zero, size: port.size))
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            if !visible.isEmpty {
-                let region = visible.relative(to: rect)
-                session.printView(native: native, revealLens: true, crop: region)
-                    .frame(width: visible.width, height: visible.height)
-                    .overlay {
-                        if !immersive {
-                            Brackets(crop: crop.relative(to: region))
-                            if let box = Framing(session.edit.crop).visible(session.edit.subject), session.edit.assisted {
-                                let subject = box.relative(to: region)
-                                Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                                    .frame(width: visible.width * subject.width, height: visible.height * subject.height)
-                                    .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
-                            }
+        let region = visible.isEmpty ? CGRect(x: 0, y: 0, width: 1, height: 1) : visible.relative(to: rect)
+        // Keep the PrintView Canvas fixed at the viewport size and draw directly into
+        // `rect` so CoreAnimation never stretches a stale backing store during zoom.
+        session.printView(native: native, revealLens: true, crop: region, destRect: rect)
+            .frame(width: port.size.width, height: port.size.height)
+            .overlay(alignment: .topLeading) {
+                if !immersive && !visible.isEmpty {
+                    ZStack(alignment: .topLeading) {
+                        Brackets(crop: crop.relative(to: region))
+                        if let box = Framing(session.edit.crop).visible(session.edit.subject), session.edit.assisted {
+                            let subject = box.relative(to: region)
+                            Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                                .frame(width: visible.width * subject.width, height: visible.height * subject.height)
+                                .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
                         }
                     }
+                    .frame(width: visible.width, height: visible.height)
                     .clipped()
-                    .position(x: visible.midX, y: visible.midY)
+                    .offset(x: visible.minX, y: visible.minY)
+                }
             }
-        }
-        .frame(width: port.size.width, height: port.size.height)
-        .transaction { $0.animation = nil }
+            .clipped()
+            .transaction { $0.animation = nil }
     }
 }
 

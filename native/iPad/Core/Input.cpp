@@ -1,5 +1,6 @@
 #include "Scene.hpp"
 #include "libraw/libraw.h"
+#include <atomic>
 #include <cmath>
 #include <dispatch/dispatch.h>
 #include <limits>
@@ -187,9 +188,22 @@ extern "C" uint64_t pad_available_memory(void) {
 #endif
 }
 
+static atomic<uint64_t> gZoomGen{0};
+
+extern "C" uint64_t pad_zoom_cancel_begin(void) {
+    return gZoomGen.fetch_add(1, memory_order_relaxed) + 1;
+}
+extern "C" void pad_zoom_cancel(void) {
+    gZoomGen.fetch_add(1, memory_order_relaxed);
+}
+extern "C" int pad_zoom_is_cancelled(uint64_t token) {
+    return token != 0 && gZoomGen.load(memory_order_relaxed) != token ? 1 : 0;
+}
+
 extern "C" const char *pad_raw_error(int code) {
     if (code==PAD_RAW_LIMIT) return "This RAW exceeds the 200 MP image or 240 MP sensor limit.";
-    if (code==LIBRAW_UNSUFFICIENT_MEMORY) return "There isn’t enough memory to develop this RAW. Close other apps and try again.";
+    if (code==PAD_RAW_CANCELLED || code==LIBRAW_CANCELLED_BY_CALLBACK) return "Cancelled.";
+    if (code==PAD_RAW_MEMORY || code==LIBRAW_UNSUFFICIENT_MEMORY) return "There isn’t enough memory to develop this RAW. Close other apps and try again.";
     return LibRaw::strerror(code);
 }
 
@@ -257,33 +271,59 @@ static bool computeSceneWB(const libraw_colordata_t &col, double out[3]) {
     return true;
 }
 
-extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
-                             int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB) {
+static int rawProgressCallback(void *data, enum LibRaw_progress, int, int) {
+    uint64_t token = data ? *static_cast<const uint64_t *>(data) : 0;
+    return pad_zoom_is_cancelled(token) ? 1 : 0;
+}
+
+static int decodeRaw(const char *path, int previewEdge, int oneLight,
+                     bool useRegion, int cropX, int cropY, int cropW, int cropH,
+                     uint64_t cancelToken,
+                     float **out, int *width, int *height,
+                     int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB) {
     if (sceneWB) sceneWB[0] = sceneWB[1] = sceneWB[2] = numeric_limits<double>::quiet_NaN();
     constexpr int64_t maxImage=200000000;
+    if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
     try {
         auto raw=make_unique<LibRaw>();
-        if (int e=raw->open_file(path)) return e;
+        if (cancelToken != 0) raw->set_progress_handler(rawProgressCallback, &cancelToken);
+        if (int e=raw->open_file(path)) return e == LIBRAW_CANCELLED_BY_CALLBACK ? PAD_RAW_CANCELLED : e;
+        if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
         auto size=raw->imgdata.sizes;
         int64_t pixels=int64_t(size.width)*size.height;
         if (pixels>maxImage || int64_t(size.raw_width)*size.raw_height>240000000) return PAD_RAW_LIMIT;
+        int fullW = (size.flip & 4) ? size.height : size.width;
+        int fullH = (size.flip & 4) ? size.width : size.height;
+        if (useRegion) {
+            if (cropX < 0 || cropY < 0 || cropW <= 0 || cropH <= 0 ||
+                cropX + cropW > fullW || cropY + cropH > fullH) return LIBRAW_DATA_ERROR;
+        }
         // Serialize large RAW decodes across Develop, Zoom/Export, and Contact Sheet
         // so two 100+ MP LibRaw buffers can never overlap in RAM.
         static mutex largeRawMutex;
         unique_lock<mutex> largeGuard(largeRawMutex, defer_lock);
         if (pixels>20000000) {
             largeGuard.lock();
+            if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
             malloc_zone_pressure_relief(nullptr, 0);
         }
         // Retain the native negative for smaller files, where Swift can
         // cache it. Large RAWs go straight to the working size on import.
-        bool compact=previewEdge>0 && pixels>40000000;
+        bool compact=!useRegion && previewEdge>0 && pixels>40000000;
 #if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
         auto available=os_proc_available_memory();
-        if (available && uint64_t(pixels)*(compact?12:23)>available)
-            return LIBRAW_UNSUFFICIENT_MEMORY;
+        uint64_t required = useRegion
+            ? (uint64_t(pixels) * 10 + uint64_t(cropW) * uint64_t(cropH) * 12 + (64ULL << 20))
+            : (uint64_t(pixels) * (compact ? 12 : 23));
+        if (available && required > available)
+            return PAD_RAW_MEMORY;
 #endif
-        if (int e=raw->unpack()) return e;
+        if (int e=raw->unpack()) {
+            if (e == LIBRAW_CANCELLED_BY_CALLBACK) return PAD_RAW_CANCELLED;
+            if (e == LIBRAW_UNSUFFICIENT_MEMORY) return PAD_RAW_MEMORY;
+            return e;
+        }
+        if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
         if (sceneWB) computeSceneWB(raw->imgdata.color, sceneWB);
         raw->recycle_datastream();
         // rawpy applies postprocessing options after identification and
@@ -292,7 +332,12 @@ extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float
         auto &p=raw->imgdata.params;
         p.use_camera_wb=oneLight ? 0 : 1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
         p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
-        if (int e=raw->dcraw_process()) return e;
+        if (int e=raw->dcraw_process()) {
+            if (e == LIBRAW_CANCELLED_BY_CALLBACK) return PAD_RAW_CANCELLED;
+            if (e == LIBRAW_UNSUFFICIENT_MEMORY) return PAD_RAW_MEMORY;
+            return e;
+        }
+        if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
 
         int w,h,colors,bits;
         raw->get_mem_image_format(&w,&h,&colors,&bits);
@@ -301,21 +346,22 @@ extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float
         if (!w || !h || colors!=3 || bits!=16 || !raw->imgdata.image ||
             w!=((s.flip&4)?s.height:s.width) || h!=((s.flip&4)?s.width:s.height))
             return LIBRAW_DATA_ERROR;
+        if (useRegion && (cropX + cropW > w || cropY + cropH > h)) return LIBRAW_DATA_ERROR;
         RawView view{raw->imgdata};
         if (!isfinite(*anchor)) *anchor=meter(view,w,h);
         float gain=float(exp2(*anchor));
         const int flip = s.flip;
-        auto convert=[&](int y,float *row) {
+        auto convertSpan=[&](int srcX, int srcY, int len, float *row) {
             if (flip == 0) {
-                const auto *src = raw->imgdata.image + size_t(y) * s.width;
-                for (int x=0;x<w;x++) {
+                const auto *src = raw->imgdata.image + size_t(srcY) * s.width + srcX;
+                for (int x=0;x<len;x++) {
                     row[3*x]=(src[x][0]*(1.f/65535))*gain;
                     row[3*x+1]=(src[x][1]*(1.f/65535))*gain;
                     row[3*x+2]=(src[x][2]*(1.f/65535))*gain;
                 }
             } else {
-                for (int x=0;x<w;x++) {
-                    auto pixel=view(x,y);
+                for (int x=0;x<len;x++) {
+                    auto pixel=view(srcX + x, srcY);
                     row[3*x]=(pixel[0]*(1.f/65535))*gain;
                     row[3*x+1]=(pixel[1]*(1.f/65535))*gain;
                     row[3*x+2]=(pixel[2]*(1.f/65535))*gain;
@@ -323,25 +369,50 @@ extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float
             }
         };
 
+        if (useRegion) {
+            unique_ptr<float[]> result(new float[size_t(3)*cropW*cropH]);
+            parallelInput(cropH, max(1, 32768 / max(1, cropW)), [&](int y0, int y1) {
+                for (int y=y0;y<y1;y++) {
+                    convertSpan(cropX, cropY + y, cropW, result.get() + size_t(3)*cropW*y);
+                }
+            });
+            if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
+            *out=result.release(); *width=cropW; *height=cropH;
+            *nativeWidth=w; *nativeHeight=h;
+            return LIBRAW_SUCCESS;
+        }
+
         double ratio=compact?min(1.,double(previewEdge)/max(w,h)):1.;
         int dw=max(1,int(lrint(w*ratio))), dh=max(1,int(lrint(h*ratio)));
         unique_ptr<float[]> result(new float[size_t(3)*dw*dh]);
         if (ratio<1) {
             resizeRows([&](int y, vector<float> &row) {
                 if (row.empty()) row.resize(size_t(3)*w);
-                convert(y,row.data());
+                convertSpan(0, y, w, row.data());
                 return row.data();
             },w,h,result.get(),dw,dh);
         } else {
             parallelInput(h, max(1, 32768 / max(1, w)), [&](int y0, int y1) {
-                for (int y=y0;y<y1;y++) convert(y,result.get()+size_t(3)*w*y);
+                for (int y=y0;y<y1;y++) convertSpan(0, y, w, result.get()+size_t(3)*w*y);
             });
         }
         *out=result.release(); *width=dw; *height=dh;
         *nativeWidth=w; *nativeHeight=h;
         return LIBRAW_SUCCESS;
-    } catch (const bad_alloc &) { return LIBRAW_UNSUFFICIENT_MEMORY; }
+    } catch (const bad_alloc &) { return PAD_RAW_MEMORY; }
     catch (...) { return LIBRAW_UNSPECIFIED_ERROR; }
+}
+
+extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
+                             int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB) {
+    return decodeRaw(path, previewEdge, oneLight, false, 0, 0, 0, 0, 0,
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB);
+}
+extern "C" int pad_raw_region(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
+                              uint64_t cancelToken,float **out,int *width,int *height,
+                              int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB) {
+    return decodeRaw(path, 0, oneLight, true, cropX, cropY, cropW, cropH, cancelToken,
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB);
 }
 extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
                             int *nativeWidth,int *nativeHeight,double *anchor) {
