@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top and bottom film rails -->
+    <path android:fillColor="#080808" android:pathData="M18,34h72v1.2h-72z" />
+    <path android:fillColor="#080808" android:pathData="M18,72.8h72v1.2h-72z" />
+    <!-- Sprocket holes (top) -->
+    <path android:fillColor="#858485" android:pathData="M24,37h6v4h-6zM34,37h6v4h-6zM44,37h6v4h-6zM54,37h6v4h-6zM64,37h6v4h-6zM74,37h6v4h-6z" />
+    <!-- Sprocket holes (bottom) -->
+    <path android:fillColor="#858485" android:pathData="M24,67h6v4h-6zM34,67h6v4h-6zM44,67h6v4h-6zM54,67h6v4h-6zM64,67h6v4h-6zM74,67h6v4h-6z" />
+    <!-- Side frames -->
+    <path android:fillColor="#565759" android:pathData="M18,44h15v20h-15z" />
+    <path android:fillColor="#565759" android:pathData="M75,44h15v20h-15z" />
+    <!-- Center frame (silver) -->
+    <path android:fillColor="#E2DFD7" android:pathData="M36,44h36v20h-36z" />
+    <!-- Center frame (Film Computer orange diagonal split) -->
+    <path android:fillColor="#FF6B14" android:pathData="M36,44L58,44L47,64L36,64Z" />
+    <!-- Top index triangle -->
+    <path android:fillColor="#FF883F" android:pathData="M51,28L57,28L54,32Z" />
+</vector>

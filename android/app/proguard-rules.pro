@@ -1,0 +1,1 @@
+-keep class studio.filmcomputer.android.core.NativeEngine { *; }

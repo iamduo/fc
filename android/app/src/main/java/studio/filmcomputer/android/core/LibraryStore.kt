@@ -1,0 +1,241 @@
+package studio.filmcomputer.android.core
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.UUID
+
+class LibraryStore(context: Context) {
+    val rootDir: File = File(context.filesDir, "Library").apply { mkdirs() }
+    val rollsDir: File = File(rootDir, "Frames").apply { mkdirs() }
+    private val indexFile: File = File(rootDir, "index.json")
+    private val virtualFile: File = File(rootDir, "virtual_stocks.json")
+
+    fun frameDir(id: String): File = File(rollsDir, id)
+    fun frameFile(frame: Frame): File = File(frameDir(frame.id), frame.file)
+    fun editFile(id: String): File = File(frameDir(id), "edit.json")
+
+    fun loadFrames(): List<Frame> {
+        val dirs = rollsDir.listFiles { f -> f.isDirectory } ?: return emptyList()
+        return dirs.mapNotNull { dir ->
+            val meta = File(dir, "frame.json")
+            if (!meta.exists()) return@mapNotNull null
+            runCatching {
+                val o = JSONObject(meta.readText())
+                val f = Frame(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    file = o.getString("file"),
+                    width = o.getInt("width"),
+                    height = o.getInt("height"),
+                    anchor = o.getDouble("anchor"),
+                    createdMs = o.optLong("createdMs", dir.lastModified()),
+                    initialCrop = o.optJSONArray("initialCrop")?.let { a -> List(a.length()) { a.getDouble(it) } },
+                )
+                if (f.id == dir.name && frameFile(f).exists()) f else null
+            }.getOrNull()
+        }.sortedByDescending { it.createdMs }
+    }
+
+    fun saveFrame(frame: Frame) {
+        val dir = frameDir(frame.id).apply { mkdirs() }
+        val o = JSONObject().apply {
+            put("id", frame.id)
+            put("name", frame.name)
+            put("file", frame.file)
+            put("width", frame.width)
+            put("height", frame.height)
+            put("anchor", frame.anchor)
+            put("createdMs", frame.createdMs)
+            frame.initialCrop?.let { put("initialCrop", JSONArray(it)) }
+        }
+        atomicWrite(File(dir, "frame.json"), o.toString())
+    }
+
+    fun deleteFrame(id: String) {
+        frameDir(id).deleteRecursively()
+    }
+
+    fun loadEdit(id: String, defaultIndex: Int = 0, initialCrop: List<Double>? = null): Edit {
+        val f = editFile(id)
+        if (!f.exists()) return Edit(index = defaultIndex, crop = initialCrop)
+        return runCatching {
+            val o = JSONObject(f.readText())
+            val finObj = o.optJSONObject("finish")
+            val finish = if (finObj != null) {
+                Finish(
+                    grain = finObj.optDouble("grain", 1.0),
+                    halation = finObj.optDouble("halation", 1.0),
+                    diffusion = finObj.optDouble("diffusion", 1.0),
+                    gateMm = finObj.optDouble("gateMm", 36.0),
+                    seed = finObj.optLong("seed", 137L),
+                )
+            } else Finish()
+            val manual = mutableMapOf<Control, Double>()
+            o.optJSONObject("manual")?.let { m ->
+                m.keys().forEach { k -> Control.fromId(k)?.let { manual[it] = m.getDouble(k) } }
+            }
+            val pins = mutableSetOf<Control>()
+            o.optJSONArray("pins")?.let { a ->
+                for (i in 0 until a.length()) Control.fromId(a.getString(i))?.let { pins += it }
+            }
+            val frozen = o.optJSONObject("frozen")?.let { d ->
+                val dm = mutableMapOf<String, Double>()
+                d.optJSONObject("delta")?.let { delta -> delta.keys().forEach { k -> dm[k] = delta.getDouble(k) } }
+                Decision(
+                    delta = dm,
+                    reason = d.optString("reason", ""),
+                    status = d.optString("status", "manual"),
+                    source = d.optString("source", "scene"),
+                    gain = d.optDouble("gain", 0.0),
+                    risk = d.optDouble("risk", 0.0),
+                )
+            }
+            Edit(
+                crop = o.optJSONArray("crop")?.let { a -> List(a.length()) { a.getDouble(it) } },
+                intent = IntentMode.fromWire(o.optString("intent", "auto")),
+                subject = o.optJSONArray("subject")?.let { a -> List(a.length()) { a.getDouble(it) } },
+                finish = finish,
+                filter81c = o.optBoolean("filter81c", false),
+                lensFilter = if (o.isNull("lensFilter")) null else LensFilter.fromCode(o.optString("lensFilter")),
+                areaGrain = o.optBoolean("areaGrain", true),
+                wideTIFF = o.optBoolean("wideTIFF", true),
+                oneLight = o.optBoolean("oneLight", false),
+                paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
+                stockGrain = o.optBoolean("stockGrain", false),
+                virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
+                frozen = frozen,
+                index = o.optInt("index", defaultIndex),
+                individualStock = o.optBoolean("individualStock", false),
+                assisted = o.optBoolean("assisted", true),
+                manual = manual,
+                pins = pins,
+            )
+        }.getOrElse { Edit(index = defaultIndex, crop = initialCrop) }
+    }
+
+    fun saveEdit(id: String, edit: Edit) {
+        val dir = frameDir(id).apply { mkdirs() }
+        val o = JSONObject().apply {
+            edit.crop?.let { put("crop", JSONArray(it)) }
+            put("intent", edit.intent.wire)
+            edit.subject?.let { put("subject", JSONArray(it)) }
+            put("finish", JSONObject().apply {
+                put("grain", edit.finish.grain)
+                put("halation", edit.finish.halation)
+                put("diffusion", edit.finish.diffusion)
+                put("gateMm", edit.finish.gateMm)
+                put("seed", edit.finish.seed)
+            })
+            put("filter81c", edit.filter81c)
+            edit.lensFilter?.let { put("lensFilter", it.code) }
+            put("areaGrain", edit.areaGrain)
+            put("wideTIFF", edit.wideTIFF)
+            put("oneLight", edit.oneLight)
+            edit.paper?.let { put("paper", it) }
+            put("stockGrain", edit.stockGrain)
+            edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }
+            edit.frozen?.let { d ->
+                put("frozen", JSONObject().apply {
+                    put("delta", JSONObject().apply { d.delta.forEach { (k, v) -> put(k, v) } })
+                    put("reason", d.reason)
+                    put("status", d.status)
+                    put("source", d.source)
+                    put("gain", d.gain)
+                    put("risk", d.risk)
+                })
+            }
+            put("index", edit.index)
+            put("individualStock", edit.individualStock)
+            put("assisted", edit.assisted)
+            put("manual", JSONObject().apply { edit.manual.forEach { (k, v) -> put(k.id, v) } })
+            put("pins", JSONArray(edit.pins.map { it.id }))
+        }
+        atomicWrite(File(dir, "edit.json"), o.toString())
+    }
+
+    fun loadIndex(availableIds: Set<String>): LibraryIndex {
+        if (!indexFile.exists()) return LibraryIndex()
+        val raw = runCatching {
+            val o = JSONObject(indexFile.readText())
+            val picks = o.optJSONArray("picks")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+            val rolls = o.optJSONArray("rolls")?.let { a ->
+                List(a.length()) { i ->
+                    val r = a.getJSONObject(i)
+                    FilmRoll(
+                        id = r.optString("id", UUID.randomUUID().toString()),
+                        name = r.getString("name"),
+                        createdMs = r.optLong("createdMs", System.currentTimeMillis()),
+                        frames = r.optJSONArray("frames")?.let { fa -> List(fa.length()) { fa.getString(it) } } ?: emptyList(),
+                        recent = r.optJSONArray("recent")?.let { ra -> List(ra.length()) { ra.getString(it) } } ?: emptyList(),
+                        stockId = r.optString("stockId", "negative"),
+                    )
+                }
+            } ?: emptyList()
+            LibraryIndex(rolls, picks)
+        }.getOrElse { LibraryIndex() }
+
+        val remaining = availableIds.toMutableSet()
+        val reconciledRolls = raw.rolls.mapNotNull { roll ->
+            val frames = roll.frames.filter { remaining.remove(it) }
+            if (frames.isEmpty()) null
+            else roll.copy(frames = frames, recent = roll.recent.filter { it in frames })
+        }
+        return LibraryIndex(reconciledRolls, raw.picks.intersect(availableIds))
+    }
+
+    fun saveIndex(index: LibraryIndex) {
+        val o = JSONObject().apply {
+            put("picks", JSONArray(index.picks.toList()))
+            put("rolls", JSONArray(index.rolls.map { r ->
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("name", r.name)
+                    put("createdMs", r.createdMs)
+                    put("frames", JSONArray(r.frames))
+                    put("recent", JSONArray(r.recent))
+                    put("stockId", r.stockId)
+                }
+            }))
+        }
+        atomicWrite(indexFile, o.toString())
+    }
+
+    fun loadVirtualStocks(): List<VirtualStock> {
+        if (!virtualFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(virtualFile.readText())
+            List(arr.length()) { RecipeCodec.decodeVirtualStock(arr.getJSONObject(it)) }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveVirtualStocks(stocks: List<VirtualStock>) {
+        val arr = JSONArray(stocks.map { RecipeCodec.encodeVirtualStock(it) })
+        atomicWrite(virtualFile, arr.toString())
+    }
+
+    fun sha256File(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(256 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun atomicWrite(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+    }
+}

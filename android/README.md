@@ -1,0 +1,48 @@
+# Film Computer for Android
+
+A standalone, isolated native Android 10+ (API 29+) darkroom and spectral RAW camera, targeting Galaxy S24 Ultra and modern Android phones.
+
+## Repository Isolation
+
+All Android project files live inside `android/`. Build outputs, Gradle caches, `local.properties`, and copied `.fcp` calibration tables under `android/app/src/main/assets/Materials/` are ignored by `android/.gitignore`.
+
+The native C++ engine (`android/app/src/main/cpp/CMakeLists.txt`) compiles directly against the repository's single source of truth without duplicating rendering code:
+- `native/iPad/Core/{Input,Render,Lab}.cpp` (and `Material.hpp`, `Scene.hpp`, `Draft.hpp`, `Bridge.h`)
+- `filmcomputer/fast_kernel.cpp`
+- `.work/ipad/LibRaw-0.22.2` (shared archive, SHA-256 verified)
+- `.work/ipad/Materials/*.fcp` and `catalog.json` (packed by `native/iPad/prepare.py`, hardlinked into `android/app/src/main/assets/Materials/` at build time)
+
+## Build
+
+Requires Android Studio / SDK (`compileSdk 36`, `build-tools`, `cmake 4.1.2`, `ndk 29.0.14206865`) and JDK 17/21.
+
+From the repository root:
+
+```bash
+bash android/build.sh debug    # or: release
+```
+
+`build.sh` runs `android/prepare.sh` (reusing `.work/ipad/LibRaw-0.22.2` and `.work/ipad/Materials`), compiles the APK (`arm64-v8a` and `x86_64`), and installs it automatically via `adb install -r` when a device is connected. Set `FC_ANDROID_INSTALL=0` to skip installation.
+
+Unit tests:
+
+```bash
+cd android && ./gradlew testDebugUnitTest
+```
+
+## Spectral Camera Mode (Galaxy S24 Ultra)
+
+- **Live Spectral Viewfinder**: OpenGL ES 3.0 shader (`SpectralGlRenderer.kt`) running the exact Film Computer spectral LUT pipeline (`exposeFilm` 38×38 barycentric LUT → `developFilm` H&D curves + interlayer `tanh` → `finishPrint` 33³ printer LUT / 49³–81³ view LUT + gamut compression) directly on the live Camera2 `SurfaceTexture`.
+- **Direct Aspect Ratios**: `65:24` (XPan panoramic) and `4:3` (native sensor) on the primary bar, plus `3:2`, `1:1`, and `16:9`. The `.dng` RAW is always saved **uncropped**; the frame's saved edit and developed companion image receive the exact aspect crop.
+- **Capture Combos**: `RAW + HEIC` (default, highest efficiency via `HeifWriter` tiled HEVC at quality 96; automatically falls back to JPEG 96 if HEIC encoding is unavailable), `RAW + JPEG`, or `RAW (DNG)`. Companion files are developed from the full-resolution `.dng` through the exact selected Film Computer spectral simulation, with optional `.film.json` recipe sidecar.
+- **Multi-Lens & High-Megapixel RAW**: Enumerates all back-facing physical lenses (`0.6×`, `1×`, `3×`, `5×`) and queries both `SCALER_STREAM_CONFIGURATION_MAP` and (on API 31+ with `ULTRA_HIGH_RESOLUTION_SENSOR`) `SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION` for `ImageFormat.RAW_SENSOR`. Tap the MP pill to cycle every exposed RAW tier (`12 MP`, `50 MP`, `200 MP` when permitted by firmware; `★` marks `SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION`). Tap the **i** button to inspect the exact resolutions exposed by your device's Camera2 HAL. If the HAL rejects combining a maximum-resolution RAW stream with the preview stream, the controller automatically falls back to standard RAW and reports it.
+
+## Parity & Known Differences vs Mac / iPad
+
+- **Shared**: All 8 film stocks, spectral calibration tables (`.fcp`), `fast_kernel.cpp` CPU pipeline, `Lab.cpp` metering solver, 6 spectral lens filters (`81A`, `81C`, `85B`, `82A`, `82B`, `80A`) + interactive Filter Data Sheet, CineStill 800T `Balanced` / `One-light`, color negative output (`Endura`, `Crystal Archive`, `Lab Scan M`), Stock Lab + virtual stock SHA-256 fingerprints, Lab Tech intents/locks/spot-meter, Test strips, Compare wipe, Crop editor, Library/Rolls/Picks, `.film.json` (`filmcomputer.photo.1`) recipe export & replay, 16-bit PNG & TIFF export (via C++ `zlib` and baseline uncompressed TIFF writer).
+- **Android-specific**: Spectral Camera2 mode with live OpenGL ES 3.0 viewfinder and HEIC export.
+- **Current differences**:
+  - Interactive Develop previews use the reference multi-threaded C++ CPU path (`pad_render`) with cached 1440 px `.fcr` working negatives (no Vulkan/Metal compute shader for offline Develop yet; OpenGL ES 3.0 is used for the live camera viewfinder).
+  - Face detection for Lab Tech uses Android's offline `android.media.FaceDetector` rather than Apple Vision, so fresh automatic face-metered decisions may differ slightly from Mac/iPad.
+  - TIFF import currently supports uncompressed 8-bit and 16-bit RGB/RGBA TIFFs.
+  - Compare mode provides the draggable Neutral and Lab Tech Off wipe (4-up grid can be added in a follow-up).

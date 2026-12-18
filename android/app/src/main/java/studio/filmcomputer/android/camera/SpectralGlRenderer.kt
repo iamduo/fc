@@ -1,0 +1,479 @@
+package studio.filmcomputer.android.camera
+
+import android.graphics.SurfaceTexture
+import android.opengl.GLES11Ext
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.util.Log
+import studio.filmcomputer.android.core.ShaderLuts
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.min
+
+/**
+ * OpenGL ES 3.0 live viewfinder renderer executing the exact Film Computer
+ * spectral simulation pipeline (exposeFilm -> developFilm -> finishPrint)
+ * directly on the Camera2 SurfaceTexture at 30-60 fps.
+ */
+class SpectralGlRenderer(
+    private val onSurfaceTextureReady: (SurfaceTexture) -> Unit,
+    private val onRequestRender: () -> Unit,
+) : GLSurfaceView.Renderer {
+
+    private val tag = "SpectralGlRenderer"
+    private val pendingLuts = AtomicReference<ShaderLuts?>(null)
+    private val lutsDirty = AtomicBoolean(false)
+    private val frameAvailable = AtomicBoolean(false)
+
+    private var surfaceTexture: SurfaceTexture? = null
+    private var oesTexId = 0
+    private var tableTexId = 0
+    private var filmCurveTexId = 0
+    private var printerTexId = 0
+    private var paperCurveTexId = 0
+    private var viewTexId = 0
+    private var programId = 0
+
+    private var viewWidth = 1
+    private var viewHeight = 1
+    @Volatile
+    private var previewWidth = 1440
+    @Volatile
+    private var previewHeight = 1080
+    @Volatile
+    private var sensorOrientation = 90
+
+    private var currentNeutral = true
+    private var currentPaper = false
+    private var currentGrid = 49
+    private var currentStrength = 0f
+    private var currentPaperEV = 0f
+    private var currentShift = floatArrayOf(0f, 0f, 0f)
+    private var currentFinv = floatArrayOf(1f, 1f, 1f)
+    private var currentPinv = floatArrayOf(1f, 1f, 1f)
+    private var currentMatrix = floatArrayOf(1f,0f,0f, 0f,1f,0f, 0f,0f,1f)
+    private var currentNeutralGain = floatArrayOf(1f, 1f, 1f)
+    private var currentScreen = floatArrayOf(
+        1.660491f, -0.587641f, -0.072850f,
+        -0.124550f, 1.132900f, -0.008349f,
+        -0.018151f, -0.100579f, 1.118730f,
+    )
+
+    private val stMatrix = FloatArray(16)
+    private val quadBuf: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+        .put(floatArrayOf(
+            -1f, -1f, 0f, 0f,
+             1f, -1f, 1f, 0f,
+            -1f,  1f, 0f, 1f,
+             1f,  1f, 1f, 1f,
+        )).apply { position(0) }
+
+    fun setLuts(luts: ShaderLuts?) {
+        if (luts == null) return
+        pendingLuts.set(luts)
+        lutsDirty.set(true)
+        onRequestRender()
+    }
+
+    fun setPreviewGeometry(width: Int, height: Int, orientation: Int) {
+        previewWidth = width.coerceAtLeast(1)
+        previewHeight = height.coerceAtLeast(1)
+        sensorOrientation = orientation
+        onRequestRender()
+    }
+
+    fun getSurfaceTexture(): SurfaceTexture? = surfaceTexture
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        programId = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+
+        val tex = IntArray(6)
+        GLES30.glGenTextures(6, tex, 0)
+        oesTexId = tex[0]
+        tableTexId = tex[1]
+        filmCurveTexId = tex[2]
+        printerTexId = tex[3]
+        paperCurveTexId = tex[4]
+        viewTexId = tex[5]
+
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
+        GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+
+        // Initialize empty valid LUT textures so samplers are always complete
+        uploadDummy2D(tableTexId, 2, 2, GLES30.GL_RGBA32F, GLES30.GL_RGBA, FloatArray(16))
+        uploadDummy2D(filmCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
+        uploadDummy2D(paperCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
+        uploadDummy3D(printerTexId, 2, 2, 2, FloatArray(32))
+        uploadDummy3D(viewTexId, 2, 2, 2, FloatArray(32))
+
+        val st = SurfaceTexture(oesTexId)
+        st.setOnFrameAvailableListener {
+            frameAvailable.set(true)
+            onRequestRender()
+        }
+        surfaceTexture = st
+        lutsDirty.set(true)
+        onSurfaceTextureReady(st)
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewWidth = width.coerceAtLeast(1)
+        viewHeight = height.coerceAtLeast(1)
+        GLES30.glViewport(0, 0, viewWidth, viewHeight)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        val st = surfaceTexture ?: return
+        if (frameAvailable.compareAndSet(true, false)) {
+            runCatching { st.updateTexImage() }
+            st.getTransformMatrix(stMatrix)
+        }
+        if (lutsDirty.compareAndSet(true, false)) {
+            pendingLuts.get()?.let { uploadLuts(it) }
+        }
+        if (programId == 0) return
+
+        // Compute fit-center viewport matching the preview's displayed aspect ratio
+        val isRotated = (sensorOrientation % 180) != 0
+        val dispW = if (isRotated) previewHeight.toFloat() else previewWidth.toFloat()
+        val dispH = if (isRotated) previewWidth.toFloat() else previewHeight.toFloat()
+        val srcAspect = dispW / dispH
+        val dstAspect = viewWidth.toFloat() / viewHeight.toFloat()
+        val vpW: Int
+        val vpH: Int
+        if (srcAspect > dstAspect) {
+            vpW = viewWidth
+            vpH = (viewWidth / srcAspect).toInt().coerceAtLeast(1)
+        } else {
+            vpH = viewHeight
+            vpW = (viewHeight * srcAspect).toInt().coerceAtLeast(1)
+        }
+        val vpX = (viewWidth - vpW) / 2
+        val vpY = (viewHeight - vpH) / 2
+        GLES30.glViewport(vpX, vpY, vpW, vpH)
+
+        GLES30.glUseProgram(programId)
+
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(programId, "uStMatrix"), 1, false, stMatrix, 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uNeutral"), if (currentNeutral) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uPaper"), if (currentPaper) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uGrid"), currentGrid)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uStrength"), currentStrength)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uPaperEV"), currentPaperEV)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uShift"), 1, currentShift, 0)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uFinv"), 1, currentFinv, 0)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uPinv"), 1, currentPinv, 0)
+        GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uMatrix"), 9, currentMatrix, 0)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uNeutralGain"), 1, currentNeutralGain, 0)
+        GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uScreen"), 9, currentScreen, 0)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uCamera"), 0)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tableTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uTable"), 1)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, filmCurveTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uFilmCurve"), 2)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, printerTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uPrinter"), 3)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, paperCurveTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uPaperCurve"), 4)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE5)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, viewTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uView"), 5)
+
+        val aPos = GLES30.glGetAttribLocation(programId, "aPos")
+        val aUv = GLES30.glGetAttribLocation(programId, "aUv")
+        GLES30.glEnableVertexAttribArray(aPos)
+        GLES30.glEnableVertexAttribArray(aUv)
+        quadBuf.position(0)
+        GLES30.glVertexAttribPointer(aPos, 2, GLES30.GL_FLOAT, false, 16, quadBuf)
+        quadBuf.position(2)
+        GLES30.glVertexAttribPointer(aUv, 2, GLES30.GL_FLOAT, false, 16, quadBuf)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(aPos)
+        GLES30.glDisableVertexAttribArray(aUv)
+    }
+
+    private fun uploadLuts(luts: ShaderLuts) {
+        currentNeutral = luts.neutral
+        currentPaper = luts.paper
+        currentGrid = luts.grid
+        currentStrength = luts.strength
+        currentPaperEV = luts.paperEV
+        currentShift = luts.shift
+        currentFinv = luts.finv
+        currentPinv = luts.pinv
+        currentMatrix = luts.matrix
+        currentNeutralGain = luts.neutralGain
+        luts.screen?.let { currentScreen = it }
+
+        if (luts.neutral) return
+        luts.table?.let {
+            if (it.size >= 38 * 38 * 4) uploadDummy2D(tableTexId, 38, 38, GLES30.GL_RGBA32F, GLES30.GL_RGBA, it)
+        }
+        luts.filmCurve?.let {
+            val ds = downsampleCurve(it)
+            uploadDummy2D(filmCurveTexId, CURVE_SAMPLES, 3, GLES30.GL_R32F, GLES30.GL_RED, ds)
+        }
+        if (luts.paper) {
+            luts.printer?.let {
+                if (it.size >= 33 * 33 * 33 * 4) uploadDummy3D(printerTexId, 33, 33, 33, it)
+            }
+            luts.paperCurve?.let {
+                val ds = downsampleCurve(it)
+                uploadDummy2D(paperCurveTexId, CURVE_SAMPLES, 3, GLES30.GL_R32F, GLES30.GL_RED, ds)
+            }
+        }
+        luts.view?.let {
+            val g = luts.grid
+            if (it.size >= g * g * g * 4) uploadDummy3D(viewTexId, g, g, g, it)
+        }
+    }
+
+    private fun downsampleCurve(src: FloatArray): FloatArray {
+        val dst = FloatArray(CURVE_SAMPLES * 3)
+        val srcStride = 16385
+        for (c in 0..2) {
+            val base = c * srcStride
+            val outBase = c * CURVE_SAMPLES
+            for (i in 0 until CURVE_SAMPLES) {
+                val idx = min(srcStride - 1, (i * 16384L / (CURVE_SAMPLES - 1)).toInt())
+                dst[outBase + i] = src[base + idx]
+            }
+        }
+        return dst
+    }
+
+    private fun uploadDummy2D(id: Int, w: Int, h: Int, internalFmt: Int, fmt: Int, data: FloatArray) {
+        val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(data).apply { position(0) }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, fmt, GLES30.GL_FLOAT, buf)
+    }
+
+    private fun uploadDummy3D(id: Int, w: Int, h: Int, d: Int, data: FloatArray) {
+        val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(data).apply { position(0) }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGBA32F, w, h, d, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT, buf)
+    }
+
+    private fun compileProgram(vs: String, fs: String): Int {
+        fun shader(type: Int, src: String): Int {
+            val s = GLES30.glCreateShader(type)
+            GLES30.glShaderSource(s, src)
+            GLES30.glCompileShader(s)
+            val status = IntArray(1)
+            GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, status, 0)
+            if (status[0] == 0) {
+                Log.e(tag, "Shader compile error: ${GLES30.glGetShaderInfoLog(s)}")
+                GLES30.glDeleteShader(s)
+                return 0
+            }
+            return s
+        }
+        val v = shader(GLES30.GL_VERTEX_SHADER, vs)
+        val f = shader(GLES30.GL_FRAGMENT_SHADER, fs)
+        if (v == 0 || f == 0) return 0
+        val p = GLES30.glCreateProgram()
+        GLES30.glAttachShader(p, v)
+        GLES30.glAttachShader(p, f)
+        GLES30.glLinkProgram(p)
+        val status = IntArray(1)
+        GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            Log.e(tag, "Program link error: ${GLES30.glGetProgramInfoLog(p)}")
+            GLES30.glDeleteProgram(p)
+            return 0
+        }
+        GLES30.glDeleteShader(v)
+        GLES30.glDeleteShader(f)
+        return p
+    }
+
+    fun release() {
+        surfaceTexture?.release()
+        surfaceTexture = null
+    }
+
+    companion object {
+        private const val CURVE_SAMPLES = 2049
+
+        private val VERTEX_SHADER = """
+            #version 300 es
+            in vec2 aPos;
+            in vec2 aUv;
+            uniform mat4 uStMatrix;
+            out vec2 vUv;
+            void main() {
+                gl_Position = vec4(aPos, 0.0, 1.0);
+                vUv = (uStMatrix * vec4(aUv, 0.0, 1.0)).xy;
+            }
+        """.trimIndent()
+
+        // Exact math match to native/iPad/Core/Preview.metal & filmcomputer/fast_kernel.cpp
+        private val FRAGMENT_SHADER = """
+            #version 300 es
+            #extension GL_OES_EGL_image_external_essl3 : require
+            precision highp float;
+            precision highp sampler2D;
+            precision highp sampler3D;
+
+            in vec2 vUv;
+            out vec4 fragColor;
+
+            uniform samplerExternalOES uCamera;
+            uniform sampler2D uTable;
+            uniform sampler2D uFilmCurve;
+            uniform sampler3D uPrinter;
+            uniform sampler2D uPaperCurve;
+            uniform sampler3D uView;
+
+            uniform int uNeutral;
+            uniform int uPaper;
+            uniform int uGrid;
+            uniform float uStrength;
+            uniform float uPaperEV;
+            uniform vec3 uShift;
+            uniform vec3 uFinv;
+            uniform vec3 uPinv;
+            uniform float uMatrix[9];
+            uniform vec3 uNeutralGain;
+            uniform float uScreen[9];
+
+            vec3 srgbToLin(vec3 c) {
+                bvec3 lo = lessThanEqual(c, vec3(0.04045));
+                return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lo);
+            }
+
+            vec3 linToSrgb(vec3 c) {
+                c = clamp(c, 0.0, 1.0);
+                bvec3 lo = lessThanEqual(c, vec3(0.0031308));
+                return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lo);
+            }
+
+            vec3 displayMap(vec3 value, float mat[9]) {
+                vec3 rgb = value.x * vec3(mat[0], mat[1], mat[2])
+                         + value.y * vec3(mat[3], mat[4], mat[5])
+                         + value.z * vec3(mat[6], mat[7], mat[8]);
+                float y = clamp(dot(rgb, vec3(0.2126390059, 0.7151686788, 0.0721923154)), 0.0, 1.0);
+                float hi = max(rgb.x, max(rgb.y, rgb.z));
+                float lo = min(rgb.x, min(rgb.y, rgb.z));
+                float edge = max((hi - y) / max(1.0 - y, 1e-12), (y - lo) / max(y, 1e-12));
+                if (edge > 0.85) {
+                    float x = edge - 0.85;
+                    rgb = y + (rgb - y) * ((0.85 + 0.15 * x / (0.15 + x)) / edge);
+                }
+                return linToSrgb(rgb);
+            }
+
+            float sampleCurve(sampler2D tex, float x, int c) {
+                float q = clamp((x + 3.0) * (1.0 / 7.0), 0.0, 1.0) * ${CURVE_SAMPLES - 1}.0;
+                int i = min(int(q), ${CURVE_SAMPLES - 2});
+                float f = q - float(i);
+                float v0 = texelFetch(tex, ivec2(i, c), 0).r;
+                float v1 = texelFetch(tex, ivec2(i + 1, c), 0).r;
+                return v0 + (v1 - v0) * f;
+            }
+
+            vec3 developCurve(sampler2D tex, vec3 x) {
+                return vec3(sampleCurve(tex, x.x, 0), sampleCurve(tex, x.y, 1), sampleCurve(tex, x.z, 2));
+            }
+
+            // 3D LUT indexed as cells[(x*n + y)*n + z] -> in OpenGL 3D tex: texelFetch(tex, ivec3(z, y, x))
+            vec3 tri3D(sampler3D tex, int n, vec3 d) {
+                vec3 pos = clamp(d, 0.0, 1.0) * float(n - 1);
+                ivec3 cell = min(ivec3(pos), ivec3(n - 2));
+                vec3 t = pos - vec3(cell);
+                vec3 v00 = texelFetch(tex, ivec3(cell.z, cell.y, cell.x), 0).rgb;
+                vec3 v01 = texelFetch(tex, ivec3(cell.z + 1, cell.y, cell.x), 0).rgb;
+                vec3 v10 = texelFetch(tex, ivec3(cell.z, cell.y + 1, cell.x), 0).rgb;
+                vec3 v11 = texelFetch(tex, ivec3(cell.z + 1, cell.y + 1, cell.x), 0).rgb;
+                vec3 u00 = texelFetch(tex, ivec3(cell.z, cell.y, cell.x + 1), 0).rgb;
+                vec3 u01 = texelFetch(tex, ivec3(cell.z + 1, cell.y, cell.x + 1), 0).rgb;
+                vec3 u10 = texelFetch(tex, ivec3(cell.z, cell.y + 1, cell.x + 1), 0).rgb;
+                vec3 u11 = texelFetch(tex, ivec3(cell.z + 1, cell.y + 1, cell.x + 1), 0).rgb;
+                vec3 a = mix(mix(v00, v01, t.z), mix(v10, v11, t.z), t.y);
+                vec3 b = mix(mix(u00, u01, t.z), mix(u10, u11, t.z), t.y);
+                return mix(a, b, t.x);
+            }
+
+            void main() {
+                vec3 cam = texture(uCamera, vUv).rgb;
+                vec3 lin = srgbToLin(cam);
+                // Convert display sRGB camera preview -> linear Rec.2020 with pad_sdr highlight shoulder
+                float luma = 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b;
+                float s = luma > 0.18 ? (0.18 + (luma - 0.18) * 0.82 / max(1.0 - luma, 0.14)) / luma : 1.0;
+                vec3 rec = vec3(
+                    0.6274039 * lin.r + 0.3292830 * lin.g + 0.0433131 * lin.b,
+                    0.0690973 * lin.r + 0.9195404 * lin.g + 0.0113623 * lin.b,
+                    0.0163914 * lin.r + 0.0880133 * lin.g + 0.8955953 * lin.b
+                ) * s;
+
+                if (uNeutral != 0) {
+                    vec3 rgb = max(rec, vec3(0.0)) * uNeutralGain;
+                    float y = dot(rgb, vec3(0.262700212, 0.6779980715, 0.0593017165));
+                    float a = max(0.0, y - 0.18);
+                    if (y > 0.18) rgb *= (0.18 + 0.82 * a / (0.82 + a)) / y;
+                    fragColor = vec4(displayMap(rgb, uScreen), 1.0);
+                    return;
+                }
+
+                // 1. exposeFilm (38x38 barycentric LUT, indexed table[x*38 + y] -> ivec2(y, x))
+                vec3 rgb = max(rec, vec3(0.0));
+                float power = rgb.x + rgb.y + rgb.z;
+                vec2 pos = rgb.xy * (36.0 / max(1e-30, power));
+                ivec2 cell = min(ivec2(pos), ivec2(36));
+                vec2 t = pos - vec2(cell);
+                vec3 c = texelFetch(uTable, ivec2(cell.y, cell.x), 0).rgb;
+                vec3 u = texelFetch(uTable, ivec2(cell.y, cell.x + 1), 0).rgb;
+                vec3 v = texelFetch(uTable, ivec2(cell.y + 1, cell.x), 0).rgb;
+                vec3 w = texelFetch(uTable, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
+                vec3 field = (c + (u - c) * t.x + (v - c) * t.y - (w + c - u - v) * min(0.0, 1.0 - t.x - t.y)) * power;
+
+                // 2. developFilm
+                vec3 lx = log(max(field * (1.0 / 0.18), vec3(1e-12))) * 0.4342944819; // log10
+                float avg = (lx.x + lx.y + lx.z) / 3.0;
+                vec3 h = lx + uShift + uStrength * 0.7 * tanh((lx - avg) / 0.7);
+                vec3 d = developCurve(uFilmCurve, h);
+
+                // 3. finishPrint
+                vec3 a = d * uFinv;
+                if (uPaper != 0) {
+                    a = developCurve(uPaperCurve, tri3D(uPrinter, 33, a) + uPaperEV) * uPinv;
+                }
+                vec3 linearOut = exp2(tri3D(uView, uGrid, a));
+                fragColor = vec4(displayMap(linearOut, uMatrix), 1.0);
+            }
+        """.trimIndent()
+    }
+}

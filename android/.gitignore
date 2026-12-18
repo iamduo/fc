@@ -1,0 +1,16 @@
+.gradle/
+local.properties
+build/
+app/build/
+app/.cxx/
+app/src/main/assets/Materials/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+.idea/
+*.iml
+.DS_Store

@@ -2,14 +2,20 @@
 #include "libraw/libraw.h"
 #include <atomic>
 #include <cmath>
-#include <dispatch/dispatch.h>
 #include <limits>
-#include <malloc/malloc.h>
 #include <memory>
 #include <mutex>
+#include <thread>
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+#include <malloc/malloc.h>
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
 #include <os/proc.h>
+#endif
+#elif defined(__ANDROID__)
+#include <fstream>
+#include <string>
 #endif
 
 using namespace pad;
@@ -18,9 +24,20 @@ namespace {
 template<typename F> void parallelInput(int n, int threshold, F fn) {
     int workers = min(10, max(1, n / max(1, threshold)));
     if (workers <= 1) { fn(0, n); return; }
+#ifdef __APPLE__
     auto task = [&](size_t i) { fn(int(int64_t(i) * n / workers), int(int64_t(i + 1) * n / workers)); };
     dispatch_apply_f(workers, DISPATCH_APPLY_AUTO, &task,
                      [](void *f, size_t i) { (*static_cast<decltype(task) *>(f))(i); });
+#else
+    vector<thread> threads;
+    for (int i = 1; i < workers; ++i) {
+        int begin = int(int64_t(i) * n / workers), end = int(int64_t(i + 1) * n / workers);
+        try { threads.emplace_back(fn, begin, end); }
+        catch (...) { fn(begin, end); }
+    }
+    fn(0, n / workers);
+    for (auto &t : threads) t.join();
+#endif
 }
 } // namespace
 
@@ -181,8 +198,17 @@ extern "C" void pad_scale(const float *src,int w,int h,float *dst,int width,int 
 }
 
 extern "C" uint64_t pad_available_memory(void) {
-#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_SIMULATOR
     return uint64_t(os_proc_available_memory());
+#elif defined(__ANDROID__)
+    ifstream mem("/proc/meminfo");
+    string key;
+    uint64_t kb = 0;
+    while (mem >> key >> kb) {
+        if (key == "MemAvailable:") return kb * 1024ULL;
+        mem.ignore(numeric_limits<streamsize>::max(), '\n');
+    }
+    return 0;
 #else
     return 0;
 #endif
@@ -305,13 +331,22 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         if (pixels>20000000) {
             largeGuard.lock();
             if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
+#ifdef __APPLE__
             malloc_zone_pressure_relief(nullptr, 0);
+#endif
         }
         // Retain the native negative for smaller files, where Swift can
         // cache it. Large RAWs go straight to the working size on import.
         bool compact=!useRegion && previewEdge>0 && pixels>40000000;
-#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+#if defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_SIMULATOR
         auto available=os_proc_available_memory();
+        uint64_t required = useRegion
+            ? (uint64_t(pixels) * 10 + uint64_t(cropW) * uint64_t(cropH) * 12 + (64ULL << 20))
+            : (uint64_t(pixels) * (compact ? 12 : 23));
+        if (available && required > available)
+            return PAD_RAW_MEMORY;
+#elif defined(__ANDROID__)
+        uint64_t available = pad_available_memory();
         uint64_t required = useRegion
             ? (uint64_t(pixels) * 10 + uint64_t(cropW) * uint64_t(cropH) * 12 + (64ULL << 20))
             : (uint64_t(pixels) * (compact ? 12 : 23));

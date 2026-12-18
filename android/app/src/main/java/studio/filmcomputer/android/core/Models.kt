@@ -1,0 +1,520 @@
+package studio.filmcomputer.android.core
+
+import java.security.MessageDigest
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.round
+
+fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    return digest.joinToString("") { "%02x".format(it) }
+}
+
+fun sha256Hex(text: String): String = sha256Hex(text.toByteArray(Charsets.UTF_8))
+
+enum class Control(
+    val id: String,
+    val displayName: String,
+    val limit: Double,
+    val step: Double,
+    val ev: Boolean,
+    val recipeMaxManual: Double,
+    val recipeMaxDelta: Double,
+) {
+    EXPOSURE("film_ev", "Exposure", 3.0, 0.5, true, 6.0, 1.01),
+    PAPER("print_ev", "Paper", 2.0, 0.5, true, 4.0, 0.5),
+    WARMTH("warmth", "Warmth", 0.60, 0.10, false, 2.0, 0.13),
+    TINT("tint", "Tint", 0.45, 0.05, false, 2.0, 0.10);
+
+    val maxCenter: Double get() = round2(limit - 2 * step)
+    fun round2(value: Double): Double = round(value * 100.0) / 100.0
+
+    fun label(value: Double, unit: Boolean = false): String {
+        val n = if (abs(value) < 0.005) 0.0 else value
+        val formatted = if (n > 0) String.format(Locale.US, "%+.2f", n) else String.format(Locale.US, "%.2f", n)
+        return formatted + if (unit && ev) " EV" else ""
+    }
+
+    fun shortLabel(value: Double, unit: Boolean = false): String {
+        if (abs(value) < 0.00001) return "0"
+        val number = String.format(Locale.US, "%+.2f", value).replace(Regex("\\.?0+$"), "")
+        return number + if (unit && ev) " EV" else ""
+    }
+
+    fun bounded(n: Double, from: Double): Double =
+        min(max(from, limit), max(min(from, -limit), round2(n)))
+
+    fun center(around: Double): Double {
+        if (abs(around) > limit + 1e-8) return around
+        val snapped = round2(round(around / step) * step)
+        return min(maxCenter, max(-maxCenter, snapped))
+    }
+
+    fun alignCenter(stored: Double?, value: Double): Double {
+        if (abs(value) > limit + 1e-8) return value
+        if (stored == null || abs(stored) > limit + 1e-8) return center(value)
+        val c = min(maxCenter, max(-maxCenter, stored))
+        val low = c - 2 * step
+        val high = c + 2 * step
+        if (value > low + 1e-8 && value < high - 1e-8) return c
+        if (value >= high - 1e-8) {
+            val count = max(1.0, ceil((value - step - c) / step - 1e-8))
+            return min(maxCenter, round2(c + count * step))
+        }
+        val count = max(1.0, ceil((c - (value + step)) / step - 1e-8))
+        return max(-maxCenter, round2(c - count * step))
+    }
+
+    fun stops(centeredAt: Double, value: Double): List<Double> {
+        if (abs(value) > limit + 1e-8) {
+            return if (value > limit) {
+                (-4..0).map { i -> if (i == 0) value else round2(value + i * step) }
+            } else {
+                (0..4).map { i -> if (i == 0) value else round2(value + i * step) }
+            }
+        }
+        val c = min(maxCenter, max(-maxCenter, centeredAt))
+        return (-2..2).map { i ->
+            val x = round2(c + i * step)
+            if (abs(x - value) < 1e-8) value else x
+        }
+    }
+
+    companion object {
+        fun fromId(id: String): Control? = entries.firstOrNull { it.id == id }
+    }
+}
+
+enum class LensFilter(
+    val code: String,
+    val label: String,
+    val stops: String,
+    val thirds: Int,
+    val rgbHex: Int,
+    val compHex: Int,
+    val family: String,
+    val mired: String,
+    val summary: String,
+    val curveNote: String,
+    val density10nm: DoubleArray, // 400..700 nm, 31 samples (from FilterDataSheet.swift)
+) {
+    WARM_LIGHT(
+        "81A", "Light warming", "⅓", 1, 0xF0E9DF, 0xFFFFF7,
+        "Light balancing", "+18 mired",
+        "Subtle warming glass that gently softens cool shade and overcast light without turning neutrals amber.",
+        "81A has the shallowest slope of the warming trio. After the fixed +⅓ stop compensation, green stays near unity while red gains slightly (+0.13 EV) and blue dips (−0.14 EV).",
+        doubleArrayOf(0.186,0.183,0.171,0.154,0.138,0.126,0.119,0.113,0.109,0.106,0.105,0.102,0.100,0.095,0.089,0.085,0.083,0.082,0.082,0.081,0.077,0.072,0.065,0.060,0.058,0.057,0.057,0.055,0.054,0.053,0.050)
+    ),
+    WARM(
+        "81C", "Warming", "⅓", 1, 0xEADAC9, 0xFFF2DF,
+        "Light balancing", "+35 mired",
+        "Classic stronger warming filter for deep open shade, snow, and high-altitude daylight on reversal films.",
+        "81C loses 0.47 EV of raw luminous transmittance under D55, while Kodak’s fixed table adds +⅓ EV (0.33). That slight extra density remains faithfully in the render.",
+        doubleArrayOf(0.336,0.3321,0.3099,0.2801,0.2429,0.2181,0.201,0.192,0.187,0.182,0.178,0.1769,0.174,0.1669,0.149,0.1429,0.14,0.1379,0.1371,0.131,0.121,0.1049,0.093,0.0859,0.0809,0.078,0.0751,0.0719,0.068,0.065,0.061)
+    ),
+    AMBER(
+        "85B", "Amber conversion", "⅔", 2, 0xFDB47C, 0xFFDD9A,
+        "Color conversion", "+131 mired",
+        "Converts 5500 K daylight down to 3200 K tungsten—the classic glass for shooting CineStill 800T outdoors.",
+        "85B rises steeply below 450 nm, absorbing over 98% of violet light at 400 nm (D = 1.76). Switching to Density (D) makes that short-wave wall easier to read.",
+        doubleArrayOf(1.76,1.04,0.82,0.73,0.68,0.65,0.61,0.56,0.51,0.47,0.42,0.39,0.39,0.39,0.38,0.36,0.33,0.27,0.18,0.12,0.08,0.06,0.05,0.045,0.043,0.042,0.042,0.042,0.042,0.042,0.042)
+    ),
+    COOL_LIGHT(
+        "82A", "Light cooling", "⅓", 1, 0xD6DEEA, 0xEEF6FF,
+        "Light balancing", "−21 mired",
+        "Gentle cooling glass for late-afternoon warmth or warming tungsten practicals slightly toward neutral.",
+        "82A slopes downward toward red, passing ~82% at 450 nm and ~65% at 650 nm. With +⅓ stop compensation, blue stays nearly unchanged while red pulls back.",
+        doubleArrayOf(0.096,0.092,0.088,0.085,0.084,0.087,0.091,0.096,0.102,0.108,0.115,0.122,0.129,0.135,0.137,0.139,0.143,0.146,0.146,0.144,0.145,0.151,0.161,0.172,0.181,0.187,0.19,0.19,0.191,0.192,0.19)
+    ),
+    COOL(
+        "82B", "Cooling", "⅔", 2, 0xC3D1E5, 0xEFFFFF,
+        "Light balancing", "−32 mired",
+        "Stronger cooling glass at roughly twice the mired shift of 82A. Useful for neutralizing household lamps or pushing daylight crisp and cool.",
+        "82B’s raw luminous loss (0.67 EV) matches its fixed +⅔ stop compensation closely. Switch to Compensated to see the curve pivot around 540 nm.",
+        doubleArrayOf(0.115,0.108,0.102,0.099,0.099,0.104,0.113,0.124,0.136,0.15,0.163,0.175,0.187,0.19,0.193,0.2,0.201,0.199,0.202,0.213,0.23,0.245,0.259,0.267,0.269,0.27,0.272,0.273,0.272,0.27,0.265)
+    ),
+    BLUE(
+        "80A", "Blue conversion", "2", 6, 0x6998DD, 0xC7FFFF,
+        "Color conversion", "−131 mired",
+        "Converts 3200 K tungsten up to 5500 K daylight for shooting daylight-balanced films under warm indoor lamps.",
+        "80A transmits ~72% at 450 nm and ~18% at 650 nm—a two-stop spread. Under +2 stops compensation (4×), the blue layer climbs to +1.48 EV relative to unfiltered D55 white.",
+        doubleArrayOf(0.19,0.16,0.14,0.13,0.13,0.145,0.17,0.2,0.235,0.27,0.32,0.37,0.415,0.46,0.5,0.54,0.57,0.59,0.61,0.64,0.66,0.68,0.7,0.72,0.735,0.735,0.72,0.715,0.725,0.75,0.745)
+    );
+
+    val compensation: String get() = "+$stops " + if (this == BLUE) "stops" else "stop"
+    fun rawTransmittance(i: Int): Double = 10.0.pow(-density10nm[i]) * 100.0
+    fun compTransmittance(i: Int): Double = 10.0.pow(-compDensity(i)) * 100.0
+    fun compDensity(i: Int): Double = density10nm[i] - (thirds / 3.0) * kotlin.math.log10(2.0)
+
+    companion object {
+        fun fromCode(code: String?): LensFilter? = entries.firstOrNull { it.code == code }
+    }
+}
+
+object FilmOptions {
+    val gates = listOf(16, 24, 36, 56, 69, 90, 120)
+    val intervals = listOf(1.0 / 3.0, 0.5, 1.0)
+    val cropPresets = listOf(
+        1 to 1, 5 to 4, 4 to 3, 3 to 2, 16 to 9, 2 to 1, 65 to 24
+    )
+}
+
+enum class CameraAspect(val label: String, val w: Int, val h: Int) {
+    XPAN_65_24("65:24", 65, 24),
+    FOUR_THREE("4:3", 4, 3),
+    THREE_TWO("3:2", 3, 2),
+    ONE_ONE("1:1", 1, 1),
+    SIXTEEN_NINE("16:9", 16, 9);
+
+    val ratio: Double get() = w.toDouble() / h.toDouble()
+}
+
+enum class CaptureCombo(val label: String, val shortLabel: String, val saveCompanion: Boolean, val preferHeic: Boolean) {
+    RAW_HEIC("RAW + HEIC", "RAW+HEIC", true, true),
+    RAW_JPEG("RAW + JPEG", "RAW+JPG", true, false),
+    RAW_ONLY("RAW (DNG)", "RAW", false, false);
+}
+
+enum class ExportFormat(val label: String, val ext: String, val mime: String, val detail: String) {
+    JPEG("JPEG", "jpg", "image/jpeg", "8-bit sRGB · 96%"),
+    HEIC("HEIC", "heic", "image/heic", "High-efficiency · 96%"),
+    PNG("PNG", "png", "image/png", "16-bit lossless sRGB"),
+    TIFF("TIFF", "tif", "image/tiff", "16-bit uncompressed sRGB");
+}
+
+enum class PrintPaper(val code: String?, val label: String) {
+    ENDURA(null, "Endura"),
+    CRYSTAL_ARCHIVE("crystal_archive", "Crystal Archive"),
+    LAB_SCAN_M("lab_scan_m", "Lab Scan M");
+}
+
+data class StockAxis(
+    val label: String,
+    val unit: String,
+    val lo: Double,
+    val hi: Double,
+    val origin: Double,
+    val step: Double,
+    val gap: Double,
+)
+
+data class StockProfile(
+    val sensitivity: List<List<Double>>,
+    val dyes: List<List<Double>>,
+    val curves: List<List<Double>>,
+    val base: List<Double>,
+    val interaction: Double,
+)
+
+data class Stock(
+    val id: String,
+    val name: String,
+    val family: String,
+    val model: String,
+    val fast: String,
+    val revision: String,
+    val axes: Map<String, StockAxis>?,
+    val baseline: StockProfile?,
+    val areaModel: String?,
+    val areaRevision: String?,
+    val grainModel: String?,
+    val grainRevision: String?,
+    val grainScale: Double?,
+) {
+    val parent: String get() = if (id == "ektachrome100") "reversal" else id
+    val paper: Boolean get() = family == "Negative"
+    val slide: Boolean get() = family == "Reversal"
+    val hasOneLightEnlarger: Boolean get() = id == "cinestill800t"
+    val usesLabTiming: Boolean get() = id == "cinestill800t"
+    val controls: List<Control> get() = Control.entries.filter { it != Control.PAPER || paper }
+}
+
+data class VirtualStock(
+    val name: String,
+    val parent: String,
+    val revision: String,
+    val renderer: String,
+    val transform: String,
+    val changes: Map<String, Double>,
+) {
+    // Matches FilmModel.swift / Mac worker SHA-256 fingerprint.
+    val fingerprint: String
+        get() {
+            val body = changes.keys.sorted().joinToString(",") { k ->
+                val v = changes[k] ?: 0.0
+                val formatted = if (v % 1.0 == 0.0) String.format(Locale.US, "%.1f", v) else v.toString()
+                "\"$k\":$formatted"
+            }
+            return sha256Hex("$renderer$transform{$body}")
+        }
+
+    val controlsArray: DoubleArray
+        get() {
+            val fields = listOf("peak", "width", "shift", "contrast", "maximum", "dye", "spread", "strength")
+            val out = DoubleArray(25)
+            var idx = 0
+            for (ch in listOf("r", "g", "b")) {
+                for (key in fields) {
+                    out[idx++] = changes["$ch.$key"] ?: 0.0
+                }
+            }
+            out[24] = changes["interaction"] ?: 0.0
+            return out
+        }
+
+    fun validFor(stock: Stock, catalog: Catalog): Boolean {
+        val axes = stock.axes ?: return false
+        if (parent != stock.parent || renderer != stock.model || revision != stock.revision) return false
+        if (transform != catalog.transform && transform !in catalog.compatible) return false
+        return changes.all { (k, v) ->
+            val axis = axes[k] ?: return@all false
+            v in axis.lo..axis.hi
+        }
+    }
+}
+
+data class Catalog(
+    val stocks: List<Stock>,
+    val raw: Set<String>,
+    val compatible: List<String>,
+    val lenses: List<LensFilter>,
+    val lensModel: String,
+    val balanceModel: String,
+    val paperModels: Map<String, String>,
+    val inputVersion: String,
+    val transform: String,
+) {
+    fun stockById(id: String): Stock? = stocks.firstOrNull { it.id == id }
+    fun indexOfStock(id: String): Int = stocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
+}
+
+data class FilmRoll(
+    val id: String,
+    val name: String,
+    val createdMs: Long,
+    val frames: List<String> = emptyList(),
+    val recent: List<String> = emptyList(),
+    val stockId: String = "negative",
+)
+
+data class LibraryIndex(
+    val rolls: List<FilmRoll> = emptyList(),
+    val picks: Set<String> = emptySet(),
+) {
+    fun nextRollName(): String {
+        var n = rolls.size + 1
+        while (rolls.any { it.name == String.format(Locale.US, "Roll %02d", n) }) n++
+        return String.format(Locale.US, "Roll %02d", n)
+    }
+
+    fun rollFor(frameId: String): FilmRoll? = rolls.firstOrNull { frameId in it.frames }
+}
+
+data class NormRect(val x: Double, val y: Double, val w: Double, val h: Double) {
+    val maxX: Double get() = x + w
+    val maxY: Double get() = y + h
+    fun toList(): List<Double> = listOf(x, y, w, h)
+    fun isFull(): Boolean = abs(x) < 1e-6 && abs(y) < 1e-6 && abs(w - 1.0) < 1e-6 && abs(h - 1.0) < 1e-6
+}
+
+data class PixelRect(val x: Int, val y: Int, val w: Int, val h: Int)
+
+object Framing {
+    val FULL = NormRect(0.0, 0.0, 1.0, 1.0)
+
+    fun valid(v: List<Double>?): Boolean =
+        v != null && v.size == 4 && v[0] >= 0 && v[1] >= 0 && v[2] > 0 && v[3] > 0 &&
+            v[0] + v[2] <= 1.0000001 && v[1] + v[3] <= 1.0000001
+
+    fun fromList(v: List<Double>?): NormRect =
+        if (valid(v)) NormRect(v!![0], v[1], v[2], v[3]) else FULL
+
+    fun pixels(crop: List<Double>?, width: Int, height: Int): PixelRect {
+        val r = fromList(crop)
+        val x = min(width - 1, round(r.x * width).toInt()).coerceAtLeast(0)
+        val y = min(height - 1, round(r.y * height).toInt()).coerceAtLeast(0)
+        val w = min(width - x, max(1, round(r.w * width).toInt()))
+        val h = min(height - y, max(1, round(r.h * height).toInt()))
+        return PixelRect(x, y, w, h)
+    }
+
+    // ratio = desired (width / height) divided by source (width / height)
+    fun fitted(normalizedRatio: Double): NormRect {
+        val w = min(1.0, normalizedRatio)
+        val h = min(1.0, 1.0 / normalizedRatio)
+        return NormRect((1.0 - w) / 2.0, (1.0 - h) / 2.0, w, h)
+    }
+
+    fun cropForAspect(sourceW: Int, sourceH: Int, targetAspect: Double): List<Double>? {
+        if (sourceW <= 0 || sourceH <= 0) return null
+        val srcAspect = sourceW.toDouble() / sourceH.toDouble()
+        val rect = fitted(targetAspect / srcAspect)
+        return if (rect.isFull()) null else rect.toList()
+    }
+
+    fun cameraCrop(data: IntArray): List<Double>? {
+        if (data.size != 14) return null
+        val h = data[0].toDouble()
+        val w = data[1].toDouble()
+        val flip = data[4]
+        if (w <= 0 || h <= 0) return null
+        var r = FULL
+        for (i in listOf(10, 6)) {
+            if (data[i] < 65535 && data[i + 1] < 65535 && data[i + 2] > 0 && data[i + 3] > 0) {
+                val x0 = max(0.0, (data[i] - data[3]) / w)
+                val y0 = max(0.0, (data[i + 1] - data[2]) / h)
+                val x1 = min(1.0, (data[i] - data[3] + data[i + 2]) / w)
+                val y1 = min(1.0, (data[i + 1] - data[2] + data[i + 3]) / h)
+                if (x1 > x0 && y1 > y0) {
+                    r = NormRect(x0, y0, x1 - x0, y1 - y0)
+                    break
+                }
+            }
+        }
+        if (r == FULL && data[5] in 99..10000) {
+            val ratio = (data[5] / 1000.0) * h / w
+            if (abs(ratio - 1.0) > 0.02) r = fitted(ratio)
+        }
+        if (r.isFull()) return null
+        if (flip and 1 != 0) r = r.copy(x = 1.0 - r.maxX)
+        if (flip and 2 != 0) r = r.copy(y = 1.0 - r.maxY)
+        if (flip and 4 != 0) r = NormRect(r.y, r.x, r.h, r.w)
+        return r.toList()
+    }
+}
+
+data class Decision(
+    val delta: Map<String, Double> = emptyMap(),
+    val reason: String = "Only your settings are active.",
+    val status: String = "manual",
+    val source: String = "scene",
+    val gain: Double = 0.0,
+    val risk: Double = 0.0,
+)
+
+data class Finish(
+    val grain: Double = 1.0,
+    val halation: Double = 1.0,
+    val diffusion: Double = 1.0,
+    val gateMm: Double = 36.0,
+    val seed: Long = 137L,
+)
+
+enum class IntentMode(val wire: String, val title: String) {
+    AUTO("auto", "Auto"),
+    PRESERVE("preserve", "Preserve"),
+    PORTRAIT("portrait", "Portrait"),
+    LOW_KEY("low-key", "Low Key"),
+    HIGH_KEY("high-key", "High Key"),
+    SILHOUETTE("silhouette", "Silhouette");
+
+    companion object {
+        fun fromWire(w: String?): IntentMode = entries.firstOrNull { it.wire == w } ?: AUTO
+    }
+}
+
+data class Edit(
+    val crop: List<Double>? = null,
+    val intent: IntentMode = IntentMode.AUTO,
+    val subject: List<Double>? = null,
+    val finish: Finish = Finish(),
+    val filter81c: Boolean = false,
+    val lensFilter: LensFilter? = null,
+    val areaGrain: Boolean = true,
+    val wideTIFF: Boolean = true,
+    val oneLight: Boolean = false,
+    val paper: String? = null,
+    val stockGrain: Boolean = false,
+    val virtual: VirtualStock? = null,
+    val frozen: Decision? = null,
+    val index: Int = 0,
+    val individualStock: Boolean = false,
+    val assisted: Boolean = true,
+    val manual: Map<Control, Double> = emptyMap(),
+    val pins: Set<Control> = emptySet(),
+) {
+    val lens: LensFilter? get() = if (filter81c) LensFilter.WARM else lensFilter
+
+    fun withLens(newLens: LensFilter?): Edit =
+        if (newLens == LensFilter.WARM) copy(filter81c = true, lensFilter = null)
+        else copy(filter81c = false, lensFilter = newLens)
+
+    fun offset(c: Control): Double = manual[c] ?: 0.0
+
+    fun contribution(c: Control, decision: Decision?): Double =
+        if (assisted && c !in pins) (decision?.delta?.get(c.id) ?: 0.0) else 0.0
+
+    fun total(c: Control, decision: Decision?): Double = offset(c) + contribution(c, decision)
+
+    private val useStockGrain: Boolean get() = stockGrain && virtual == null
+
+    fun areaScale(stock: Stock): Double {
+        if (useStockGrain) return stock.grainScale ?: 0.0
+        return if (areaGrain && stock.areaModel != null) 1.0 else 0.0
+    }
+
+    fun stockName(catalog: Catalog): String =
+        virtual?.name ?: catalog.stocks.getOrNull(index)?.name ?: "Portra 400"
+
+    private fun baseModel(stock: Stock): String {
+        val v = virtual
+        if (v != null) {
+            return if (areaGrain && stock.areaModel != null) sha256Hex(v.fingerprint + stock.areaModel)
+            else v.fingerprint
+        }
+        if (useStockGrain) return stock.grainModel ?: stock.model
+        return if (areaGrain) stock.areaModel ?: stock.model else stock.model
+    }
+
+    fun model(stock: Stock, catalog: Catalog, sceneWB: DoubleArray? = null): String {
+        var digest = baseModel(stock)
+        val extraFilter: LensFilter? = when {
+            stock.id == "neutral" -> null
+            stock.slide -> lensFilter
+            else -> lens
+        }
+        if (extraFilter != null) {
+            digest = sha256Hex(digest + catalog.lensModel + extraFilter.code)
+        }
+        if (oneLight && stock.hasOneLightEnlarger) {
+            digest = sha256Hex(digest + catalog.balanceModel + "one_light")
+        } else if (!oneLight && stock.usesLabTiming && sceneWB != null && sceneWB.size == 3 && sceneWB.all { it.isFinite() }) {
+            val tag = String.format(Locale.US, "timed:%.6f,%.6f,%.6f", sceneWB[0], sceneWB[1], sceneWB[2])
+            digest = sha256Hex(digest + catalog.balanceModel + tag)
+        }
+        if (stock.paper && paper != null) {
+            val pm = catalog.paperModels[paper]
+            if (pm != null) digest = sha256Hex(digest + pm + paper)
+        }
+        return digest
+    }
+
+    fun revision(stock: Stock, catalog: Catalog, sceneWB: DoubleArray? = null): String {
+        val v = virtual
+        if (v != null) return "${v.revision}-virtual-${model(stock, catalog, sceneWB).take(12)}"
+        if (useStockGrain) return stock.grainRevision ?: stock.revision
+        return if (areaGrain) stock.areaRevision ?: stock.revision else stock.revision
+    }
+
+    fun clearFrozenOnMeterChange(): Edit = copy(frozen = null)
+}
+
+data class Frame(
+    val id: String,
+    val name: String,
+    val file: String,
+    val width: Int,
+    val height: Int,
+    val anchor: Double,
+    val createdMs: Long,
+    val initialCrop: List<Double>? = null,
+) {
+    val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
+    fun isRaw(catalog: Catalog): Boolean = extension in catalog.raw
+    val aspect: Double get() = if (height > 0) width.toDouble() / height.toDouble() else 1.5
+    val megapixels: Double get() = (width.toDouble() * height.toDouble()) / 1_000_000.0
+}
