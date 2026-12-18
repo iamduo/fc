@@ -106,6 +106,12 @@ final class PipeEngine: @unchecked Sendable {
     private var writer: FileHandle?
     private var reader: FileHandle?
     private var pending=Data()
+    var isRunning: Bool { child?.isRunning == true }
+    deinit {
+        try? writer?.close()
+        try? reader?.close()
+        if child?.isRunning == true { child?.terminate() }
+    }
     func call(_ payload:Object) throws -> (Object,[Data]) {
         if child?.isRunning != true {
             // Let macOS address the initial file access request to the editor.
@@ -136,8 +142,9 @@ final class PipeEngine: @unchecked Sendable {
             pending.append(chunk)
         }
         guard let boundary=pending.firstIndex(of:10) else {throw Problem("Empty response.")}
-        let bytes=pending.prefix(upTo:boundary)
+        let bytes=Data(pending.prefix(upTo:boundary))
         pending.removeSubrange(...boundary)
+        if pending.isEmpty { pending = Data() }
         guard let response=try JSONSerialization.jsonObject(with:bytes) as? Object else {
             throw Problem("The renderer returned unreadable settings.")
         }
@@ -361,6 +368,17 @@ struct Inspection {
 
     func placeScale(_ point: CGPoint) {
         scalePoint = CGPoint(x: min(1, max(0, point.x)), y: min(1, max(0, point.y)))
+    }
+    func trimMemory() {
+        refinement?.cancel()
+        refinement = nil
+        next?.cancel()
+        next = nil
+        let transport = engine
+        queue.async {
+            guard transport.isRunning else { return }
+            _ = try? transport.call(["mode": "trim"])
+        }
     }
     func groupDrag(_ dragging: Bool) {
         guard dragging != grouping else { return }

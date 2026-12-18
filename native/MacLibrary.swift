@@ -182,10 +182,12 @@ extension Studio {
     }
     func browse(_ roll: String? = nil) {
         guard !exporting else { return }
+        let wasEditing = !browsing
         groupDrag(false)
         sheetID = roll
         browsing = true
         tray = false
+        if wasEditing { trimMemory() }
     }
     func develop(_ id: String) {
         guard let frame = library.frames[id], !exporting else { return }

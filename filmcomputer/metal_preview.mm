@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <malloc/malloc.h>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -128,6 +129,17 @@ struct Slot {
 
     void resetKeys() {
         optKey = denKey = grainKey = 0;
+    }
+
+    void reset() {
+        resetKeys();
+        w = h = 0;
+        frame = a = b = nil;
+        hbuf = sbuf = nil;
+        exposureBuf = densityBuf = grainBuf = nil;
+        resizeMid = resizeOut = nil;
+        filterX = {};
+        filterY = {};
     }
 
     bool ensureBase(uint32_t width, uint32_t height) {
@@ -322,8 +334,11 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
     @autoreleasepool {
         const uint32_t w = config[0], h = config[1];
         const size_t count = size_t(w) * h, bytes = count * 3 * sizeof(float);
-        if (!queue || !count || count > INT32_MAX / 3 || count * 16 > gpu.maxBufferLength ||
-            count * 44 > gpu.recommendedMaxWorkingSetSize / 2) return 0;
+        const bool needHal = hasOp(opt_ops, n_opt, 12);
+        const size_t basePerPx = needHal ? 76 : 44;
+        const size_t cachePerPx = basePerPx + 40;
+        if (!queue || !count || count > INT32_MAX / 3 || count * 16 > gpu.maxBufferLength) return 0;
+        if (count * basePerPx > gpu.recommendedMaxWorkingSetSize / 2) return 2;
 
         id<MTLBuffer> buffers[5];
         for (unsigned i = 0; i < 5; i++) {
@@ -341,8 +356,8 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
 
         if (!slot.ensureBase(w, h)) return 0;
 
-        // Allow GPU stage caching when buffers fit comfortably within half the recommended working set.
-        const bool canCache = (count * 84) <= (gpu.recommendedMaxWorkingSetSize / 2);
+        // Allow GPU stage caching when buffers (including spectral halation scratch) fit within half the working set.
+        const bool canCache = (count * cachePerPx) <= (gpu.recommendedMaxWorkingSetSize / 2);
         const bool denHit = canCache && den_key && slot.denKey == den_key && slot.densityBuf != nil;
         const bool optHit = !denHit && canCache && opt_key && slot.optKey == opt_key && slot.exposureBuf != nil;
         const bool grainHit = canCache && n_grain > 0 && grain_key && slot.grainKey == grain_key && slot.grainBuf != nil;
@@ -354,6 +369,11 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
                 slot.densityBuf = [gpu newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
             if (n_grain > 0 && !grainHit && !slot.grainBuf)
                 slot.grainBuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
+        } else {
+            slot.resetKeys();
+            slot.exposureBuf = nil;
+            slot.densityBuf = nil;
+            slot.grainBuf = nil;
         }
 
         const bool wantResize = out_w > 0 && out_h > 0 && crop_w > 0 && crop_h > 0;
@@ -384,8 +404,8 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         id<MTLCommandBuffer> command = [queue commandBuffer];
         if (!command) return 0;
 
-        const bool needHal = !denHit && !optHit && hasOp(opt_ops, n_opt, 12);
-        if (needHal) {
+        const bool runHal = !denHit && !optHit && needHal;
+        if (runHal) {
             if (!slot.hbuf) slot.hbuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
             if (!slot.sbuf) slot.sbuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
             if (!slot.hbuf || !slot.sbuf) return 0;
@@ -479,7 +499,8 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         [command commit];
         [command waitUntilCompleted];
         if (command.status != MTLCommandBufferStatusCompleted) {
-            slot.resetKeys();
+            if (slotIdx == kLargeSlot) slot.reset();
+            else slot.resetKeys();
             return 0;
         }
         if (canCache) {
@@ -499,6 +520,30 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         } else {
             memcpy(out, slot.frame.contents, bytes);
         }
+        // Release transient large-slot halation scratch (32 B/px) immediately,
+        // and drop uncacheable large frames instead of pinning gigabytes.
+        if (slotIdx == kLargeSlot) {
+            if (!canCache) {
+                slot.reset();
+            } else {
+                slot.hbuf = nil;
+                slot.sbuf = nil;
+            }
+        }
         return 1;
+    }
+}
+
+extern "C" void fc_trim(void) {
+    @autoreleasepool {
+        for (int idx : {kDetailSlot, kLargeSlot}) {
+            std::lock_guard<std::mutex> lock(slots[idx].mtx);
+            slots[idx].reset();
+        }
+        {
+            std::lock_guard<std::mutex> lock(lutMutex);
+            lutCache.clear();
+        }
+        malloc_zone_pressure_relief(nullptr, 0);
     }
 }

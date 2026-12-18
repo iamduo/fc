@@ -296,14 +296,14 @@ class Recipe:
 class Darkroom:
     def __init__(self,photo):
         self.photo=photo
-        self.scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
-        self._meter=lru_cache(maxsize=48)(self._meter)
-
-    def _meter(self,roi,material_name,intent,locks,one_light=False,scene_wb=None):
-        # Manual corrections remain independent offsets. Locked values are included
-        # in the assisted forward pass, all unlocked offsets are applied afterward.
-        base=Controls(**dict(locks))
-        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb)
+        scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
+        self.scene=scene
+        def meter(roi,material_name,intent,locks,one_light=False,scene_wb=None):
+            # Manual corrections remain independent offsets. Locked values are included
+            # in the assisted forward pass, all unlocked offsets are applied afterward.
+            base=Controls(**dict(locks))
+            return recommend(scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb)
+        self._meter=lru_cache(maxsize=48)(meter)
 
     def resolve(self,settings=Settings()):
         # Meter the selected stock before any intentional lens filter.
