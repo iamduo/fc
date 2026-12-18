@@ -302,37 +302,23 @@ struct SpectralFilters<Proof: View>: View {
         .accessibilityHidden(true)
     }
 
-    private func specTag(for lens: LensFilter?) -> some View {
+    private func sheetButton(for lens: LensFilter?) -> some View {
         Button {
             inspected = lens ?? mounted ?? .warm
             showingSheet = true
         } label: {
-            HStack(spacing: 3) {
-                Text(lens.map { "FC-\($0.rawValue)" } ?? "SPECS")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .tracking(0.4)
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 8.5, weight: .bold))
-            }
-            .foregroundStyle(showingSheet ? .white : Color.white.opacity(0.84))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2.5)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(showingSheet ? accent : Color.white.opacity(0.07))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(showingSheet ? accent : Color.white.opacity(0.22), lineWidth: 0.7)
-            )
+            Image(systemName: "doc.text")
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundStyle(showingSheet ? accent : silver)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
         }
         .padding(.vertical, -8)
-        .frame(minHeight: 30)
-        .contentShape(Rectangle())
+        .padding(.trailing, -6)
         .accessibilityLabel(lens.map { "Open \($0.rawValue) \($0.finish.name) technical data sheet" }
                             ?? "Open spectral filter technical data sheet")
         .accessibilityIdentifier("filter-datasheet")
-        .help("Open interactive technical data sheet")
+        .help("Open technical data sheet")
     }
 
     private var mount: some View {
@@ -347,7 +333,7 @@ struct SpectralFilters<Proof: View>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
-                    specTag(for: lens)
+                    sheetButton(for: lens)
                 }
                 Text(lens.map { $0.rawValue + "  " + $0.finish.name } ?? "Bare lens")
                     .font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
