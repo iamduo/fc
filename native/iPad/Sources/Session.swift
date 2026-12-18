@@ -170,8 +170,8 @@ struct Decision: Codable, Hashable {
 }
 
 struct Finish: Codable, Hashable {
-    var grain = 0.7
-    var halation = 0.7
+    var grain = 1.0
+    var halation = 1.0
     var diffusion = 1.0
     var gate_mm = 36.0
     var seed: UInt32 = 137
@@ -199,6 +199,8 @@ struct Edit: Codable, Hashable {
     // Missing in pre-v2 saved edits. Only freshly created edits default to area sampling.
     var areaGrain: Bool? = true
     var wideTIFF: Bool? = true
+    // Missing in saved edits created before the 1.0 finish baseline.
+    var finishScale: Int? = 1
     var oneLight: Bool?
     var paper: String?
     var stockGrain: Bool?
@@ -289,6 +291,12 @@ struct Edit: Codable, Hashable {
         if let data = savedData,
            var saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
             if saved.areaGrain == nil { saved.areaGrain = saved.stockGrain == true && saved.virtual == nil }
+            if saved.finishScale == nil {
+                if frame.stocks[saved.index].id == "cinestill800t" {
+                    saved.finish.halation = min(2.0, (saved.finish.halation / 0.7 * 1000).rounded() / 1000)
+                }
+                saved.finishScale = 1
+            }
             edit = saved
         }
         switch frame.name {

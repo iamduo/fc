@@ -112,6 +112,20 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Multi-bounce diffuse re-scatter fraction (0.30), specular bounce reflectance (0.12), base lateral attenuation (0.25 OD/mm), and pressure-plate blur (340 um) remain modeled hypotheses alongside v3's unprocessed stack parameters. Single-exposure clipped RAWs still cap bare-emitter intensity unless manually raised with the Halation slider (1.0-1.4). Independent physical photographic validation pending."
+    },
+    {
+      "revision": "cinestill800t-v5",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-18",
+      "change": "Move global Finish defaults to the nominal mathematical baseline (grain = 1.0, halation = 1.0, diffusion = 1.0) across Python, CLI, Mac, and iPad, and set CineStill 800T's halation.DEFAULT_SLIDER = 1.0 so slider 1.0 maps directly to 1.0x physical remjet-free return (32.3% red / 3.4% green at 3200 K, strictly bounded through slider 2.0 at 48.9% red) with no /0.7 rescaling. Existing saved Mac and iPad edits preserve their prior grain/halation values (and rescale legacy CineStill halation by /0.7 once on load so saved edits render identically). All optics, spectral LUTs, multi-bounce PSF, 40% Lab Timing, and the seven other stock hashes are unchanged.",
+      "evidence": "Inherits v4's Cs41 sensitometry, 5219 MTF/grain, Lab Timing (40%), 81-band spectral layered-transport LUTs, and 8-term multi-bounce PSF verbatim; at the new 1.0 default halation slider, CineStill 800T halation is bit-identical to v4 at 0.7. Verified across Python, compiled C++, Mac Metal, iPad C++, and iPad Metal, plus saved-edit migration and private visual log comparison.",
+      "reference_sha256": "b19e0b9cd91932ffdef0915c0f6a1d30bc10c4d962c179f9f7dd950bce2dd1de",
+      "accelerated_sha256": "7892268c5e3144322b865a1f5057090fa2edf7736f9837cf97071297f17130c7",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Inherits v4's modeled optical-stack and multi-bounce hypotheses; independent physical photographic validation remains pending."
     }
   ],
   "reversal": [

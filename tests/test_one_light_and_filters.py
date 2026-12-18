@@ -108,7 +108,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         self.assertNotIn('one_light', r_bal.as_dict()['settings'])
         d_ol = r_ol_85b.as_dict()
         self.assertTrue(d_ol['settings']['one_light'])
-        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v4')
+        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v5')
         parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d_ol)))
         self.assertTrue(parsed.settings.one_light)
         self.assertEqual(parsed.settings.lens_filter, '85B')
@@ -168,7 +168,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         np.testing.assert_allclose(r_day.full_frame(p_day, accelerated=True), r_day.full_frame(p_day), atol=1e-3, rtol=0)
         d = r_day.as_dict()
         self.assertEqual(d['scene_wb'], list(balance.canonical_wb(wb_day)))
-        self.assertEqual(d['stock_revision'], 'cinestill800t-v4')
+        self.assertEqual(d['stock_revision'], 'cinestill800t-v5')
         parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d)))
         self.assertEqual(parsed, r_day)
         # Non-RAW (no daylight_gate/scene_wb) omits scene_wb and falls back to 4050 K

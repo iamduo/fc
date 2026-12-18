@@ -89,7 +89,8 @@ class GrainResolution(unittest.TestCase):
         for params in materials():
             cfg = Settings(**params, assist=False, finish=Finish(gate_mm=8.))
             default = self.room.resolve(cfg)
-            self.assertEqual(default.settings.finish.grain, .7)
+            self.assertEqual(default.settings.finish.grain, 1.)
+            self.assertEqual(default.settings.finish.halation, 1.)
             self.assertFalse(cfg.use_stock_grain)
             self.assertEqual(Recipe.parse(default.as_dict()), default)
             if stocks.is_custom(cfg.stock):
@@ -140,8 +141,8 @@ class GrainResolution(unittest.TestCase):
         recipe = self.room.resolve(cfg)
         native = replace(self.photo, info=dict(native_width=1456, native_height=18))
         self.assertIs(grain_preview.for_display(recipe, native), recipe)
-        self.assertNotEqual(grain_preview.for_display(recipe, small).settings.finish.grain, .7)
-        self.assertEqual(recipe.settings.finish.grain, .7)
+        self.assertNotEqual(grain_preview.for_display(recipe, small).settings.finish.grain, 1.)
+        self.assertEqual(recipe.settings.finish.grain, 1.)
         legacy = self.room.resolve(replace(cfg, stock_grain=False, area_grain=False))
         self.assertIs(grain_preview.for_display(legacy, small), legacy)
 

@@ -8,7 +8,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 typealias Object = [String:Any]
 struct Edit: Codable, Equatable {
     struct Finish: Codable, Equatable {
-        var grain = 0.7, halation = 0.7, diffusion = 1.0, gate_mm = 36.0
+        var grain = 1.0, halation = 1.0, diffusion = 1.0, gate_mm = 36.0
         var seed = 137
     }
     var material = "negative", assist = true, intent = "auto"
@@ -34,7 +34,16 @@ struct Edit: Codable, Equatable {
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]
     var locks: [String] = []
     var finish = Finish()
+    var finish_scale: Int? = 1
     var virtual: VirtualStock?
+
+    mutating func migrateLegacyFinish() {
+        guard finish_scale == nil else { return }
+        if material == "negative" && negativeStock == "cinestill800t" {
+            finish.halation = min(2.0, (finish.halation / 0.7 * 1000).rounded() / 1000)
+        }
+        finish_scale = 1
+    }
     var stockName: String {
         if let virtual { return virtual.name }
         switch material {
@@ -49,6 +58,7 @@ struct Edit: Codable, Equatable {
     var json: Object {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
         settings["wide_tiff"] = wide_tiff ?? false
+        settings.removeValue(forKey: "finish_scale")
         return settings
     }
 }
@@ -293,6 +303,9 @@ struct Inspection {
         guard FileManager.default.fileExists(atPath: libraryURL.path) else { return }
         do {
             library = try JSONDecoder().decode(MacLibrary.self, from: Data(contentsOf: libraryURL))
+            for id in library.frames.keys {
+                library.frames[id]?.edit.migrateLegacyFinish()
+            }
             library.index.reconcile(Set(library.frames.keys))
         } catch {
             readOnly = true
@@ -408,6 +421,7 @@ struct Inspection {
     func applyVariation(_ frozen: Object, name: String, save: Bool, storage: UserDefaults = .standard) throws {
         guard inStockLab, let settings = frozen["settings"] as? Object else { throw Problem("Preview this stock first.") }
         var revised = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: settings))
+        revised.finish_scale = 1
         guard var stock = revised.virtual else { throw Problem("Missing variation.") }
         stock.name = name.components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }.joined(separator: " ")
@@ -812,7 +826,9 @@ struct Inspection {
                 let proofs=try proofImages(frames, reply: reply, interpolate: self.mode != "detail")
                 let shown=try Presentation(proofs,reply,mode:self.mode)
                 if request["mode"] as? String=="load",let s=reply["settings"] {
-                    self.edit=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
+                    var loaded=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
+                    loaded.finish_scale = 1
+                    self.edit=loaded
                     self.remember(frozen: reply["frozen"] as? Object)
                     self.session += 1; self.fileSaved = nil; self.picking = false
                 }

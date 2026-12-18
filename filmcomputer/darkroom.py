@@ -48,8 +48,8 @@ def _check(condition,message):
 
 @dataclass(frozen=True)
 class Finish:
-    grain: float = .7
-    halation: float = .7
+    grain: float = 1.
+    halation: float = 1.
     diffusion: float = 1.
     gate_mm: float = 36.
     seed: int = 137

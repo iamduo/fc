@@ -49,11 +49,11 @@ TIR_SIGMAS_UM = (110.9, 125.8, 155.8, 200.7, 251.7, 494.5, 829.2, 1457.0)
 PLATE_SIGMA_UM = 340.0
 MAX_SIGMA_UM = max(*TIR_SIGMAS_UM, PLATE_SIGMA_UM)
 
-# Match cinestill800t-v2's calibration: the unchanged global default Halation
-# slider (0.7) maps to 1.0x physical remjet-free return (32.3% red / 3.4% green
-# at 3200 K), while keeping the stack inside the 20-35% physical triacetate TIR
-# range and staying strictly bounded (< 1.0) through slider 2.0 (57.7% red).
-DEFAULT_SLIDER = 0.7
+# Nominal 1.0 Halation slider maps directly to 1.0x physical remjet-free return
+# (32.3% red / 3.4% green at 3200 K), keeping the stack inside the 20-35%
+# physical triacetate TIR range and staying strictly bounded (< 1.0) through
+# slider 2.0 (48.9% red).
+DEFAULT_SLIDER = 1.0
 
 
 def effective_amount(amount: float) -> float:

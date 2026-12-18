@@ -787,7 +787,24 @@ import XCTest
         let recipe = Recipe(frame, edit: edit, decision: decision)
         XCTAssertEqual(recipe.settings.material, "negative")
         XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
-        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v4")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v5")
+        XCTAssertEqual(Finish().grain, 1.0)
+        XCTAssertEqual(Finish().halation, 1.0)
+        // Legacy saved edits without finishScale preserve Portra 0.7 and rescale CineStill 0.7 -> 1.0.
+        var legacyPortra = Edit(index: 0, assisted: true)
+        legacyPortra.finish = Finish(grain: 0.7, halation: 0.7, diffusion: 1.0)
+        legacyPortra.finishScale = nil
+        let restoredPortra = await MainActor.run { Session(frame, savedData: try? JSONEncoder().encode(legacyPortra)).edit }
+        XCTAssertEqual(restoredPortra.finish.grain, 0.7)
+        XCTAssertEqual(restoredPortra.finish.halation, 0.7)
+        XCTAssertEqual(restoredPortra.finishScale, 1)
+        var legacyCS = Edit(index: index, assisted: true)
+        legacyCS.finish = Finish(grain: 0.7, halation: 0.7, diffusion: 1.0)
+        legacyCS.finishScale = nil
+        let restoredCS = await MainActor.run { Session(frame, savedData: try? JSONEncoder().encode(legacyCS)).edit }
+        XCTAssertEqual(restoredCS.finish.grain, 0.7)
+        XCTAssertEqual(restoredCS.finish.halation, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(restoredCS.finishScale, 1)
         let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
         let restored = try decoded.replay(on: frame)
         XCTAssertEqual(restored.index, index)
@@ -869,7 +886,7 @@ import XCTest
             // Balanced (Lab Timing 40%) recipe export/replay preserves scene_wb and replays identically
             let balURLs = try await cpu.export(rawFrame, bal, format: .jpeg, sidecar: true)
             let balRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: balURLs[1]))
-            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v4")
+            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v5")
             XCTAssertEqual(balRecipe.scene_wb?.count, 3)
             XCTAssertNotEqual(balRecipe.scene_wb, [1.0, 1.0, 1.0])
             let balReplayed = try await cpu.readRecipe(balURLs[1], for: rawFrame)
