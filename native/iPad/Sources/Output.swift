@@ -24,9 +24,12 @@ struct FinishPanel: View {
                 Text("Select a film to adjust grain, halation and diffusion.")
                     .foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
             } else {
-                SpectralFilters(mounted: Binding(get: { session.edit.lens }, set: { lens in
-                    session.update { $0.lens = lens }
-                })) {
+                SpectralFilters(
+                    mounted: Binding(get: { session.edit.lens }, set: { lens in
+                        session.update { $0.lens = lens }
+                    }),
+                    stockID: session.stock.id
+                ) {
                     let port = Viewport(size: .zero, aspect: session.aspect)
                     session.printView(crop: port.crop(point: session.point, tileAspect: 1))
                 }

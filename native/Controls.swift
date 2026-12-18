@@ -171,10 +171,13 @@ struct FilmControl: View {
                 }
             }
             if m.edit.material != "neutral" {
-                SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
-                    m.edit.lens = $0
-                    m.changed()
-                })) {
+                SpectralFilters(
+                    mounted: Binding(get: { m.edit.lens }, set: {
+                        m.edit.lens = $0
+                        m.changed()
+                    }),
+                    stockID: m.edit.material == "negative" ? m.edit.negativeStock : m.edit.slide_stock
+                ) {
                     if let photo = m.filterProof {
                         LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
                     }

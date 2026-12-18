@@ -90,10 +90,13 @@ struct StockBay: View {
                         }.labelsHidden().pickerStyle(.segmented)
                             .help("Output stage for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II; Lab Scan M is an ISO 5-3 Status M scan.")
                     }
-                    SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
-                        m.edit.lens = $0
-                        m.changed()
-                    })) {
+                    SpectralFilters(
+                        mounted: Binding(get: { m.edit.lens }, set: {
+                            m.edit.lens = $0
+                            m.changed()
+                        }),
+                        stockID: m.edit.material == "negative" ? m.edit.negativeStock : m.edit.slide_stock
+                    ) {
                         if let photo = m.filterProof {
                             Image(nsImage: photo).resizable().scaledToFill()
                         }
