@@ -4,6 +4,8 @@
 
 For each completed feature change, run the relevant checks, review the diff, and commit the files belonging to that feature. Push the commit to `origin` at [iamduo/fc](https://github.com/iamduo/fc) on `main` unless the user specifies another branch. Verify the remote branch contains the commit and share its link.
 
+After each completed feature change, also deploy locally by default: rebuild the Mac app (`bash native/build.sh`) and build and install a Release iPad build (`bash native/iPad/prepare.sh`, `xcodebuild -configuration Release`, `xcrun devicectl device install app`) to the paired iPad whenever it is available. Report if the iPad is unavailable or locked for launch.
+
 Keep unrelated work, local photos, private study data, credentials and generated builds out of commits. Preserve existing remote history. If a push fails, report what remains unpublished.
 
 ## Mac and iPad parity
