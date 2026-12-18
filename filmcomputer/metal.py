@@ -61,6 +61,9 @@ def _bind(path):
             _I, _I, _I, _I, _I, _I
         ]
         lib.fc_run_cached.restype = C.c_int
+    if hasattr(lib, 'fc_trim'):
+        lib.fc_trim.argtypes = []
+        lib.fc_trim.restype = None
     return lib
 
 
@@ -97,6 +100,15 @@ def _device():
 def available():
     with _lock:
         return not _disabled and _device() is not None
+
+
+def trim():
+    """Release large Metal scratch slots and cached LUT buffers without initializing Metal."""
+    if _device.cache_info().currsize == 0:
+        return
+    lib = _device()
+    if lib is not None and hasattr(lib, 'fc_trim'):
+        lib.fc_trim()
 
 
 def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=False):
@@ -298,6 +310,8 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None, 
         x.ctypes.data, out.ctypes.data, pointers, lengths,
         cx, cy, cw, ch, out_w, out_h
     )
+    if ok == 2:
+        raise OverflowError('Frame exceeds Metal working set')
     if not ok:
         raise RuntimeError('Metal command failed')
     if not np.isfinite(out).all():

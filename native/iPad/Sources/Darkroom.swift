@@ -276,7 +276,8 @@ private final class Film {
         }
         profile = stock.baseline
         if !oneLight && stock.usesLabTiming, let wb = sceneWB, wb.count == 3 {
-            guard let p = pad_stock_timed(url.path, wb) else { throw Failure("Could not load \(stock.name).") }
+            let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) } ?? pad_stock_timed(url.path, wb)
+            guard let p = loaded else { throw Failure("Could not load \(stock.name).") }
             pointer = p
         } else {
             guard let p = pad_stock_mode(url.path, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
@@ -434,6 +435,7 @@ private actor NativePrinter {
         let wb = (edit.oneLight != true && stock.usesLabTiming) ? sceneWB : nil
         let model = edit.model(stock, sceneWB: wb)
         if let current = material, current.0 == model { return (current.1, current.2) }
+        material = nil
         let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb, paper: edit.paper)
         let tok = nextToken()
         material = (model, tok, film)
@@ -459,7 +461,9 @@ private actor NativePrinter {
         // Release all retained native and GPU scratch memory before LibRaw checks os_proc_available_memory().
         full = nil
         decoded = nil
+        if UInt64(frame.width) * UInt64(frame.height) > 35_000_000 { material = nil }
         pad_gpu_trim()
+        malloc_zone_pressure_relief(nil, 0)
         let rgb = try Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
@@ -501,13 +505,18 @@ private actor NativePrinter {
         // fc_neutral and fc_expose consume a pixel before writing it. Reuse
         // only a freshly decoded unretained native buffer, never a cached source.
         let image = try render(rgb, stock: stock, process: film, edit: key.edit, reuse: !retained)
-        full = (key, image)
+        let imageBytes = UInt64(image.width) * UInt64(image.height) * 8
+        if imageBytes <= Self.nativeBudget && Self.hasHeadroom(for: imageBytes) {
+            full = (key, image)
+        }
         return image
     }
 
     func developRegion(_ frame: Frame, stock: Stock, key: PrintKey, wkey: WorkingKey,
-                       visible: CGRect, cached: Raster?, backend: PreviewBackend) throws -> (CGRect, CGImage) {
+                       visible: CGRect, cached: Raster?, backend: PreviewBackend,
+                       knownWB: [Double]? = nil, cancelToken: UInt64 = 0) throws -> (CGRect, CGImage) {
         try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         let nativeSize = CGSize(width: frame.width, height: frame.height)
         let framedRect = key.edit.crop.map { Framing($0).pixels(nativeSize) } ?? CGRect(origin: .zero, size: nativeSize)
         let clamped = visible.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -532,10 +541,52 @@ private actor NativePrinter {
             if let cropped = image.cropping(to: cropRect) { return (covered, cropped) }
         }
 
-        let (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
-        let wb = frame.raw ? rgb.sceneWB : nil
-        let (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: wb)
+        let pixels = UInt64(frame.width) * UInt64(frame.height)
+        let rgb: Raster
+        let srcTok: UInt64
+        let bufX: Int
+        let bufY: Int
+        var stockTok: UInt64
+        var film: Film
+        if backend != .cpu && frame.raw && cached == nil && decoded?.0 != wkey && pixels > 45_000_000 {
+            // Decode only the padded visible region instead of allocating the full
+            // 100+ MP float32 raster (~1.2 GB), cutting peak zoom RAM roughly in half.
+            (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: knownWB)
+            let (probeControls, _) = try renderControls(stock: stock, process: film, edit: key.edit,
+                                                        width: frame.width, height: frame.height)
+            let pad = Int(pad_gpu_region_pad(film.pointer, Int32(frame.width), Int32(frame.height), probeControls))
+            if pad >= 0 {
+                bufX = max(0, x0 - pad)
+                bufY = max(0, y0 - pad)
+                let bufW = min(frame.width, x0 + regionW + pad) - bufX
+                let bufH = min(frame.height, y0 + regionH + pad) - bufY
+                full = nil
+                decoded = nil
+                pad_gpu_trim()
+                malloc_zone_pressure_relief(nil, 0)
+                try Task.checkCancellation()
+                rgb = try Raster.readRegion(frame.url, x: bufX, y: bufY, width: bufW, height: bufH,
+                                            anchor: wkey.oneLight ? nil : frame.anchor,
+                                            daylightGate: wkey.oneLight, cancelToken: cancelToken)
+                guard rgb.nativeWidth == frame.width, rgb.nativeHeight == frame.height else {
+                    throw Failure("Decoded dimensions differ from the imported photograph.")
+                }
+                srcTok = 0
+                if let wb = rgb.sceneWB, wb != knownWB {
+                    (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: wb)
+                }
+            } else {
+                (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
+                bufX = 0; bufY = 0
+                (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: frame.raw ? rgb.sceneWB : nil)
+            }
+        } else {
+            (rgb, srcTok, _) = try obtainRaster(frame, wkey: wkey, cached: cached)
+            bufX = 0; bufY = 0
+            (stockTok, film) = try obtainFilm(stock, edit: key.edit, sceneWB: frame.raw ? rgb.sceneWB : nil)
+        }
         try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
 
         if backend != .cpu {
             // Cap wide zoomed-out tiles to 2880px max edge (~49 MB max CGImage)
@@ -552,31 +603,36 @@ private actor NativePrinter {
                 dstH = regionH
             }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
-                                                        width: rgb.w, height: rgb.h)
+                                                        width: frame.width, height: frame.height)
             let byteCount = dstW * dstH * 8
             if let rawBytes = malloc(byteCount) {
-                let ok = pad_gpu_render_region(rgb.data, Int32(rgb.w), Int32(rgb.h), srcTok,
-                                               Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
-                                               Int32(dstW), Int32(dstH),
-                                               film.pointer, stockTok, controls, key.edit.finish.seed, filter,
-                                               rawBytes.assumingMemoryBound(to: UInt16.self))
-                if ok == 1 {
+                var owned: UnsafeMutableRawPointer? = rawBytes
+                defer { if let owned { free(owned) } }
+                let status = pad_gpu_render_subregion(rgb.data, Int32(rgb.w), Int32(rgb.h),
+                                                      Int32(bufX), Int32(bufY),
+                                                      Int32(frame.width), Int32(frame.height), srcTok,
+                                                      Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                      Int32(dstW), Int32(dstH),
+                                                      film.pointer, stockTok, controls, key.edit.finish.seed, filter,
+                                                      cancelToken, rawBytes.assumingMemoryBound(to: UInt16.self))
+                if status == 2 { throw CancellationError() }
+                if status == 1 {
                     try Task.checkCancellation()
                     if let provider = CGDataProvider(dataInfo: nil, data: rawBytes, size: byteCount,
-                                                     releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }),
-                       let cg = CGImage(width: dstW, height: dstH, bitsPerComponent: 16, bitsPerPixel: 64,
-                                        bytesPerRow: dstW * 8, space: Raster.srgb,
-                                        bitmapInfo: .init(rawValue: Raster.info), provider: provider,
-                                        decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
-                        return (covered, cg)
+                                                     releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) {
+                        // CGDataProvider owns rawBytes from here, including if CGImage init returns nil.
+                        owned = nil
+                        if let cg = CGImage(width: dstW, height: dstH, bitsPerComponent: 16, bitsPerPixel: 64,
+                                            bytesPerRow: dstW * 8, space: Raster.srgb,
+                                            bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                                            decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
+                            return (covered, cg)
+                        }
                     }
-                    free(rawBytes)
-                } else {
-                    free(rawBytes)
                 }
             }
             if backend == .metal { throw Failure("Metal native region render failed.") }
-            if UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
+            if pixels > 20_000_000 {
                 throw Failure("There isn’t enough memory to refine this zoom level.")
             }
         }
@@ -614,17 +670,42 @@ actor Darkroom {
     }
 
     func discard() async {
-        prints.removeAll()
-        order.removeAll()
+        await trimExpendable()
+    }
+
+    private func trimExpendable(keeping: PrintKey? = nil, keepingWorking: WorkingKey? = nil) async {
+        if let keeping, let kept = prints[keeping] {
+            prints = [keeping: kept]
+            order = [keeping]
+        } else {
+            prints.removeAll()
+            order.removeAll()
+        }
         metal = nil
         labPreview = nil
         small = nil
-        workingCache.removeAll()
-        workingOrder.removeAll()
-        negative = nil
+        if let keepingWorking, let kept = workingCache[keepingWorking] {
+            workingCache = [keepingWorking: kept]
+            workingOrder = [keepingWorking]
+        } else {
+            workingCache.removeAll()
+            workingOrder.removeAll()
+        }
+        if negative?.0 != keepingWorking { negative = nil }
         variation = nil
         films.removeAll()
         await printer.discard()
+        malloc_zone_pressure_relief(nil, 0)
+    }
+
+    private func prepareForLargeDecode(keeping: PrintKey? = nil, keepingWorking: WorkingKey? = nil) async {
+        await trimExpendable(keeping: keeping, keepingWorking: keepingWorking)
+        if gallery {
+            await Darkroom.shared.trimExpendable(keeping: keeping, keepingWorking: keepingWorking)
+        } else {
+            await ContactCache.shared.discard()
+        }
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     func removeCached(_ frame: Frame) async {
@@ -665,12 +746,20 @@ actor Darkroom {
         let baseKey = pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id
         let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
         if let result = films[key] { return result }
-        if wb != nil && films.count >= 24 {
-            metal = nil
-            if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
-            films = films.filter { !$0.key.contains("#t:") }
+        if wb != nil {
+            let timedKeys = films.keys.filter { $0.contains("#t:") }
+            let maxTimed = gallery ? 1 : 4
+            if timedKeys.count >= maxTimed {
+                metal = nil
+                if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
+                for k in timedKeys { films.removeValue(forKey: k) }
+            }
+            let parent = try film(stock, oneLight: false, sceneWB: nil, paper: pcode)
+            let result = try Film(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode)
+            films[key] = result
+            return result
         }
-        let result = try Film(stock, oneLight: ol, sceneWB: wb, paper: pcode)
+        let result = try Film(stock, oneLight: ol, sceneWB: nil, paper: pcode)
         films[key] = result
         return result
     }
@@ -713,16 +802,16 @@ actor Darkroom {
         let dg = frame.raw && (edit.oneLight == true || frame.stocks[edit.index].usesLabTiming)
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true, oneLight: dg)
     }
-    func workingMeta(_ frame: Frame, daylightGate: Bool, oneLight: Bool, wideTIFF: Bool) throws -> (Double, [Double]?) {
+    func workingMeta(_ frame: Frame, daylightGate: Bool, oneLight: Bool, wideTIFF: Bool) async throws -> (Double, [Double]?) {
         if !daylightGate { return (frame.anchor, nil) }
         guard frame.raw else { throw Failure(oneLight ? "One-light mode requires a RAW photograph." : "Daylight gate requires a RAW photograph.") }
         var probe = Edit()
         probe.oneLight = true
         probe.wideTIFF = wideTIFF
-        let r = try entry(frame, probe).1.raster
+        let r = try await entry(frame, probe).1.raster
         return (r.anchor, r.sceneWB)
     }
-    private func entry(_ frame: Frame, _ edit: Edit) throws -> (WorkingKey, WorkingEntry) {
+    private func entry(_ frame: Frame, _ edit: Edit) async throws -> (WorkingKey, WorkingEntry) {
         if edit.oneLight == true && !frame.raw { throw Failure("One-light mode requires a RAW photograph.") }
         let key = workingKey(frame, edit)
         if let existing = workingCache[key] {
@@ -735,6 +824,13 @@ actor Darkroom {
         if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF, oneLight: key.oneLight) {
             return (key, cache(frame, saved, wideTIFF: key.wideTIFF, oneLight: key.oneLight, persist: false, faces: faces))
         }
+        if UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
+            await prepareForLargeDecode(keepingWorking: key)
+            if let existing = workingCache[key] { return (key, existing) }
+            if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF, oneLight: key.oneLight) {
+                return (key, cache(frame, saved, wideTIFF: key.wideTIFF, oneLight: key.oneLight, persist: false, faces: faces))
+            }
+        }
         let original = try Raster.read(frame.url, anchor: key.oneLight ? nil : frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, daylightGate: key.oneLight)
         return (key, cache(frame, original, wideTIFF: key.wideTIFF, oneLight: key.oneLight))
     }
@@ -742,7 +838,6 @@ actor Darkroom {
     func importPhoto(_ url: URL, name: String? = nil) async throws -> Frame {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        await printer.discard()
         try FileManager.default.createDirectory(at: Frame.root, withIntermediateDirectories: true)
         let fm = FileManager.default
         let staging = Frame.root.appendingPathComponent(UUID().uuidString)
@@ -753,6 +848,13 @@ actor Darkroom {
         let id = try Raster.copyAndDigest(from: url, to: target)
         if let frame = Frame.localFrame(id) ?? Catalog.shared.examples.first(where: { $0.id == id }) {
             return frame
+        }
+        let isRaw = Catalog.shared.raw.contains(target.pathExtension.lowercased())
+        let fileSize = (try? fm.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
+        if isRaw || fileSize > 30_000_000 {
+            await prepareForLargeDecode()
+        } else {
+            await printer.discard()
         }
         let folder = Frame.root.appendingPathComponent(id)
         let original = try Raster.read(target, previewEdge: previewEdge)
@@ -767,13 +869,13 @@ actor Darkroom {
         return frame
     }
 
-    func resolve(_ frame: Frame, _ edit: Edit) throws -> Decision {
+    func resolve(_ frame: Frame, _ edit: Edit) async throws -> Decision {
         try Task.checkCancellation()
         if !edit.assisted { return Decision() }
         if let frozen = edit.frozen { return frozen }
         let key = MeterKey(frame, edit)
         if let d = decisions[key] { return d }
-        let (wkey, item) = try entry(frame, edit)
+        let (wkey, item) = try await entry(frame, edit)
         let rgb = item.raster
         let def = frame.stocks[edit.index]
         let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb), paper: edit.paper)
@@ -814,19 +916,19 @@ actor Darkroom {
 
     // Reuse a just-edited RAW on return to the sheet. Never load a different
     // negative here, since that would evict the editor's working buffers.
-    func warmContactPrint(_ frame: Frame, _ edit: Edit) throws -> CGImage? {
+    func warmContactPrint(_ frame: Frame, _ edit: Edit) async throws -> CGImage? {
         let key = workingKey(frame, edit)
         guard workingCache[key] != nil else { return nil }
-        return try contactPrint(frame, edit)
+        return try await contactPrint(frame, edit)
     }
 
     // The contact sheet meters the same working negative as Develop. Use
     // smaller surfaces for display and never retain a full RAW in the gallery.
-    func contactPrint(_ frame: Frame, _ edit: Edit) throws -> CGImage {
+    func contactPrint(_ frame: Frame, _ edit: Edit) async throws -> CGImage {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
-        stock.decision = try resolve(frame, edit)
-        let (_, item) = try entry(frame, edit)
+        stock.decision = try await resolve(frame, edit)
+        let (_, item) = try await entry(frame, edit)
         let rgb = item.contactRaster ?? {
             let scaled = item.raster.scaled(720)
             item.contactRaster = scaled
@@ -836,11 +938,11 @@ actor Darkroom {
         return try render(rgb, stock: stock, process: process, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
     }
 
-    func labFrame(_ frame: Frame, _ edit: Edit) throws -> (CGImage, StockProfile) {
+    func labFrame(_ frame: Frame, _ edit: Edit) async throws -> (CGImage, StockProfile) {
         try Task.checkCancellation()
         var stock = frame.stocks[edit.index]
-        stock.decision = try resolve(frame, edit)
-        let (wkey, item) = try entry(frame, edit)
+        stock.decision = try await resolve(frame, edit)
+        let (wkey, item) = try await entry(frame, edit)
         let rgb: Raster
         let gpu: MetalPreview?
         if let cached = labPreview, cached.0 == wkey {
@@ -890,13 +992,20 @@ actor Darkroom {
         if resolution == .interactive, let image = cached(PrintKey(frame, edit, .proof)) { return image }
         if let image = cached(key) { return image }
         var stock = frame.stocks[edit.index]
-        stock.decision = try resolve(frame, edit)
+        stock.decision = try await resolve(frame, edit)
         let wkey = workingKey(frame, edit)
         if resolution == .native {
+            if negative?.0 != wkey {
+                negative = nil
+                let hot = await printer.hasDecoded(wkey)
+                if !hot && UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
+                    await prepareForLargeDecode(keeping: nil, keepingWorking: wkey)
+                }
+            }
             let original = negative?.0 == wkey ? negative?.1 : nil
             return try await printer.develop(frame, stock: stock, key: key, wkey: wkey, cached: original)
         }
-        let (_, item) = try entry(frame, edit)
+        let (_, item) = try await entry(frame, edit)
         let proof = item.raster
         let image: CGImage
         // Metal keeps the full proof sharp during a gesture. Promote the
@@ -945,6 +1054,7 @@ actor Darkroom {
     }
 
     func trimNativeScratch() async {
+        pad_zoom_cancel()
         await printer.trimScratch()
     }
 
@@ -954,32 +1064,44 @@ actor Darkroom {
         await printer.warm(frame, wkey: wkey, cached: original)
     }
 
-    func developRegion(_ frame: Frame, _ edit: Edit, visible: CGRect) async throws -> (CGRect, CGImage) {
+    func developRegion(_ frame: Frame, _ edit: Edit, visible: CGRect, cancelToken: UInt64 = 0) async throws -> (CGRect, CGImage) {
         try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         var stock = frame.stocks[edit.index]
-        stock.decision = try resolve(frame, edit)
+        stock.decision = try await resolve(frame, edit)
+        try Task.checkCancellation()
+        if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         let wkey = workingKey(frame, edit)
         let key = PrintKey(frame, edit, .native)
+        let knownWB = frame.raw ? workingCache[wkey]?.raster.sceneWB : nil
+        let keep = PrintKey(frame, edit, .proof)
+        let large = UInt64(frame.width) * UInt64(frame.height) > 20_000_000
         // Never hold two different full-size native RAW buffers simultaneously.
         if negative?.0 != wkey {
             negative = nil
             let hot = await printer.hasDecoded(wkey)
-            if !hot && UInt64(frame.width) * UInt64(frame.height) > 35_000_000 {
-                // Free expendable GPU and RAM caches before LibRaw decodes a very large RAW.
-                let keep = PrintKey(frame, edit, .proof)
-                prints = prints[keep].map { [keep: $0] } ?? [:]
-                order = prints.isEmpty ? [] : [keep]
-                metal = nil
-                small = nil
-                labPreview = nil
-                if let active = workingCache[wkey] {
-                    workingCache = [wkey: active]
-                    workingOrder = [wkey]
-                }
+            try Task.checkCancellation()
+            if !hot && large {
+                await prepareForLargeDecode(keeping: keep, keepingWorking: wkey)
+                try Task.checkCancellation()
             }
         }
         let original = negative?.0 == wkey ? negative?.1 : nil
-        return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
-                                               visible: visible, cached: original, backend: backend)
+        do {
+            return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
+                                                   visible: visible, cached: original, backend: backend,
+                                                   knownWB: knownWB, cancelToken: cancelToken)
+        } catch is RawMemoryFailure {
+            // Give iOS a brief moment to reclaim just-freed pages during rapid zoom cycling, then retry once.
+            try Task.checkCancellation()
+            if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(160))
+            try Task.checkCancellation()
+            if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
+            await prepareForLargeDecode(keeping: keep, keepingWorking: wkey)
+            return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
+                                                   visible: visible, cached: nil, backend: backend,
+                                                   knownWB: knownWB, cancelToken: cancelToken)
+        }
     }
 }

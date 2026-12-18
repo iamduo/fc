@@ -40,7 +40,11 @@ def read(path):
     w, h, nw, nh = (C.c_int() for _ in range(4))
     status = lib.fc_tiff(os.fsencode(path), 0, data, w, h, nw, nh, peak)
     if status:
-        raise ValueError('TIFF exceeds 128 MP' if status == 2 else 'Could not decode TIFF at full precision')
+        if status == 2:
+            raise ValueError('TIFF exceeds the 200 MP limit')
+        if status == 3:
+            raise MemoryError('Insufficient memory to decode TIFF')
+        raise ValueError('Could not decode TIFF at full precision')
     # Keep ownership on the backing object so views need no full-frame copy.
     buffer = (C.c_float * (w.value * h.value * 3)).from_address(data.value)
     weakref.finalize(buffer, lib.fc_tiff_free, data)

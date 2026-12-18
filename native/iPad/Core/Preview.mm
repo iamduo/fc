@@ -497,46 +497,58 @@ struct RegionState {
         cachedW = cachedH = 0;
     }
 
-    bool render(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
-                int x0, int y0, int regionW, int regionH, int dstW, int dstH,
-                Material &m, uint64_t stockToken, const double *x, uint32_t seed, int filter, uint16_t *outRGBA) {
-        const Kernels &k = sharedKernels();
-        if (!k.ready() || fullW <= 0 || fullH <= 0 || regionW <= 0 || regionH <= 0 || dstW <= 0 || dstH <= 0) return false;
-        if (x0 < 0 || y0 < 0 || x0 + regionW > fullW || y0 + regionH > fullH) return false;
-        if (dstW > regionW || dstH > regionH) return false;
-
+    static int computePad(const Material &m, int fullW, int fullH, const double *x) {
+        if (fullW <= 0 || fullH <= 0) return -1;
+        if (m.neutral) return 0;
         double pitch = x[7] * 1000.0 / max(fullW, fullH);
         int pad = 0;
-        if (!m.neutral) {
-            const auto &o = m.optic;
-            auto supportRadius = [](double sigma) { return max(1, int(ceil(4.0 * sigma + 4.0))); };
-            if (x[6] != 0) {
-                double f = sqrt(x[6]) / pitch;
-                double maxScatter = max({o.scatter[0], o.scatter[1], o.scatter[2]});
-                double maxTail = max({o.tail[0], o.tail[1], o.tail[2]});
-                pad += supportRadius(maxScatter * f) + supportRadius(maxTail * f);
-                pad += supportRadius(o.local / pitch);
-            }
-            if (x[5] != 0) {
-                if (m.hasSpectralHalation) {
-                    double maxS = m.plateSigma;
-                    for (double s : m.tirSigmas) maxS = max(maxS, s);
-                    pad += supportRadius(maxS / pitch);
-                } else {
-                    double s = o.back / pitch;
-                    pad += supportRadius(s) + supportRadius(2.6 * s);
-                }
-            }
-            if (x[4] != 0) {
-                double t = pitch / (2.0 * o.grain);
-                double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
-                vector<float> taps;
-                grainKernel(taps, t, rms, x[8]);
-                int grainRadius = int(taps.size()) - 1;
-                if (grainRadius > 24) return false;
-                pad = max(pad, grainRadius);
+        const auto &o = m.optic;
+        auto supportRadius = [](double sigma) { return max(1, int(ceil(4.0 * sigma + 4.0))); };
+        if (x[6] != 0) {
+            double f = sqrt(x[6]) / pitch;
+            double maxScatter = max({o.scatter[0], o.scatter[1], o.scatter[2]});
+            double maxTail = max({o.tail[0], o.tail[1], o.tail[2]});
+            pad += supportRadius(maxScatter * f) + supportRadius(maxTail * f);
+            pad += supportRadius(o.local / pitch);
+        }
+        if (x[5] != 0) {
+            if (m.hasSpectralHalation) {
+                double maxS = m.plateSigma;
+                for (double s : m.tirSigmas) maxS = max(maxS, s);
+                pad += supportRadius(maxS / pitch);
+            } else {
+                double s = o.back / pitch;
+                pad += supportRadius(s) + supportRadius(2.6 * s);
             }
         }
+        if (x[4] != 0) {
+            double t = pitch / (2.0 * o.grain);
+            double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
+            vector<float> taps;
+            grainKernel(taps, t, rms, x[8]);
+            int grainRadius = int(taps.size()) - 1;
+            if (grainRadius > 24) return -1;
+            pad = max(pad, grainRadius);
+        }
+        return pad;
+    }
+
+    int render(const float *rgb, int bufW, int bufH, int bufX, int bufY,
+               int fullW, int fullH, uint64_t sourceToken,
+               int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+               Material &m, uint64_t stockToken, const double *x, uint32_t seed, int filter,
+               uint64_t cancelToken, uint16_t *outRGBA) {
+        if (pad_zoom_is_cancelled(cancelToken)) return 2;
+        const Kernels &k = sharedKernels();
+        if (!k.ready() || fullW <= 0 || fullH <= 0 || bufW <= 0 || bufH <= 0 ||
+            regionW <= 0 || regionH <= 0 || dstW <= 0 || dstH <= 0) return 0;
+        if (x0 < 0 || y0 < 0 || x0 + regionW > fullW || y0 + regionH > fullH) return 0;
+        if (bufX < 0 || bufY < 0 || bufX + bufW > fullW || bufY + bufH > fullH) return 0;
+        if (dstW > regionW || dstH > regionH) return 0;
+
+        double pitch = x[7] * 1000.0 / max(fullW, fullH);
+        int pad = computePad(m, fullW, fullH, x);
+        if (pad < 0) return 0;
 
         // Bound peak Metal scratch to ~180 MB (1.8M pixels * ~100 B/px across intermediates).
         constexpr size_t kMaxTilePixels = 1800000;
@@ -546,6 +558,7 @@ struct RegionState {
 
         int fullLeft = max(0, x0 - pad), fullTop = max(0, y0 - pad);
         int fullRight = min(fullW, x0 + regionW + pad), fullBottom = min(fullH, y0 + regionH + pad);
+        if (fullLeft < bufX || fullTop < bufY || fullRight > bufX + bufW || fullBottom > bufY + bufH) return 0;
         size_t singlePixels = size_t(fullRight - fullLeft) * size_t(fullBottom - fullTop);
         const bool multiTile = singlePixels > kMaxTilePixels;
 
@@ -584,7 +597,15 @@ struct RegionState {
             int top = max(0, sy0 - pad);
             int bottom = min(fullH, sy1 + pad);
             int tileH = bottom - top;
-            for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) {
+            for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) @autoreleasepool {
+                if (pad_zoom_is_cancelled(cancelToken)) {
+                    engine->resetScratch();
+                    tileOutput = nil;
+                    cachedToken = 0;
+                    cachedLeft = cachedTop = -1;
+                    cachedW = cachedH = 0;
+                    return 2;
+                }
                 int dx1 = min(dstW, dx0 + dStepW);
                 int sx0 = downsample ? (x0 + int(floor(dx0 * scaleX))) : (x0 + dx0);
                 int sx1 = downsample ? min(x0 + regionW, x0 + int(ceil(dx1 * scaleX))) : (x0 + dx1);
@@ -604,7 +625,7 @@ struct RegionState {
                 if (!inputHit) {
                     auto *dst = static_cast<float *>(engine->input.contents);
                     for (int row = 0; row < tileH; row++) {
-                        const float *srcRow = rgb + (size_t(top + row) * fullW + left) * 3;
+                        const float *srcRow = rgb + (size_t(top + row - bufY) * bufW + (left - bufX)) * 3;
                         memcpy(dst + size_t(row) * tileW * 3, srcRow, size_t(tileW) * 12);
                     }
                     engine->invalidatePixels();
@@ -619,7 +640,7 @@ struct RegionState {
                     engine->resetScratch();
                     tileOutput = nil;
                     cachedToken = 0;
-                    return false;
+                    return 0;
                 }
 
                 const auto *src = static_cast<const uint16_t *>(tileOutput.contents);
@@ -664,7 +685,7 @@ struct RegionState {
             cachedLeft = cachedTop = -1;
             cachedW = cachedH = 0;
         }
-        return true;
+        return 1;
     }
 };
 
@@ -685,8 +706,12 @@ extern "C" void *pad_gpu_create(const float *rgb, int w, int h) {
         } catch (...) { return nullptr; }
     }
 }
-extern "C" void pad_gpu_close(void *preview) { delete static_cast<pad::Preview *>(preview); }
-extern "C" void pad_gpu_release(void *surface) { CFRelease(surface); }
+extern "C" void pad_gpu_close(void *preview) {
+    @autoreleasepool { delete static_cast<pad::Preview *>(preview); }
+}
+extern "C" void pad_gpu_release(void *surface) {
+    @autoreleasepool { CFRelease(surface); }
+}
 
 extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uint32_t seed,
                                 int filter, const uint16_t **rgba) {
@@ -702,21 +727,38 @@ extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uin
     }
 }
 
-extern "C" int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
-                                     int x0, int y0, int regionW, int regionH, int dstW, int dstH,
-                                     void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
-                                     uint16_t *outRGBA) {
+extern "C" int pad_gpu_region_pad(void *stock, int fullW, int fullH, const double *controls) {
+    try {
+        if (!stock || !controls) return -1;
+        return pad::RegionState::computePad(*static_cast<const pad::Material *>(stock), fullW, fullH, controls);
+    } catch (...) { return -1; }
+}
+
+extern "C" int pad_gpu_render_subregion(const float *rgb, int bufW, int bufH, int bufX, int bufY,
+                                        int fullW, int fullH, uint64_t sourceToken,
+                                        int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                        void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                                        uint64_t cancelToken, uint16_t *outRGBA) {
     @autoreleasepool {
         try {
             auto &m = *static_cast<pad::Material *>(stock);
-            return pad::sharedRegion().render(rgb, fullW, fullH, sourceToken,
+            return pad::sharedRegion().render(rgb, bufW, bufH, bufX, bufY, fullW, fullH, sourceToken,
                                               x0, y0, regionW, regionH, dstW, dstH,
-                                              m, stockToken, controls, seed, filter, outRGBA) ? 1 : 0;
+                                              m, stockToken, controls, seed, filter, cancelToken, outRGBA);
         } catch (...) {
             pad::sharedRegion().trim();
             return 0;
         }
     }
+}
+
+extern "C" int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
+                                     int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                     void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                                     uint16_t *outRGBA) {
+    return pad_gpu_render_subregion(rgb, fullW, fullH, 0, 0, fullW, fullH, sourceToken,
+                                    x0, y0, regionW, regionH, dstW, dstH,
+                                    stock, stockToken, controls, seed, filter, 0, outRGBA) == 1 ? 1 : 0;
 }
 
 extern "C" void pad_gpu_trim(void) {

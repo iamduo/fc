@@ -30,7 +30,7 @@ extern "C" int fc_tiff(const char *path, int edge, float **out, int *w, int *h,
         NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr));
         NSInteger width = [props[(__bridge NSString *)kCGImagePropertyPixelWidth] integerValue];
         NSInteger height = [props[(__bridge NSString *)kCGImagePropertyPixelHeight] integerValue];
-        if (height <= 0 || width <= 0 || width > 128000000 / height) {
+        if (height <= 0 || width <= 0 || width > 200000000 / height) {
             CFRelease(source);
             return 2;
         }

@@ -10,6 +10,14 @@
 extern "C" void *pad_stock_timed(const char *path, const double *sceneWB) {
     try { return new pad::Material(path, 0, sceneWB); } catch (...) { return nullptr; }
 }
+extern "C" void *pad_stock_timed_from(void *baseStock, const double *sceneWB) {
+    try {
+        if (!baseStock || !sceneWB) return nullptr;
+        auto m = std::make_unique<pad::Material>(*static_cast<const pad::Material *>(baseStock));
+        if (m->hasOneLight) m->applyLabTiming(sceneWB);
+        return m.release();
+    } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_mode(const char *path, int oneLight) {
     try { return new pad::Material(path, oneLight); } catch (...) { return nullptr; }
 }

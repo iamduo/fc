@@ -762,6 +762,12 @@ import XCTest
         XCTAssertEqual(wide.detailSpace, .trailing)
         XCTAssertEqual(upright.detailSpace, .below)
         XCTAssertEqual(Viewport(size: wide.size, aspect: 1.85).detailSpace, .none)
+        // Detail view stays hidden unless explicitly enabled, matching Mac.
+        XCTAssertEqual(wide.split(nil), .none)
+        XCTAssertEqual(upright.split(nil), .none)
+        XCTAssertEqual(wide.split(false), .none)
+        XCTAssertEqual(wide.split(true), .trailing)
+        XCTAssertEqual(upright.split(true), .below)
         for pixels: CGFloat in [640, 1700] {
             var zoom = Zoom()
             zoom.actual(.zero, port: upright, pixels: pixels, scale: 2)
@@ -769,6 +775,53 @@ import XCTest
             XCTAssertEqual(rect.width * 2, pixels, accuracy: 0.001)
             XCTAssertGreaterThanOrEqual(rect.minX, 0)
         }
+    }
+
+    func testRollRelinkPromoteAndStockSelection() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let frames = (0..<4).map { i in
+            Frame(id: "r\(i)", name: "Frame \(i)", file: "file", width: 12, height: 8, anchor: 0, example: false)
+        }
+        let library = PhotoLibrary(file: folder.appendingPathComponent("index.json"))
+        try library.load(frames)
+        let s = library.sessions
+        // Create roll with explicit starting stock: fresh frame inherits, existing single keeps its stock.
+        let chosenID = Catalog.shared.stocks[1].id
+        library.group([s[0], s[1], s[2]], name: "Trip", stockID: chosenID, fresh: ["r0", "r1"])
+        let roll = try XCTUnwrap(library.sheet)
+        XCTAssertEqual(roll.stockIndex, 1)
+        XCTAssertEqual(s[0].edit.index, 1)
+        XCTAssertEqual(s[1].edit.index, 1)
+        XCTAssertTrue(roll.follows(s[0]) && roll.follows(s[1]))
+        XCTAssertEqual(s[2].edit.index, 0)
+        XCTAssertFalse(roll.follows(s[2]))
+
+        // Experiment on r0 and promote its stock to roll default; r0 is relinked, r1 follows, r2 stays independent.
+        s[0].update { $0.manual[.exposure] = 0.75 }
+        s[0].useStock(2, individual: true)
+        library.makeRollDefault(2, for: roll, including: s[0])
+        let updated = try XCTUnwrap(library.sheet)
+        XCTAssertEqual(updated.stockIndex, 2)
+        XCTAssertEqual(s[0].edit.index, 2)
+        XCTAssertTrue(updated.follows(s[0]))
+        XCTAssertEqual(s[0].edit.offset(.exposure), 0.75)
+        XCTAssertEqual(s[1].edit.index, 2)
+        XCTAssertTrue(updated.follows(s[1]))
+        XCTAssertEqual(s[2].edit.index, 0)
+        XCTAssertFalse(updated.follows(s[2]))
+
+        // Relink the remaining diverged frame back to the roll default.
+        library.relink([s[2]], to: updated)
+        XCTAssertEqual(s[2].edit.index, 2)
+        XCTAssertTrue(updated.follows(s[2]))
+
+        // Rename trims whitespace and ignores blank strings.
+        library.rename(updated, to: "  Kyoto  ")
+        XCTAssertEqual(library.sheet?.name, "Kyoto")
+        library.rename(try XCTUnwrap(library.sheet), to: "   ")
+        XCTAssertEqual(library.sheet?.name, "Kyoto")
     }
 
     func testCineStill800T() async throws {

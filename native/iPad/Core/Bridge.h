@@ -7,6 +7,7 @@ extern "C" {
 void *pad_stock(const char *file);
 void *pad_stock_mode(const char *file, int oneLight);
 void *pad_stock_timed(const char *file, const double *sceneWB);
+void *pad_stock_timed_from(void *baseStock, const double *sceneWB);
 // RGB records × eight Stock Lab controls, then interlayer interaction.
 // Profile = three 81-band sensitivities, three dyes and three 97-point curves.
 void *pad_draft(const char *file, const double *changes, double *profile);
@@ -32,7 +33,17 @@ int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourc
                           int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                           void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                           uint16_t *outRGBA);
+int pad_gpu_region_pad(void *stock, int fullW, int fullH, const double *controls);
+// Returns 1 on success, 2 if cancelled by cancelToken, 0 on failure.
+int pad_gpu_render_subregion(const float *rgb, int bufW, int bufH, int bufX, int bufY,
+                             int fullW, int fullH, uint64_t sourceToken,
+                             int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                             void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                             uint64_t cancelToken, uint16_t *outRGBA);
 void pad_gpu_trim(void);
+uint64_t pad_zoom_cancel_begin(void);
+void pad_zoom_cancel(void);
+int pad_zoom_is_cancelled(uint64_t token);
 uint64_t pad_available_memory(void);
 // Boxes are normalized x, y, width, height, confidence. count = -1 for a user ROI.
 // result = four deltas, gain, risk, source (scene / user / faces), status.
@@ -45,7 +56,7 @@ void fc_tiff_free(float *data);
 void pad_sdr(const uint16_t *rgba, int pixels, float *rgb);
 void pad_encode(const float *linear, int pixels, uint16_t *rgba);
 // Zero on success. A zero preview edge always requests native resolution.
-enum { PAD_RAW_LIMIT = -200001 };
+enum { PAD_RAW_LIMIT = -200001, PAD_RAW_CANCELLED = -200002, PAD_RAW_MEMORY = -200003 };
 void pad_framing(const char *path, int *data);
 const char *pad_raw_error(int code);
 int pad_raw(const char *path, int previewEdge, float **out, int *width, int *height,
@@ -54,6 +65,9 @@ int pad_raw_mode(const char *path, int previewEdge, int oneLight, float **out, i
                  int *nativeWidth, int *nativeHeight, double *anchor);
 int pad_raw_timed(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
                   int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
+int pad_raw_region(const char *path, int daylightGate, int cropX, int cropY, int cropW, int cropH,
+                   uint64_t cancelToken, float **out, int *width, int *height,
+                   int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
 void pad_release(float *rgb);
 void pad_scale(const float *src, int w, int h, float *dst, int width, int height);
 #ifdef __cplusplus

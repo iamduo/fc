@@ -109,22 +109,19 @@ extension FilmRoll {
     func toggle(_ s: Session) { flag([s.id], on: !index.picks.contains(s.id)) }
 
     func rename(_ roll: FilmRoll, to name: String) {
-        guard let i = rolls.firstIndex(where: { $0.id == roll.id }) else { return }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let i = rolls.firstIndex(where: { $0.id == roll.id }) else { return }
         var next = index
-        next.rolls[i].name = name
+        next.rolls[i].name = clean
         save(next)
     }
 
-    var nextName: String {
-        var number = rolls.count + 1
-        while rolls.contains(where: { $0.name == "Roll " + String(format: "%02d", number) }) { number += 1 }
-        return "Roll " + String(format: "%02d", number)
-    }
+    var nextName: String { index.nextRollName }
 
     // Only new imports inherit a different film automatically. Existing
     // singles keep their developed appearance when joining another shoot.
     func group(_ photos: [Session], into target: FilmRoll? = nil, name: String? = nil,
-               fresh: Set<String> = []) {
+               stockID: String? = nil, fresh: Set<String> = []) {
         var seen = Set<String>()
         let items = photos.filter { membership[$0.id] == nil && seen.insert($0.id).inserted }
         guard let first = items.first else { return }
@@ -135,8 +132,9 @@ extension FilmRoll {
             i = found
         } else {
             i = 0
+            let chosenStock = stockID.flatMap { id in Catalog.shared.stocks.contains { $0.id == id } ? id : nil } ?? first.stock.id
             next.rolls.insert(FilmRoll(id: UUID().uuidString, name: name ?? nextName,
-                                       created: Date(), stockID: first.stock.id), at: 0)
+                                       created: Date(), stockID: chosenStock), at: 0)
         }
         next.rolls[i].frames.append(contentsOf: items.map(\.id))
         next.rolls[i].remember(first.id)
@@ -162,13 +160,30 @@ extension FilmRoll {
         browse()
     }
 
-    func setDefault(_ stock: Int, for roll: FilmRoll) {
-        guard let i = rolls.firstIndex(where: { $0.id == roll.id }), rolls[i].stockIndex != stock else { return }
-        let linked = members(rolls[i]).filter(rolls[i].follows)
-        var next = index
-        next.rolls[i].stockID = Catalog.shared.stocks[stock].id
-        guard save(next) else { return }
-        for s in linked { s.useStock(stock, individual: false) }
+    func setDefault(_ stock: Int, for roll: FilmRoll, applyToAll: Bool = false) {
+        guard let i = rolls.firstIndex(where: { $0.id == roll.id }) else { return }
+        let targets = applyToAll ? members(rolls[i]) : members(rolls[i]).filter(rolls[i].follows)
+        if rolls[i].stockIndex != stock {
+            var next = index
+            next.rolls[i].stockID = Catalog.shared.stocks[stock].id
+            guard save(next) else { return }
+        }
+        for s in targets { s.useStock(stock, individual: false) }
+    }
+
+    func relink(_ sessions: [Session], to roll: FilmRoll) {
+        guard let current = rolls.first(where: { $0.id == roll.id }) else { return }
+        for s in sessions where membership[s.id] == current.id && !current.follows(s) {
+            s.useStock(current.stockIndex, individual: false)
+        }
+    }
+
+    func makeRollDefault(_ stock: Int, for roll: FilmRoll, including session: Session? = nil) {
+        guard let current = rolls.first(where: { $0.id == roll.id }) else { return }
+        setDefault(stock, for: current)
+        if let session, membership[session.id] == current.id {
+            session.useStock(stock, individual: false)
+        }
     }
 
     func reset(_ s: Session) {
@@ -194,7 +209,8 @@ extension FilmRoll {
         } catch { issue = error.localizedDescription }
     }
 
-    func finishImport(_ incoming: [Session], fresh: Set<String>, target: FilmRoll?, rollName: String? = nil) {
+    func finishImport(_ incoming: [Session], fresh: Set<String>, target: FilmRoll?,
+                      rollName: String? = nil, stockID: String? = nil) {
         var seen = Set<String>()
         let items = incoming.filter { seen.insert($0.id).inserted }
         guard let first = items.first else { return }
@@ -208,7 +224,7 @@ extension FilmRoll {
             return
         }
         let eligible = items.filter { membership[$0.id] == nil }
-        if !eligible.isEmpty { group(eligible, into: target, name: rollName, fresh: fresh) }
+        if !eligible.isEmpty { group(eligible, into: target, name: rollName, stockID: stockID, fresh: fresh) }
         else if let target { browse(target) }
         else if let roll = owner(first) { browse(roll) }
         let skipped = items.filter { membership[$0.id] != nil && membership[$0.id] != sheetID }

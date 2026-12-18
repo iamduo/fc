@@ -53,7 +53,7 @@ class Workspace:
             ram=os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
         except (AttributeError,ValueError,OSError):
             ram=0
-        self._native_budget=min(1024<<20,ram//16) if ram else (256<<20)
+        self._native_budget=min(1536<<20,ram//16) if ram else (256<<20)
 
     @property
     def full(self):
@@ -75,16 +75,32 @@ class Workspace:
             return load(p,with_native=True,wide_tiff=wide_tiff,daylight_gate=daylight_gate)
         return load(p,with_native=False,wide_tiff=wide_tiff,daylight_gate=daylight_gate),None
 
+    @staticmethod
+    def _drop_native(item):
+        item.native.photo=None
+        item.native.exposure.entry=None
+
     def _trim_native(self):
         total=0
         for item in reversed(self._cache.values()):
             photo=item.native.photo
-            if photo is not None and photo is not item.room.photo:
+            if photo is None:
+                item.native.exposure.entry=None
+            elif photo is not item.room.photo:
                 nbytes=photo.rgb.nbytes
                 if total+nbytes>self._native_budget:
-                    item.native.photo=None
+                    self._drop_native(item)
                 else:
                     total+=nbytes
+
+    def _evict_other_natives(self,keep_key=None):
+        with self._cache_lock:
+            for k,item in self._cache.items():
+                if k!=keep_key and item.native.photo is not item.room.photo:
+                    self._drop_native(item)
+        if keep_key is None or self.key!=keep_key:
+            from . import metal
+            metal.trim()
 
     def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False):
         p=Path(source).expanduser().resolve(strict=True)
@@ -99,12 +115,17 @@ class Workspace:
                 if entry is not None:
                     self._cache.move_to_end(key)
             if entry is None:
+                if is_raw and stat.st_size>(30<<20):
+                    self._evict_other_natives(keep_key=key)
                 working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,daylight_gate=raw_flag)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
                     while len(self._cache)>12:
-                        self._cache.popitem(last=False)
+                        _,evicted=self._cache.popitem(last=False)
+                        self._drop_native(evicted)
+                        evicted.room.scene.cache_clear()
+                        evicted.room._meter.cache_clear()
                     self._trim_native()
             self._native=entry.native
             self.sizes=entry.sizes
@@ -117,6 +138,10 @@ class Workspace:
         checkpoint()
         start=time.monotonic()
         mode=request.get('mode','current')
+        if mode=='trim':
+            self._evict_other_natives(keep_key=None)
+            self.last=None
+            return dict(ok=True,mode='trim',seconds=time.monotonic()-start)
         if mode=='warmup':
             from . import metal, material, spectra
             metal.available()
@@ -206,7 +231,12 @@ class Workspace:
             if self.full is None:
                 with self._native.lock:
                     if self.full is None:
-                        self._native.photo=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
+                        self._evict_other_natives(keep_key=self.key)
+                        loaded=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
+                        self._native.photo=loaded
+                        with self._cache_lock:
+                            self._trim_native()
+                        return loaded
             return self.full
         backends=set()
         def preview(item,edge,*,settled=False):
@@ -316,7 +346,8 @@ class Workspace:
             if cfg.assist:pairs['D']=recipe
             emit([preview(r,760) for r in pairs.values()])
         elif mode in ('detail','proof'):
-            h,w=original().rgb.shape[:2]
+            native_photo=original()
+            h,w=native_photo.rgb.shape[:2]
             if mode=='detail':
                 left,top,w,h=bounds(cfg.crop,w,h)
                 x,y=request.get('point',[.5,.5])
@@ -333,15 +364,15 @@ class Workspace:
                 frame=None
                 if self.preview_accelerated:
                     try:
-                        frame=renderer.detail(inspected,self.full,left+x0,top+y0,cw,ch,checkpoint)
+                        frame=renderer.detail(inspected,native_photo,left+x0,top+y0,cw,ch,checkpoint)
                         if frame is not None:backends.add('metal')
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
                 if frame is None:
-                    frame=native_crop(self.full,inspected,left+x0,top+y0,cw,ch)
+                    frame=native_crop(native_photo,inspected,left+x0,top+y0,cw,ch)
                     backends.add('reference')
                 emit([frame])
-            else:emit([resize(recipe.render(self.full),2000)])
+            else:emit([resize(recipe.render(native_photo),2000)])
         else:
             edge=max(240,min(1440,int(request.get('edge',1160))))
             if mode=='unassisted':

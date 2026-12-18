@@ -133,7 +133,7 @@ enum Format: String, CaseIterable {
 }
 
 extension Darkroom {
-    func readRecipe(_ url: URL, for frame: Frame) throws -> Edit {
+    func readRecipe(_ url: URL, for frame: Frame) async throws -> Edit {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url)
@@ -142,14 +142,21 @@ extension Darkroom {
         let is800T = s.material == "negative" && s.negative_stock == "cinestill800t"
         let ol = s.one_light == true
         let dg = ol || (frame.raw && (is800T || recipe.scene_wb != nil))
-        let (anchor, _) = try workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: s.wide_tiff ?? false)
+        let (anchor, _) = try await workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: s.wide_tiff ?? false)
         return try recipe.replay(on: frame, anchor: anchor)
     }
 
     func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool) async throws -> [URL] {
         guard try Raster.digest(frame.url) == frame.id else { throw Failure("The original changed since import.") }
-        let decision = try resolve(frame, edit)
-        let image = try await develop(frame, edit, resolution: .native)
+        let decision = try await resolve(frame, edit)
+        let stock = frame.stocks[edit.index]
+        let ol = edit.oneLight == true
+        let dg = frame.raw && (ol || stock.usesLabTiming)
+        // Read working metadata before decoding the full-resolution image so
+        // the sidecar path cannot trigger a RAW decode while an 800+ MB print is alive.
+        let meta: (Double, [Double]?)? = sidecar
+            ? try await workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: edit.wideTIFF ?? false)
+            : nil
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -158,16 +165,18 @@ extension Darkroom {
             let film = edit.stockName.replacingOccurrences(of: "/", with: "-")
             let url = folder.appendingPathComponent("\(title) - \(film)")
                 .appendingPathExtension(format.type.preferredFilenameExtension ?? format.rawValue.lowercased())
-            guard let dst = CGImageDestinationCreateWithURL(url as CFURL, format.type.identifier as CFString, 1, nil)
-            else { throw Failure("Could not create the export.") }
-            let options: [CFString: Any] = format == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.96] : [:]
-            CGImageDestinationAddImage(dst, image, options as CFDictionary)
-            guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }
+            do {
+                let image = try await develop(frame, edit, resolution: .native)
+                try autoreleasepool {
+                    guard let dst = CGImageDestinationCreateWithURL(url as CFURL, format.type.identifier as CFString, 1, nil)
+                    else { throw Failure("Could not create the export.") }
+                    let options: [CFString: Any] = format == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.96] : [:]
+                    CGImageDestinationAddImage(dst, image, options as CFDictionary)
+                    guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }
+                }
+            }
             if !sidecar { return [url] }
-            let stock = frame.stocks[edit.index]
-            let ol = edit.oneLight == true
-            let dg = frame.raw && (ol || stock.usesLabTiming)
-            let (anchor, wb) = try workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: edit.wideTIFF ?? false)
+            let (anchor, wb) = meta ?? (frame.anchor, nil)
             let sceneWB = (!ol && stock.usesLabTiming && frame.raw) ? wb : nil
             let recipe = Recipe(frame, edit: edit, decision: decision, anchor: anchor, sceneWB: sceneWB)
             let encoder = JSONEncoder()

@@ -32,9 +32,12 @@ private struct PickedPhoto: Transferable {
         canStop = false
         progress = "Finishing current photograph…"
     }
+    enum Source { case photos, files }
     var recipe: Session?
     var newName: String?
+    var newStockID: String?
     var pendingImport = false
+    var pendingSource: Source?
 
     enum Input {
         case file(URL)
@@ -61,6 +64,8 @@ private struct PickedPhoto: Transferable {
         guard !inputs.isEmpty, progress == nil else { return }
         let target = library.sheet
         let name = newName
+        let stockID = newStockID
+        let plannedStock = stockID.flatMap { id in Catalog.shared.stocks.firstIndex { $0.id == id } }
         let recipient = recipe ?? library.opened
         let files = inputs.filter { !$0.isRecipe }
         let recipes = inputs.filter(\.isRecipe)
@@ -68,7 +73,7 @@ private struct PickedPhoto: Transferable {
         canStop = files.count > 1
         progress = "Importing…"
         Task(priority: files.count > 1 ? .utility : .userInitiated) {
-            defer { canStop = false; progress = nil; recipe = nil; newName = nil }
+            defer { canStop = false; progress = nil; recipe = nil; newName = nil; newStockID = nil }
             var imported: [Session] = []
             var fresh = Set<String>()
             var received = Set<String>()
@@ -85,14 +90,15 @@ private struct PickedPhoto: Transferable {
                     imported.append(s)
                     // Reuse the just-decoded negative before loading the next
                     // file. A cache miss is harmless and must not fail import.
-                    if files.count > 1 || target != nil {
+                    if files.count > 1 || target != nil || name != nil {
                         var edit = s.edit
                         if let target, fresh.contains(s.id) { edit.index = target.stockIndex }
+                        else if let plannedStock, fresh.contains(s.id) { edit.index = plannedStock }
                         _ = try? await ContactCache.shared.image(frame, edit: edit)
                     }
                 } catch { errors.append(error.localizedDescription) }
             }
-            library.finishImport(imported, fresh: fresh, target: target, rollName: name)
+            library.finishImport(imported, fresh: fresh, target: target, rollName: name, stockID: stockID)
             for case .file(let url) in recipes where !stopped {
                 do {
                     guard let s = imported.last ?? recipient else {
@@ -218,7 +224,7 @@ struct Library: View {
             case .success(let urls): intake.start(urls.map(Intake.Input.file), library: library)
             case .failure(let error): library.issue = error.localizedDescription
             }
-        } onCancellation: { intake.recipe = nil; intake.newName = nil }
+        } onCancellation: { intake.recipe = nil; intake.newName = nil; intake.newStockID = nil }
         .photosPicker(isPresented: $intake.photos, selection: $intake.items,
                       selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
         .onChange(of: intake.items) { _, items in

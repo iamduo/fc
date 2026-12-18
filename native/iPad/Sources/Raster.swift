@@ -4,10 +4,16 @@ import ImageIO
 import Vision
 import CoreML
 import CryptoKit
+import Darwin
 
 struct Failure: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+struct RawMemoryFailure: LocalizedError {
+    let message: String
     var errorDescription: String? { message }
 }
 
@@ -43,7 +49,11 @@ final class Raster {
         let source = try FileHandle(forReadingFrom: url)
         defer { try? source.close() }
         var hash = SHA256()
-        while let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty { hash.update(data: bytes) }
+        while try autoreleasepool(invoking: {
+            guard let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty else { return false }
+            hash.update(data: bytes)
+            return true
+        }) {}
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -56,10 +66,12 @@ final class Raster {
         let target = try FileHandle(forWritingTo: destinationURL)
         defer { try? target.close() }
         var hash = SHA256()
-        while let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty {
+        while try autoreleasepool(invoking: {
+            guard let bytes = try source.read(upToCount: 1 << 20), !bytes.isEmpty else { return false }
             hash.update(data: bytes)
             try target.write(contentsOf: bytes)
-        }
+            return true
+        }) {}
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -73,7 +85,9 @@ final class Raster {
             let gate = daylightGate ?? oneLight
             let status = pad_raw_timed(url.path, previewEdge, gate ? 1 : 0, &pixels, &w, &h, &nw, &nh, &meter, &wb)
             guard status == 0, let pixels else {
+                if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
                 let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
+                if Int(status) == PAD_RAW_MEMORY { throw RawMemoryFailure(message: "Could not develop the RAW. \(reason)") }
                 throw Failure("Could not develop the RAW. \(reason)")
             }
             let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
@@ -86,7 +100,11 @@ final class Raster {
             var peak = 0.0
             let status = fc_tiff(url.path, previewEdge, &pixels, &w, &h, &nw, &nh, &peak)
             guard status == 0, let pixels else {
-                throw Failure(status == 2 ? "Choose a TIFF up to 128 MP." : "Could not decode the TIFF at full precision.")
+                switch status {
+                case 2: throw Failure("Choose a TIFF up to 200 MP.")
+                case 3: throw Failure("There isn’t enough memory to decode this TIFF. Close other apps and try again.")
+                default: throw Failure("Could not decode the TIFF at full precision.")
+                }
             }
             return Raster(Int(w), Int(h), raw: pixels, nativeSize: (Int(nw), Int(nh)))
         }
@@ -95,31 +113,70 @@ final class Raster {
                   let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let width = props[kCGImagePropertyPixelWidth] as? Int,
                   let height = props[kCGImagePropertyPixelHeight] as? Int,
-                  width > 0, height > 0, width <= 64000000 / height else {
-                throw Failure("Choose a supported display image up to 64 MP or a camera RAW up to 128 MP.")
+                  width > 0, height > 0 else {
+                throw Failure("Could not read this file. Choose a supported photograph or camera RAW.")
             }
+            let maxPixels = 200_000_000
+            guard width <= maxPixels / height else {
+                let mp = Int((Double(width) * Double(height) / 1_000_000).rounded())
+                throw Failure("This image is \(mp) MP, exceeding the 200 MP limit.")
+            }
+            let orientation = (props[kCGImagePropertyOrientation] as? Int) ?? 1
+            let sideways = orientation >= 5 && orientation <= 8
+            let nativeW = sideways ? height : width
+            let nativeH = sideways ? width : height
+            let pixels = UInt64(width) * UInt64(height)
+            let compact = previewEdge > 0 && pixels > 40_000_000
+            if !compact {
+                if pixels > 20_000_000 { malloc_zone_pressure_relief(nil, 0) }
+                let available = pad_available_memory()
+                if available > 0 && pixels * 20 > available {
+                    throw Failure("There isn’t enough memory to decode this image at full resolution. Close other apps and try again.")
+                }
+            }
+            let targetMax = compact ? min(Int(previewEdge), max(width, height)) : max(width, height)
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+                kCGImageSourceThumbnailMaxPixelSize: targetMax,
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceShouldAllowFloat: true
             ]
             guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-                  image.width * image.height == width * height,
+                  (compact ? (image.width > 0 && image.height > 0) : (image.width * image.height == width * height)),
                   let ctx = CGContext(data: nil, width: image.width, height: image.height,
                                       bitsPerComponent: 16, bytesPerRow: image.width * 8, space: srgb,
                                       bitmapInfo: info), let bytes = ctx.data else {
-                throw Failure("The original could not be decoded at full resolution.")
+                throw Failure(compact ? "Could not prepare a working preview for this image."
+                                      : "The original could not be decoded at full resolution.")
             }
             let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
             ctx.setFillColor(gray: 1, alpha: 1)
             ctx.fill(rect)
             ctx.draw(image, in: rect)
-            let raster = Raster(image.width, image.height)
+            let raster = Raster(image.width, image.height, nativeSize: compact ? (nativeW, nativeH) : nil)
             pad_sdr(bytes.assumingMemoryBound(to: UInt16.self), Int32(raster.count), raster.data)
             return raster
         }
+    }
+
+    static func readRegion(_ url: URL, x: Int, y: Int, width: Int, height: Int,
+                           anchor: Double?, daylightGate: Bool, cancelToken: UInt64) throws -> Raster {
+        var pixels: UnsafeMutablePointer<Float>?
+        var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
+        var nw: Int32 = 0, nh: Int32 = 0
+        var wb: [Double] = [.nan, .nan, .nan]
+        let status = pad_raw_region(url.path, daylightGate ? 1 : 0,
+                                    Int32(x), Int32(y), Int32(width), Int32(height),
+                                    cancelToken, &pixels, &w, &h, &nw, &nh, &meter, &wb)
+        guard status == 0, let pixels else {
+            if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
+            let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
+            if Int(status) == PAD_RAW_MEMORY { throw RawMemoryFailure(message: "Could not develop the RAW. \(reason)") }
+            throw Failure("Could not develop the RAW. \(reason)")
+        }
+        let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
+        return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)), sceneWB: ratio)
     }
 
     func scaled(_ edge: Int) -> Raster {
