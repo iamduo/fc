@@ -34,7 +34,8 @@ import XCTest
         try openExample()
         app.buttons["stocks"].tap()
         app.buttons["ektachrome100"].tap()
-        app.buttons["Film finish"].tap()
+        app.buttons["stocks"].tap()
+        if app.buttons["Film finish"].exists { app.buttons["Film finish"].tap() }
         let amber = app.buttons["filter-85B"]
         XCTAssertTrue(amber.waitForExistence(timeout: 5))
         capture("Bare lens")
@@ -285,7 +286,8 @@ import XCTest
         capture("Precision")
         app.buttons["Apply"].tap()
         XCTAssertTrue(app.buttons["film_ev"].label.contains("0.01"))
-        app.buttons["Film finish"].tap()
+        app.buttons["stocks"].tap()
+        if app.buttons["Film finish"].exists { app.buttons["Film finish"].tap() }
         XCTAssertTrue(app.staticTexts["Diffusion"].waitForExistence(timeout: 3))
         let grain = app.descendants(matching: .any)["finish-Grain"]
         let low = grain.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
@@ -365,7 +367,7 @@ import XCTest
         app.buttons["Lab Tech on"].tap()
         app.buttons["intent-portrait"].tap()
         XCTAssertTrue(app.buttons["intent-portrait"].isSelected)
-        app.buttons["Meter at brackets"].tap()
+        app.buttons["Spot-meter here"].tap()
         XCTAssertTrue(app.buttons["Clear selection"].exists)
         app.buttons["Clear selection"].tap()
         app.buttons["intent-auto"].tap()

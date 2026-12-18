@@ -15,7 +15,6 @@ struct Studio: View {
     @State var mode = Mode.develop
     @State private var zoom = Zoom()
     @State private var immersive = false
-    @State private var finish = false
     @State private var cropping = false
     @State private var share = false
     @State private var viewport: CGSize = .zero
@@ -142,10 +141,6 @@ struct Studio: View {
                                 }, apply: { crop in session.update { $0.crop = crop } })
                             }
                             .onChange(of: session.edit.crop) { zoom = Zoom() }
-                        symbol("slider.horizontal.3", "Film finish") { finish = true }
-                            .popover(isPresented: $finish) {
-                                FinishPanel(session: session)
-                            }
                         symbol("square.and.arrow.up", "Export") { share = true }
                             .popover(isPresented: $share) {
                                 ExportPanel(session: session)

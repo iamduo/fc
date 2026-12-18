@@ -91,8 +91,10 @@ struct Deck: View {
                 .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
         }
         .accessibilityIdentifier("stocks")
+        .accessibilityHint("Opens film stock and finish")
         .popover(isPresented: $films) {
-            StockList(session: session, openLab: { editingStock = true })
+            FilmPanel(session: session, sideBySide: !layout.stacked && layout.width >= 960,
+                      openLab: { editingStock = true })
         }
         .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
     }
@@ -216,7 +218,7 @@ struct LabPanel: View {
                     HStack {
                         Label(source, systemImage: "viewfinder").foregroundStyle(Color.silver)
                         Spacer()
-                        Button(session.edit.subject == nil ? "Meter at brackets" : "Clear selection") {
+                        Button(session.edit.subject == nil ? "Spot-meter here" : "Clear selection") {
                             if session.edit.subject == nil { session.selectSubject() }
                             else { session.update { $0.subject = nil } }
                         }.foregroundStyle(Color.marker).frame(minHeight: 44)
@@ -265,12 +267,60 @@ struct LabPanel: View {
     }
 }
 
+private struct FilmPanel: View {
+    let session: Session
+    let sideBySide: Bool
+    let openLab: () -> Void
+    @State private var showFinish = false
+
+    private var hasActiveFinish: Bool {
+        session.edit.finish != Finish() || session.edit.lens != nil || session.edit.oneLight == true
+            || session.edit.paper != nil || session.edit.stockGrain == true
+    }
+
+    var body: some View {
+        if sideBySide {
+            ToolPanel(width: 792) {
+                HStack(alignment: .top, spacing: 0) {
+                    StockList(session: session, openLab: openLab, embedded: true)
+                        .frame(width: 416)
+                    Rectangle().fill(Color.rule).frame(width: 0.5)
+                    FinishPanel(session: session, embedded: true)
+                        .frame(width: 376)
+                }
+            }
+        } else {
+            ToolPanel(width: 416) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        PanelOption(title: "Film stock", selected: !showFinish) { showFinish = false }
+                        PanelOption(title: "Film finish", selected: showFinish) { showFinish = true }
+                            .overlay(alignment: .topTrailing) {
+                                if hasActiveFinish && !showFinish {
+                                    Circle().fill(Color.marker).frame(width: 6, height: 6)
+                                        .offset(x: -10, y: 10)
+                                }
+                            }
+                    }
+                    .padding(.horizontal, 20).padding(.top, 10)
+                    if showFinish {
+                        FinishPanel(session: session, embedded: true, showHeading: false)
+                    } else {
+                        StockList(session: session, openLab: openLab, embedded: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct StockList: View {
     @Environment(PhotoLibrary.self) private var library
     let session: Session
     var defaultFor: FilmRoll? = nil
     var batch: [Session] = []
     var openLab: (() -> Void)? = nil
+    var embedded = false
     var completed: () -> Void = {}
     @State private var applyRoll = false
     private var roll: FilmRoll? { defaultFor ?? library.editorRoll }
@@ -284,8 +334,12 @@ struct StockList: View {
     @State private var detail = false
 
     var body: some View {
-        ToolPanel(width: 436) {
-            VStack(alignment: .leading, spacing: 12) {
+        if embedded { content }
+        else { ToolPanel(width: 436) { content } }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
                                  caption: !changingRoll && batch.isEmpty ? session.filmName : activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
@@ -468,7 +522,6 @@ struct StockList: View {
                         .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }.padding(20)
-        }
     }
 
     func thumbnail(_ item: Stock, size: CGSize, active: Bool) -> some View {

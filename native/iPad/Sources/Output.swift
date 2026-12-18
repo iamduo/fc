@@ -2,22 +2,45 @@ import SwiftUI
 
 struct FinishPanel: View {
     let session: Session
+    var embedded = false
+    var showHeading = true
     private var value: Finish { session.finishPreview ?? session.edit.finish }
     private let gates = FilmOptions.gates
 
+    private var isDefault: Bool {
+        value == Finish() && session.edit.lens == nil && session.edit.oneLight != true
+            && session.edit.paper == nil && session.edit.stockGrain != true
+    }
+
     var body: some View {
-        ToolPanel { panel }
-            .onDisappear { session.finishPreview = nil }
+        Group {
+            if embedded { panel }
+            else { ToolPanel { panel } }
+        }
+        .onDisappear { session.finishPreview = nil }
+    }
+
+    private var resetButton: some View {
+        Button("Reset") {
+            session.update { $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.paper = nil; $0.stockGrain = nil }
+        }
+        .frame(minHeight: 44).foregroundStyle(Color.marker)
+        .disabled(isDefault)
+        .opacity(isDefault ? 0.45 : 1)
     }
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                PanelHeading(title: "Film finish", caption: session.filmName)
-                if session.stock.id != "neutral" {
-                    Button("Reset") { session.update { $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.paper = nil; $0.stockGrain = nil } }
-                        .frame(minHeight: 44).foregroundStyle(Color.marker)
-                        .disabled(value == Finish() && session.edit.lens == nil && session.edit.oneLight != true && session.edit.paper == nil && session.edit.stockGrain != true)
+            if showHeading {
+                HStack {
+                    PanelHeading(title: "Film finish", caption: session.filmName)
+                    if session.stock.id != "neutral" { resetButton }
+                }
+            } else if session.stock.id != "neutral" && !isDefault {
+                HStack {
+                    Text(session.filmName).font(.subheadline).foregroundStyle(Color.silver)
+                    Spacer()
+                    resetButton
                 }
             }
             if session.stock.id == "neutral" {
