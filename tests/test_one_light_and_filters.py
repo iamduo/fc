@@ -89,9 +89,11 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         img_ol = r_ol.full_frame(photo)[0, 0]
         img_ol_85b = r_ol_85b.full_frame(photo)[0, 0]
 
-        # Strict one-light on D55 daylight is much cooler than 4600 K lab-balanced
+        # Strict one-light on D55 daylight is much cooler than 4050 K fallback lab-balanced
         self.assertGreater(img_ol[2] / max(img_ol[0], 1e-6), 8.0)
-        self.assertLess(img_bal[2] / max(img_bal[0], 1e-6), 2.0)
+        bal_ratio = img_bal[2] / max(img_bal[0], 1e-6)
+        self.assertGreater(bal_ratio, 2.0)
+        self.assertLess(bal_ratio, 3.5)
         # 85B dramatically warms unfiltered D55 daylight on 800T
         self.assertGreater(img_ol_85b[0], img_ol[0] * 5.0)
         self.assertLess(img_ol_85b[2], img_ol[2] * 0.3)
@@ -106,7 +108,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         self.assertNotIn('one_light', r_bal.as_dict()['settings'])
         d_ol = r_ol_85b.as_dict()
         self.assertTrue(d_ol['settings']['one_light'])
-        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v2')
+        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v3')
         parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d_ol)))
         self.assertTrue(parsed.settings.one_light)
         self.assertEqual(parsed.settings.lens_filter, '85B')
@@ -138,6 +140,59 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         self.assertFalse(p_cam.info.get('one_light', False))
         self.assertTrue(p_day.info.get('one_light', False))
         self.assertGreater(float(np.max(np.abs(p_cam.rgb - p_day.rgb))), 1e-3)
+
+    def test_cinestill800t_lab_timing_raw_and_recipe_round_trip(self):
+        # Synthetic daylight-gate RAW with a D55 scene_wb (~[1.0, 1.0, 1.0]) and tungsten scene_wb
+        gray = np.full((12, 12, 3), 0.18, dtype=np.float32)
+        wb_day = [0.99, 1.01, 0.92]
+        wb_tung = [1.22, 0.96, 0.47]
+        p_day = Photo(Path('day.dng'), 'c' * 64, gray,
+                      {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb_day}, 0.0)
+        p_tung = Photo(Path('tung.dng'), 'd' * 64, gray,
+                       {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb_tung}, 0.0)
+        s_bal = darkroom.Settings(material='negative', negative_stock='cinestill800t', assist=False, finish=darkroom.PLAIN)
+        s_ol = darkroom.Settings(material='negative', negative_stock='cinestill800t', assist=False, finish=darkroom.PLAIN, one_light=True)
+        r_day = darkroom.Darkroom(p_day).resolve(s_bal)
+        r_ol = darkroom.Darkroom(p_day).resolve(s_ol)
+        r_tung = darkroom.Darkroom(p_tung).resolve(s_bal)
+        self.assertEqual(r_day.scene_wb, balance.canonical_wb(wb_day))
+        self.assertIsNone(r_ol.scene_wb)
+        self.assertNotEqual(r_day.model, r_ol.model)
+        self.assertNotEqual(r_day.model, r_tung.model)
+        # Lab Timing 40% removes 40% of the shift, so daylight balanced lies strictly between neutral and strict 3200 K One-light
+        img_day = r_day.full_frame(p_day)[0, 0]
+        img_ol = r_ol.full_frame(p_day)[0, 0]
+        self.assertGreater(img_ol[2] / max(img_ol[0], 1e-6), img_day[2] / max(img_day[0], 1e-6))
+        self.assertGreater(img_day[2] / max(img_day[0], 1e-6), 1.5)
+        # Accelerated parity + recipe JSON round-trip preserves scene_wb
+        np.testing.assert_allclose(r_day.full_frame(p_day, accelerated=True), r_day.full_frame(p_day), atol=1e-3, rtol=0)
+        d = r_day.as_dict()
+        self.assertEqual(d['scene_wb'], list(balance.canonical_wb(wb_day)))
+        self.assertEqual(d['stock_revision'], 'cinestill800t-v3')
+        parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d)))
+        self.assertEqual(parsed, r_day)
+        # Non-RAW (no daylight_gate/scene_wb) omits scene_wb and falls back to 4050 K
+        p_sdr = Photo(Path('s.png'), 'e' * 64, gray, {'latitude': 'display-limited'}, 0.0)
+        r_sdr = darkroom.Darkroom(p_sdr).resolve(s_bal)
+        self.assertIsNone(r_sdr.scene_wb)
+        self.assertNotIn('scene_wb', r_sdr.as_dict())
+        # preview.render and preview.detail accept timed recipes without raising Material changed
+        frame, _ = preview.render(r_day, p_day, False, lambda: None)
+        self.assertEqual(frame.shape, gray.shape)
+        tile = preview.detail(r_day, p_day, 0, 0, 8, 8, lambda: None)
+        if tile is not None:
+            self.assertEqual(tile.shape, (8, 8, 3))
+        # _scene_wb_ratio is invariant to arbitrary cam_mul/pre_mul overall scaling
+        from types import SimpleNamespace
+        from filmcomputer.photo import _scene_wb_ratio
+        mat = np.array([[1.3426, -0.6334, -0.1177], [-0.4244, 1.2136, 0.2371], [-0.0580, 0.1303, 0.5980]])
+        raw_a = SimpleNamespace(rgb_xyz_matrix=mat, camera_whitebalance=[571.0, 302.0, 586.0, 0.0],
+                                daylight_whitebalance=[1.9435, 0.9360, 1.3769, 0.0])
+        raw_b = SimpleNamespace(rgb_xyz_matrix=mat, camera_whitebalance=[5.71, 3.02, 5.86, 0.0],
+                                daylight_whitebalance=[194.35, 93.60, 137.69, 0.0])
+        wb_a, wb_b = _scene_wb_ratio(raw_a), _scene_wb_ratio(raw_b)
+        self.assertEqual(wb_a, wb_b)
+        self.assertNotEqual(wb_a, [1.0, 1.0, 1.0])
 
 
 if __name__ == '__main__':

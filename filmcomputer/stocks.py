@@ -55,15 +55,16 @@ _CS41_KNOTS = (
 _OPTICS = {
     'cinestill800t': optics.Optics(
         (3.41, 2.84, 2.49), (11.03, 7.27, 7.23), (.506, .352, .430),
-        (.345, .166, .245), (.34, .032, .002), 105., 22.1, 4.2, .052, .68,
+        (.345, .166, .245), (.48, .045, .003), 105., 22.1, 4.2, .052, .68,
     ),
 }
 
-# Emulsion is 3200 K tungsten; photo-lab enlarger filtration is balanced for
-# practical mixed light (4600 K) so tungsten scenes keep warm highlights with
-# cool shadows while daylight stays cool and reaches neutral within ±0.60 Warmth.
+# Emulsion is 3200 K tungsten. For RAWs in Balanced mode, balance.py applies
+# per-frame Lab Color Timing (40%) on a daylight-gate decode; for non-RAW inputs
+# without daylight WB metadata, the fallback enlarger sits at 4050 K (the
+# perceptual mired midpoint between 3200 K and D55, +65 mired from D55).
 _TUNGSTEN_K = 3200.
-_LAB_BALANCE_K = 4600.
+_LAB_BALANCE_K = 4050.
 
 
 def is_custom(stock):

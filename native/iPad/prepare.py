@@ -40,7 +40,7 @@ def pack(path, key):
         slide = key in SLIDES.values()
         paper_flag = stocks.is_negative(key)
         grid = 49 if key in MATERIALS else 81
-        write(0x46435005, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        write(0x46435006, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -55,7 +55,14 @@ def pack(path, key):
             write(has_ol, dtype="<i4")
             if has_ol:
                 ol = balance.process(key, one_light=True)
-                write(ol.lamp, ol.filters)
+                source = stocks._planck(3200.)
+                basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
+                basis /= basis.sum(axis=1, keepdims=True)
+                light_base = (source * 10. ** (-p.film.base))[:, None] * p.paper.sensitivity
+                def see(x):
+                    return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
+                grey = material._solve(lambda x: see(x) - material._MID)
+                write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
         for spectrum in range(3):
             write(stocks.table(key, spectrum))
         o = stocks.optic(key)
@@ -71,7 +78,7 @@ def pack(path, key):
         write(has_sh, dtype="<i4")
         if has_sh:
             write(halation.TIR_WEIGHTS, halation.TIR_SIGMAS_UM, halation.PLATE_SIGMA_UM,
-                  halation.reference_ratios(key))
+                  halation.DEFAULT_SLIDER, halation.reference_ratios(key))
             wt, wp = halation.spectral_weights(key)
             write(wt.T, wp.T)
             ht, hp = halation.exposure_tables(key)

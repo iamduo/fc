@@ -41,7 +41,7 @@ extension Edit {
         if useStockGrain { return stock.grainScale ?? 0 }
         return areaGrain == true && stock.areaModel != nil ? 1 : 0
     }
-    func model(_ stock: Stock) -> String {
+    func model(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
         var digest = baseModel(stock)
         let extraFilter: LensFilter? = stock.id == "neutral" ? nil : (stock.slide ? lens_filter : lens)
         if let extraFilter {
@@ -50,6 +50,10 @@ extension Edit {
         }
         if oneLight == true && stock.hasOneLightEnlarger {
             digest = SHA256.hash(data: Data((digest + Catalog.shared.balanceModel + "one_light").utf8))
+                .map { String(format: "%02x", $0) }.joined()
+        } else if oneLight != true && stock.usesLabTiming, let wb = sceneWB, wb.count == 3 {
+            let tag = String(format: "timed:%.6f,%.6f,%.6f", wb[0], wb[1], wb[2])
+            digest = SHA256.hash(data: Data((digest + Catalog.shared.balanceModel + tag).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
         return digest
@@ -63,8 +67,8 @@ extension Edit {
         if useStockGrain { return stock.grainModel ?? stock.model }
         return areaGrain == true ? stock.areaModel ?? stock.model : stock.model
     }
-    func revision(_ stock: Stock) -> String {
-        if let virtual { return virtual.revision + "-virtual-" + model(stock).prefix(12) }
+    func revision(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
+        if let virtual { return virtual.revision + "-virtual-" + model(stock, sceneWB: sceneWB).prefix(12) }
         if useStockGrain { return stock.grainRevision ?? stock.revision }
         return areaGrain == true ? stock.areaRevision ?? stock.revision : stock.revision
     }

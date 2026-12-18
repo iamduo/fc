@@ -1,6 +1,8 @@
 #include "Scene.hpp"
 #include "libraw/libraw.h"
+#include <cmath>
 #include <dispatch/dispatch.h>
+#include <limits>
 #include <memory>
 #include <TargetConditionals.h>
 #if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
@@ -205,8 +207,57 @@ extern "C" void pad_framing(const char *path, int *data) {
     } catch (...) { /* Optional metadata. Full negative remains available. */ }
 }
 
-extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
-                            int *nativeWidth,int *nativeHeight,double *anchor) {
+static bool computeSceneWB(const libraw_colordata_t &col, double out[3]) {
+    double M[3][3], cw[3], dw[3];
+    for (int i=0;i<3;i++) {
+        cw[i] = col.cam_mul[i];
+        dw[i] = col.pre_mul[i];
+        if (!(cw[i] > 0) || !(dw[i] > 0)) return false;
+        for (int j=0;j<3;j++) M[i][j] = col.cam_xyz[i][j];
+    }
+    // 3x3 inverse via cofactors
+    double det = M[0][0]*(M[1][1]*M[2][2]-M[1][2]*M[2][1])
+               - M[0][1]*(M[1][0]*M[2][2]-M[1][2]*M[2][0])
+               + M[0][2]*(M[1][0]*M[2][1]-M[1][1]*M[2][0]);
+    if (!(fabs(det) >= 1e-12)) return false;
+    double inv[3][3];
+    inv[0][0] = (M[1][1]*M[2][2]-M[1][2]*M[2][1])/det;
+    inv[0][1] = (M[0][2]*M[2][1]-M[0][1]*M[2][2])/det;
+    inv[0][2] = (M[0][1]*M[1][2]-M[0][2]*M[1][1])/det;
+    inv[1][0] = (M[1][2]*M[2][0]-M[1][0]*M[2][2])/det;
+    inv[1][1] = (M[0][0]*M[2][2]-M[0][2]*M[2][0])/det;
+    inv[1][2] = (M[0][2]*M[1][0]-M[0][0]*M[1][2])/det;
+    inv[2][0] = (M[1][0]*M[2][1]-M[1][1]*M[2][0])/det;
+    inv[2][1] = (M[0][1]*M[2][0]-M[0][0]*M[2][1])/det;
+    inv[2][2] = (M[0][0]*M[1][1]-M[0][1]*M[1][0])/det;
+    const double d65[3] = {0.95047, 1.0, 1.08883};
+    double xyz[3] = {0, 0, 0};
+    for (int i=0;i<3;i++) {
+        double rs = inv[i][0] + inv[i][1] + inv[i][2];
+        if (fabs(rs) < 1e-12) return false;
+        double scale = d65[i] / rs;
+        for (int j=0;j<3;j++) xyz[i] += inv[i][j] * scale * (dw[j] / cw[j]);
+    }
+    const double toRec[3][3] = {
+        { 1.7166511880, -0.3556707838, -0.2533662814},
+        {-0.6666843518,  1.6164812366,  0.0157685458},
+        { 0.0176398574, -0.0427706133,  0.9421031212},
+    };
+    double r[3];
+    for (int i=0;i<3;i++) {
+        r[i] = toRec[i][0]*xyz[0] + toRec[i][1]*xyz[1] + toRec[i][2]*xyz[2];
+        if (!isfinite(r[i])) return false;
+        r[i] = max(r[i], 0.0);
+    }
+    double y = r[0]*0.2627 + r[1]*0.6780 + r[2]*0.0593;
+    if (!(y > 1e-12)) return false;
+    for (int i=0;i<3;i++) out[i] = round(clamp(r[i] / y, 0.05, 10.0) * 1e6) / 1e6;
+    return true;
+}
+
+extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
+                             int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB) {
+    if (sceneWB) sceneWB[0] = sceneWB[1] = sceneWB[2] = numeric_limits<double>::quiet_NaN();
     constexpr int64_t maxImage=200000000;
     try {
         auto raw=make_unique<LibRaw>();
@@ -223,6 +274,7 @@ extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float 
             return LIBRAW_UNSUFFICIENT_MEMORY;
 #endif
         if (int e=raw->unpack()) return e;
+        if (sceneWB) computeSceneWB(raw->imgdata.color, sceneWB);
         // rawpy applies postprocessing options after identification and
         // unpacking. Earlier camera-WB selection changes the input matrix
         // on cameras with their own embedded matrix, including Hasselblad.
@@ -279,6 +331,10 @@ extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float 
         return LIBRAW_SUCCESS;
     } catch (const bad_alloc &) { return LIBRAW_UNSUFFICIENT_MEMORY; }
     catch (...) { return LIBRAW_UNSPECIFIED_ERROR; }
+}
+extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
+                            int *nativeWidth,int *nativeHeight,double *anchor) {
+    return pad_raw_timed(path, previewEdge, oneLight, out, width, height, nativeWidth, nativeHeight, anchor, nullptr);
 }
 extern "C" int pad_raw(const char *path,int previewEdge,float **out,int *width,int *height,
                        int *nativeWidth,int *nativeHeight,double *anchor) {

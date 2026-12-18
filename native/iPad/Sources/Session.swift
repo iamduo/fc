@@ -94,6 +94,7 @@ struct Stock: Decodable, Identifiable {
     var paper: Bool { family == "Negative" }
     var slide: Bool { family == "Reversal" }
     var hasOneLightEnlarger: Bool { id == "cinestill800t" }
+    var usesLabTiming: Bool { id == "cinestill800t" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }

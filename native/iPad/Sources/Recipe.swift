@@ -32,19 +32,21 @@ struct Recipe: Codable {
     let schema, source_sha256, renderer_sha256, input_version: String
     let stock_revision: String
     let anchor_ev: Double
+    let scene_wb: [Double]?
     let settings: Settings
     let suggested, resolved: [String: Double]
     let evidence: Evidence
 
-    init(_ frame: Frame, edit: Edit, decision: Decision, anchor: Double? = nil) {
+    init(_ frame: Frame, edit: Edit, decision: Decision, anchor: Double? = nil, sceneWB: [Double]? = nil) {
         let stock = frame.stocks[edit.index]
         platform = "ipad"
         schema = "filmcomputer.photo.1"
         input_version = Catalog.shared.inputVersion
         source_sha256 = frame.id
-        renderer_sha256 = edit.model(stock)
-        stock_revision = edit.revision(stock)
+        renderer_sha256 = edit.model(stock, sceneWB: sceneWB)
+        stock_revision = edit.revision(stock, sceneWB: sceneWB)
         anchor_ev = anchor ?? frame.anchor
+        scene_wb = sceneWB
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
         settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : stock.id), assist: edit.assisted,
@@ -88,11 +90,14 @@ struct Recipe: Codable {
                   b[0]+b[2] <= 1.0000001, b[1]+b[3] <= 1.0000001 else { throw invalid }
         }
         if let crop = s.crop, !Framing.valid(crop) { throw invalid }
+        if let wb = scene_wb {
+            guard wb.count == 3, wb.allSatisfy({ $0.isFinite && $0 >= 0.05 && $0 <= 10.0 }) else { throw invalid }
+        }
         var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
-        guard edit.model(frame.stocks[index]) == renderer_sha256,
-              edit.revision(frame.stocks[index]) == stock_revision else {
+        guard edit.model(frame.stocks[index], sceneWB: scene_wb) == renderer_sha256,
+              edit.revision(frame.stocks[index], sceneWB: scene_wb) == stock_revision else {
             throw Failure("The source meter or film revision differs from this recipe.")
         }
         edit.pins = Set(s.locks.compactMap(Control.init(rawValue:)))
@@ -129,7 +134,11 @@ extension Darkroom {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url)
         let recipe = try JSONDecoder().decode(Recipe.self, from: data)
-        let anchor = try workingAnchor(frame, oneLight: recipe.settings.one_light == true, wideTIFF: recipe.settings.wide_tiff ?? false)
+        let s = recipe.settings
+        let is800T = s.material == "negative" && s.negative_stock == "cinestill800t"
+        let ol = s.one_light == true
+        let dg = ol || (frame.raw && (is800T || recipe.scene_wb != nil))
+        let (anchor, _) = try workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: s.wide_tiff ?? false)
         return try recipe.replay(on: frame, anchor: anchor)
     }
 
@@ -151,8 +160,12 @@ extension Darkroom {
             CGImageDestinationAddImage(dst, image, options as CFDictionary)
             guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }
             if !sidecar { return [url] }
-            let anchor = try workingAnchor(frame, oneLight: edit.oneLight == true, wideTIFF: edit.wideTIFF ?? false)
-            let recipe = Recipe(frame, edit: edit, decision: decision, anchor: anchor)
+            let stock = frame.stocks[edit.index]
+            let ol = edit.oneLight == true
+            let dg = frame.raw && (ol || stock.usesLabTiming)
+            let (anchor, wb) = try workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: edit.wideTIFF ?? false)
+            let sceneWB = (!ol && stock.usesLabTiming && frame.raw) ? wb : nil
+            let recipe = Recipe(frame, edit: edit, decision: decision, anchor: anchor, sceneWB: sceneWB)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let json = url.appendingPathExtension("film.json")

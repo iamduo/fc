@@ -162,6 +162,7 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=F
             blur(opt_passes, c, optic.scatter_um[c]*width, 1.)
             blur(opt_passes, c, optic.tail_um[c]*width, optic.tail_fraction[c])
     if use_spectral_hal:
+        eff_hal = halation.effective_amount(f.halation)
         def accum(sigma_um, gain):
             sigma = sigma_um / pitch
             if sigma <= .001:
@@ -170,10 +171,10 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=F
                 blur_rgb(opt_passes, sigma, [float(gain)]*3, source=2, mode=3)
         opt_passes.append(Pass(13, channel=1))
         for weight, sigma_um in zip(halation.TIR_WEIGHTS, halation.TIR_SIGMAS_UM):
-            accum(sigma_um, f.halation * weight)
+            accum(sigma_um, eff_hal * weight)
         opt_passes.append(Pass(13, channel=2))
-        accum(halation.PLATE_SIGMA_UM, f.halation)
-        inv_denom = (_F*25)(*(1.0 / (1.0 + f.halation * float(r)) for r in t.halation_ratios))
+        accum(halation.PLATE_SIGMA_UM, eff_hal)
+        inv_denom = (_F*25)(*(1.0 / (1.0 + eff_hal * float(r)) for r in t.halation_ratios))
         opt_passes.append(Pass(14, taps=inv_denom))
     elif f.halation:
         near = [.76*optic.return_fraction[c]*f.halation for c in range(3)]

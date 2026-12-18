@@ -98,6 +98,14 @@ class Settings:
     def use_one_light(self):
         return self.one_light and balance.has_one_light_enlarger(self.stock)
 
+    def renderer_for(self, scene_wb=None):
+        base = filters.model(self.base_renderer, self.extra_filter)
+        return balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+
+    def implementation_for(self, scene_wb=None):
+        base = filters.model(self.base_implementation, self.extra_filter)
+        return balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+
     @property
     def use_area_grain(self):
         return (self.area_grain or self.use_stock_grain or stocks.is_custom(self.stock)) and self.stock!='neutral'
@@ -144,10 +152,11 @@ class Settings:
             return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
 
-    def revision(self, model):
+    def revision(self, model, scene_wb=None):
         if self.virtual:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
-        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light) else model)
+        timed = not self.one_light and balance.uses_lab_timing(self.stock) and scene_wb is not None
+        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed) else model)
 
     @property
     def stock(self):
@@ -206,6 +215,7 @@ class Recipe:
     settings: Settings
     suggested: Controls
     evidence: str
+    scene_wb: tuple | None = None
 
     @property
     def final(self):
@@ -219,11 +229,14 @@ class Recipe:
         if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
         if self.settings.virtual is None:settings.pop('virtual')
-        return dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
-                    stock_revision=self.settings.revision(self.model),
-                    input_version=INPUT_VERSION,anchor_ev=self.anchor,
-                    settings=settings,suggested=self.suggested.as_dict(),
-                    resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
+        out=dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
+                 stock_revision=self.settings.revision(self.model,self.scene_wb),
+                 input_version=INPUT_VERSION,anchor_ev=self.anchor,
+                 settings=settings,suggested=self.suggested.as_dict(),
+                 resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
+        if self.scene_wb is not None:
+            out['scene_wb']=list(self.scene_wb)
+        return out
 
     @classmethod
     def parse(cls,d):
@@ -232,19 +245,20 @@ class Recipe:
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
         cfg=Settings.parse({'wide_tiff':False,'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
+        scene_wb=balance.canonical_wb(d.get('scene_wb')) if d.get('scene_wb') is not None else None
         suggestion=Controls(**d['suggested'])
         _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
         _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
         _check(cfg.material=='negative' or suggestion.print_ev==0,'Positive media have no paper')
         _check(all(abs(x)<=m for x,m in zip(suggestion.vector(),(1.01,.5,.13,.10))),'Unsafe recommendation')
-        r=cls(d['source_sha256'],d['renderer_sha256'],d['anchor_ev'],cfg,suggestion,freeze(d['evidence']))
+        r=cls(d['source_sha256'],d['renderer_sha256'],d['anchor_ev'],cfg,suggestion,freeze(d['evidence']),scene_wb)
         _check(d['resolved']==r.final.as_dict(),'Inconsistent recipe')
-        current=cfg.renderer
+        current=cfg.renderer_for(scene_wb)
         required=d.get('stock_revision')
         _check(isinstance(r.model,str) and matching_renderer(r.model,current,cfg),
                f'This recipe requires a different material version ({required or str(r.model)[:12]})')
         if 'stock_revision' in d:
-            _check(required==cfg.revision(current),'Stock revision does not match this material')
+            _check(required==cfg.revision(current,scene_wb),'Stock revision does not match this material')
         return replace(r,model=current)
 
     def render(self,photo: Photo,edge=None,*,accelerated=False):
@@ -254,12 +268,13 @@ class Recipe:
     def full_frame(self,photo,edge=None,*,accelerated=False):
         _check(photo.digest==self.source,'Recipe belongs to another original')
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
-        _check(self.settings.renderer==self.model,'Material changed since resolution')
+        _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        if (self.settings.extra_filter or self.settings.use_one_light) and accelerated:
+        timed = self.scene_wb is not None and not self.settings.one_light and balance.uses_lab_timing(self.settings.stock)
+        if (self.settings.extra_filter or self.settings.use_one_light or timed) and accelerated:
             from . import preview
             return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
-        if self.settings.virtual or self.settings.extra_filter or self.settings.use_one_light:
+        if self.settings.virtual or self.settings.extra_filter or self.settings.use_one_light or timed:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if stocks.is_custom(self.settings.stock):
@@ -284,11 +299,11 @@ class Darkroom:
         self.scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
         self._meter=lru_cache(maxsize=48)(self._meter)
 
-    def _meter(self,roi,material_name,intent,locks,one_light=False):
+    def _meter(self,roi,material_name,intent,locks,one_light=False,scene_wb=None):
         # Manual corrections remain independent offsets. Locked values are included
         # in the assisted forward pass, all unlocked offsets are applied afterward.
         base=Controls(**dict(locks))
-        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light)
+        return recommend(self.scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb)
 
     def resolve(self,settings=Settings()):
         # Meter the selected stock before any intentional lens filter.
@@ -296,10 +311,16 @@ class Darkroom:
         if settings.one_light and self.photo.info.get('latitude')!='raw':
             raise ValueError('One-light mode requires a RAW photograph')
         name=settings.stock
+        wb=None
+        if (not settings.one_light and balance.uses_lab_timing(name)
+                and self.photo.info.get('latitude')=='raw'
+                and self.photo.info.get('daylight_gate')
+                and self.photo.info.get('scene_wb') is not None):
+            wb=balance.canonical_wb(self.photo.info['scene_wb'])
         locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
         delta=Controls()
         if settings.assist:
-            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light)
+            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb)
             decision=rec.as_dict()
             delta=rec.delta
             if self.photo.info['latitude']=='display-limited' and any(
@@ -313,7 +334,7 @@ class Darkroom:
             decision=dict(status='manual',reason='Only your settings are active.',delta=delta.as_dict())
             analysis=None
         evidence=freeze(dict(scene=analysis,decision=decision,input=self.photo.summary()))
-        return Recipe(self.photo.digest,settings.renderer,self.photo.anchor,settings,delta,evidence)
+        return Recipe(self.photo.digest,settings.renderer_for(wb),self.photo.anchor,settings,delta,evidence,wb)
 
     def comparisons(self,cfg):
         for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
@@ -334,12 +355,13 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
     if sha256(photo.path)!=recipe.source: raise ValueError('Original changed since editing')
     if photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
             edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])):
-        photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff)
+        photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
+                   one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:
         raise ValueError('Use a reference export for a Stock Lab variation.')
     if accelerated:
-        implementation=recipe.settings.implementation
+        implementation=recipe.settings.implementation_for(recipe.scene_wb)
     out=recipe.render(photo,edge=edge or None,accelerated=accelerated)
     dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as d:
