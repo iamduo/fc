@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
-from . import balance as _balance, material as _material, spectra as _spectra, stocks as _stocks
+from . import balance as _balance, material as _material, papers as _papers, spectra as _spectra, stocks as _stocks
 from .material import forward
 from .scene import Scene, _chroma
 from .types import Controls, FIELDS, STOCKS, NEGATIVES, SLIDES, INTENTS
@@ -218,6 +218,7 @@ class _Objective:
             else:
                 p = _balance.process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
                 self._process = p
+                self._scan_spec = _papers.scan_spec(plan.material, plan.paper) if _papers.is_scanner(plan.paper) else None
                 exposed = _spectra.expose(pts, _stocks.table(plan.material, spectrum, False))
                 log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
                 diff = log_x - log_x.mean(axis=1, keepdims=True)
@@ -238,8 +239,10 @@ class _Objective:
         if p.paper:
             lamp = p.lamp * 10.**(p.filters @ bias)[:, None]
             paper_x = _material._transmit(d, p.film.dye, lamp)
-            pd = _eval_curves(p.paper.curves, np.log10(np.maximum(paper_x, 1.e-15)) + _material._LOG2 * controls.print_ev,
-                              p.paper.lo, p.paper.hi)
+            pe = np.log10(np.maximum(paper_x, 1.e-15)) + _material._LOG2 * controls.print_ev
+            if self._scan_spec is not None:
+                return _material._gamut(_papers.scan_eval(pe, self._scan_spec))
+            pd = _eval_curves(p.paper.curves, pe, p.paper.lo, p.paper.hi)
             return _material._gamut(_material._transmit(pd, p.paper.dye, p.view))
         return _material._gamut(_material._transmit(d, p.film.dye, p.view))
 

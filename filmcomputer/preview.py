@@ -55,7 +55,7 @@ def prepare(recipe):
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(name)) else None
     paper_code = getattr(cfg, 'active_paper', None)
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
-    grid = 81 if (cfg.filtered or cfg.extra_filter) or name not in MATERIALS else fast._GRID_VIEW
+    grid = 81 if (cfg.filtered or cfg.extra_filter or papers.is_scanner(paper_code)) or name not in MATERIALS else fast._GRID_VIEW
     base = papers.prepared(name, grid, paper_code) if paper_code else stocks.prepared(name, grid)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if custom_lamp:
@@ -269,6 +269,8 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     one_light = bool(getattr(cfg, 'one_light', False)) and balance.has_one_light_enlarger(cfg.stock)
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(cfg.stock)) else None
     paper_code = getattr(cfg, 'active_paper', None)
+    if papers.is_scanner(paper_code):
+        return None
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     variation = getattr(cfg, 'virtual', None)
     if variation and variation.changes:

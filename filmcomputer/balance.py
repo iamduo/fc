@@ -60,13 +60,12 @@ def scene_h(stock, scene_wb):
     return h + base.strength * 0.7 * np.tanh((h - h.mean()) / 0.7)
 
 
-def _solve_enlarger(base, h_target):
-    film, paper, view = base.film, base.paper, base.view
-
-    def see(x):
-        return material._transmit(paper.develop(x[None, :]), paper.dye, view)[0]
-
-    grey = material._solve(lambda x: see(x) - material._MID)
+def _solve_enlarger(base, h_target, stock=None, paper_code=None):
+    film, paper = base.film, base.paper
+    see = papers.viewer(base, stock, paper_code) if papers.is_scanner(paper_code) else (
+        lambda x: material._transmit(paper.develop(x[None, :]), paper.dye, base.view)[0]
+    )
+    grey = np.zeros(3) if papers.is_scanner(paper_code) else material._solve(lambda x: see(x) - material._MID)
     source = stocks._planck(3200.)
     basis = np.stack([sp.gauss(656, 47), sp.gauss(547, 43), sp.gauss(445, 42)], axis=1)
     basis /= basis.sum(axis=1, keepdims=True)
@@ -95,9 +94,9 @@ def _solve_enlarger(base, h_target):
 def _process_cached(stock, mode, wb, paper=None):
     base = papers.process(stock, paper) if paper else stocks.process(stock)
     if mode == 'one_light':
-        return _solve_enlarger(base, np.zeros(3))
+        return _solve_enlarger(base, np.zeros(3), stock=stock, paper_code=paper)
     if mode == 'timed' and wb is not None:
-        return _solve_enlarger(base, LAB_TIMING * scene_h(stock, wb))
+        return _solve_enlarger(base, LAB_TIMING * scene_h(stock, wb), stock=stock, paper_code=paper)
     return base
 
 
@@ -157,7 +156,7 @@ def forward(rgb, stock, controls=Controls(), *, spectrum=0, filter_81c=False, on
 
     def run(block):
         exposed = sp.expose(np.maximum(np.asarray(block, float), 0.), tbl)
-        return material._finish(material._density(exposed, p, controls, bias), p, controls, bias)
+        return papers.finish(material._density(exposed, p, controls, bias), p, controls, bias, stock, pcode)
 
     if len(a) <= material._TILE:
         return run(a).reshape(x.shape)

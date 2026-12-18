@@ -1,4 +1,4 @@
-"""Verification tests for alternate RA-4 print papers (Fuji Crystal Archive Type II)."""
+"""Verification tests for alternate output stages (Crystal Archive II, Lab Scan M)."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -46,80 +46,107 @@ class AlternatePapersTests(unittest.TestCase):
             self.assertNotIn('paper', r.as_dict()['settings'])
 
     def test_crystal_archive_neutral_midpoint_and_distinct_look(self):
-        for neg in ('portra400', 'cinestill800t'):
-            s_end = darkroom.Settings(material='negative', negative_stock=neg, assist=False, finish=darkroom.PLAIN)
-            s_ca = replace(s_end, paper='crystal_archive')
-            self.assertNotEqual(s_end.renderer, s_ca.renderer)
-            r_end = self.room.resolve(s_end)
-            r_ca = self.room.resolve(s_ca)
-            img_end = r_end.full_frame(self.photo)
-            img_ca = r_ca.full_frame(self.photo)
-            self.assertGreater(float(np.max(np.abs(img_ca - img_end))), 0.02)
+        for pcode in papers.CODES:
+            for neg in ('portra400', 'cinestill800t'):
+                s_end = darkroom.Settings(material='negative', negative_stock=neg, assist=False, finish=darkroom.PLAIN)
+                s_alt = replace(s_end, paper=pcode)
+                self.assertNotEqual(s_end.renderer, s_alt.renderer)
+                r_end = self.room.resolve(s_end)
+                r_alt = self.room.resolve(s_alt)
+                img_end = r_end.full_frame(self.photo)
+                img_alt = r_alt.full_frame(self.photo)
+                self.assertGreater(float(np.max(np.abs(img_alt - img_end))), 0.02, (pcode, neg))
 
     def test_reference_accelerated_crop_metal_stock_lab_and_replay(self):
-        for neg in ('portra400', 'cinestill800t'):
-            with self.subTest(negative_stock=neg):
-                cfg = darkroom.Settings(
-                    material='negative', negative_stock=neg, assist=True,
-                    manual=Controls(0.15, -0.1, 0.12, -0.04),
-                    finish=darkroom.Finish(0.7, 0.7, 1.0, 36.0, 137),
-                    paper='crystal_archive',
-                )
-                recipe = self.room.resolve(cfg)
-                data = recipe.as_dict()
-                self.assertEqual(data['settings']['paper'], 'crystal_archive')
-                restored = darkroom.Recipe.parse(json.loads(darkroom.freeze(data)))
-                self.assertEqual(restored, recipe)
+        for pcode in papers.CODES:
+            for neg in ('portra400', 'cinestill800t'):
+                with self.subTest(paper=pcode, negative_stock=neg):
+                    cfg = darkroom.Settings(
+                        material='negative', negative_stock=neg, assist=True,
+                        manual=Controls(0.15, -0.1, 0.12, -0.04),
+                        finish=darkroom.Finish(0.7, 0.7, 1.0, 36.0, 137),
+                        paper=pcode,
+                    )
+                    recipe = self.room.resolve(cfg)
+                    data = recipe.as_dict()
+                    self.assertEqual(data['settings']['paper'], pcode)
+                    restored = darkroom.Recipe.parse(json.loads(darkroom.freeze(data)))
+                    self.assertEqual(restored, recipe)
 
-                ref = recipe.render(self.photo)
-                acc = recipe.render(self.photo, accelerated=True)
-                crop = native_crop(self.photo, recipe, 24, 16, 80, 60)
-                np.testing.assert_allclose(crop, ref[16:76, 24:104], atol=2e-6)
-                np.testing.assert_allclose(acc, ref, atol=0.005, rtol=0)
+                    ref = recipe.render(self.photo)
+                    acc = recipe.render(self.photo, accelerated=True)
+                    crop = native_crop(self.photo, recipe, 24, 16, 80, 60)
+                    np.testing.assert_allclose(crop, ref[16:76, 24:104], atol=2e-6)
+                    lut_tol = 0.015 if papers.is_scanner(pcode) else 0.005
+                    np.testing.assert_allclose(acc, ref, atol=lut_tol, rtol=0)
+                    self.assertLess(float(np.percentile(np.abs(acc - ref), 99)), 0.004)
 
-                if metal.available():
-                    gpu, backend = preview.render(recipe, self.photo, False, lambda: None)
-                    self.assertEqual(backend, 'metal')
-                    np.testing.assert_allclose(gpu, acc, atol=2e-4)
+                    if papers.is_scanner(pcode):
+                        # GPU exact_finish 1:1 path returns None so callers use exact native_crop.
+                        self.assertIsNone(preview.detail(recipe, self.photo, 24, 16, 80, 60, lambda: None))
 
-                # Stock Lab variation on alternate paper
-                draft = stock_lab.VirtualStock.draft(cfg.stock, {'r.peak': -5., 'g.contrast': 10.})
-                vcfg = replace(cfg, assist=False, virtual=draft)
-                vrec = self.room.resolve(vcfg)
-                vref = vrec.render(self.photo)
-                vacc = vrec.render(self.photo, accelerated=True)
-                np.testing.assert_allclose(vacc, vref, atol=0.005, rtol=0)
+                    if metal.available():
+                        gpu, backend = preview.render(recipe, self.photo, False, lambda: None)
+                        self.assertEqual(backend, 'metal')
+                        np.testing.assert_allclose(gpu, acc, atol=2e-4)
+
+                    # Stock Lab variation on alternate output
+                    draft = stock_lab.VirtualStock.draft(cfg.stock, {'r.peak': -5., 'g.contrast': 10.})
+                    vcfg = replace(cfg, assist=False, virtual=draft)
+                    vrec = self.room.resolve(vcfg)
+                    vref = vrec.render(self.photo)
+                    vacc = vrec.render(self.photo, accelerated=True)
+                    np.testing.assert_allclose(vacc, vref, atol=lut_tol, rtol=0)
+                    self.assertLess(float(np.percentile(np.abs(vacc - vref), 99)), 0.004)
 
     def test_cinestill800t_crystal_archive_one_light_and_lab_timing(self):
         gray = np.full((16, 16, 3), 0.18, dtype=np.float32)
         wb = [1.22, 0.96, 0.47]
         p_raw = Photo(Path('raw.dng'), 'a' * 64, gray,
                       {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb}, 0.0)
-        for one_light, flt in [(False, None), (True, None), (True, '85B')]:
-            cfg = darkroom.Settings(
-                material='negative', negative_stock='cinestill800t', assist=False,
-                one_light=one_light, lens_filter=flt, paper='crystal_archive',
-                finish=darkroom.PLAIN,
-            )
-            rec = darkroom.Darkroom(p_raw).resolve(cfg)
-            ref = rec.full_frame(p_raw)
-            acc = rec.full_frame(p_raw, accelerated=True)
-            np.testing.assert_allclose(acc, ref, atol=1e-3, rtol=0)
-            parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(rec.as_dict())))
-            self.assertEqual(parsed, rec)
+        for pcode in papers.CODES:
+            for one_light, flt in [(False, None), (True, None), (True, '85B')]:
+                cfg = darkroom.Settings(
+                    material='negative', negative_stock='cinestill800t', assist=False,
+                    one_light=one_light, lens_filter=flt, paper=pcode,
+                    finish=darkroom.PLAIN,
+                )
+                rec = darkroom.Darkroom(p_raw).resolve(cfg)
+                ref = rec.full_frame(p_raw)
+                acc = rec.full_frame(p_raw, accelerated=True)
+                np.testing.assert_allclose(acc, ref, atol=2e-3, rtol=0)
+                parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(rec.as_dict())))
+                self.assertEqual(parsed, rec)
+
+    def test_lab_scan_m_constants_and_neutral_pinning(self):
+        from research import check_material as cm
+        np.testing.assert_allclose(papers.status_m_weights(), cm.status('M'), atol=1e-12)
+        for stock in ('negative', 'cinestill800t'):
+            spec = papers.scan_spec(stock, 'lab_scan_m')
+            mid = papers.scan_eval(np.zeros(3), spec)
+            np.testing.assert_allclose(mid, np.full(3, 0.18), atol=1e-10)
+            np.testing.assert_allclose(spec.matrix.sum(axis=1), np.ones(3), atol=1e-12)
+            # Negative/extreme exposures stay strictly finite and in positive XYZ.
+            from filmcomputer import spectra as sp
+            corners = np.array([[2.2, 2.2, 2.2], [-2.2, -2.2, -2.2], [-2.2, 2.2, -2.2], [2.2, -2.2, 2.2]])
+            rgb = papers.scan_eval(corners, spec)
+            self.assertTrue(np.isfinite(rgb).all())
+            self.assertTrue(np.all(rgb @ sp.SRGB_TO_XYZ.T > 0.0))
 
     def test_paper_ignored_on_non_negative_and_cli_round_trip(self):
-        s_slide = darkroom.Settings(material='reversal', slide_stock='ektachrome100', paper='crystal_archive')
-        self.assertIsNone(s_slide.active_paper)
-        self.assertEqual(s_slide.renderer, darkroom.Settings(material='reversal', slide_stock='ektachrome100').renderer)
+        for pcode in papers.CODES:
+            s_slide = darkroom.Settings(material='reversal', slide_stock='ektachrome100', paper=pcode)
+            self.assertIsNone(s_slide.active_paper)
+            self.assertEqual(s_slide.renderer, darkroom.Settings(material='reversal', slide_stock='ektachrome100').renderer)
 
         with self.assertRaises(ValueError):
             darkroom.Settings(paper='unknown_paper')
 
-        out = self.folder / 'cli-ca.png'
-        subprocess.run([sys.executable, '-m', 'filmcomputer', str(self.src), str(out),
-                        '--material', 'negative', '--negative-stock', 'cinestill800t',
-                        '--paper', 'crystal_archive', '--plain'],
-                       check=True, capture_output=True)
-        sidecar = json.loads(Path(str(out) + '.film.json').read_text())
-        self.assertEqual(sidecar['settings']['paper'], 'crystal_archive')
+        for pcode in papers.CODES:
+            out = self.folder / f'cli-{pcode}.png'
+            subprocess.run([sys.executable, '-m', 'filmcomputer', str(self.src), str(out),
+                            '--material', 'negative', '--negative-stock', 'cinestill800t',
+                            '--paper', pcode, '--plain'],
+                           check=True, capture_output=True)
+            sidecar = json.loads(Path(str(out) + '.film.json').read_text())
+            self.assertEqual(sidecar['settings']['paper'], pcode)

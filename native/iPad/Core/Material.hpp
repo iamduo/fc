@@ -67,7 +67,8 @@ struct Optics {
     double back,local,grain,rms,correlation;
 };
 struct Material {
-    int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0;
+    int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0,isScanner = 0;
+    double scanUnmix[3][3]{}, scanMatrix[3][3]{}, scanStrength = 0., scanKHill = 1.;
     vector<double> tirWeights, tirSigmas;
     double plateSigma = 0, halSliderRef = 1.0;
     V halRatios{};
@@ -93,7 +94,7 @@ struct Material {
     streamoff draftOffset = 0;
     explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr) {
         Reader r(path);
-        if (r.integer()!=0x46435007) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435008) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -139,6 +140,10 @@ struct Material {
                 r.read(halTir[k], tableSize);
                 r.read(halPlate[k], tableSize);
             }
+        }
+        isScanner = r.integer();
+        if (isScanner) {
+            r.read(scanUnmix); r.read(scanMatrix); r.read(scanStrength); r.read(scanKHill);
         }
         draftOffset = r.input.tellg();
         if (!oneLight && sceneWB && hasOneLight) applyLabTiming(sceneWB);
@@ -214,7 +219,7 @@ struct Material {
             double g = pow(10., basis[i][0]*b[0] + basis[i][1]*b[1] + basis[i][2]*b[2]);
             for (int c=0;c<3;c++) lamp[i][c] = lightBase[i][c] * g;
         }
-        auto see = [&](V pe) { return support.transmit(support.develop(pe), view); };
+        auto see = [&](V pe) { return isScanner ? scanEval(pe) : support.transmit(support.develop(pe), view); };
         auto viewAt = [&](const double d[3]) {
             double bd[3]={b[0]+d[0], b[1]+d[1], b[2]+d[2]};
             V s = see(exposePaper(bd));
@@ -259,6 +264,55 @@ struct Material {
         }
         return rgb;
     }
+    // Exact match to filmcomputer.papers.scan_eval (pre-gamut linear sRGB).
+    V scanEval(V e) const {
+        V hIl{};
+        for (int i = 0; i < 3; i++)
+            hIl[i] = -(scanUnmix[i][0]*e[0] + scanUnmix[i][1]*e[1] + scanUnmix[i][2]*e[2]);
+        V h = hIl;
+        if (scanStrength != 0.0) {
+            for (int it = 0; it < 5; it++) {
+                double mean = (h[0] + h[1] + h[2]) / 3.0;
+                for (int i = 0; i < 3; i++) {
+                    double th = tanh((h[i] - mean) / 0.7);
+                    h[i] -= (h[i] + scanStrength * 0.7 * th - hIl[i]) / (1.0 + scanStrength * (1.0 - th * th) * (2.0 / 3.0));
+                }
+            }
+        }
+        V lin{};
+        for (int i = 0; i < 3; i++) lin[i] = 0.18 * pow(10.0, clamp(h[i], -4.5, 4.5));
+        V srgb{};
+        for (int i = 0; i < 3; i++)
+            srgb[i] = scanMatrix[i][0]*lin[0] + scanMatrix[i][1]*lin[1] + scanMatrix[i][2]*lin[2];
+        double y = max(0.2126390059*srgb[0] + 0.7151686788*srgb[1] + 0.0721923154*srgb[2], 1e-12);
+        double low = min(srgb[0], min(srgb[1], srgb[2]));
+        double s = low < 0.0 ? y / max(y - low, 1e-12) : 1.0;
+        V rgb{};
+        for (int i = 0; i < 3; i++) rgb[i] = (y + (srgb[i] - y) * s) * scanKHill;
+        static constexpr double inRaw[3][3] = {
+            {0.59719, 0.35458, 0.04823},
+            {0.07600, 0.90834, 0.01566},
+            {0.02840, 0.13383, 0.83777},
+        };
+        static constexpr double outRaw[3][3] = {
+            {1.60475, -0.53108, -0.07367},
+            {-0.10208, 1.10813, -0.00605},
+            {-0.00327, -0.07276, 1.07602},
+        };
+        V v{};
+        for (int i = 0; i < 3; i++) {
+            double rs = inRaw[i][0] + inRaw[i][1] + inRaw[i][2];
+            double x = max((inRaw[i][0]*rgb[0] + inRaw[i][1]*rgb[1] + inRaw[i][2]*rgb[2]) / rs, 0.0);
+            double rrt = (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081);
+            v[i] = max(rrt, 1e-6);
+        }
+        V out{};
+        for (int i = 0; i < 3; i++) {
+            double rs = outRaw[i][0] + outRaw[i][1] + outRaw[i][2];
+            out[i] = (outRaw[i][0]*v[0] + outRaw[i][1]*v[1] + outRaw[i][2]*v[2]) / rs;
+        }
+        return out;
+    }
     V forward(V a,Knobs x,const Spectrum &light) const {
         V rgb{};
         if (neutral) {
@@ -278,7 +332,7 @@ struct Material {
             if (paper) {
                 V p=film.transmit(d,light);
                 for (double &v:p) v=log10(max(v,1e-15))+logTwo*x[1];
-                rgb=support.transmit(support.develop(p),view);
+                rgb=isScanner ? scanEval(p) : support.transmit(support.develop(p),view);
             } else rgb=film.transmit(d,view);
         }
         double y=clamp(rgb[0]*displayY[0]+rgb[1]*displayY[1]+rgb[2]*displayY[2],0.,1.);

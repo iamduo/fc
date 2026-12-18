@@ -915,35 +915,41 @@ import XCTest
         let cpu = Darkroom(backend: .cpu)
         let gpu = Darkroom(backend: .metal)
 
-        XCTAssertNotNil(Catalog.shared.paperModels["crystal_archive"])
+        for code in ["crystal_archive", "lab_scan_m"] {
+            XCTAssertNotNil(Catalog.shared.paperModels[code], "Missing paperModel for \(code)")
+        }
 
         for idx in [portraIndex, csIndex] {
             let endura = Edit(index: idx, assisted: false)
-            var ca = endura
-            ca.paper = "crystal_archive"
             let stock = frame.stocks[idx]
-            XCTAssertNotEqual(endura.model(stock), ca.model(stock))
             let imgEnd = try await cpu.develop(frame, endura)
-            let imgCA = try await cpu.develop(frame, ca)
-            let imgCAGpu = try await gpu.develop(frame, ca)
-            XCTAssertGreaterThan(meanAbsDiff(imgEnd, imgCA), 200.0, "Crystal Archive had no effect on \(stock.id)")
-            XCTAssertLessThan(meanAbsDiff(imgCA, imgCAGpu), 3.0, "Metal parity failed for \(stock.id) Crystal Archive")
-            let recipe = Recipe(frame, edit: ca, decision: Decision())
-            let encoded = try JSONEncoder().encode(recipe)
-            let decoded = try JSONDecoder().decode(Recipe.self, from: encoded)
-            XCTAssertEqual(decoded.settings.paper, "crystal_archive")
-            let restored = try decoded.replay(on: frame)
-            XCTAssertEqual(restored.paper, "crystal_archive")
             // Default Endura omits paper from encoded JSON
             let defRecipe = Recipe(frame, edit: endura, decision: Decision())
             XCTAssertNil(defRecipe.settings.paper)
+            for code in ["crystal_archive", "lab_scan_m"] {
+                var alt = endura
+                alt.paper = code
+                XCTAssertNotEqual(endura.model(stock), alt.model(stock))
+                let imgAlt = try await cpu.develop(frame, alt)
+                let imgAltGpu = try await gpu.develop(frame, alt)
+                XCTAssertGreaterThan(meanAbsDiff(imgEnd, imgAlt), 200.0, "\(code) had no effect on \(stock.id)")
+                XCTAssertLessThan(meanAbsDiff(imgAlt, imgAltGpu), 3.0, "Metal parity failed for \(stock.id) \(code)")
+                let recipe = Recipe(frame, edit: alt, decision: Decision())
+                let encoded = try JSONEncoder().encode(recipe)
+                let decoded = try JSONDecoder().decode(Recipe.self, from: encoded)
+                XCTAssertEqual(decoded.settings.paper, code)
+                let restored = try decoded.replay(on: frame)
+                XCTAssertEqual(restored.paper, code)
+            }
         }
 
         // Paper is ignored on non-negative stocks
         let slideBase = Edit(index: slideIndex, assisted: false)
-        var slideCA = slideBase
-        slideCA.paper = "crystal_archive"
-        XCTAssertEqual(slideBase.model(frame.stocks[slideIndex]), slideCA.model(frame.stocks[slideIndex]))
+        for code in ["crystal_archive", "lab_scan_m"] {
+            var slideAlt = slideBase
+            slideAlt.paper = code
+            XCTAssertEqual(slideBase.model(frame.stocks[slideIndex]), slideAlt.model(frame.stocks[slideIndex]))
+        }
     }
 
     func testLayouts() {

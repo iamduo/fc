@@ -39,8 +39,8 @@ def pack(path, key, paper_code=None):
 
         slide = key in SLIDES.values()
         paper_flag = stocks.is_negative(key)
-        grid = 49 if key in MATERIALS else 81
-        write(0x46435007, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        grid = 81 if (key not in MATERIALS or papers.is_scanner(paper_code)) else 49
+        write(0x46435008, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -61,9 +61,12 @@ def pack(path, key, paper_code=None):
                 basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
                 basis /= basis.sum(axis=1, keepdims=True)
                 light_base = (source * 10. ** (-p.film.base))[:, None] * p.paper.sensitivity
-                def see(x):
-                    return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
-                grey = material._solve(lambda x: see(x) - material._MID)
+                if papers.is_scanner(paper_code):
+                    grey = np.zeros(3)
+                else:
+                    def see(x):
+                        return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
+                    grey = material._solve(lambda x: see(x) - material._MID)
                 write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
         for spectrum in range(3):
             write(stocks.table(key, spectrum))
@@ -89,6 +92,12 @@ def pack(path, key, paper_code=None):
             for code in filters.CODES:
                 htf, hpf = halation.exposure_tables(key, None, code)
                 write(fast._quad(htf), fast._quad(hpf), dtype="<f4")
+
+        is_scan = int(papers.is_scanner(paper_code))
+        write(is_scan, dtype="<i4")
+        if is_scan:
+            spec = papers.scan_spec(key, paper_code)
+            write(spec.unmix, spec.matrix, spec.strength, spec.k_hill)
 
         # The draft editor derives new tables from the original spectral
         # coordinates, never from displayed colors or the fitted preview LUT.

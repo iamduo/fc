@@ -20,7 +20,7 @@ struct StockBay: View {
                     } else {
                         let filter = m.edit.lens
                         let gate = m.edit.one_light == true ? " · One-light" : ""
-                        let output = (m.edit.material == "negative" && m.edit.paper == "crystal_archive") ? " · CA II" : ""
+                        let output = m.edit.material == "negative" ? (m.edit.paper == "crystal_archive" ? " · CA II" : m.edit.paper == "lab_scan_m" ? " · Scan M" : "") : ""
                         Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
@@ -86,8 +86,9 @@ struct StockBay: View {
                         })) {
                             Text("Endura").tag("")
                             Text("Crystal Archive").tag("crystal_archive")
+                            Text("Lab Scan M").tag("lab_scan_m")
                         }.labelsHidden().pickerStyle(.segmented)
-                            .help("Print paper for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II.")
+                            .help("Output stage for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II; Lab Scan M is an ISO 5-3 Status M scan.")
                     }
                     SpectralFilters(mounted: Binding(get: { m.edit.lens }, set: {
                         m.edit.lens = $0
@@ -101,7 +102,7 @@ struct StockBay: View {
                     .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
                 HStack {
-                    Text(["negative": m.edit.paper == "crystal_archive" ? "Crystal Archive II paper" : "Portra Endura paper", "reversal": "D50 lightbox",
+                    Text(["negative": m.edit.paper == "crystal_archive" ? "Crystal Archive II paper" : m.edit.paper == "lab_scan_m" ? "ISO 5-3 Status M scan" : "Portra Endura paper", "reversal": "D50 lightbox",
                           "neutral": "sRGB baseline", "original": "Direct positive"][m.edit.material] ?? "")
                         .foregroundStyle(.secondary)
                     Spacer()

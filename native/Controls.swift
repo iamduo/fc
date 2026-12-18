@@ -161,8 +161,9 @@ struct FilmControl: View {
                     })) {
                         Text("Endura").tag("")
                         Text("Crystal Archive").tag("crystal_archive")
+                        Text("Lab Scan M").tag("lab_scan_m")
                     }.labelsHidden().pickerStyle(.segmented).frame(height: 26)
-                        .help("Print paper for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II.")
+                        .help("Output stage for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II; Lab Scan M is an ISO 5-3 Status M scan.")
                 }
                 Picker("Film format", selection: effect(\.gate_mm)) {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }

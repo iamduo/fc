@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,halation,optics,material,spectra,stocks
+from . import balance,halation,optics,material,papers,spectra,stocks
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish,stock=None):
@@ -97,7 +97,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
             block=tile[start:start+step].reshape(-1,3)
             incident=spectra.expose(np.maximum(block.astype(float),0.),exposure)
             density=material._density(incident,process,ctl,bias)
-            result[start:start+step].reshape(-1,3)[:]=material._finish(density,process,ctl,bias)
+            result[start:start+step].reshape(-1,3)[:]=papers.finish(density,process,ctl,bias,film,paper_code)
         return result
     field=np.empty(tile.shape,'f')
     for start in range(0,len(tile),step):
@@ -128,5 +128,5 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     pixels=central.reshape(-1,3)
     for start in range(0,len(pixels),material._TILE):
         block=pixels[start:start+material._TILE]
-        block[:]=material._finish(np.clip(block.astype(float),0.,maximum),process,ctl,bias)
+        block[:]=papers.finish(np.clip(block.astype(float),0.,maximum),process,ctl,bias,film,paper_code)
     return central

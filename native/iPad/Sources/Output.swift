@@ -60,6 +60,9 @@ struct FinishPanel: View {
                             PanelOption(title: "Crystal Archive", selected: session.edit.paper == "crystal_archive") {
                                 session.update { $0.paper = "crystal_archive" }
                             }
+                            PanelOption(title: "Lab Scan M", selected: session.edit.paper == "lab_scan_m") {
+                                session.update { $0.paper = "lab_scan_m" }
+                            }
                         }
                     }
                 }
