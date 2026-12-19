@@ -11,15 +11,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object FcColors {
-    val Stage = Color(0xFF0A0A0B)
-    val Surround = Color(0xFF111113)
-    val Panel = Color(0xFF171717)
-    val PanelElevated = Color(0xFF1F1F22)
-    val Marker = Color(0xFFFF6B14)        // Matches Photograph.swift (1.0, 0.422, 0.08)
-    val Silver = Color(0xFFC2C2C2)        // Matches Color(white: 0.76)
-    val SilverDim = Color(0xFF88888D)
-    val Rule = Color(0x36FFFFFF)          // Matches Color.white.opacity(0.21)
-    val RuleStrong = Color(0x66FFFFFF)
+    val Stage = Color(0xFF101010)         // Matches Color.surround = Color(white: 0.062)
+    val Surround = Color(0xFF101010)
+    val StagePure = Color(0xFF000000)     // Pure black for Camera viewfinder & LightTable matte
+    val Panel = Color(0xFF171717)         // Matches ToolPanel Color(white: 0.09)
+    val PanelElevated = Color(0xFF1E1E20)
+    val Marker = Color(0xFFFF6B14)        // Exact Photograph.swift (1.0, 0.422, 0.08)
+    val Silver = Color(0xFFC2C2C2)        // Exact Color(white: 0.76)
+    val SilverDim = Color(0xFF828287)
+    val Rule = Color(0x36FFFFFF)          // Exact Color.white.opacity(0.21)
+    val RuleStrong = Color(0x5CFFFFFF)
     val Ink = Color(0xFFFFFFFF)
     val Danger = Color(0xFFE05246)
     val CurveRed = Color(0xFFE85D54)
@@ -44,11 +45,11 @@ private val DarkColors = darkColorScheme(
 )
 
 private val DarkTypography = Typography(
-    titleLarge = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp, color = FcColors.Ink),
-    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, color = FcColors.Ink),
+    titleLarge = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.45).sp, color = FcColors.Ink),
+    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp, color = FcColors.Ink),
     bodyMedium = TextStyle(fontSize = 14.sp, color = FcColors.Ink),
     bodySmall = TextStyle(fontSize = 12.sp, color = FcColors.Silver),
-    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, letterSpacing = 0.5.sp),
+    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, letterSpacing = 0.4.sp),
     labelSmall = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp),
 )
 

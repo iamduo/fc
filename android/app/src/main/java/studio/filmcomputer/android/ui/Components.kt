@@ -3,6 +3,8 @@ package studio.filmcomputer.android.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,23 +14,86 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.LensFilter
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Film Computer signature sprocket-and-diagonal-frame mark matching native/Icon.svg.
+ */
+@Composable
+fun FilmComputerMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = w * 0.22f
+        drawRoundRect(
+            color = Color(0xFF232427),
+            cornerRadius = CornerRadius(r, r),
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.22f),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(width = max(1f, w * 0.04f)),
+        )
+        // Sprocket holes (top & bottom)
+        val spW = w * 0.09f
+        val spH = h * 0.07f
+        for (i in 0..3) {
+            val sx = w * (0.16f + i * 0.20f)
+            drawRect(Color(0xFF88888B), Offset(sx, h * 0.16f), Size(spW, spH))
+            drawRect(Color(0xFF88888B), Offset(sx, h * 0.77f), Size(spW, spH))
+        }
+        // Center frame silver + orange diagonal split
+        val fx = w * 0.20f
+        val fy = h * 0.32f
+        val fw = w * 0.60f
+        val fh = h * 0.36f
+        drawRect(Color(0xFFE0DDD5), Offset(fx, fy), Size(fw, fh))
+        val orange = Path().apply {
+            moveTo(fx, fy)
+            lineTo(fx + fw * 0.58f, fy)
+            lineTo(fx + fw * 0.34f, fy + fh)
+            lineTo(fx, fy + fh)
+            close()
+        }
+        drawPath(orange, FcColors.Marker)
+    }
+}
 
 @Composable
 fun PanelHeading(
@@ -46,7 +111,7 @@ fun PanelHeading(
                 text = title,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.4).sp,
+                letterSpacing = (-0.45).sp,
                 color = FcColors.Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -54,7 +119,8 @@ fun PanelHeading(
             if (caption != null) {
                 Text(
                     text = caption,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
                     color = FcColors.Silver,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -69,11 +135,11 @@ fun PanelHeading(
 fun SectionCaption(title: String, modifier: Modifier = Modifier) {
     Text(
         text = title.uppercase(),
-        fontSize = 11.sp,
+        fontSize = 10.sp,
         fontWeight = FontWeight.Medium,
         fontFamily = FontFamily.Monospace,
-        letterSpacing = 0.8.sp,
-        color = FcColors.Silver,
+        letterSpacing = 1.0.sp,
+        color = FcColors.SilverDim,
         modifier = modifier,
     )
 }
@@ -89,7 +155,7 @@ fun PanelOption(
 ) {
     Box(
         modifier = modifier
-            .height(if (detail == null) 42.dp else 54.dp)
+            .height(if (detail == null) 42.dp else 52.dp)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -103,7 +169,7 @@ fun PanelOption(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = when {
-                    !enabled -> FcColors.SilverDim.copy(alpha = 0.45f)
+                    !enabled -> FcColors.SilverDim.copy(alpha = 0.42f)
                     selected -> FcColors.Ink
                     else -> FcColors.Silver
                 },
@@ -116,7 +182,7 @@ fun PanelOption(
                     text = detail,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = FcColors.SilverDim,
+                    color = if (selected) FcColors.Marker else FcColors.SilverDim,
                     maxLines = 1,
                 )
             }
@@ -136,6 +202,417 @@ fun HairlineDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(modifier = modifier, thickness = 0.5.dp, color = FcColors.Rule)
 }
 
+/**
+ * Exact Film Computer calibrated ruler (41 ticks + fading edge extensions + orange diamond ◆),
+ * ported directly from native/iPad/Sources/Scale.swift.
+ */
+@Composable
+fun DarkroomRuler(
+    axis: Control,
+    stops: List<Double>,
+    value: Double,
+    onPreview: (Double) -> Unit,
+    onCommit: (Double) -> Unit,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    var lastHapticTick by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    val lowDomain = min(-axis.limit, value)
+    val highDomain = max(axis.limit, value)
+    val hasMoreLeft = stops.first() > lowDomain + 1e-8
+    val hasMoreRight = stops.last() < highDomain - 1e-8
+
+    fun stopPosition(v: Double): Float {
+        val i = stops.indexOfFirst { it >= v }
+        if (i < 0) return 1f
+        if (i == 0) return 0f
+        val frac = (v - stops[i - 1]) / (stops[i] - stops[i - 1]).coerceAtLeast(1e-9)
+        return ((i - 1 + frac) / (stops.size - 1)).toFloat().coerceIn(0f, 1f)
+    }
+
+    fun valueAtFraction(f: Float): Double {
+        val x = f.coerceIn(0f, 1f) * (stops.size - 1)
+        val idx = min(x.toInt(), stops.size - 2)
+        val raw = stops[idx] + (stops[idx + 1] - stops[idx]) * (x - idx)
+        return axis.bounded(raw, value)
+    }
+
+    val canDec = abs(axis.bounded(value - axis.step, value) - value) > 1e-5
+    val canInc = abs(axis.bounded(value + axis.step, value) - value) > 1e-5
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth().height(34.dp)) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .pointerInput(axis, stops) {
+                        detectTapGestures { pt ->
+                            val left = size.width * 0.10f
+                            val travel = (size.width - left * 2f).coerceAtLeast(1f)
+                            val v = valueAtFraction((pt.x - left) / travel)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCommit(v)
+                        }
+                    }
+                    .pointerInput(axis, stops) {
+                        var live = value
+                        detectHorizontalDragGestures(
+                            onDragStart = { lastHapticTick = Int.MIN_VALUE },
+                            onHorizontalDrag = { change, _ ->
+                                val left = size.width * 0.10f
+                                val travel = (size.width - left * 2f).coerceAtLeast(1f)
+                                val frac = ((change.position.x - left) / travel).coerceIn(0f, 1f)
+                                live = valueAtFraction(frac)
+                                val tick = (frac * 20f).roundToInt()
+                                if (tick != lastHapticTick) {
+                                    lastHapticTick = tick
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onPreview(live)
+                            },
+                            onDragEnd = { onCommit(live) },
+                        )
+                    },
+            ) {
+                val left = size.width * 0.10f
+                val travel = (size.width - left * 2f).coerceAtLeast(1f)
+                val minor = travel / 40f
+                val topY = 10.dp.toPx()
+
+                // Fading continuation ticks outside the 5-stop window
+                if (hasMoreLeft) {
+                    for (j in 1..2) {
+                        val cx = left - j * minor * 2f
+                        if (cx > 26.dp.toPx()) {
+                            drawRect(
+                                color = Color.White.copy(alpha = if (j == 1) 0.34f else 0.16f),
+                                topLeft = Offset(cx - 0.5f, topY),
+                                size = Size(1.dp.toPx(), 5.5.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+                if (hasMoreRight) {
+                    for (j in 1..2) {
+                        val cx = left + travel + j * minor * 2f
+                        if (cx < size.width - 26.dp.toPx()) {
+                            drawRect(
+                                color = Color.White.copy(alpha = if (j == 1) 0.34f else 0.16f),
+                                topLeft = Offset(cx - 0.5f, topY),
+                                size = Size(1.dp.toPx(), 5.5.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+
+                // 41 precision ticks
+                for (i in 0..40) {
+                    val x = left + travel * (i / 40f)
+                    val major = (i % 10) == 0
+                    val mid = (i % 5) == 0
+                    val endStop = (i == 0 && !hasMoreLeft) || (i == 40 && !hasMoreRight)
+                    val tickH = when {
+                        major -> 12.dp.toPx()
+                        mid -> 8.dp.toPx()
+                        else -> 4.5.dp.toPx()
+                    }
+                    val tickW = if (endStop) 2.dp.toPx() else 1.dp.toPx()
+                    drawRect(
+                        color = Color.White.copy(alpha = if (major) 0.92f else 0.42f),
+                        topLeft = Offset(x - tickW / 2f, topY),
+                        size = Size(tickW, tickH),
+                    )
+                }
+
+                // Signature orange diamond marker ◆
+                val px = left + travel * stopPosition(value)
+                val dw = 4.5.dp.toPx()
+                val dh = 16.dp.toPx()
+                val diamond = Path().apply {
+                    moveTo(px, 2.dp.toPx())
+                    lineTo(px + dw, 2.dp.toPx() + dh * 0.5f)
+                    lineTo(px, 2.dp.toPx() + dh)
+                    lineTo(px - dw, 2.dp.toPx() + dh * 0.5f)
+                    close()
+                }
+                drawPath(diamond, FcColors.Marker)
+            }
+
+            // Subtle chevron step buttons overlaid at left/right edges
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(width = 30.dp, height = 34.dp)
+                    .clickable(enabled = canDec) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onStep(-1)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.ChevronLeft,
+                    contentDescription = "Step down",
+                    tint = if (canDec) FcColors.Silver else FcColors.Silver.copy(alpha = 0.22f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(width = 30.dp, height = 34.dp)
+                    .clickable(enabled = canInc) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onStep(1)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = "Step up",
+                    tint = if (canInc) FcColors.Silver else FcColors.Silver.copy(alpha = 0.22f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        // Five monospace stop readouts directly beneath major ticks
+        Row(modifier = Modifier.fillMaxWidth()) {
+            stops.forEach { stop ->
+                val active = abs(stop - value) < 0.005
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = axis.label(stop),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) FcColors.Marker else FcColors.SilverDim,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-range rail directly below the calibrated ruler (ported from Scale.swift rangeTrack).
+ * Shows the entire domain, the active 5-crop window bracket, and allows jumping anywhere.
+ */
+@Composable
+fun DarkroomRangeTrack(
+    axis: Control,
+    stops: List<Double>,
+    value: Double,
+    onPreview: (Double) -> Unit,
+    onCommit: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val low = min(-axis.limit, value)
+    val high = max(axis.limit, value)
+    val span = (high - low).coerceAtLeast(1e-8)
+    var scrubbing by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier.fillMaxWidth().height(22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = axis.shortLabel(low, unit = false),
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            color = FcColors.SilverDim,
+            modifier = Modifier.width(30.dp),
+        )
+
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(22.dp)
+                .pointerInput(axis, low, high) {
+                    detectTapGestures { pt ->
+                        val f = (pt.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onCommit(axis.bounded(low + f * span, value))
+                    }
+                }
+                .pointerInput(axis, low, high) {
+                    var live = value
+                    detectHorizontalDragGestures(
+                        onDragStart = { scrubbing = true },
+                        onHorizontalDrag = { change, _ ->
+                            val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            live = axis.bounded(low + f * span, value)
+                            onPreview(live)
+                        },
+                        onDragEnd = {
+                            scrubbing = false
+                            onCommit(live)
+                        },
+                        onDragCancel = { scrubbing = false },
+                    )
+                },
+        ) {
+            val midY = size.height * 0.5f
+            fun pos(v: Double): Float = (((v - low) / span).coerceIn(0.0, 1.0) * size.width).toFloat()
+
+            // Base hairline rail
+            drawLine(
+                color = Color.White.copy(alpha = if (scrubbing) 0.32f else 0.18f),
+                start = Offset(0f, midY),
+                end = Offset(size.width, midY),
+                strokeWidth = 1.dp.toPx(),
+            )
+
+            // Stop ticks + taller zero tick
+            val count = (axis.limit / axis.step).roundToInt()
+            for (i in -count..count) {
+                val x = pos(axis.round2(i * axis.step))
+                val tickH = if (i == 0) 9.dp.toPx() else 4.dp.toPx()
+                drawLine(
+                    color = Color.White.copy(alpha = if (i == 0) 0.55f else 0.25f),
+                    start = Offset(x, midY - tickH / 2f),
+                    end = Offset(x, midY + tickH / 2f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+
+            // Highlighted bracket representing the visible 5-crop window
+            val winStart = pos(stops.first())
+            val winEnd = pos(stops.last())
+            drawLine(
+                color = FcColors.Marker.copy(alpha = 0.55f),
+                start = Offset(winStart, midY),
+                end = Offset(winEnd, midY),
+                strokeWidth = 2.5.dp.toPx(),
+            )
+
+            // Current value dot
+            drawCircle(
+                color = FcColors.Marker,
+                radius = if (scrubbing) 4.5.dp.toPx() else 3.5.dp.toPx(),
+                center = Offset(pos(value), midY),
+            )
+        }
+
+        Text(
+            text = axis.shortLabel(high, unit = axis.ev),
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            color = FcColors.SilverDim,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
+/**
+ * Calibrated precision hairline scale with ticks + center default tick + orange diamond ◆.
+ * Replaces generic Material sliders in Camera EV compensation and Film Finish controls.
+ */
+@Composable
+fun PrecisionScaleTrack(
+    value: Float,
+    minVal: Float,
+    maxVal: Float,
+    defaultVal: Float,
+    majorCount: Int,
+    minorPerMajor: Int,
+    step: Float,
+    onChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    var lastSnap by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    val span = (maxVal - minVal).coerceAtLeast(1e-5f)
+
+    fun snap(raw: Float): Float {
+        val clamped = raw.coerceIn(minVal, maxVal)
+        return if (step > 0f) ((clamped / step).roundToInt() * step).coerceIn(minVal, maxVal) else clamped
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(minVal, maxVal, defaultVal, step) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onChange(defaultVal)
+                    },
+                    onTap = { pt ->
+                        val f = (pt.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val v = snap(minVal + f * span)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onChange(v)
+                    },
+                )
+            }
+            .pointerInput(minVal, maxVal, step) {
+                detectHorizontalDragGestures(
+                    onDragStart = { lastSnap = Int.MIN_VALUE },
+                    onHorizontalDrag = { change, _ ->
+                        val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val v = snap(minVal + f * span)
+                        val idx = (v / step.coerceAtLeast(0.01f)).roundToInt()
+                        if (idx != lastSnap) {
+                            lastSnap = idx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onChange(v)
+                    },
+                )
+            },
+    ) {
+        val midY = size.height * 0.56f
+        val totalTicks = majorCount * minorPerMajor
+        // Subtle base line
+        drawLine(Color.White.copy(alpha = 0.16f), Offset(0f, midY), Offset(size.width, midY), 1.dp.toPx())
+
+        for (i in 0..totalTicks) {
+            val x = size.width * (i.toFloat() / totalTicks)
+            val isMajor = (i % minorPerMajor) == 0
+            val tickVal = minVal + (i.toFloat() / totalTicks) * span
+            val isDefault = abs(tickVal - defaultVal) < span * 0.015f
+            val h = when {
+                isDefault -> 11.dp.toPx()
+                isMajor -> 8.dp.toPx()
+                else -> 4.dp.toPx()
+            }
+            drawLine(
+                color = Color.White.copy(alpha = if (isDefault) 0.9f else if (isMajor) 0.55f else 0.25f),
+                start = Offset(x, midY - h / 2f),
+                end = Offset(x, midY + h / 2f),
+                strokeWidth = if (isDefault) 1.5.dp.toPx() else 1.dp.toPx(),
+            )
+        }
+
+        // Active fill from default tick to current value
+        val defX = ((defaultVal - minVal) / span).coerceIn(0f, 1f) * size.width
+        val curX = ((value - minVal) / span).coerceIn(0f, 1f) * size.width
+        if (abs(curX - defX) > 1f) {
+            drawLine(
+                color = FcColors.Marker.copy(alpha = 0.7f),
+                start = Offset(defX, midY),
+                end = Offset(curX, midY),
+                strokeWidth = 2.dp.toPx(),
+            )
+        }
+
+        // Signature orange diamond pointer ◆
+        val dw = 4.dp.toPx()
+        val dh = 13.dp.toPx()
+        val top = midY - dh * 0.55f
+        val diamond = Path().apply {
+            moveTo(curX, top)
+            lineTo(curX + dw, top + dh * 0.5f)
+            lineTo(curX, top + dh)
+            lineTo(curX - dw, top + dh * 0.5f)
+            close()
+        }
+        drawPath(diamond, FcColors.Marker)
+    }
+}
+
 @Composable
 fun FilterRingIcon(
     filter: LensFilter,
@@ -150,7 +627,6 @@ fun FilterRingIcon(
         val radius = side / 2f
         val innerRadius = radius - bezel
 
-        // Optical glass tint
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(glassColor.copy(alpha = 0.92f), glassColor.copy(alpha = 0.65f)),
@@ -160,7 +636,6 @@ fun FilterRingIcon(
             radius = innerRadius,
         )
 
-        // Subtle coating sheen
         drawCircle(
             brush = Brush.linearGradient(
                 colors = listOf(Color.White.copy(alpha = 0.25f), Color.Transparent),
@@ -170,7 +645,6 @@ fun FilterRingIcon(
             radius = innerRadius,
         )
 
-        // Satin anodized aluminum barrel
         drawCircle(
             brush = Brush.linearGradient(
                 colors = listOf(Color(0xFF3A3A3E), Color(0xFF1C1C1F), Color(0xFF0F0F11)),
@@ -181,7 +655,6 @@ fun FilterRingIcon(
             style = Stroke(width = bezel),
         )
 
-        // Seated indicator ring in Film Computer orange
         if (seated) {
             drawCircle(
                 color = FcColors.Marker,
@@ -202,17 +675,13 @@ fun SpectralCurveCanvas(
     highlightIndex: Int? = null,
     baselineCurves: List<List<Double>>? = null,
 ) {
-    Canvas(
-        modifier = modifier
-            .background(Color(0xFF0D0D0F))
-    ) {
+    Canvas(modifier = modifier.background(Color(0xFF0D0D0F))) {
         val w = size.width
         val h = size.height
         val pad = 8f
         val plotW = (w - pad * 2).coerceAtLeast(1f)
         val plotH = (h - pad * 2).coerceAtLeast(1f)
 
-        // Hairline grid
         for (i in 0..4) {
             val y = pad + plotH * (i / 4f)
             drawLine(FcColors.Rule.copy(alpha = 0.35f), Offset(pad, y), Offset(w - pad, y), strokeWidth = 1f)

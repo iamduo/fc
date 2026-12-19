@@ -168,12 +168,11 @@ fun StockAndFinishSheet(
                         row.forEach { s ->
                             val idx = catalog.stocks.indexOf(s)
                             val selected = edit.index == idx && edit.virtual == null
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(4.dp))
                                     .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
-                                    .border(if (selected) 1.5.dp else 0.5.dp, if (selected) FcColors.Marker else FcColors.Rule, RoundedCornerShape(4.dp))
+                                    .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
                                     .clickable {
                                         if (applyScopeRoll && roll != null) {
                                             vm.setRollStock(roll.id, s.id, applyToAll = false)
@@ -190,10 +189,20 @@ fun StockAndFinishSheet(
                                             }
                                         }
                                     }
-                                    .padding(10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = FcColors.Ink)
-                                Text(s.family, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = if (selected) FcColors.Marker else FcColors.SilverDim)
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(28.dp)
+                                        .background(if (selected) FcColors.Marker else Color.Transparent),
+                                )
+                                Column {
+                                    Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
+                                    Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
+                                }
                             }
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -357,7 +366,7 @@ fun StockAndFinishSheet(
 
 @Composable
 private fun FinishSlider(label: String, value: Double, onChange: (Double) -> Unit) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 13.sp, color = FcColors.Ink)
             Text(
@@ -368,11 +377,15 @@ private fun FinishSlider(label: String, value: Double, onChange: (Double) -> Uni
                 modifier = Modifier.clickable { onChange(1.0) },
             )
         }
-        Slider(
+        PrecisionScaleTrack(
             value = value.toFloat(),
-            onValueChange = { onChange((it * 20).roundToInt() / 20.0) },
-            valueRange = 0f..2f,
-            colors = SliderDefaults.colors(thumbColor = FcColors.Marker, activeTrackColor = FcColors.Marker, inactiveTrackColor = FcColors.Rule),
+            minVal = 0f,
+            maxVal = 2f,
+            defaultVal = 1f,
+            majorCount = 4,
+            minorPerMajor = 5,
+            step = 0.05f,
+            onChange = { onChange((it * 20).roundToInt() / 20.0) },
         )
     }
 }

@@ -161,33 +161,41 @@ fun LibraryScreen(vm: AppViewModel) {
                     enabled = selectedIds.isNotEmpty(),
                 ) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = FcColors.Danger) }
             } else {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Film Computer",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.5).sp,
-                        color = FcColors.Ink,
-                    )
-                    Text(
-                        "${vm.frames.size} frames · ${vm.index.rolls.size} rolls",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = FcColors.SilverDim,
-                    )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilmComputerMark(size = 26.dp)
+                    Column {
+                        Text(
+                            "Film Computer",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.5).sp,
+                            color = FcColors.Ink,
+                        )
+                        Text(
+                            String.format(Locale.US, "%02d FRAMES  ·  %02d ROLLS", vm.frames.size, vm.index.rolls.size),
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.6.sp,
+                            color = FcColors.SilverDim,
+                        )
+                    }
                 }
 
-                // Direct Camera button (S24 Ultra spectral shooting mode)
+                // Direct Camera button (sharp architectural darkroom style)
                 Button(
                     onClick = { vm.openCamera() },
                     colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.height(34.dp),
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Shoot", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("SHOOT", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                 }
 
                 Spacer(Modifier.width(6.dp))
@@ -661,30 +669,33 @@ private fun EmptyLibraryState(onShoot: () -> Unit, onImportFiles: () -> Unit, on
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Darkroom is empty", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
+        FilmComputerMark(size = 44.dp)
+        Spacer(Modifier.height(18.dp))
+        Text("Film Computer", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp, color = FcColors.Ink)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Shoot directly in native spectral simulation (65:24 or 4:3 RAW + HEIC/JPEG), or import a RAW, TIFF, or JPEG.",
-            fontSize = 14.sp,
+            "Shoot directly in native spectral simulation (65:24 or 4:3 RAW + HEIC), or import a RAW, TIFF, or JPEG.",
+            fontSize = 13.sp,
             color = FcColors.Silver,
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(26.dp))
         Button(
             onClick = onShoot,
             colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(3.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp),
         ) {
-            Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Open Spectral Camera", fontWeight = FontWeight.SemiBold)
+            Text("OPEN SPECTRAL CAMERA", fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onImportFiles, modifier = Modifier.fillMaxWidth().height(46.dp)) {
-            Text("Import RAW / TIFF from Files", color = FcColors.Ink)
+        OutlinedButton(onClick = onImportFiles, shape = RoundedCornerShape(3.dp), modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            Text("Import RAW / TIFF from Files", color = FcColors.Ink, fontSize = 13.sp)
         }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onImportPhotos) {
-            Text("Import from Photos", color = FcColors.Silver)
+            Text("Import from Photos", color = FcColors.Silver, fontSize = 13.sp)
         }
     }
 }
