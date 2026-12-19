@@ -261,41 +261,13 @@ fun StockAndFinishSheet(
                         },
                     )
 
-                    // Spectral filters
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SectionCaption("Spectral glass filters")
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { onOpenFilterData(edit.lens ?: LensFilter.WARM_LIGHT) },
-                        ) {
-                            Icon(Icons.Default.Description, null, tint = FcColors.Silver, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("SPEC", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver)
-                        }
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        LensFilter.entries.forEach { lf ->
-                            val seated = edit.lens == lf
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.clickable {
-                                    onUpdateEdit { it.withLens(if (seated) null else lf) }
-                                },
-                            ) {
-                                FilterRingIcon(filter = lf, seated = seated, size = 44.dp)
-                                Spacer(Modifier.height(3.dp))
-                                Text(lf.code, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = if (seated) FcColors.Marker else FcColors.Silver)
-                            }
-                        }
-                    }
-                    edit.lens?.let { mounted ->
-                        Text("${mounted.code} · ${mounted.label} (${mounted.compensation})", fontSize = 12.sp, color = FcColors.Marker)
-                    }
+                    // Animated spectral filter mount (lens barrel + live proof + spring bayonet rings)
+                    SpectralFiltersMount(
+                        mounted = edit.lens,
+                        proofBitmap = if (frame != null) vm.activePreview else null,
+                        onSelect = { lf -> onUpdateEdit { it.withLens(lf) } },
+                        onOpenDataSheet = { lf -> onOpenFilterData(lf) },
+                    )
 
                     HairlineDivider()
 

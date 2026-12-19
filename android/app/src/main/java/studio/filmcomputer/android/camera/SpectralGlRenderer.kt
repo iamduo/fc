@@ -35,11 +35,19 @@ class SpectralGlRenderer(
     private var surfaceTexture: SurfaceTexture? = null
     private var oesTexId = 0
     private var tableTexId = 0
+    private var prevTableTexId = 0
     private var filmCurveTexId = 0
     private var printerTexId = 0
     private var paperCurveTexId = 0
     private var viewTexId = 0
     private var programId = 0
+
+    @Volatile
+    private var wipeStartNs = 0L
+    @Volatile
+    private var wipeTint = floatArrayOf(1f, 0.94f, 0.85f)
+    private var lastUploadedTable: FloatArray? = null
+    private var wipePendingCopy = AtomicBoolean(false)
 
     private var viewWidth = 1
     private var viewHeight = 1
@@ -99,6 +107,19 @@ class SpectralGlRenderer(
         onRequestRender()
     }
 
+    fun triggerFilterWipe(rgbHex: Int?) {
+        wipeTint = if (rgbHex != null) {
+            floatArrayOf(
+                ((rgbHex shr 16) and 0xFF) / 255f,
+                ((rgbHex shr 8) and 0xFF) / 255f,
+                (rgbHex and 0xFF) / 255f,
+            )
+        } else floatArrayOf(1f, 1f, 1f)
+        wipePendingCopy.set(true)
+        wipeStartNs = System.nanoTime()
+        onRequestRender()
+    }
+
     fun setLiveEffects(enabled: Boolean, finish: Finish) {
         liveFxEnabled = enabled
         finishGrain = finish.grain.toFloat().coerceIn(0f, 2f)
@@ -120,14 +141,15 @@ class SpectralGlRenderer(
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         programId = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
 
-        val tex = IntArray(6)
-        GLES30.glGenTextures(6, tex, 0)
+        val tex = IntArray(7)
+        GLES30.glGenTextures(7, tex, 0)
         oesTexId = tex[0]
         tableTexId = tex[1]
         filmCurveTexId = tex[2]
         printerTexId = tex[3]
         paperCurveTexId = tex[4]
         viewTexId = tex[5]
+        prevTableTexId = tex[6]
 
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
@@ -136,6 +158,7 @@ class SpectralGlRenderer(
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
         uploadDummy2D(tableTexId, 2, 2, GLES30.GL_RGBA32F, GLES30.GL_RGBA, FloatArray(16))
+        uploadDummy2D(prevTableTexId, 2, 2, GLES30.GL_RGBA32F, GLES30.GL_RGBA, FloatArray(16))
         uploadDummy2D(filmCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
         uploadDummy2D(paperCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
         uploadDummy3D(printerTexId, 2, 2, 2, FloatArray(32))
@@ -241,6 +264,13 @@ class SpectralGlRenderer(
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uHalRgb"), 1, halRgb, 0)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uHalRadius"), halRadius)
 
+        // Optical glass reveal wipe progress (450 ms angled smoothstep across live video)
+        val wipeElapsedMs = if (wipeStartNs > 0L) (System.nanoTime() - wipeStartNs) / 1_000_000f else 9999f
+        val wipeT = if (wipeElapsedMs < 460f && !currentNeutral) (wipeElapsedMs / 450f).coerceIn(0f, 1f) else 1f
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uWipeT"), wipeT)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uWipeTint"), 1, wipeTint, 0)
+        if (wipeT < 1f) onRequestRender()
+
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uCamera"), 0)
@@ -248,6 +278,10 @@ class SpectralGlRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tableTexId)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uTable"), 1)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE6)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, prevTableTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uPrevTable"), 6)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, filmCurveTexId)
@@ -298,7 +332,16 @@ class SpectralGlRenderer(
 
         if (luts.neutral) return
         luts.table?.let {
-            if (it.size >= 38 * 38 * 4) uploadDummy2D(tableTexId, 38, 38, GLES30.GL_RGBA32F, GLES30.GL_RGBA, it)
+            if (it.size >= 38 * 38 * 4) {
+                val prev = lastUploadedTable
+                if (wipePendingCopy.compareAndSet(true, false) && prev != null && prev.size >= 38 * 38 * 4) {
+                    uploadDummy2D(prevTableTexId, 38, 38, GLES30.GL_RGBA32F, GLES30.GL_RGBA, prev)
+                } else if (prev == null) {
+                    uploadDummy2D(prevTableTexId, 38, 38, GLES30.GL_RGBA32F, GLES30.GL_RGBA, it)
+                }
+                uploadDummy2D(tableTexId, 38, 38, GLES30.GL_RGBA32F, GLES30.GL_RGBA, it)
+                lastUploadedTable = it
+            }
         }
         luts.filmCurve?.let {
             val ds = downsampleCurve(it)
@@ -401,9 +444,11 @@ class SpectralGlRenderer(
             in vec2 aUv;
             uniform mat4 uStMatrix;
             out vec2 vUv;
+            out vec2 vScreenUv;
             void main() {
                 gl_Position = vec4(aPos, 0.0, 1.0);
                 vUv = (uStMatrix * vec4(aUv, 0.0, 1.0)).xy;
+                vScreenUv = aUv;
             }
         """.trimIndent()
 
@@ -415,10 +460,12 @@ class SpectralGlRenderer(
             precision highp sampler3D;
 
             in vec2 vUv;
+            in vec2 vScreenUv;
             out vec4 fragColor;
 
             uniform samplerExternalOES uCamera;
             uniform sampler2D uTable;
+            uniform sampler2D uPrevTable;
             uniform sampler2D uFilmCurve;
             uniform sampler3D uPrinter;
             uniform sampler2D uPaperCurve;
@@ -443,6 +490,8 @@ class SpectralGlRenderer(
             uniform float uFrameSeed;
             uniform vec3 uHalRgb;
             uniform float uHalRadius;
+            uniform float uWipeT;
+            uniform vec3 uWipeTint;
 
             vec3 srgbToLin(vec3 c) {
                 bvec3 lo = lessThanEqual(c, vec3(0.04045));
@@ -540,7 +589,7 @@ class SpectralGlRenderer(
                     return;
                 }
 
-                // 1. exposeFilm (38x38 barycentric spectral exposure table)
+                // 1. exposeFilm (38x38 barycentric spectral exposure table + live glass-slide wipe)
                 vec3 rgb = max(rec, vec3(0.0));
                 float power = rgb.x + rgb.y + rgb.z;
                 vec2 pos = rgb.xy * (36.0 / max(1e-30, power));
@@ -551,6 +600,21 @@ class SpectralGlRenderer(
                 vec3 v = texelFetch(uTable, ivec2(cell.y + 1, cell.x), 0).rgb;
                 vec3 w = texelFetch(uTable, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
                 vec3 field = (c + (u - c) * t.x + (v - c) * t.y - (w + c - u - v) * min(0.0, 1.0 - t.x - t.y)) * power;
+
+                float wipeGlint = 0.0;
+                if (uWipeT < 0.999) {
+                    vec3 pc = texelFetch(uPrevTable, ivec2(cell.y, cell.x), 0).rgb;
+                    vec3 pu = texelFetch(uPrevTable, ivec2(cell.y, cell.x + 1), 0).rgb;
+                    vec3 pv = texelFetch(uPrevTable, ivec2(cell.y + 1, cell.x), 0).rgb;
+                    vec3 pw = texelFetch(uPrevTable, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
+                    vec3 prevField = (pc + (pu - pc) * t.x + (pv - pc) * t.y - (pw + pc - pu - pv) * min(0.0, 1.0 - t.x - t.y)) * power;
+                    float edge = 1.4 * uWipeT * uWipeT * (3.0 - 2.0 * uWipeT) - 0.3;
+                    float coord = vScreenUv.x + (vScreenUv.y - 0.5) * 0.14;
+                    float mask = smoothstep(edge, edge + 0.18, coord);
+                    field = mix(field, prevField, mask);
+                    float dist = abs(coord - (edge + 0.09));
+                    wipeGlint = exp(-dist * dist * 420.0) * 0.18 * (1.0 - uWipeT);
+                }
 
                 // 1b. Live optical halation in linear exposure space (before H&D development)
                 if (uHalRgb.r + uHalRgb.g + uHalRgb.b > 0.001) {
@@ -588,7 +652,9 @@ class SpectralGlRenderer(
                     a = developCurve(uPaperCurve, tri3D(uPrinter, 33, a) + uPaperEV) * uPinv;
                 }
                 vec3 linearOut = exp2(tri3D(uView, uGrid, a));
-                fragColor = vec4(displayMap(linearOut, uMatrix), 1.0);
+                vec3 disp = displayMap(linearOut, uMatrix);
+                if (wipeGlint > 0.001) disp = clamp(disp + uWipeTint * wipeGlint, 0.0, 1.0);
+                fragColor = vec4(disp, 1.0);
             }
         """.trimIndent()
     }

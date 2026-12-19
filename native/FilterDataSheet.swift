@@ -172,9 +172,20 @@ private struct FilterSpec {
                 slot: 2, traceStep: "10 nm trace", compHex: 0xFFFFF7,
                 summary: "Gently trims short-wave blue to take the cold edge off overcast daylight, flash or cool-leaning reversal stocks.",
                 typicalUse: "Mild shade, flash warmth",
-                curveNote: "81A has the shallowest slope of the warming trio. After the fixed +⅓ stop compensation, green stays near unity while red gains slightly (+0.13 EV) and blue dips (−0.14 EV).",
+                curveNote: "81A has the shallowest slope of the warming series. After the fixed +⅓ stop compensation, green stays near unity while red gains slightly (+0.13 EV) and blue dips (−0.14 EV).",
                 density10nm: [0.186,0.183,0.171,0.154,0.138,0.126,0.119,0.113,0.109,0.106,0.105,0.102,0.100,0.095,0.089,0.085,0.083,0.082,0.082,0.081,0.077,0.072,0.065,0.060,0.058,0.057,0.057,0.055,0.054,0.053,0.050],
                 shifts: [.ektachrome100: [0.129, 0.041, -0.136], .portra400: [0.115, 0.015, -0.147], .cinestill800t: [0.122, 0.033, -0.141]]
+            )
+        case .warmMed:
+            return FilterSpec(
+                lens: lens, series: "81 series · Light balancing",
+                thirds: 1, factor: 1.26, lumT: 76.6, lumStops: 0.38, miredD55: 23.3, cct5500: 4875,
+                slot: 7, traceStep: "10 nm trace", compHex: 0xFFF9EA,
+                summary: "Classic everyday warming glass sitting right between 81A and 81C. Cleans up cool open shade and overcast skies while keeping skin tones natural.",
+                typicalUse: "All-around shade, portraits",
+                curveNote: "81B sits at the Beer–Lambert midpoint (+27 mired nominal) between 81A and 81C. Its 0.38 EV luminous loss matches Kodak’s +⅓ stop compensation within 0.05 EV while pulling blue back −0.33 EV.",
+                density10nm: [0.265,0.262,0.244,0.221,0.194,0.175,0.162,0.155,0.150,0.146,0.144,0.142,0.139,0.133,0.121,0.116,0.113,0.112,0.111,0.108,0.100,0.089,0.080,0.074,0.070,0.068,0.067,0.064,0.061,0.059,0.056],
+                shifts: [.ektachrome100: [0.084, -0.067, -0.325], .portra400: [0.062, -0.104, -0.340], .cinestill800t: [0.073, -0.078, -0.332]]
             )
         case .warm:
             return FilterSpec(

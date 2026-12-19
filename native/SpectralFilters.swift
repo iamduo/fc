@@ -5,6 +5,7 @@ extension LensFilter {
     var finish: (name: String, stops: String, rgb: Int) {
         switch self {
         case .warmLight: ("Light warming", "⅓", 0xF0E9DF)
+        case .warmMed: ("Medium warming", "⅓", 0xECE1D3)
         case .warm: ("Warming", "⅓", 0xEADAC9)
         case .amber: ("Amber conversion", "⅔", 0xFDB47C)
         case .coolLight: ("Light cooling", "⅓", 0xD6DEEA)
@@ -362,6 +363,7 @@ struct SpectralFilters<Proof: View>: View {
     var body: some View {
         GeometryReader { geo in
             let pitch = geo.size.width / CGFloat(LensFilter.allCases.count)
+            let wellSize = min(44, max(36, pitch - 4))
             ZStack(alignment: .topLeading) {
                 mount
                 ForEach(Array(LensFilter.allCases.enumerated()), id: \.element) { index, lens in
@@ -369,7 +371,7 @@ struct SpectralFilters<Proof: View>: View {
                     let on = mounted == lens
                     let lifted = held.flatMap { $0.lens == lens ? $0.point : nil }
                     let lifting = lifted != nil
-                    let ringSize: CGFloat = on ? 82 : lifting ? 56 : 44
+                    let ringSize: CGFloat = on ? 82 : lifting ? 56 : wellSize
 
                     Button { seat(on ? nil : lens) } label: {
                         VStack(spacing: 5) {
@@ -391,7 +393,7 @@ struct SpectralFilters<Proof: View>: View {
                                         .foregroundStyle(accent)
                                 }
                             }
-                            .frame(width: 44, height: 44)
+                            .frame(width: wellSize, height: wellSize)
                             Text(lens.rawValue)
                                 .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(on ? accent : silver)

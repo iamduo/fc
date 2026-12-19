@@ -39,9 +39,9 @@ class SlideTests(unittest.TestCase):
 
     def test_slide_glass(self):
         # Backlit glass uses the uncompensated D55 observer response.
-        swatches = (0xEADAC9, 0xF0E9DF, 0xFDB47C, 0xD6DEEA, 0xC3D1E5, 0x6998DD)
+        swatches = (0xEADAC9, 0xF0E9DF, 0xFDB47C, 0xD6DEEA, 0xC3D1E5, 0x6998DD, 0xECE1D3)
         observer = sp.observer(sp._cie()[1], sp.SRGB_TO_XYZ)
-        for code, thirds, swatch in zip(filters.CODES, (1,1,2,1,2,6), swatches, strict=True):
+        for code, thirds, swatch in zip(filters.CODES, (1,1,2,1,2,6,1), swatches, strict=True):
             t = filters.transmission(code, compensated=False)
             self.assertTrue(np.all((t>0)&(t<1)))
             np.testing.assert_allclose(filters.transmission(code), t*2**(thirds/3.))

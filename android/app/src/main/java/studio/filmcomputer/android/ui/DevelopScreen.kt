@@ -245,10 +245,11 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         ) {
             val preview = vm.activePreview
             if (preview != null) {
-                Image(
-                    bitmap = preview.asImageBitmap(),
+                LensRevealImage(
+                    bitmap = preview,
+                    lens = edit.lens,
+                    frameKey = frame.id,
                     contentDescription = frame.name,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {

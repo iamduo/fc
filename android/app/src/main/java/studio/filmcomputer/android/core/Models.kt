@@ -106,8 +106,15 @@ enum class LensFilter(
         "81A", "Light warming", "⅓", 1, 0xF0E9DF, 0xFFFFF7,
         "Light balancing", "+18 mired",
         "Subtle warming glass that gently softens cool shade and overcast light without turning neutrals amber.",
-        "81A has the shallowest slope of the warming trio. After the fixed +⅓ stop compensation, green stays near unity while red gains slightly (+0.13 EV) and blue dips (−0.14 EV).",
+        "81A has the shallowest slope of the warming series. After the fixed +⅓ stop compensation, green stays near unity while red gains slightly (+0.13 EV) and blue dips (−0.14 EV).",
         doubleArrayOf(0.186,0.183,0.171,0.154,0.138,0.126,0.119,0.113,0.109,0.106,0.105,0.102,0.100,0.095,0.089,0.085,0.083,0.082,0.082,0.081,0.077,0.072,0.065,0.060,0.058,0.057,0.057,0.055,0.054,0.053,0.050)
+    ),
+    WARM_MED(
+        "81B", "Medium warming", "⅓", 1, 0xECE1D3, 0xFFF9EA,
+        "Light balancing", "+27 mired",
+        "Classic everyday warming glass sitting right between 81A and 81C. Cleans up cool open shade and overcast skies while keeping skin tones natural.",
+        "81B sits at the Beer–Lambert midpoint (+27 mired nominal) between 81A and 81C. Its 0.38 EV luminous loss matches Kodak’s +⅓ stop compensation closely while pulling blue back −0.33 EV.",
+        doubleArrayOf(0.265,0.262,0.244,0.221,0.194,0.175,0.162,0.155,0.150,0.146,0.144,0.142,0.139,0.133,0.121,0.116,0.113,0.112,0.111,0.108,0.100,0.089,0.080,0.074,0.070,0.068,0.067,0.064,0.061,0.059,0.056)
     ),
     WARM(
         "81C", "Warming", "⅓", 1, 0xEADAC9, 0xFFF2DF,

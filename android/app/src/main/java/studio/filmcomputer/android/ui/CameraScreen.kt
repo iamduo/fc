@@ -564,39 +564,55 @@ fun CameraScreen(vm: AppViewModel) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    vm.updateCameraEdit { it.withLens(null) }
+                                    if (vm.cameraEdit.lens != null) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        renderer.triggerFilterWipe(null)
+                                        vm.updateCameraEdit { it.withLens(null) }
+                                    }
                                 },
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
                                         .background(FcColors.PanelElevated)
                                         .border(if (noneSelected) 2.dp else 1.dp, if (noneSelected) FcColors.Marker else FcColors.Rule, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("OFF", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = if (noneSelected) FcColors.Marker else FcColors.Silver)
+                                    Text("OFF", fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = if (noneSelected) FcColors.Marker else FcColors.Silver)
                                 }
                                 Spacer(Modifier.height(3.dp))
-                                Text("Clear", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                                Text("Clear", fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
                             }
 
                             LensFilter.entries.forEach { lf ->
                                 val seated = vm.cameraEdit.lens == lf
+                                val ringRot by animateFloatAsState(if (seated) 0f else -28f, tween(340), label = "crot_${lf.code}")
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        vm.updateCameraEdit { it.withLens(if (seated) null else lf) }
+                                        val next = if (seated) null else lf
+                                        renderer.triggerFilterWipe(next?.rgbHex)
+                                        vm.updateCameraEdit { it.withLens(next) }
                                     },
                                 ) {
-                                    FilterRingIcon(filter = lf, seated = seated, size = 38.dp)
+                                    MachinedFilterRing(
+                                        filter = lf,
+                                        seated = false,
+                                        size = 34.dp,
+                                        modifier = Modifier.graphicsLayer {
+                                            rotationZ = ringRot
+                                            scaleX = if (seated) 1.12f else 1f
+                                            scaleY = if (seated) 1.12f else 1f
+                                        },
+                                    )
                                     Spacer(Modifier.height(3.dp))
                                     Text(
                                         lf.code,
-                                        fontSize = 9.sp,
+                                        fontSize = 8.sp,
                                         fontFamily = FontFamily.Monospace,
+                                        fontWeight = if (seated) FontWeight.Bold else FontWeight.Normal,
                                         color = if (seated) FcColors.Marker else FcColors.Silver,
                                     )
                                 }
@@ -669,7 +685,7 @@ fun CameraScreen(vm: AppViewModel) {
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             if (mounted != null) {
-                                FilterRingIcon(filter = mounted, seated = true, size = 18.dp)
+                                MachinedFilterRing(filter = mounted, seated = false, size = 18.dp)
                             } else {
                                 Box(
                                     modifier = Modifier
@@ -867,7 +883,12 @@ fun CameraScreen(vm: AppViewModel) {
             edit = vm.cameraEdit,
             frame = null,
             isRaw = true,
-            onUpdateEdit = { fn -> vm.updateCameraEdit(fn) },
+            onUpdateEdit = { fn ->
+                val oldLens = vm.cameraEdit.lens
+                vm.updateCameraEdit(fn)
+                val newLens = vm.cameraEdit.lens
+                if (newLens != oldLens) renderer.triggerFilterWipe(newLens?.rgbHex)
+            },
             onOpenStockLab = null,
             onOpenFilterData = { lf -> showFinishSheet = false; showFilterData = lf },
             onDismiss = { showFinishSheet = false },
@@ -878,7 +899,10 @@ fun CameraScreen(vm: AppViewModel) {
         FilterDataSheetModal(
             initialFilter = lf,
             mounted = vm.cameraEdit.lens,
-            onMount = { m -> vm.updateCameraEdit { it.withLens(m) } },
+            onMount = { m ->
+                renderer.triggerFilterWipe(m?.rgbHex)
+                vm.updateCameraEdit { it.withLens(m) }
+            },
             onDismiss = { showFilterData = null },
         )
     }

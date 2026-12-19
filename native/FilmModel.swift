@@ -24,7 +24,7 @@ struct VirtualStock: Codable, Hashable {
 
 // Older edits and recipes have a single 81C flag. Preserve its wire format.
 enum LensFilter: String, Codable, CaseIterable {
-    case warmLight = "81A", warm = "81C", amber = "85B"
+    case warmLight = "81A", warmMed = "81B", warm = "81C", amber = "85B"
     case coolLight = "82A", cool = "82B", blue = "80A"
 }
 
