@@ -446,19 +446,16 @@ JNI_FN(jlong, nativeLoadWorkingRaster)(JNIEnv *env, jobject, jstring path, jlong
     return reinterpret_cast<jlong>(new NativeRaster(data, hdr.w, hdr.h, true));
 }
 
-// Extracts the exact spectral LUTs for the OpenGL ES 3.0 live camera viewfinder shader.
+// Extracts the exact spectral LUTs + optical grain/halation params for the OpenGL ES 3.0 live camera viewfinder shader.
 // Returns Object[] of:
-//   [0] FloatArray params (28 floats):
+//   [0] FloatArray params (36 floats):
 //       0: neutral, 1: paper, 2: grid, 3: strength, 4: paperEV,
 //       5..7: shift, 8..10: finv, 11..13: pinv,
 //       14..22: matrix (row-major 3x3, matches Preview.metal),
-//       23..25: neutralGain, 26..27: reserved
-//   [1] FloatArray table (38*38*4) or null if neutral
-//   [2] FloatArray filmCurve (3*16385) or null if neutral
-//   [3] FloatArray printer (33*33*33*4) or null if !paper
-//   [4] FloatArray paperCurve (3*16385) or null if !paper
-//   [5] FloatArray view (grid^3 * 4) or null if neutral
-//   [6] FloatArray screen (9) if neutral
+//       23..25: neutralGain,
+//       26: opticRms, 27: opticCorrelation, 28: opticGrainUm,
+//       29..31: halationRgb (per-channel halation scatter energy/ratios),
+//       32: hasSpectralHalation, 33..35: reserved
 JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockPtr,
                                             jdouble filmEv, jdouble printEv,
                                             jdouble warmth, jdouble tint, jint filter) {
@@ -476,7 +473,7 @@ JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockP
         return a;
     };
 
-    float params[28] = {};
+    float params[36] = {};
     params[0] = float(m.neutral);
     params[1] = float(m.paper);
 
@@ -493,7 +490,7 @@ JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockP
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
                 screen[3 * i + j] = float(m.screen[i][j]);
-        env->SetObjectArrayElement(out, 0, makeFloats(params, 28));
+        env->SetObjectArrayElement(out, 0, makeFloats(params, 36));
         env->SetObjectArrayElement(out, 6, makeFloats(screen, 9));
         return out;
     }
@@ -507,7 +504,19 @@ JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockP
     }
     for (int i = 0; i < 9; ++i) params[14 + i] = m.matrix[i];
 
-    env->SetObjectArrayElement(out, 0, makeFloats(params, 28));
+    // Optical grain & halation parameters from the stock's calibrated Optics.
+    params[26] = float(m.optic.rms);
+    params[27] = float(m.optic.correlation);
+    params[28] = float(m.optic.grain);
+    params[32] = float(m.hasSpectralHalation);
+    if (m.hasSpectralHalation) {
+        // CineStill 800T: strong red-orange backing halation ratios
+        for (int c = 0; c < 3; ++c) params[29 + c] = float(m.halRatios[c] / std::max(0.05, m.halSliderRef));
+    } else {
+        for (int c = 0; c < 3; ++c) params[29 + c] = float(m.optic.energy[c]);
+    }
+
+    env->SetObjectArrayElement(out, 0, makeFloats(params, 36));
 
     const auto &expTable = m.exposure(useFilter);
     env->SetObjectArrayElement(out, 1, makeFloats(reinterpret_cast<const float *>(expTable.data()), expTable.size() * 4));

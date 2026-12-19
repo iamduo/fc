@@ -5,6 +5,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.util.Log
+import studio.filmcomputer.android.core.Finish
 import studio.filmcomputer.android.core.ShaderLuts
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -14,11 +15,12 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * OpenGL ES 3.0 live viewfinder renderer executing the exact Film Computer
- * spectral simulation pipeline (exposeFilm -> developFilm -> finishPrint)
- * directly on the Camera2 SurfaceTexture at 30-60 fps.
+ * spectral simulation pipeline (linear halation -> exposeFilm -> developFilm
+ * -> density-space film grain -> finishPrint) directly on the Camera2 SurfaceTexture.
  */
 class SpectralGlRenderer(
     private val onSurfaceTextureReady: (SurfaceTexture) -> Unit,
@@ -48,6 +50,16 @@ class SpectralGlRenderer(
     @Volatile
     private var sensorOrientation = 90
 
+    @Volatile
+    private var liveFxEnabled = true
+    @Volatile
+    private var finishGrain = 1.0f
+    @Volatile
+    private var finishHalation = 1.0f
+    @Volatile
+    private var finishGateMm = 36.0f
+    private var frameCounter = 0
+
     private var currentNeutral = true
     private var currentPaper = false
     private var currentGrid = 49
@@ -63,6 +75,11 @@ class SpectralGlRenderer(
         -0.124550f, 1.132900f, -0.008349f,
         -0.018151f, -0.100579f, 1.118730f,
     )
+    private var currentOpticRms = 0f
+    private var currentOpticCorr = 0.35f
+    private var currentOpticGrainUm = 8f
+    private var currentHalationRgb = floatArrayOf(0f, 0f, 0f)
+    private var currentSpectralHalation = false
 
     private val stMatrix = FloatArray(16)
     private val quadBuf: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4)
@@ -79,6 +96,14 @@ class SpectralGlRenderer(
         if (luts == null) return
         pendingLuts.set(luts)
         lutsDirty.set(true)
+        onRequestRender()
+    }
+
+    fun setLiveEffects(enabled: Boolean, finish: Finish) {
+        liveFxEnabled = enabled
+        finishGrain = finish.grain.toFloat().coerceIn(0f, 2f)
+        finishHalation = finish.halation.toFloat().coerceIn(0f, 2f)
+        finishGateMm = finish.gateMm.toFloat().coerceIn(8f, 200f)
         onRequestRender()
     }
 
@@ -110,7 +135,6 @@ class SpectralGlRenderer(
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
-        // Initialize empty valid LUT textures so samplers are always complete
         uploadDummy2D(tableTexId, 2, 2, GLES30.GL_RGBA32F, GLES30.GL_RGBA, FloatArray(16))
         uploadDummy2D(filmCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
         uploadDummy2D(paperCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
@@ -139,13 +163,13 @@ class SpectralGlRenderer(
         if (frameAvailable.compareAndSet(true, false)) {
             runCatching { st.updateTexImage() }
             st.getTransformMatrix(stMatrix)
+            frameCounter = (frameCounter + 1) and 0x3FFF
         }
         if (lutsDirty.compareAndSet(true, false)) {
             pendingLuts.get()?.let { uploadLuts(it) }
         }
         if (programId == 0) return
 
-        // Compute fit-center viewport matching the preview's displayed aspect ratio
         val isRotated = (sensorOrientation % 180) != 0
         val dispW = if (isRotated) previewHeight.toFloat() else previewWidth.toFloat()
         val dispH = if (isRotated) previewWidth.toFloat() else previewHeight.toFloat()
@@ -178,6 +202,44 @@ class SpectralGlRenderer(
         GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uMatrix"), 9, currentMatrix, 0)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uNeutralGain"), 1, currentNeutralGain, 0)
         GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uScreen"), 9, currentScreen, 0)
+
+        // Live optical grain + halation uniforms (scaled to the physical gate and calibrated stock optics)
+        val fxOn = liveFxEnabled && !currentNeutral
+        val gateScale = sqrt(36.0f / finishGateMm.coerceAtLeast(8.0f))
+        val grainStrength = if (fxOn && finishGrain > 0.001f) {
+            (currentOpticRms * finishGrain * gateScale * 0.55f).coerceIn(0f, 0.35f)
+        } else 0f
+        val grainPixelScale = (finishGateMm / 36.0f).coerceIn(0.45f, 3.0f)
+        val corr = currentOpticCorr.coerceIn(0f, 1f)
+        val grainShare = sqrt(corr)
+        val grainResid = sqrt(1f - corr)
+
+        val halScale = if (fxOn && finishHalation > 0.001f) finishHalation else 0f
+        val halRgb = if (halScale > 0f) {
+            if (currentSpectralHalation) {
+                // CineStill 800T: strong warm red-orange backing reflection around specular highlights
+                floatArrayOf(
+                    (currentHalationRgb[0] * halScale * 1.45f).coerceIn(0f, 2.5f),
+                    (currentHalationRgb[1] * halScale * 0.55f).coerceIn(0f, 1.0f),
+                    (currentHalationRgb[2] * halScale * 0.15f).coerceIn(0f, 0.4f),
+                )
+            } else {
+                floatArrayOf(
+                    (currentHalationRgb[0] * halScale * 1.6f).coerceIn(0f, 1.5f),
+                    (currentHalationRgb[1] * halScale * 1.2f).coerceIn(0f, 1.0f),
+                    (currentHalationRgb[2] * halScale * 0.8f).coerceIn(0f, 0.8f),
+                )
+            }
+        } else floatArrayOf(0f, 0f, 0f)
+        val halRadius = (0.018f * (36.0f / finishGateMm.coerceAtLeast(16.0f)).coerceIn(0.35f, 2.0f))
+
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainAmt"), grainStrength)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainScale"), grainPixelScale)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainShare"), grainShare)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainResid"), grainResid)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uFrameSeed"), (frameCounter % 64).toFloat() * 0.173f)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uHalRgb"), 1, halRgb, 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uHalRadius"), halRadius)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
@@ -227,6 +289,11 @@ class SpectralGlRenderer(
         currentPinv = luts.pinv
         currentMatrix = luts.matrix
         currentNeutralGain = luts.neutralGain
+        currentOpticRms = luts.opticRms
+        currentOpticCorr = luts.opticCorrelation
+        currentOpticGrainUm = luts.opticGrainUm
+        currentHalationRgb = luts.halationRgb
+        currentSpectralHalation = luts.hasSpectralHalation
         luts.screen?.let { currentScreen = it }
 
         if (luts.neutral) return
@@ -340,7 +407,6 @@ class SpectralGlRenderer(
             }
         """.trimIndent()
 
-        // Exact math match to native/iPad/Core/Preview.metal & filmcomputer/fast_kernel.cpp
         private val FRAGMENT_SHADER = """
             #version 300 es
             #extension GL_OES_EGL_image_external_essl3 : require
@@ -370,6 +436,14 @@ class SpectralGlRenderer(
             uniform vec3 uNeutralGain;
             uniform float uScreen[9];
 
+            uniform float uGrainAmt;
+            uniform float uGrainScale;
+            uniform float uGrainShare;
+            uniform float uGrainResid;
+            uniform float uFrameSeed;
+            uniform vec3 uHalRgb;
+            uniform float uHalRadius;
+
             vec3 srgbToLin(vec3 c) {
                 bvec3 lo = lessThanEqual(c, vec3(0.04045));
                 return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lo);
@@ -379,6 +453,34 @@ class SpectralGlRenderer(
                 c = clamp(c, 0.0, 1.0);
                 bvec3 lo = lessThanEqual(c, vec3(0.0031308));
                 return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lo);
+            }
+
+            vec3 camToRec2020(vec2 uv) {
+                vec3 cam = texture(uCamera, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
+                vec3 lin = srgbToLin(cam);
+                float luma = 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b;
+                float s = luma > 0.18 ? (0.18 + (luma - 0.18) * 0.82 / max(1.0 - luma, 0.14)) / luma : 1.0;
+                return vec3(
+                    0.6274039 * lin.r + 0.3292830 * lin.g + 0.0433131 * lin.b,
+                    0.0690973 * lin.r + 0.9195404 * lin.g + 0.0113623 * lin.b,
+                    0.0163914 * lin.r + 0.0880133 * lin.g + 0.8955953 * lin.b
+                ) * s;
+            }
+
+            // Fast 4-channel hash for density-space film grain
+            vec4 hash4(vec2 p) {
+                vec4 p4 = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+                p4 += dot(p4, p4.wzxy + 33.33);
+                return fract((p4.xxyz + p4.yzzw) * p4.zywx);
+            }
+
+            vec3 filmGrainNoise(vec2 fragCoord) {
+                vec2 cell = floor(fragCoord / max(1.0, 1.6 / uGrainScale));
+                vec4 u = clamp(hash4(cell + vec2(uFrameSeed * 19.3, uFrameSeed * 7.1)), vec4(1e-4), vec4(0.9999));
+                float r1 = sqrt(-2.0 * log(u.x)), t1 = 6.2831853 * u.y;
+                float r2 = sqrt(-2.0 * log(u.z)), t2 = 6.2831853 * u.w;
+                vec4 g = vec4(r1 * cos(t1), r1 * sin(t1), r2 * cos(t2), r2 * sin(t2));
+                return g.w * uGrainShare + g.xyz * uGrainResid;
             }
 
             vec3 displayMap(vec3 value, float mat[9]) {
@@ -409,7 +511,6 @@ class SpectralGlRenderer(
                 return vec3(sampleCurve(tex, x.x, 0), sampleCurve(tex, x.y, 1), sampleCurve(tex, x.z, 2));
             }
 
-            // 3D LUT indexed as cells[(x*n + y)*n + z] -> in OpenGL 3D tex: texelFetch(tex, ivec3(z, y, x))
             vec3 tri3D(sampler3D tex, int n, vec3 d) {
                 vec3 pos = clamp(d, 0.0, 1.0) * float(n - 1);
                 ivec3 cell = min(ivec3(pos), ivec3(n - 2));
@@ -428,16 +529,7 @@ class SpectralGlRenderer(
             }
 
             void main() {
-                vec3 cam = texture(uCamera, vUv).rgb;
-                vec3 lin = srgbToLin(cam);
-                // Convert display sRGB camera preview -> linear Rec.2020 with pad_sdr highlight shoulder
-                float luma = 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b;
-                float s = luma > 0.18 ? (0.18 + (luma - 0.18) * 0.82 / max(1.0 - luma, 0.14)) / luma : 1.0;
-                vec3 rec = vec3(
-                    0.6274039 * lin.r + 0.3292830 * lin.g + 0.0433131 * lin.b,
-                    0.0690973 * lin.r + 0.9195404 * lin.g + 0.0113623 * lin.b,
-                    0.0163914 * lin.r + 0.0880133 * lin.g + 0.8955953 * lin.b
-                ) * s;
+                vec3 rec = camToRec2020(vUv);
 
                 if (uNeutral != 0) {
                     vec3 rgb = max(rec, vec3(0.0)) * uNeutralGain;
@@ -448,7 +540,7 @@ class SpectralGlRenderer(
                     return;
                 }
 
-                // 1. exposeFilm (38x38 barycentric LUT, indexed table[x*38 + y] -> ivec2(y, x))
+                // 1. exposeFilm (38x38 barycentric spectral exposure table)
                 vec3 rgb = max(rec, vec3(0.0));
                 float power = rgb.x + rgb.y + rgb.z;
                 vec2 pos = rgb.xy * (36.0 / max(1e-30, power));
@@ -460,11 +552,35 @@ class SpectralGlRenderer(
                 vec3 w = texelFetch(uTable, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
                 vec3 field = (c + (u - c) * t.x + (v - c) * t.y - (w + c - u - v) * min(0.0, 1.0 - t.x - t.y)) * power;
 
+                // 1b. Live optical halation in linear exposure space (before H&D development)
+                if (uHalRgb.r + uHalRgb.g + uHalRgb.b > 0.001) {
+                    const vec2 dirs[12] = vec2[12](
+                        vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+                        vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707),
+                        vec2(1.75, 0.72), vec2(-1.75, 0.72), vec2(0.72, -1.75), vec2(-0.72, 1.75)
+                    );
+                    vec3 bloom = vec3(0.0);
+                    for (int k = 0; k < 12; k++) {
+                        float wt = k < 4 ? 0.13 : (k < 8 ? 0.09 : 0.03);
+                        vec3 nb = camToRec2020(vUv + dirs[k] * uHalRadius);
+                        float ny = dot(nb, vec3(0.2627, 0.6780, 0.0593));
+                        float hi = max(0.0, ny - 0.55);
+                        bloom += nb * (hi * wt);
+                    }
+                    field += bloom * uHalRgb;
+                }
+
                 // 2. developFilm
-                vec3 lx = log(max(field * (1.0 / 0.18), vec3(1e-12))) * 0.4342944819; // log10
+                vec3 lx = log(max(field * (1.0 / 0.18), vec3(1e-12))) * 0.4342944819;
                 float avg = (lx.x + lx.y + lx.z) / 3.0;
                 vec3 h = lx + uShift + uStrength * 0.7 * tanh((lx - avg) / 0.7);
                 vec3 d = developCurve(uFilmCurve, h);
+
+                // 2b. Live film grain in density space (matches Preview.metal sqrt(4*v*(1-v)))
+                if (uGrainAmt > 0.0001) {
+                    vec3 vn = clamp(d * uFinv, 0.0, 1.0);
+                    d += uGrainAmt * filmGrainNoise(gl_FragCoord.xy) * sqrt(max(vec3(0.0), 4.0 * vn * (1.0 - vn)));
+                }
 
                 // 3. finishPrint
                 vec3 a = d * uFinv;

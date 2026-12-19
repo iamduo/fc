@@ -23,6 +23,7 @@ import studio.filmcomputer.android.core.Catalog
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.DarkroomEngine
 import studio.filmcomputer.android.core.Decision
+import studio.filmcomputer.android.core.DngSaveDestination
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.ExportFormat
 import studio.filmcomputer.android.core.ExportResult
@@ -103,6 +104,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraEdit by mutableStateOf(Edit(index = 0))
     var cameraAspect by mutableStateOf(CameraAspect.XPAN_65_24)
     var cameraCombo by mutableStateOf(CaptureCombo.RAW_HEIC)
+    var cameraDngDestination by mutableStateOf(DngSaveDestination.LIBRARY_ONLY)
+    var cameraLiveFx by mutableStateOf(true)
     var cameraSaveSidecar by mutableStateOf(false)
     var cameraShowGrid by mutableStateOf(true)
     var cameraActiveRollId by mutableStateOf<String?>(null)
@@ -134,9 +137,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(CameraAspect.XPAN_65_24)
                 val savedCombo = runCatching { CaptureCombo.valueOf(prefs.getString("cam_combo", CaptureCombo.RAW_HEIC.name)!!) }
                     .getOrDefault(CaptureCombo.RAW_HEIC)
+                val savedDngDest = runCatching { DngSaveDestination.valueOf(prefs.getString("cam_dng_dest", DngSaveDestination.LIBRARY_ONLY.name)!!) }
+                    .getOrDefault(DngSaveDestination.LIBRARY_ONLY)
                 cameraEdit = Edit(index = savedStockIdx)
                 cameraAspect = savedAspect
                 cameraCombo = savedCombo
+                cameraDngDestination = savedDngDest
+                cameraLiveFx = prefs.getBoolean("cam_live_fx", true)
                 cameraSaveSidecar = prefs.getBoolean("cam_sidecar", false)
                 cameraShowGrid = prefs.getBoolean("cam_grid", true)
                 isReady = true
@@ -495,6 +502,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("cam_combo", combo.name).apply()
     }
 
+    fun setCameraDngDest(dest: DngSaveDestination) {
+        cameraDngDestination = dest
+        prefs.edit().putString("cam_dng_dest", dest.name).apply()
+    }
+
+    fun setCameraLiveFxEnabled(enabled: Boolean) {
+        cameraLiveFx = enabled
+        prefs.edit().putBoolean("cam_live_fx", enabled).apply()
+    }
+
+    fun exportOriginalDng(frame: Frame, destFolder: String = "Pictures/Film Computer RAW") {
+        viewModelScope.launch {
+            val file = store.frameFile(frame)
+            val tmp = withContext(Dispatchers.IO) {
+                val out = File(getApplication<Application>().cacheDir, "${frame.name}.${frame.extension}")
+                file.copyTo(out, overwrite = true)
+                out
+            }
+            val uri = withContext(Dispatchers.IO) {
+                engine.saveToGallery(tmp, "image/x-adobe-dng", destFolder).also { tmp.delete() }
+            }
+            if (uri != null) showMessage("Saved ${frame.name}.${frame.extension} to $destFolder.")
+            else showMessage("Could not save original DNG.")
+        }
+    }
+
     fun setCameraSidecar(enabled: Boolean) {
         cameraSaveSidecar = enabled
         prefs.edit().putBoolean("cam_sidecar", enabled).apply()
@@ -513,7 +546,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Called by SpectralCameraController when a RAW DNG has been written to tempDng.
-    fun onCameraRawCaptured(tempDng: File, shotEdit: Edit, shotAspect: CameraAspect, shotCombo: CaptureCombo, saveSidecar: Boolean, rollId: String?, isLandscapeCapture: Boolean) {
+    fun onCameraRawCaptured(
+        tempDng: File,
+        shotEdit: Edit,
+        shotAspect: CameraAspect,
+        shotCombo: CaptureCombo,
+        dngDest: DngSaveDestination,
+        saveSidecar: Boolean,
+        rollId: String?,
+        isLandscapeCapture: Boolean,
+    ) {
         cameraDevelopingCount++
         viewModelScope.launch {
             try {
@@ -523,11 +565,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val aspectTag = "${shotAspect.w}x${shotAspect.h}"
                 val stem = "FC_${ts}_${aspectTag}_${stock.id}"
 
-                // 1. Save uncropped DNG to DCIM/Film Computer so it's immediately visible in Gallery/Files
                 val dngNamed = File(tempDng.parentFile, "$stem.dng")
                 tempDng.renameTo(dngNamed)
-                withContext(Dispatchers.IO) {
-                    engine.saveToGallery(dngNamed, "image/x-adobe-dng", "DCIM/Film Computer")
+
+                // 1. Save uncropped DNG to MediaStore only if requested (default LIBRARY_ONLY prevents Google Photos double backups!)
+                when (dngDest) {
+                    DngSaveDestination.LIBRARY_ONLY -> Unit
+                    DngSaveDestination.PICTURES_RAW -> withContext(Dispatchers.IO) {
+                        engine.saveToGallery(dngNamed, "image/x-adobe-dng", "Pictures/Film Computer RAW")
+                    }
+                    DngSaveDestination.DCIM -> withContext(Dispatchers.IO) {
+                        engine.saveToGallery(dngNamed, "image/x-adobe-dng", "DCIM/Film Computer")
+                    }
                 }
 
                 // 2. Import uncropped DNG into Film Computer library

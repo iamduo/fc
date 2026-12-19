@@ -28,13 +28,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Camera2 controller with support for:
+ * Serialized Camera2 controller with:
+ * - Lifecycle-aware pause/resume (prevents ERROR_CAMERA_DISABLED on screen lock/background)
+ * - Clean close->onClosed->open handoff (prevents double-open races on Samsung One UI HAL)
  * - Physical lens switching (e.g. S24 Ultra 0.6x / 1x / 3x / 5x)
- * - Standard RAW_SENSOR (12 MP) and ULTRA_HIGH_RESOLUTION_SENSOR MAXIMUM_RESOLUTION RAW_SENSOR (50/200 MP)
- * - Automatic fallback to standard RAW if the OEM HAL rejects max-res + preview combination
- * - DNG creation via DngCreator paired by capture timestamp
+ * - Standard & ULTRA_HIGH_RESOLUTION_SENSOR RAW_SENSOR capture + DngCreator pairing
  */
 class SpectralCameraController(
     private val context: Context,
@@ -49,9 +51,16 @@ class SpectralCameraController(
     private var bgHandler: Handler? = null
     private val sessionExecutor = Executors.newSingleThreadExecutor()
 
+    private val isPaused = AtomicBoolean(false)
+    private val openToken = AtomicLong(0L)
+
     private var cameraDevice: CameraDevice? = null
+    private var closingDevice: CameraDevice? = null
+    private var pendingReopen: (() -> Unit)? = null
+
     private var captureSession: CameraCaptureSession? = null
     private var previewSurface: Surface? = null
+    @Volatile
     private var surfaceTexture: SurfaceTexture? = null
     private var rawReader: ImageReader? = null
     private var jpegReader: ImageReader? = null
@@ -59,13 +68,16 @@ class SpectralCameraController(
     private var activeLens: CameraLensInfo? = null
     private var activeRawOption: RawSizeOption? = null
     private var aeCompIndex: Int = 0
+    @Volatile
     private var deviceRotationDegrees: Int = 0
 
     private val pendingImages = ConcurrentHashMap<Long, Image>()
     private val pendingResults = ConcurrentHashMap<Long, TotalCaptureResult>()
     private var pendingCaptureIsLandscape = false
     private var fallbackAttempted = false
+    private var retryCount = 0
 
+    @Synchronized
     fun startThread() {
         if (bgThread != null) return
         bgThread = HandlerThread("SpectralCameraBg").also { it.start() }
@@ -73,14 +85,21 @@ class SpectralCameraController(
     }
 
     fun stopThread() {
-        closeCamera()
-        bgThread?.quitSafely()
-        runCatching { bgThread?.join(1000) }
-        bgThread = null
-        bgHandler = null
+        isPaused.set(true)
+        openToken.incrementAndGet()
+        val h = bgHandler
+        if (h != null) {
+            h.post { closeCameraLocked() }
+            bgThread?.quitSafely()
+            runCatching { bgThread?.join(1500) }
+        }
+        synchronized(this) {
+            bgThread = null
+            bgHandler = null
+        }
     }
 
-    fun setSurfaceTexture(st: SurfaceTexture) {
+    fun setSurfaceTexture(st: SurfaceTexture?) {
         surfaceTexture = st
     }
 
@@ -88,22 +107,69 @@ class SpectralCameraController(
         deviceRotationDegrees = degrees
     }
 
-    @SuppressLint("MissingPermission")
+    fun pause() {
+        isPaused.set(true)
+        openToken.incrementAndGet()
+        bgHandler?.post {
+            pendingReopen = null
+            closeCameraLocked()
+        }
+    }
+
+    fun resume(lens: CameraLensInfo?, rawOption: RawSizeOption?) {
+        isPaused.set(false)
+        if (lens != null) {
+            open(lens, rawOption)
+        }
+    }
+
     fun open(lens: CameraLensInfo, rawOption: RawSizeOption?, forceFallback: Boolean = false) {
         startThread()
         val handler = bgHandler ?: return
-        closeCamera()
+        val token = openToken.incrementAndGet()
+        handler.post {
+            if (isPaused.get() || token != openToken.get()) return@post
+            val desiredRaw = if (forceFallback) lens.defaultRaw else (rawOption ?: lens.defaultRaw)
+            // Skip redundant reopen if the exact same camera + RAW config is already open & active.
+            if (cameraDevice != null && captureSession != null && !forceFallback &&
+                activeLens?.openCameraId == lens.openCameraId &&
+                activeLens?.physicalCameraId == lens.physicalCameraId &&
+                activeRawOption == desiredRaw
+            ) {
+                return@post
+            }
 
-        activeLens = lens
-        activeRawOption = if (forceFallback) lens.defaultRaw else (rawOption ?: lens.defaultRaw)
-        fallbackAttempted = forceFallback
+            retryCount = 0
+            val doOpen = {
+                if (!isPaused.get() && token == openToken.get()) {
+                    openNowLocked(lens, desiredRaw, forceFallback, token)
+                }
+            }
 
+            if (cameraDevice != null || closingDevice != null) {
+                pendingReopen = doOpen
+                if (cameraDevice != null) closeCameraLocked()
+            } else {
+                doOpen()
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openNowLocked(lens: CameraLensInfo, rawOpt: RawSizeOption?, forceFallback: Boolean, token: Long) {
+        val handler = bgHandler ?: return
         val st = surfaceTexture
         if (st == null) {
             Log.w(tag, "SurfaceTexture not ready yet; deferring open.")
             return
         }
+
+        activeLens = lens
+        activeRawOption = rawOpt
+        fallbackAttempted = forceFallback
+
         st.setDefaultBufferSize(lens.previewSize.width, lens.previewSize.height)
+        runCatching { previewSurface?.release() }
         previewSurface = Surface(st)
 
         characteristics = runCatching {
@@ -113,27 +179,70 @@ class SpectralCameraController(
         runCatching {
             cameraManager.openCamera(lens.openCameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (isPaused.get() || token != openToken.get()) {
+                        closingDevice = camera
+                        camera.close()
+                        return
+                    }
                     cameraDevice = camera
-                    createSession(camera, lens, activeRawOption)
+                    retryCount = 0
+                    createSessionLocked(camera, lens, activeRawOption, token)
+                }
+
+                override fun onClosed(camera: CameraDevice) {
+                    if (closingDevice === camera) closingDevice = null
+                    if (cameraDevice === camera) cameraDevice = null
+                    val next = pendingReopen
+                    pendingReopen = null
+                    if (next != null && !isPaused.get()) {
+                        handler.post { next() }
+                    }
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
-                    camera.close()
-                    cameraDevice = null
+                    if (cameraDevice === camera) cameraDevice = null
+                    closingDevice = camera
+                    runCatching { camera.close() }
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
-                    camera.close()
-                    cameraDevice = null
-                    onStatus("Camera error ($error).")
+                    Log.w(tag, "CameraDevice onError($error), paused=${isPaused.get()}")
+                    if (cameraDevice === camera) cameraDevice = null
+                    closingDevice = camera
+                    runCatching { camera.close() }
+
+                    // Ignore ERROR_CAMERA_DISABLED (3) if the app is backgrounding/locking.
+                    if (isPaused.get()) return
+
+                    // Transient handoff errors on Samsung HAL (in-use / disabled during unlock): retry once.
+                    if ((error == ERROR_CAMERA_IN_USE || error == ERROR_CAMERA_DISABLED || error == ERROR_CAMERA_DEVICE) && retryCount < 1) {
+                        retryCount++
+                        handler.postDelayed({
+                            if (!isPaused.get() && token == openToken.get()) {
+                                openNowLocked(lens, rawOpt, forceFallback, token)
+                            }
+                        }, 300L)
+                        return
+                    }
+
+                    val msg = when (error) {
+                        ERROR_CAMERA_IN_USE -> "Camera is in use by another app."
+                        ERROR_MAX_CAMERAS_IN_USE -> "Too many cameras in use."
+                        ERROR_CAMERA_DISABLED -> "Camera temporarily unavailable (paused or restricted)."
+                        ERROR_CAMERA_DEVICE -> "Camera hardware reset—tap lens to reopen."
+                        else -> "Camera error ($error)."
+                    }
+                    onStatus(msg)
                 }
             }, handler)
         }.onFailure { e ->
-            onStatus("Could not open camera: ${e.message}")
+            if (!isPaused.get()) {
+                onStatus("Could not open camera: ${e.message}")
+            }
         }
     }
 
-    private fun createSession(camera: CameraDevice, lens: CameraLensInfo, rawOpt: RawSizeOption?) {
+    private fun createSessionLocked(camera: CameraDevice, lens: CameraLensInfo, rawOpt: RawSizeOption?, token: Long) {
         val handler = bgHandler ?: return
         val pSurf = previewSurface ?: return
         val outputs = mutableListOf<OutputConfiguration>()
@@ -147,6 +256,7 @@ class SpectralCameraController(
         outputs.add(previewConfig)
 
         if (rawOpt != null) {
+            runCatching { rawReader?.close() }
             val reader = ImageReader.newInstance(rawOpt.size.width, rawOpt.size.height, ImageFormat.RAW_SENSOR, 2)
             reader.setOnImageAvailableListener({ r ->
                 val img = r.acquireNextImage() ?: return@setOnImageAvailableListener
@@ -172,8 +282,8 @@ class SpectralCameraController(
             }
             outputs.add(rawConfig)
         } else {
-            // Device without RAW_SENSOR capability (e.g. minimal emulator)
             val sz = lens.jpegSizes.firstOrNull() ?: lens.previewSize
+            runCatching { jpegReader?.close() }
             val reader = ImageReader.newInstance(sz.width, sz.height, ImageFormat.JPEG, 2)
             reader.setOnImageAvailableListener({ r ->
                 val img = r.acquireNextImage() ?: return@setOnImageAvailableListener
@@ -191,15 +301,20 @@ class SpectralCameraController(
             sessionExecutor,
             object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
+                    if (isPaused.get() || token != openToken.get() || cameraDevice !== camera) {
+                        runCatching { session.close() }
+                        return
+                    }
                     captureSession = session
-                    startRepeatingPreview()
+                    startRepeatingPreviewLocked()
                 }
 
                 override fun onConfigureFailed(session: CameraCaptureSession) {
                     Log.w(tag, "Session configure failed (maxRes=${rawOpt?.isMaxResolutionMode})")
+                    if (isPaused.get()) return
                     if (rawOpt?.isMaxResolutionMode == true && !fallbackAttempted) {
                         onStatus("Device HAL rejected ${rawOpt.label} RAW stream alongside preview; switched to standard RAW.")
-                        handler.post { open(lens, lens.defaultRaw, forceFallback = true) }
+                        open(lens, lens.defaultRaw, forceFallback = true)
                     } else {
                         onStatus("Camera session configuration failed.")
                     }
@@ -207,10 +322,10 @@ class SpectralCameraController(
             },
         )
         runCatching { camera.createCaptureSession(config) }
-            .onFailure { e -> onStatus("Session error: ${e.message}") }
+            .onFailure { e -> if (!isPaused.get()) onStatus("Session error: ${e.message}") }
     }
 
-    private fun startRepeatingPreview() {
+    private fun startRepeatingPreviewLocked() {
         val cam = cameraDevice ?: return
         val session = captureSession ?: return
         val pSurf = previewSurface ?: return
@@ -231,102 +346,108 @@ class SpectralCameraController(
     }
 
     fun setExposureCompensation(index: Int) {
-        val lens = activeLens ?: return
-        aeCompIndex = index.coerceIn(lens.aeCompRange.lower, lens.aeCompRange.upper)
-        startRepeatingPreview()
+        bgHandler?.post {
+            val lens = activeLens ?: return@post
+            aeCompIndex = index.coerceIn(lens.aeCompRange.lower, lens.aeCompRange.upper)
+            startRepeatingPreviewLocked()
+        }
     }
 
     fun tapToFocus(normX: Float, normY: Float) {
-        val cam = cameraDevice ?: return
-        val session = captureSession ?: return
-        val pSurf = previewSurface ?: return
-        val chars = characteristics ?: return
-        val handler = bgHandler ?: return
-        val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return
+        bgHandler?.post {
+            val cam = cameraDevice ?: return@post
+            val session = captureSession ?: return@post
+            val pSurf = previewSurface ?: return@post
+            val chars = characteristics ?: return@post
+            val handler = bgHandler ?: return@post
+            val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return@post
 
-        val cx = (normY * activeArray.width()).toInt().coerceIn(0, activeArray.width() - 1)
-        val cy = ((1f - normX) * activeArray.height()).toInt().coerceIn(0, activeArray.height() - 1)
-        val halfW = (activeArray.width() * 0.08f).toInt().coerceAtLeast(32)
-        val halfH = (activeArray.height() * 0.08f).toInt().coerceAtLeast(32)
-        val rect = MeteringRectangle(
-            (cx - halfW).coerceAtLeast(0),
-            (cy - halfH).coerceAtLeast(0),
-            (halfW * 2).coerceAtMost(activeArray.width()),
-            (halfH * 2).coerceAtMost(activeArray.height()),
-            MeteringRectangle.METERING_WEIGHT_MAX - 1,
-        )
+            val cx = (normY * activeArray.width()).toInt().coerceIn(0, activeArray.width() - 1)
+            val cy = ((1f - normX) * activeArray.height()).toInt().coerceIn(0, activeArray.height() - 1)
+            val halfW = (activeArray.width() * 0.08f).toInt().coerceAtLeast(32)
+            val halfH = (activeArray.height() * 0.08f).toInt().coerceAtLeast(32)
+            val rect = MeteringRectangle(
+                (cx - halfW).coerceAtLeast(0),
+                (cy - halfH).coerceAtLeast(0),
+                (halfW * 2).coerceAtMost(activeArray.width()),
+                (halfH * 2).coerceAtMost(activeArray.height()),
+                MeteringRectangle.METERING_WEIGHT_MAX - 1,
+            )
 
-        runCatching {
-            val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                addTarget(pSurf)
-                set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(rect))
-                set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(rect))
-                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
-                set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
-                set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
+            runCatching {
+                val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                    addTarget(pSurf)
+                    set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(rect))
+                    set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(rect))
+                    set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+                    set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
+                }
+                session.capture(req.build(), null, handler)
             }
-            session.capture(req.build(), null, handler)
         }
     }
 
     fun capture() {
-        val cam = cameraDevice ?: return
-        val session = captureSession ?: return
-        val reader = rawReader
-        val handler = bgHandler ?: return
-        if (reader == null) {
-            onStatus("RAW_SENSOR is not available on this lens.")
-            return
-        }
-
-        val rawOpt = activeRawOption
-        pendingCaptureIsLandscape = (deviceRotationDegrees == 90 || deviceRotationDegrees == 270)
-        onCaptureStarted()
-
-        runCatching {
-            val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
-                addTarget(reader.surface)
-                set(CaptureRequest.CONTROL_CAPTURE_INTENT, CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
-                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-                set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val mode = if (rawOpt?.isMaxResolutionMode == true) {
-                        CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION
-                    } else {
-                        CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT
-                    }
-                    set(CaptureRequest.SENSOR_PIXEL_MODE, mode)
-                }
+        bgHandler?.post {
+            val cam = cameraDevice ?: return@post
+            val session = captureSession ?: return@post
+            val reader = rawReader
+            val handler = bgHandler ?: return@post
+            if (reader == null) {
+                onStatus("RAW_SENSOR is not available on this lens.")
+                return@post
             }
 
-            session.capture(req.build(), object : CameraCaptureSession.CaptureCallback() {
-                override fun onCaptureCompleted(
-                    session: CameraCaptureSession,
-                    request: CaptureRequest,
-                    result: TotalCaptureResult,
-                ) {
-                    val ts = result.get(android.hardware.camera2.CaptureResult.SENSOR_TIMESTAMP) ?: return
-                    val img = pendingImages.remove(ts)
-                    if (img != null) {
-                        writeDngAndNotify(img, result)
-                    } else {
-                        pendingResults[ts] = result
+            val rawOpt = activeRawOption
+            pendingCaptureIsLandscape = (deviceRotationDegrees == 90 || deviceRotationDegrees == 270)
+            onCaptureStarted()
+
+            runCatching {
+                val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                    addTarget(reader.surface)
+                    set(CaptureRequest.CONTROL_CAPTURE_INTENT, CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
+                    set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val mode = if (rawOpt?.isMaxResolutionMode == true) {
+                            CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION
+                        } else {
+                            CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT
+                        }
+                        set(CaptureRequest.SENSOR_PIXEL_MODE, mode)
                     }
                 }
 
-                override fun onCaptureFailed(
-                    session: CameraCaptureSession,
-                    request: CaptureRequest,
-                    failure: CaptureFailure,
-                ) {
-                    onStatus("RAW capture failed (reason ${failure.reason}).")
-                    onCaptureFinished()
-                }
-            }, handler)
-        }.onFailure { e ->
-            onStatus("Capture error: ${e.message}")
-            onCaptureFinished()
+                session.capture(req.build(), object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureCompleted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        result: TotalCaptureResult,
+                    ) {
+                        val ts = result.get(android.hardware.camera2.CaptureResult.SENSOR_TIMESTAMP) ?: return
+                        val img = pendingImages.remove(ts)
+                        if (img != null) {
+                            writeDngAndNotify(img, result)
+                        } else {
+                            pendingResults[ts] = result
+                        }
+                    }
+
+                    override fun onCaptureFailed(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        failure: CaptureFailure,
+                    ) {
+                        onStatus("RAW capture failed (reason ${failure.reason}).")
+                        onCaptureFinished()
+                    }
+                }, handler)
+            }.onFailure { e ->
+                onStatus("Capture error: ${e.message}")
+                onCaptureFinished()
+            }
         }
     }
 
@@ -365,11 +486,15 @@ class SpectralCameraController(
         }
     }
 
-    fun closeCamera() {
+    private fun closeCameraLocked() {
+        runCatching { captureSession?.stopRepeating() }
         runCatching { captureSession?.close() }
         captureSession = null
-        runCatching { cameraDevice?.close() }
-        cameraDevice = null
+        cameraDevice?.let { dev ->
+            cameraDevice = null
+            closingDevice = dev
+            runCatching { dev.close() }
+        }
         runCatching { rawReader?.close() }
         rawReader = null
         runCatching { jpegReader?.close() }

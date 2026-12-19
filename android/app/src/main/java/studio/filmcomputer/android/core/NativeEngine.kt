@@ -20,6 +20,11 @@ data class ShaderLuts(
     val printer: FloatArray?,     // 33*33*33*4
     val paperCurve: FloatArray?,  // 3*16385
     val view: FloatArray?,        // grid^3*4
+    val opticRms: Float = 0f,
+    val opticCorrelation: Float = 0.35f,
+    val opticGrainUm: Float = 8f,
+    val halationRgb: FloatArray = floatArrayOf(0f, 0f, 0f),
+    val hasSpectralHalation: Boolean = false,
 )
 
 class NativeRaster(val handle: Long, val width: Int, val height: Int) : Closeable {
@@ -174,7 +179,7 @@ object NativeEngine {
     ): ShaderLuts? {
         val raw = nativeExtractShaderLuts(stockPtr, filmEv, printEv, warmth, tint, filter) ?: return null
         val p = raw[0] as? FloatArray ?: return null
-        if (p.size < 26) return null
+        if (p.size < 33) return null
         return ShaderLuts(
             neutral = p[0] > 0.5f,
             paper = p[1] > 0.5f,
@@ -192,6 +197,11 @@ object NativeEngine {
             printer = raw[3] as? FloatArray,
             paperCurve = raw[4] as? FloatArray,
             view = raw[5] as? FloatArray,
+            opticRms = p[26],
+            opticCorrelation = p[27],
+            opticGrainUm = p[28],
+            halationRgb = floatArrayOf(p[29], p[30], p[31]),
+            hasSpectralHalation = p[32] > 0.5f,
         )
     }
 

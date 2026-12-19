@@ -919,6 +919,18 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 )
             }
 
+            if (vm.catalog?.let { frame.isRaw(it) } == true) {
+                OutlinedButton(
+                    onClick = {
+                        vm.exportOriginalDng(frame)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Save original uncropped DNG to Pictures/Film Computer RAW", fontSize = 12.sp, color = FcColors.Silver)
+                }
+            }
+
             if (busy) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(color = FcColors.Marker, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
