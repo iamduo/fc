@@ -671,6 +671,25 @@ class DarkroomEngine(
         )
     }
 
+    suspend fun encodeRecipe(frame: Frame, edit: Edit): String = withContext(Dispatchers.IO) {
+        val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
+        val dg = needsDaylightGate(frame, edit)
+        val wn = getWorking(frame, dg)
+        val decision = resolveDecision(frame, edit)
+        val wbForRecipe = if (!edit.oneLight && stock.usesLabTiming && frame.isRaw(catalog)) wn.sceneWB else null
+        RecipeCodec.encode(frame, edit, decision, catalog, wn.anchor, wbForRecipe)
+    }
+
+    suspend fun tryReplayRecipe(jsonText: String, frame: Frame): Edit? = withContext(Dispatchers.IO) {
+        runCatching { RecipeCodec.decodeAndReplay(jsonText, frame, catalog) }.getOrNull()
+            ?: if (frame.isRaw(catalog)) {
+                runCatching {
+                    val wn = getWorking(frame, daylightGate = true)
+                    RecipeCodec.decodeAndReplay(jsonText, frame, catalog, anchorOverride = wn.anchor)
+                }.getOrNull()
+            } else null
+    }
+
     suspend fun readRawFraming(frame: Frame): List<Double>? = withContext(Dispatchers.IO) {
         if (!frame.isRaw(catalog)) return@withContext null
         Framing.cameraCrop(NativeEngine.nativeReadRawFraming(store.frameFile(frame).absolutePath))

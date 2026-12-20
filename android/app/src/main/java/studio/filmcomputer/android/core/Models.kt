@@ -194,7 +194,11 @@ object FilmStoragePaths {
     const val CAMERA_DEVELOPED = "Pictures/Film Computer/Camera/Developed"
     const val DCIM_FILM_COMPUTER = "DCIM/Film Computer"
     const val DCIM_CAMERA = "DCIM/Camera"
-    const val RECIPES = "Download/Film Computer"
+    const val DOCS_ROOT = "Documents/Film Computer"
+    const val DOCS_ROLL = "Documents/Film Computer/Roll"
+    const val DOCS_CAMERA_RAW = "Documents/Film Computer/Camera/RAW"
+    const val DOCS_LIBRARY = "Documents/Film Computer/Library"
+    const val DOCS_EXPORTS = "Documents/Film Computer/Exports"
 }
 
 enum class DngSaveDestination(val label: String, val detail: String, val relativePath: String?) {

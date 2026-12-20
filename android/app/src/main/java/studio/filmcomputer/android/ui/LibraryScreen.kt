@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FolderOpen
@@ -75,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.Route
 import studio.filmcomputer.android.core.FilmRoll
+import studio.filmcomputer.android.core.FilmStoragePaths
 import studio.filmcomputer.android.core.Frame
 import java.util.Locale
 
@@ -93,6 +95,7 @@ fun LibraryScreen(vm: AppViewModel) {
     var selecting by remember { mutableStateOf(false) }
     var showImportMenu by remember { mutableStateOf(false) }
     var showNewRollDialog by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }
     var showCreditsDialog by remember { mutableStateOf(false) }
     var contextFrame by remember { mutableStateOf<Frame?>(null) }
     var renameRollTarget by remember { mutableStateOf<FilmRoll?>(null) }
@@ -114,6 +117,12 @@ fun LibraryScreen(vm: AppViewModel) {
         val f = recipeTargetFrame
         if (uri != null && f != null) vm.loadRecipeFromUri(f, uri)
         recipeTargetFrame = null
+    }
+
+    val backupFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) vm.linkBackupFolder(uri)
     }
 
     val rolledIds = remember(vm.index) { vm.index.rolls.flatMap { it.frames }.toSet() }
@@ -243,6 +252,14 @@ fun LibraryScreen(vm: AppViewModel) {
                                 },
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text("Storage & Edit Backup", color = FcColors.Ink) },
+                            leadingIcon = { Icon(Icons.Default.CloudDone, null, tint = FcColors.Marker) },
+                            onClick = {
+                                showImportMenu = false
+                                showBackupDialog = true
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("Software credits", color = FcColors.Silver) },
                             leadingIcon = { Icon(Icons.Default.MoreVert, null, tint = FcColors.SilverDim) },
@@ -457,6 +474,14 @@ fun LibraryScreen(vm: AppViewModel) {
                 }) { Text("Delete", color = FcColors.Danger) }
             },
             dismissButton = { TextButton(onClick = { confirmDeleteIds = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (showBackupDialog) {
+        BackupSettingsDialog(
+            vm = vm,
+            onLinkFolder = { backupFolderPicker.launch(vm.editBackup.initialPickerUri()) },
+            onDismiss = { showBackupDialog = false },
         )
     }
 
@@ -722,6 +747,107 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
         },
         confirmButton = { TextButton(onClick = { onCreate(name, stockId) }) { Text("Create", color = FcColors.Marker) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun BackupSettingsDialog(
+    vm: AppViewModel,
+    onLinkFolder: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val linked = vm.linkedFolderPath
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = FcColors.Panel,
+        title = { Text("Storage & Edit Backup") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SectionCaption("RAW Edit Sidecars (.film.json)")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FcColors.Surround)
+                        .border(0.5.dp, if (linked != null) FcColors.Marker else FcColors.Rule)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        if (linked != null) "Side-by-side linked: $linked"
+                        else "Automatic mirror: ${FilmStoragePaths.DOCS_ROOT}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (linked != null) FcColors.Marker else FcColors.Ink,
+                    )
+                    Text(
+                        if (linked != null) {
+                            "Every RAW edit writes .film.json beside its DNG in Camera/RAW/ and Roll/, plus Library/index.json & virtual_stocks.json. Copy this one folder to back up everything."
+                        } else {
+                            "Live edits auto-mirror to ${FilmStoragePaths.DOCS_ROOT} and Google Cloud Backup. Link ${FilmStoragePaths.ROOT} below to keep .film.json literally side-by-side next to every RAW."
+                        },
+                        fontSize = 11.sp,
+                        color = FcColors.Silver,
+                    )
+                }
+
+                Button(
+                    onClick = { onDismiss(); onLinkFolder() },
+                    colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (linked != null) "Change linked folder" else "Link Pictures/Film Computer/",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                if (linked != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { vm.restoreFromLinkedFolder(); onDismiss() },
+                            shape = RoundedCornerShape(3.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Restore", fontSize = 11.sp, color = FcColors.Ink)
+                        }
+                        OutlinedButton(
+                            onClick = { vm.unlinkBackupFolder() },
+                            shape = RoundedCornerShape(3.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Unlink", fontSize = 11.sp, color = FcColors.Silver)
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { vm.syncLibraryRawsToExternal(); onDismiss() },
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Sync all RAWs & edits now", fontSize = 12.sp, color = FcColors.Ink)
+                }
+
+                HairlineDivider()
+                SectionCaption("Active Folders")
+                Text(
+                    "• ${FilmStoragePaths.ROLL} — imported originals\n" +
+                        "• ${FilmStoragePaths.EXPORTS} — Develop exports\n" +
+                        "• ${FilmStoragePaths.CAMERA_RAW} — Camera .dng\n" +
+                        "• ${FilmStoragePaths.CAMERA_DEVELOPED} — Camera HEIC/JPEG\n" +
+                        "• Android Cloud Backup — edits, rolls & Stock Lab stocks only",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = FcColors.SilverDim,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = FcColors.Marker) } },
     )
 }
 

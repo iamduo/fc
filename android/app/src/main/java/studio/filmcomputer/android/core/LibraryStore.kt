@@ -11,12 +11,17 @@ import java.util.UUID
 class LibraryStore(context: Context) {
     val rootDir: File = File(context.filesDir, "Library").apply { mkdirs() }
     val rollsDir: File = File(rootDir, "Frames").apply { mkdirs() }
+    val editsDir: File = File(rootDir, "Edits").apply { mkdirs() }
     private val indexFile: File = File(rootDir, "index.json")
     private val virtualFile: File = File(rootDir, "virtual_stocks.json")
 
     fun frameDir(id: String): File = File(rollsDir, id)
     fun frameFile(frame: Frame): File = File(frameDir(frame.id), frame.file)
-    fun editFile(id: String): File = File(frameDir(id), "edit.json")
+    fun editFile(id: String): File = File(editsDir, "$id.json")
+    private fun legacyEditFile(id: String): File = File(frameDir(id), "edit.json")
+
+    fun readIndexJsonText(): String = if (indexFile.exists()) indexFile.readText() else "{\"picks\":[],\"rolls\":[]}"
+    fun readVirtualStocksJsonText(): String = if (virtualFile.exists()) virtualFile.readText() else "[]"
 
     fun loadFrames(): List<Frame> {
         val dirs = rollsDir.listFiles { f -> f.isDirectory } ?: return emptyList()
@@ -57,11 +62,16 @@ class LibraryStore(context: Context) {
 
     fun deleteFrame(id: String) {
         frameDir(id).deleteRecursively()
+        editFile(id).delete()
     }
 
     fun loadEdit(id: String, defaultIndex: Int = 0, initialCrop: List<Double>? = null): Edit {
-        val f = editFile(id)
-        if (!f.exists()) return Edit(index = defaultIndex, crop = initialCrop)
+        val primary = editFile(id)
+        val f = when {
+            primary.exists() -> primary
+            legacyEditFile(id).exists() -> legacyEditFile(id)
+            else -> return Edit(index = defaultIndex, crop = initialCrop)
+        }
         return runCatching {
             val o = JSONObject(f.readText())
             val finObj = o.optJSONObject("finish")
@@ -118,7 +128,6 @@ class LibraryStore(context: Context) {
     }
 
     fun saveEdit(id: String, edit: Edit) {
-        val dir = frameDir(id).apply { mkdirs() }
         val o = JSONObject().apply {
             edit.crop?.let { put("crop", JSONArray(it)) }
             put("intent", edit.intent.wire)
@@ -154,7 +163,9 @@ class LibraryStore(context: Context) {
             put("manual", JSONObject().apply { edit.manual.forEach { (k, v) -> put(k.id, v) } })
             put("pins", JSONArray(edit.pins.map { it.id }))
         }
-        atomicWrite(File(dir, "edit.json"), o.toString())
+        editsDir.mkdirs()
+        atomicWrite(editFile(id), o.toString())
+        legacyEditFile(id).takeIf { it.exists() }?.delete()
     }
 
     fun loadIndex(availableIds: Set<String>): LibraryIndex {

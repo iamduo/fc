@@ -25,6 +25,7 @@ import studio.filmcomputer.android.core.DarkroomEngine
 import studio.filmcomputer.android.core.Decision
 import studio.filmcomputer.android.core.DngSaveDestination
 import studio.filmcomputer.android.core.Edit
+import studio.filmcomputer.android.core.EditBackupManager
 import studio.filmcomputer.android.core.ExportFormat
 import studio.filmcomputer.android.core.ExportResult
 import studio.filmcomputer.android.core.ExportSaveDestination
@@ -58,7 +59,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val materials = MaterialsManager(application)
     val store = LibraryStore(application)
     val engine = DarkroomEngine(application, materials, store)
+    val editBackup = EditBackupManager(application)
     private val prefs = application.getSharedPreferences("fc_prefs", Context.MODE_PRIVATE)
+    var linkedFolderPath by mutableStateOf(editBackup.linkedFolderDisplayName())
+        private set
 
     var isReady by mutableStateOf(false)
         private set
@@ -102,6 +106,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var renderJob: Job? = null
     private var stripJob: Job? = null
+    private val editBackupJobs = mutableMapOf<String, Job>()
+    private var metaBackupJob: Job? = null
 
     // Camera mode state
     var cameraEdit by mutableStateOf(Edit(index = 0))
@@ -208,6 +214,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         edits[frame.id] = updated
         viewModelScope.launch(Dispatchers.IO) { store.saveEdit(frame.id, updated) }
+        scheduleEditBackup(frame, updated)
         thumbs.remove(frame.id)
 
         val r = route
@@ -225,6 +232,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         edits[frame.id] = prev
         undoVersion++
         viewModelScope.launch(Dispatchers.IO) { store.saveEdit(frame.id, prev) }
+        scheduleEditBackup(frame, prev)
         thumbs.remove(frame.id)
         scheduleDevelopRender(frame, prev)
     }
@@ -238,6 +246,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         edits[frame.id] = next
         undoVersion++
         viewModelScope.launch(Dispatchers.IO) { store.saveEdit(frame.id, next) }
+        scheduleEditBackup(frame, next)
         thumbs.remove(frame.id)
         scheduleDevelopRender(frame, next)
     }
@@ -333,9 +342,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Library & Rolls ----
 
+    private fun scheduleEditBackup(frame: Frame, edit: Edit, delayMs: Long = 650L) {
+        editBackupJobs[frame.id]?.cancel()
+        editBackupJobs[frame.id] = viewModelScope.launch(Dispatchers.IO) {
+            if (delayMs > 0) delay(delayMs)
+            runCatching {
+                val json = engine.encodeRecipe(frame, edit)
+                editBackup.writeFrameSidecar(frame, json)
+            }.onFailure { Log.w("AppViewModel", "Live edit backup skipped for ${frame.name}", it) }
+        }
+    }
+
+    private fun scheduleLibraryMetaBackup() {
+        metaBackupJob?.cancel()
+        metaBackupJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(500L)
+            runCatching {
+                editBackup.writeLibraryMetadata(
+                    store.readIndexJsonText(),
+                    store.readVirtualStocksJsonText(),
+                )
+            }.onFailure { Log.w("AppViewModel", "Library metadata backup skipped", it) }
+        }
+    }
+
     private fun saveIndex(newIndex: LibraryIndex) {
         index = newIndex
-        viewModelScope.launch(Dispatchers.IO) { store.saveIndex(newIndex) }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveIndex(newIndex)
+            scheduleLibraryMetaBackup()
+        }
     }
 
     fun togglePick(frameId: String) {
@@ -425,11 +461,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (r is Route.Develop && r.frameId in set) route = Route.Library
     }
 
-    fun importUris(uris: List<Uri>, targetRollId: String? = null, openIfSingle: Boolean = true) {
+    fun importUris(
+        uris: List<Uri>,
+        targetRollId: String? = null,
+        openIfSingle: Boolean = true,
+        archiveToExternal: Boolean = true,
+    ) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             var ok = 0
             var fail = 0
+            var restoredEdits = 0
             val imported = mutableListOf<Frame>()
             for ((i, uri) in uris.withIndex()) {
                 importProgress = "Importing ${i + 1} / ${uris.size}…"
@@ -439,15 +481,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         imported += frame
                         if (isNew) {
                             frames = listOf(frame) + frames.filter { it.id != frame.id }
-                            if (targetRollId != null) {
+                            // Auto-restore matching .film.json sidecar if present in linked folder or Documents/Film Computer/
+                            val sidecarJson = withContext(Dispatchers.IO) {
+                                editBackup.findSidecarJson(frame.name, editBackup.isCameraShot(frame))
+                            }
+                            val replayed = if (sidecarJson != null) {
+                                engine.tryReplayRecipe(sidecarJson, frame)
+                            } else null
+
+                            if (replayed != null) {
+                                edits[frame.id] = replayed
+                                withContext(Dispatchers.IO) { store.saveEdit(frame.id, replayed) }
+                                restoredEdits++
+                            } else if (targetRollId != null) {
                                 val roll = index.rolls.firstOrNull { it.id == targetRollId }
                                 val stockIdx = if (roll != null && catalog != null) catalog!!.indexOfStock(roll.stockId) else 0
                                 val e = Edit(index = stockIdx, crop = frame.initialCrop)
                                 edits[frame.id] = e
                                 withContext(Dispatchers.IO) { store.saveEdit(frame.id, e) }
                             }
-                            // Archive a browsable copy to Pictures/Film Computer/Roll (survives uninstall)
-                            withContext(Dispatchers.IO) { archiveFrameToExternal(frame, FilmStoragePaths.ROLL) }
+                            if (archiveToExternal) {
+                                // Archive a browsable copy to Pictures/Film Computer/Roll (survives uninstall)
+                                withContext(Dispatchers.IO) {
+                                    archiveFrameToExternal(frame, FilmStoragePaths.ROLL)
+                                    val linked = editBackup.linkedFolderDisplayName()
+                                    if (linked != null && !linked.equals(FilmStoragePaths.ROOT, ignoreCase = true)) {
+                                        editBackup.ensureMediaInLinkedTree(frame, store.frameFile(frame), mimeForExtension(frame.extension))
+                                    }
+                                }
+                            }
+                            scheduleEditBackup(frame, editFor(frame), delayMs = 200L)
                         }
                     }
                     .onFailure {
@@ -459,7 +522,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (targetRollId != null && imported.isNotEmpty()) {
                 addFramesToRoll(targetRollId, imported.map { it.id })
             }
-            if (fail > 0) showMessage("Imported $ok photograph(s); $fail failed.")
+            when {
+                fail > 0 -> showMessage("Imported $ok photograph(s) ($restoredEdits edit(s) restored); $fail failed.")
+                restoredEdits > 0 -> showMessage("Imported $ok photograph(s) and restored $restoredEdits saved edit(s).")
+            }
             if (openIfSingle && imported.size == 1 && uris.size == 1) {
                 openDevelop(imported.first().id)
             }
@@ -474,7 +540,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                         ?: error("Could not read recipe file.")
                 }
-                val replayed = RecipeCodec.decodeAndReplay(text, frame, cat)
+                val replayed = engine.tryReplayRecipe(text, frame)
+                    ?: error("The source meter or film revision differs from this recipe.")
                 updateEdit(frame) { replayed }
                 showMessage("Recipe loaded (${replayed.stockName(cat)}).")
             }.onFailure { e ->
@@ -485,12 +552,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveVirtualStock(stock: VirtualStock) {
         virtualStocks = virtualStocks.filter { it.fingerprint != stock.fingerprint } + stock
-        viewModelScope.launch(Dispatchers.IO) { store.saveVirtualStocks(virtualStocks) }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveVirtualStocks(virtualStocks)
+            scheduleLibraryMetaBackup()
+        }
     }
 
     fun deleteVirtualStock(stock: VirtualStock) {
         virtualStocks = virtualStocks.filter { it.fingerprint != stock.fingerprint }
-        viewModelScope.launch(Dispatchers.IO) { store.saveVirtualStocks(virtualStocks) }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.saveVirtualStocks(virtualStocks)
+            scheduleLibraryMetaBackup()
+        }
     }
 
     suspend fun exportFrame(frame: Frame, format: ExportFormat, sidecar: Boolean): Result<ExportResult> {
@@ -565,34 +638,129 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncLibraryRawsToExternal() {
-        if (frames.isEmpty()) {
-            showMessage("Library is empty.")
+    fun linkBackupFolder(uri: Uri) {
+        if (!editBackup.linkTree(uri)) {
+            showMessage("Could not link folder for side-by-side backup.")
+            return
+        }
+        linkedFolderPath = editBackup.linkedFolderDisplayName()
+        syncLibraryRawsToExternal()
+    }
+
+    fun unlinkBackupFolder() {
+        editBackup.unlinkTree()
+        linkedFolderPath = null
+        showMessage("Unlinked folder. Edits continue backing up to ${FilmStoragePaths.DOCS_ROOT}.")
+    }
+
+    fun restoreFromLinkedFolder() {
+        if (editBackup.linkedTreeUri() == null) {
+            showMessage("Link your Pictures/Film Computer folder first.")
             return
         }
         viewModelScope.launch {
+            importProgress = "Scanning linked folder…"
+            val (idxJson, vsJson) = withContext(Dispatchers.IO) { editBackup.readLibraryMetadata() }
+            if (vsJson != null) {
+                runCatching {
+                    val arr = org.json.JSONArray(vsJson)
+                    val restoredVs = List(arr.length()) { RecipeCodec.decodeVirtualStock(arr.getJSONObject(it)) }
+                    val merged = (virtualStocks + restoredVs).distinctBy { it.fingerprint }
+                    if (merged.size > virtualStocks.size) {
+                        virtualStocks = merged
+                        withContext(Dispatchers.IO) { store.saveVirtualStocks(merged) }
+                    }
+                }
+            }
+            val uris = withContext(Dispatchers.IO) { editBackup.listRestorableMediaUris() }
+            if (uris.isEmpty()) {
+                importProgress = null
+                showMessage("No photos found in Camera/RAW or Roll of the linked folder.")
+                return@launch
+            }
+            importProgress = null
+            importUris(uris, targetRollId = null, openIfSingle = false, archiveToExternal = false)
+            // If index.json had rolls/picks, merge them once imports complete
+            if (idxJson != null) {
+                viewModelScope.launch {
+                    while (importProgress != null) delay(150)
+                    runCatching {
+                        val o = org.json.JSONObject(idxJson)
+                        val avail = frames.map { it.id }.toSet()
+                        val picks = o.optJSONArray("picks")?.let { a ->
+                            (0 until a.length()).map { a.getString(it) }.filter { it in avail }.toSet()
+                        } ?: emptySet()
+                        val rolls = o.optJSONArray("rolls")?.let { a ->
+                            List(a.length()) { i ->
+                                val r = a.getJSONObject(i)
+                                val fids = r.optJSONArray("frames")?.let { fa ->
+                                    List(fa.length()) { fa.getString(it) }.filter { it in avail }
+                                } ?: emptyList()
+                                if (fids.isEmpty()) null else FilmRoll(
+                                    id = r.optString("id", UUID.randomUUID().toString()),
+                                    name = r.getString("name"),
+                                    createdMs = r.optLong("createdMs", System.currentTimeMillis()),
+                                    frames = fids,
+                                    recent = r.optJSONArray("recent")?.let { ra ->
+                                        List(ra.length()) { ra.getString(it) }.filter { it in fids }
+                                    } ?: emptyList(),
+                                    stockId = r.optString("stockId", "negative"),
+                                )
+                            }.filterNotNull()
+                        } ?: emptyList()
+                        val existingRollIds = index.rolls.map { it.id }.toSet()
+                        val mergedRolls = index.rolls + rolls.filter { it.id !in existingRollIds }
+                        val mergedPicks = index.picks + picks
+                        if (mergedRolls != index.rolls || mergedPicks != index.picks) {
+                            saveIndex(LibraryIndex(mergedRolls, mergedPicks))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun syncLibraryRawsToExternal() {
+        if (frames.isEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                editBackup.writeLibraryMetadata(store.readIndexJsonText(), store.readVirtualStocksJsonText())
+            }
+            showMessage("Synced Library settings to ${linkedFolderPath ?: FilmStoragePaths.DOCS_ROOT}.")
+            return
+        }
+        viewModelScope.launch {
+            importProgress = "Syncing RAWs & edits…"
             val existingCam = withContext(Dispatchers.IO) { engine.listGalleryNames(FilmStoragePaths.CAMERA_RAW) }
             val existingRoll = withContext(Dispatchers.IO) { engine.listGalleryNames(FilmStoragePaths.ROLL) }
-            var copied = 0
-            var skipped = 0
-            for (frame in frames) {
-                val isCamShot = frame.name.startsWith("FC_") && frame.extension == "dng"
+            var copiedRaw = 0
+            var syncedEdits = 0
+            for ((i, frame) in frames.withIndex()) {
+                importProgress = "Syncing ${i + 1} / ${frames.size}…"
+                val isCamShot = editBackup.isCameraShot(frame)
                 val dest = if (isCamShot) FilmStoragePaths.CAMERA_RAW else FilmStoragePaths.ROLL
                 val existing = if (isCamShot) existingCam else existingRoll
                 val targetName = "${frame.name}.${frame.extension}"
-                if (targetName in existing) {
-                    skipped++
-                    continue
+                if (targetName !in existing) {
+                    val ok = withContext(Dispatchers.IO) { archiveFrameToExternal(frame, dest, existing) }
+                    if (ok) copiedRaw++
                 }
-                val ok = withContext(Dispatchers.IO) { archiveFrameToExternal(frame, dest, existing) }
-                if (ok) copied++
+                val edit = editFor(frame)
+                val wroteSidecar = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = engine.encodeRecipe(frame, edit)
+                        editBackup.writeFrameSidecar(frame, json)
+                    }.getOrDefault(false)
+                }
+                if (wroteSidecar) syncedEdits++
             }
+            withContext(Dispatchers.IO) {
+                editBackup.writeLibraryMetadata(store.readIndexJsonText(), store.readVirtualStocksJsonText())
+            }
+            importProgress = null
+            val editDest = linkedFolderPath ?: FilmStoragePaths.DOCS_ROOT
             showMessage(
-                when {
-                    copied > 0 && skipped > 0 -> "Synced $copied file(s) to ${FilmStoragePaths.ROOT} ($skipped already present)."
-                    copied > 0 -> "Synced $copied file(s) to ${FilmStoragePaths.ROOT}."
-                    else -> "All $skipped Library file(s) are already in ${FilmStoragePaths.ROOT}."
-                }
+                if (copiedRaw > 0) "Synced $copiedRaw RAW(s) + $syncedEdits edit(s) to $editDest."
+                else "Synced $syncedEdits edit sidecar(s) to $editDest."
             )
         }
     }
@@ -662,6 +830,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 frames = listOf(frame) + frames.filter { it.id != frame.id }
                 edits[frame.id] = finalEdit
                 withContext(Dispatchers.IO) { store.saveEdit(frame.id, finalEdit) }
+                scheduleEditBackup(frame, finalEdit, delayMs = 100L)
 
                 if (rollId != null && index.rolls.any { it.id == rollId }) {
                     addFramesToRoll(rollId, listOf(frame.id))
@@ -680,7 +849,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.IO) {
                         engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
                         res.sidecarFile?.let { sc ->
-                            engine.saveToGallery(sc, "application/json", FilmStoragePaths.RECIPES)
+                            editBackup.writeExportSidecar(sc.name, sc.readText())
                         }
                     }
                     if (res.fellBackFromHeic) {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- Back up only lightweight JSON edits, rolls, picks, Stock Lab stocks, and prefs (< 25 MB cap).
+         Everything else (including large RAW/image copies under Library/Frames) is automatically excluded. -->
+    <cloud-backup>
+        <include domain="file" path="Library/index.json" />
+        <include domain="file" path="Library/virtual_stocks.json" />
+        <include domain="file" path="Library/Edits" />
+        <include domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="Library/index.json" />
+        <include domain="file" path="Library/virtual_stocks.json" />
+        <include domain="file" path="Library/Edits" />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

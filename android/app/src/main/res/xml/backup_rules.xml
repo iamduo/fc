@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="file" path="Library/index.json" />
+    <include domain="file" path="Library/virtual_stocks.json" />
+    <include domain="file" path="Library/Edits" />
+    <include domain="sharedpref" path="." />
+</full-backup-content>

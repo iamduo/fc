@@ -984,7 +984,7 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                                         val destPath = vm.exportDestination.relativePath
                                         vm.engine.saveToGallery(res.file, res.actualFormat.mime, destPath)
                                         res.sidecarFile?.let { sc ->
-                                            vm.engine.saveToGallery(sc, "application/json", FilmStoragePaths.RECIPES)
+                                            vm.editBackup.writeExportSidecar(sc.name, sc.readText())
                                         }
                                         val note = if (res.fellBackFromHeic) "Saved JPEG to $destPath (HEIC unavailable)."
                                         else "Saved ${res.actualFormat.label} to $destPath."

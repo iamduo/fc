@@ -101,6 +101,7 @@ import studio.filmcomputer.android.camera.SpectralGlRenderer
 import studio.filmcomputer.android.core.CameraAspect
 import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.DngSaveDestination
+import studio.filmcomputer.android.core.FilmStoragePaths
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.PrintSaveDestination
 import java.util.Locale
@@ -122,6 +123,9 @@ fun CameraScreen(vm: AppViewModel) {
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
+    }
+    val backupFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.linkBackupFolder(uri)
     }
     LaunchedEffect(Unit) {
         if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -960,11 +964,43 @@ fun CameraScreen(vm: AppViewModel) {
                         }
                     }
 
+                    HairlineDivider()
+
+                    SectionCaption("RAW Edit Backup (.film.json)")
+                    val linkedPath = vm.linkedFolderPath
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(FcColors.Surround)
+                            .border(0.5.dp, if (linkedPath != null) FcColors.Marker else FcColors.Rule)
+                            .clickable {
+                                showSensorDialog = false
+                                backupFolderPicker.launch(vm.editBackup.initialPickerUri())
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            if (linkedPath != null) "Side-by-side: $linkedPath"
+                            else "Link Pictures/Film Computer/ for side-by-side .film.json",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (linkedPath != null) FcColors.Marker else FcColors.Ink,
+                        )
+                        Text(
+                            if (linkedPath != null) "Tap to change · live edits saved next to every RAW"
+                            else "Currently auto-mirroring edits to ${FilmStoragePaths.DOCS_ROOT}",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = FcColors.SilverDim,
+                        )
+                    }
+
                     TextButton(
                         onClick = { vm.syncLibraryRawsToExternal(); showSensorDialog = false },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Sync existing Library to Pictures/Film Computer/", fontSize = 11.sp, color = FcColors.Marker)
+                        Text("Sync all RAWs & edits now", fontSize = 11.sp, color = FcColors.Marker)
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
