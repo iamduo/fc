@@ -238,23 +238,19 @@ class SpectralGlRenderer(
         val grainResid = sqrt(1f - corr)
 
         val halScale = if (fxOn && finishHalation > 0.001f) finishHalation else 0f
+        // Use exact calibrated physical halation return ratios from the stock .fcp:
+        // CineStill 800T: [0.323, 0.034, 0.0] (red/green backing return); normal stocks: optic.energy.
         val halRgb = if (halScale > 0f) {
-            if (currentSpectralHalation) {
-                // CineStill 800T: strong warm red-orange backing reflection around specular highlights
-                floatArrayOf(
-                    (currentHalationRgb[0] * halScale * 1.45f).coerceIn(0f, 2.5f),
-                    (currentHalationRgb[1] * halScale * 0.55f).coerceIn(0f, 1.0f),
-                    (currentHalationRgb[2] * halScale * 0.15f).coerceIn(0f, 0.4f),
-                )
-            } else {
-                floatArrayOf(
-                    (currentHalationRgb[0] * halScale * 1.6f).coerceIn(0f, 1.5f),
-                    (currentHalationRgb[1] * halScale * 1.2f).coerceIn(0f, 1.0f),
-                    (currentHalationRgb[2] * halScale * 0.8f).coerceIn(0f, 0.8f),
-                )
-            }
+            floatArrayOf(
+                (currentHalationRgb[0] * halScale).coerceIn(0f, 1.5f),
+                (currentHalationRgb[1] * halScale).coerceIn(0f, 1.0f),
+                (currentHalationRgb[2] * halScale).coerceIn(0f, 0.8f),
+            )
         } else floatArrayOf(0f, 0f, 0f)
-        val halRadius = (0.018f * (36.0f / finishGateMm.coerceAtLeast(16.0f)).coerceIn(0.35f, 2.0f))
+        val halBaseR = 0.014f * (36.0f / finishGateMm.coerceAtLeast(16.0f)).coerceIn(0.30f, 2.0f)
+        val uvAspect = (previewWidth.toFloat() / previewHeight.toFloat()).coerceIn(0.5f, 2.5f)
+        val halStepX = halBaseR / uvAspect
+        val halStepY = halBaseR
 
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainAmt"), grainStrength)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainScale"), grainPixelScale)
@@ -262,7 +258,7 @@ class SpectralGlRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uGrainResid"), grainResid)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uFrameSeed"), (frameCounter % 64).toFloat() * 0.173f)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uHalRgb"), 1, halRgb, 0)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uHalRadius"), halRadius)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(programId, "uHalStep"), halStepX, halStepY)
 
         // Optical glass reveal wipe progress (450 ms angled smoothstep across live video)
         val wipeElapsedMs = if (wipeStartNs > 0L) (System.nanoTime() - wipeStartNs) / 1_000_000f else 9999f
@@ -489,7 +485,7 @@ class SpectralGlRenderer(
             uniform float uGrainResid;
             uniform float uFrameSeed;
             uniform vec3 uHalRgb;
-            uniform float uHalRadius;
+            uniform vec2 uHalStep;
             uniform float uWipeT;
             uniform vec3 uWipeTint;
 
@@ -577,6 +573,19 @@ class SpectralGlRenderer(
                 return mix(a, b, t.x);
             }
 
+            vec3 exposeFromTable(sampler2D tbl, vec3 rec) {
+                vec3 rgb = max(rec, vec3(0.0));
+                float power = rgb.x + rgb.y + rgb.z;
+                vec2 pos = rgb.xy * (36.0 / max(1e-30, power));
+                ivec2 cell = min(ivec2(pos), ivec2(36));
+                vec2 t = pos - vec2(cell);
+                vec3 c = texelFetch(tbl, ivec2(cell.y, cell.x), 0).rgb;
+                vec3 u = texelFetch(tbl, ivec2(cell.y, cell.x + 1), 0).rgb;
+                vec3 v = texelFetch(tbl, ivec2(cell.y + 1, cell.x), 0).rgb;
+                vec3 w = texelFetch(tbl, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
+                return (c + (u - c) * t.x + (v - c) * t.y - (w + c - u - v) * min(0.0, 1.0 - t.x - t.y)) * power;
+            }
+
             void main() {
                 vec3 rec = camToRec2020(vUv);
 
@@ -590,24 +599,11 @@ class SpectralGlRenderer(
                 }
 
                 // 1. exposeFilm (38x38 barycentric spectral exposure table + live glass-slide wipe)
-                vec3 rgb = max(rec, vec3(0.0));
-                float power = rgb.x + rgb.y + rgb.z;
-                vec2 pos = rgb.xy * (36.0 / max(1e-30, power));
-                ivec2 cell = min(ivec2(pos), ivec2(36));
-                vec2 t = pos - vec2(cell);
-                vec3 c = texelFetch(uTable, ivec2(cell.y, cell.x), 0).rgb;
-                vec3 u = texelFetch(uTable, ivec2(cell.y, cell.x + 1), 0).rgb;
-                vec3 v = texelFetch(uTable, ivec2(cell.y + 1, cell.x), 0).rgb;
-                vec3 w = texelFetch(uTable, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
-                vec3 field = (c + (u - c) * t.x + (v - c) * t.y - (w + c - u - v) * min(0.0, 1.0 - t.x - t.y)) * power;
+                vec3 field = exposeFromTable(uTable, rec);
 
                 float wipeGlint = 0.0;
                 if (uWipeT < 0.999) {
-                    vec3 pc = texelFetch(uPrevTable, ivec2(cell.y, cell.x), 0).rgb;
-                    vec3 pu = texelFetch(uPrevTable, ivec2(cell.y, cell.x + 1), 0).rgb;
-                    vec3 pv = texelFetch(uPrevTable, ivec2(cell.y + 1, cell.x), 0).rgb;
-                    vec3 pw = texelFetch(uPrevTable, ivec2(cell.y + 1, cell.x + 1), 0).rgb;
-                    vec3 prevField = (pc + (pu - pc) * t.x + (pv - pc) * t.y - (pw + pc - pu - pv) * min(0.0, 1.0 - t.x - t.y)) * power;
+                    vec3 prevField = exposeFromTable(uPrevTable, rec);
                     float edge = 1.4 * uWipeT * uWipeT * (3.0 - 2.0 * uWipeT) - 0.3;
                     float coord = vScreenUv.x + (vScreenUv.y - 0.5) * 0.14;
                     float mask = smoothstep(edge, edge + 0.18, coord);
@@ -616,22 +612,29 @@ class SpectralGlRenderer(
                     wipeGlint = exp(-dist * dist * 420.0) * 0.18 * (1.0 - uWipeT);
                 }
 
-                // 1b. Live optical halation in linear exposure space (before H&D development)
+                // 1b. Energy-conserving linear optical halation matching Render.cpp:
+                //     field_out = (field + blur(field) * halRatios) / (1 + halRatios).
+                //     Uniform bright areas cancel identically (zero global red cast);
+                //     bright specular edges scatter authentic red-orange halation into adjacent shadows.
                 if (uHalRgb.r + uHalRgb.g + uHalRgb.b > 0.001) {
-                    const vec2 dirs[12] = vec2[12](
-                        vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
-                        vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707),
-                        vec2(1.75, 0.72), vec2(-1.75, 0.72), vec2(0.72, -1.75), vec2(-0.72, 1.75)
+                    const vec2 dirs[16] = vec2[16](
+                        // Inner ring (4 taps @ 0.28r, wt 0.11 each = 0.44)
+                        vec2(0.28, 0.0), vec2(-0.28, 0.0), vec2(0.0, 0.28), vec2(0.0, -0.28),
+                        // Mid ring (6 taps @ 0.62r, wt 0.055 each = 0.33)
+                        vec2(0.62, 0.0), vec2(-0.62, 0.0),
+                        vec2(0.31, 0.537), vec2(-0.31, 0.537), vec2(0.31, -0.537), vec2(-0.31, -0.537),
+                        // Outer ring (6 taps @ 1.10r offset 30deg, wt 0.018333 each = 0.11)
+                        vec2(0.953, 0.55), vec2(-0.953, 0.55), vec2(0.953, -0.55), vec2(-0.953, -0.55),
+                        vec2(0.0, 1.10), vec2(0.0, -1.10)
                     );
-                    vec3 bloom = vec3(0.0);
-                    for (int k = 0; k < 12; k++) {
-                        float wt = k < 4 ? 0.13 : (k < 8 ? 0.09 : 0.03);
-                        vec3 nb = camToRec2020(vUv + dirs[k] * uHalRadius);
-                        float ny = dot(nb, vec3(0.2627, 0.6780, 0.0593));
-                        float hi = max(0.0, ny - 0.55);
-                        bloom += nb * (hi * wt);
+                    // Center weight 0.12 + 0.44 + 0.33 + 0.11 = 1.000 exact energy conservation
+                    vec3 blurField = field * 0.12;
+                    for (int k = 0; k < 16; k++) {
+                        float wt = k < 4 ? 0.11 : (k < 10 ? 0.055 : 0.0183333);
+                        vec3 nbRec = camToRec2020(vUv + dirs[k] * uHalStep);
+                        blurField += exposeFromTable(uTable, nbRec) * wt;
                     }
-                    field += bloom * uHalRgb;
+                    field = (field + blurField * uHalRgb) / (vec3(1.0) + uHalRgb);
                 }
 
                 // 2. developFilm
