@@ -501,15 +501,15 @@ class SpectralGlRenderer(
             }
 
             vec3 camToRec2020(vec2 uv) {
+                // Camera2 preview is already tone-mapped sRGB from the ISP; keep it strictly linear
+                // without pad_sdr's inverse highlight expansion so 0 EV doesn't blow out highlights.
                 vec3 cam = texture(uCamera, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
                 vec3 lin = srgbToLin(cam);
-                float luma = 0.2126 * lin.r + 0.7152 * lin.g + 0.0722 * lin.b;
-                float s = luma > 0.18 ? (0.18 + (luma - 0.18) * 0.82 / max(1.0 - luma, 0.14)) / luma : 1.0;
                 return vec3(
                     0.6274039 * lin.r + 0.3292830 * lin.g + 0.0433131 * lin.b,
                     0.0690973 * lin.r + 0.9195404 * lin.g + 0.0113623 * lin.b,
                     0.0163914 * lin.r + 0.0880133 * lin.g + 0.8955953 * lin.b
-                ) * s;
+                );
             }
 
             // Fast 4-channel hash for density-space film grain
