@@ -935,6 +935,13 @@ fun CameraScreen(vm: AppViewModel) {
                         }
                     }
 
+                    TextButton(
+                        onClick = { vm.syncLibraryRawsToExternal(); showSensorDialog = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Copy existing Library DNGs to Pictures/Film Computer RAW", fontSize = 11.sp, color = FcColors.Marker)
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Live viewfinder grain & halation", fontSize = 13.sp, color = FcColors.Ink)
                         Switch(

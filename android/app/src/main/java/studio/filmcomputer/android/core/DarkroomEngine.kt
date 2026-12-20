@@ -819,6 +819,28 @@ class DarkroomEngine(
         }
     }
 
+    fun listGalleryNames(relativeSubdir: String): Set<String> {
+        val names = mutableSetOf<String>()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return names
+        val cr = context.contentResolver
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf("$relativeSubdir%")
+        runCatching {
+            cr.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                selection,
+                args,
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    c.getString(0)?.let { names.add(it) }
+                }
+            }
+        }
+        return names
+    }
+
     fun saveToGallery(file: File, mimeType: String, relativeSubdir: String = "DCIM/Film Computer"): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)

@@ -104,7 +104,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraEdit by mutableStateOf(Edit(index = 0))
     var cameraAspect by mutableStateOf(CameraAspect.XPAN_65_24)
     var cameraCombo by mutableStateOf(CaptureCombo.RAW_HEIC)
-    var cameraDngDestination by mutableStateOf(DngSaveDestination.LIBRARY_ONLY)
+    var cameraDngDestination by mutableStateOf(DngSaveDestination.PICTURES_RAW)
     var cameraLiveFx by mutableStateOf(true)
     var cameraSaveSidecar by mutableStateOf(false)
     var cameraShowGrid by mutableStateOf(true)
@@ -137,8 +137,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(CameraAspect.XPAN_65_24)
                 val savedCombo = runCatching { CaptureCombo.valueOf(prefs.getString("cam_combo", CaptureCombo.RAW_HEIC.name)!!) }
                     .getOrDefault(CaptureCombo.RAW_HEIC)
-                val savedDngDest = runCatching { DngSaveDestination.valueOf(prefs.getString("cam_dng_dest", DngSaveDestination.LIBRARY_ONLY.name)!!) }
-                    .getOrDefault(DngSaveDestination.LIBRARY_ONLY)
+                val savedDngDest = runCatching { DngSaveDestination.valueOf(prefs.getString("cam_dng_dest", DngSaveDestination.PICTURES_RAW.name)!!) }
+                    .getOrDefault(DngSaveDestination.PICTURES_RAW)
                 cameraEdit = Edit(index = savedStockIdx)
                 cameraAspect = savedAspect
                 cameraCombo = savedCombo
@@ -525,6 +525,44 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (uri != null) showMessage("Saved ${frame.name}.${frame.extension} to $destFolder.")
             else showMessage("Could not save original DNG.")
+        }
+    }
+
+    fun syncLibraryRawsToExternal() {
+        val cat = catalog ?: return
+        val rawFrames = frames.filter { it.isRaw(cat) }
+        if (rawFrames.isEmpty()) {
+            showMessage("No RAW frames in Library to export.")
+            return
+        }
+        viewModelScope.launch {
+            val destFolder = "Pictures/Film Computer RAW"
+            val existing = withContext(Dispatchers.IO) { engine.listGalleryNames(destFolder) }
+            var copied = 0
+            var skipped = 0
+            for (frame in rawFrames) {
+                val targetName = "${frame.name}.${frame.extension}"
+                if (targetName in existing) {
+                    skipped++
+                    continue
+                }
+                val file = store.frameFile(frame)
+                val ok = withContext(Dispatchers.IO) {
+                    val tmp = File(getApplication<Application>().cacheDir, targetName)
+                    file.copyTo(tmp, overwrite = true)
+                    val uri = engine.saveToGallery(tmp, "image/x-adobe-dng", destFolder)
+                    tmp.delete()
+                    uri != null
+                }
+                if (ok) copied++
+            }
+            showMessage(
+                when {
+                    copied > 0 && skipped > 0 -> "Saved $copied DNG(s) to $destFolder ($skipped already there)."
+                    copied > 0 -> "Saved $copied DNG(s) to $destFolder."
+                    else -> "All $skipped Library DNG(s) are already in $destFolder."
+                }
+            )
         }
     }
 

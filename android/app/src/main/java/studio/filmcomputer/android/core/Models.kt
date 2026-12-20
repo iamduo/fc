@@ -187,9 +187,9 @@ enum class CaptureCombo(val label: String, val shortLabel: String, val saveCompa
 }
 
 enum class DngSaveDestination(val label: String, val detail: String) {
-    LIBRARY_ONLY("Library only", "No Google Photos duplicate · single copy in app"),
-    PICTURES_RAW("Pictures/RAW", "Pictures/Film Computer RAW · ignored by Google Photos"),
-    DCIM("DCIM (both)", "DCIM/Film Computer · backs up RAW + HEIC");
+    PICTURES_RAW("Pictures/Film Computer RAW", "Survives uninstall · excluded from Google Photos"),
+    LIBRARY_ONLY("Library only", "App-internal only · saves space, prompt on uninstall"),
+    DCIM("DCIM/Film Computer", "Survives uninstall · Google Photos backs up both");
 }
 
 enum class ExportFormat(val label: String, val ext: String, val mime: String, val detail: String) {
