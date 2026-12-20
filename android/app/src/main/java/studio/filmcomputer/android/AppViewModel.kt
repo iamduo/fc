@@ -27,7 +27,9 @@ import studio.filmcomputer.android.core.DngSaveDestination
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.ExportFormat
 import studio.filmcomputer.android.core.ExportResult
+import studio.filmcomputer.android.core.ExportSaveDestination
 import studio.filmcomputer.android.core.FilmRoll
+import studio.filmcomputer.android.core.FilmStoragePaths
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.LibraryIndex
@@ -105,8 +107,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraEdit by mutableStateOf(Edit(index = 0))
     var cameraAspect by mutableStateOf(CameraAspect.XPAN_65_24)
     var cameraCombo by mutableStateOf(CaptureCombo.RAW_HEIC)
-    var cameraPrintDestination by mutableStateOf(PrintSaveDestination.FILM_COMPUTER_DCIM)
+    var cameraPrintDestination by mutableStateOf(PrintSaveDestination.CAMERA_DEVELOPED)
     var cameraDngDestination by mutableStateOf(DngSaveDestination.PICTURES_RAW)
+    var exportDestination by mutableStateOf(ExportSaveDestination.EXPORTS)
     var cameraLiveFx by mutableStateOf(true)
     var cameraSaveSidecar by mutableStateOf(false)
     var cameraShowGrid by mutableStateOf(true)
@@ -139,15 +142,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(CameraAspect.XPAN_65_24)
                 val savedCombo = runCatching { CaptureCombo.valueOf(prefs.getString("cam_combo", CaptureCombo.RAW_HEIC.name)!!) }
                     .getOrDefault(CaptureCombo.RAW_HEIC)
-                val savedPrintDest = runCatching { PrintSaveDestination.valueOf(prefs.getString("cam_print_dest", PrintSaveDestination.FILM_COMPUTER_DCIM.name)!!) }
-                    .getOrDefault(PrintSaveDestination.FILM_COMPUTER_DCIM)
+                val savedPrintDest = runCatching { PrintSaveDestination.valueOf(prefs.getString("cam_print_dest_v2", PrintSaveDestination.CAMERA_DEVELOPED.name)!!) }
+                    .getOrDefault(PrintSaveDestination.CAMERA_DEVELOPED)
                 val savedDngDest = runCatching { DngSaveDestination.valueOf(prefs.getString("cam_dng_dest", DngSaveDestination.PICTURES_RAW.name)!!) }
                     .getOrDefault(DngSaveDestination.PICTURES_RAW)
+                val savedExportDest = runCatching { ExportSaveDestination.valueOf(prefs.getString("export_dest", ExportSaveDestination.EXPORTS.name)!!) }
+                    .getOrDefault(ExportSaveDestination.EXPORTS)
                 cameraEdit = Edit(index = savedStockIdx)
                 cameraAspect = savedAspect
                 cameraCombo = savedCombo
                 cameraPrintDestination = savedPrintDest
                 cameraDngDestination = savedDngDest
+                exportDestination = savedExportDest
                 cameraLiveFx = prefs.getBoolean("cam_live_fx", true)
                 cameraSaveSidecar = prefs.getBoolean("cam_sidecar", false)
                 cameraShowGrid = prefs.getBoolean("cam_grid", true)
@@ -440,6 +446,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 edits[frame.id] = e
                                 withContext(Dispatchers.IO) { store.saveEdit(frame.id, e) }
                             }
+                            // Archive a browsable copy to Pictures/Film Computer/Roll (survives uninstall)
+                            withContext(Dispatchers.IO) { archiveFrameToExternal(frame, FilmStoragePaths.ROLL) }
                         }
                     }
                     .onFailure {
@@ -509,7 +517,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCameraPrintDest(dest: PrintSaveDestination) {
         cameraPrintDestination = dest
-        prefs.edit().putString("cam_print_dest", dest.name).apply()
+        prefs.edit().putString("cam_print_dest_v2", dest.name).apply()
+    }
+
+    fun setExportDest(dest: ExportSaveDestination) {
+        exportDestination = dest
+        prefs.edit().putString("export_dest", dest.name).apply()
     }
 
     fun setCameraDngDest(dest: DngSaveDestination) {
@@ -522,55 +535,63 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putBoolean("cam_live_fx", enabled).apply()
     }
 
-    fun exportOriginalDng(frame: Frame, destFolder: String = "Pictures/Film Computer RAW") {
+    private fun mimeForExtension(ext: String): String = when (ext.lowercase(Locale.US)) {
+        "dng" -> "image/x-adobe-dng"
+        "jpg", "jpeg" -> "image/jpeg"
+        "heic", "heif" -> "image/heic"
+        "png" -> "image/png"
+        "tif", "tiff" -> "image/tiff"
+        else -> "image/x-dcraw"
+    }
+
+    private fun archiveFrameToExternal(frame: Frame, destFolder: String, existingNames: Set<String>? = null): Boolean {
+        val targetName = "${frame.name}.${frame.extension}"
+        val existing = existingNames ?: engine.listGalleryNames(destFolder)
+        if (targetName in existing) return false
+        val src = store.frameFile(frame)
+        if (!src.exists()) return false
+        val tmp = File(getApplication<Application>().cacheDir, targetName)
+        return runCatching {
+            src.copyTo(tmp, overwrite = true)
+            engine.saveToGallery(tmp, mimeForExtension(frame.extension), destFolder) != null
+        }.getOrDefault(false).also { tmp.delete() }
+    }
+
+    fun exportOriginalDng(frame: Frame, destFolder: String = FilmStoragePaths.CAMERA_RAW) {
         viewModelScope.launch {
-            val file = store.frameFile(frame)
-            val tmp = withContext(Dispatchers.IO) {
-                val out = File(getApplication<Application>().cacheDir, "${frame.name}.${frame.extension}")
-                file.copyTo(out, overwrite = true)
-                out
-            }
-            val uri = withContext(Dispatchers.IO) {
-                engine.saveToGallery(tmp, "image/x-adobe-dng", destFolder).also { tmp.delete() }
-            }
-            if (uri != null) showMessage("Saved ${frame.name}.${frame.extension} to $destFolder.")
-            else showMessage("Could not save original DNG.")
+            val saved = withContext(Dispatchers.IO) { archiveFrameToExternal(frame, destFolder) }
+            if (saved) showMessage("Saved ${frame.name}.${frame.extension} to $destFolder.")
+            else showMessage("${frame.name}.${frame.extension} is already in $destFolder.")
         }
     }
 
     fun syncLibraryRawsToExternal() {
-        val cat = catalog ?: return
-        val rawFrames = frames.filter { it.isRaw(cat) }
-        if (rawFrames.isEmpty()) {
-            showMessage("No RAW frames in Library to export.")
+        if (frames.isEmpty()) {
+            showMessage("Library is empty.")
             return
         }
         viewModelScope.launch {
-            val destFolder = "Pictures/Film Computer RAW"
-            val existing = withContext(Dispatchers.IO) { engine.listGalleryNames(destFolder) }
+            val existingCam = withContext(Dispatchers.IO) { engine.listGalleryNames(FilmStoragePaths.CAMERA_RAW) }
+            val existingRoll = withContext(Dispatchers.IO) { engine.listGalleryNames(FilmStoragePaths.ROLL) }
             var copied = 0
             var skipped = 0
-            for (frame in rawFrames) {
+            for (frame in frames) {
+                val isCamShot = frame.name.startsWith("FC_") && frame.extension == "dng"
+                val dest = if (isCamShot) FilmStoragePaths.CAMERA_RAW else FilmStoragePaths.ROLL
+                val existing = if (isCamShot) existingCam else existingRoll
                 val targetName = "${frame.name}.${frame.extension}"
                 if (targetName in existing) {
                     skipped++
                     continue
                 }
-                val file = store.frameFile(frame)
-                val ok = withContext(Dispatchers.IO) {
-                    val tmp = File(getApplication<Application>().cacheDir, targetName)
-                    file.copyTo(tmp, overwrite = true)
-                    val uri = engine.saveToGallery(tmp, "image/x-adobe-dng", destFolder)
-                    tmp.delete()
-                    uri != null
-                }
+                val ok = withContext(Dispatchers.IO) { archiveFrameToExternal(frame, dest, existing) }
                 if (ok) copied++
             }
             showMessage(
                 when {
-                    copied > 0 && skipped > 0 -> "Saved $copied DNG(s) to $destFolder ($skipped already there)."
-                    copied > 0 -> "Saved $copied DNG(s) to $destFolder."
-                    else -> "All $skipped Library DNG(s) are already in $destFolder."
+                    copied > 0 && skipped > 0 -> "Synced $copied file(s) to ${FilmStoragePaths.ROOT} ($skipped already present)."
+                    copied > 0 -> "Synced $copied file(s) to ${FilmStoragePaths.ROOT}."
+                    else -> "All $skipped Library file(s) are already in ${FilmStoragePaths.ROOT}."
                 }
             )
         }
@@ -617,14 +638,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val dngNamed = File(tempDng.parentFile, "$stem.dng")
                 tempDng.renameTo(dngNamed)
 
-                // 1. Save uncropped DNG to MediaStore only if requested (default LIBRARY_ONLY prevents Google Photos double backups!)
-                when (dngDest) {
-                    DngSaveDestination.LIBRARY_ONLY -> Unit
-                    DngSaveDestination.PICTURES_RAW -> withContext(Dispatchers.IO) {
-                        engine.saveToGallery(dngNamed, "image/x-adobe-dng", "Pictures/Film Computer RAW")
-                    }
-                    DngSaveDestination.DCIM -> withContext(Dispatchers.IO) {
-                        engine.saveToGallery(dngNamed, "image/x-adobe-dng", "DCIM/Film Computer")
+                // 1. Save uncropped DNG to Pictures/Film Computer/Camera/RAW by default (survives uninstall, excluded from Google Photos)
+                dngDest.relativePath?.let { path ->
+                    withContext(Dispatchers.IO) {
+                        engine.saveToGallery(dngNamed, "image/x-adobe-dng", path)
                     }
                 }
 
@@ -663,7 +680,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.IO) {
                         engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
                         res.sidecarFile?.let { sc ->
-                            engine.saveToGallery(sc, "application/json", "Download/Film Computer")
+                            engine.saveToGallery(sc, "application/json", FilmStoragePaths.RECIPES)
                         }
                     }
                     if (res.fellBackFromHeic) {

@@ -186,16 +186,33 @@ enum class CaptureCombo(val label: String, val shortLabel: String, val saveCompa
     RAW_ONLY("RAW (DNG)", "RAW", false, false);
 }
 
-enum class DngSaveDestination(val label: String, val detail: String) {
-    PICTURES_RAW("Pictures/Film Computer RAW", "Survives uninstall · excluded from Google Photos"),
-    LIBRARY_ONLY("Library only", "App-internal only · saves space, prompt on uninstall"),
-    DCIM("DCIM/Film Computer", "Survives uninstall · Google Photos backs up both");
+object FilmStoragePaths {
+    const val ROOT = "Pictures/Film Computer"
+    const val ROLL = "Pictures/Film Computer/Roll"
+    const val EXPORTS = "Pictures/Film Computer/Exports"
+    const val CAMERA_RAW = "Pictures/Film Computer/Camera/RAW"
+    const val CAMERA_DEVELOPED = "Pictures/Film Computer/Camera/Developed"
+    const val DCIM_FILM_COMPUTER = "DCIM/Film Computer"
+    const val DCIM_CAMERA = "DCIM/Camera"
+    const val RECIPES = "Download/Film Computer"
+}
+
+enum class DngSaveDestination(val label: String, val detail: String, val relativePath: String?) {
+    PICTURES_RAW("Camera/RAW (Default)", "${FilmStoragePaths.CAMERA_RAW} · survives uninstall, no Google Photos", FilmStoragePaths.CAMERA_RAW),
+    LIBRARY_ONLY("Library only", "App-internal only · saves space, prompt on uninstall", null),
+    DCIM("DCIM/Film Computer", "${FilmStoragePaths.DCIM_FILM_COMPUTER} · Google Photos backs up both", FilmStoragePaths.DCIM_FILM_COMPUTER);
 }
 
 enum class PrintSaveDestination(val label: String, val detail: String, val relativePath: String) {
-    FILM_COMPUTER_DCIM("Film Computer (DCIM)", "DCIM/Film Computer · separate album, Google Photos", "DCIM/Film Computer"),
-    CAMERA_ROLL("Camera roll", "DCIM/Camera · right in main Camera roll, Google Photos", "DCIM/Camera"),
-    PICTURES_FC("Pictures/Film Computer", "Pictures/Film Computer · excluded from Google Photos", "Pictures/Film Computer");
+    CAMERA_DEVELOPED("Camera/Developed (Default)", "${FilmStoragePaths.CAMERA_DEVELOPED} · unified folder, manual backup", FilmStoragePaths.CAMERA_DEVELOPED),
+    CAMERA_ROLL("Camera roll", "${FilmStoragePaths.DCIM_CAMERA} · main Camera roll, auto Google Photos", FilmStoragePaths.DCIM_CAMERA),
+    FILM_COMPUTER_DCIM("DCIM/Film Computer", "${FilmStoragePaths.DCIM_FILM_COMPUTER} · separate album, auto Google Photos", FilmStoragePaths.DCIM_FILM_COMPUTER);
+}
+
+enum class ExportSaveDestination(val label: String, val shortLabel: String, val relativePath: String) {
+    EXPORTS("Film Computer/Exports", "Exports", FilmStoragePaths.EXPORTS),
+    CAMERA_ROLL("Camera roll", "Camera roll", FilmStoragePaths.DCIM_CAMERA),
+    FILM_COMPUTER_DCIM("DCIM/Film Computer", "DCIM", FilmStoragePaths.DCIM_FILM_COMPUTER);
 }
 
 enum class ExportFormat(val label: String, val ext: String, val mime: String, val detail: String) {

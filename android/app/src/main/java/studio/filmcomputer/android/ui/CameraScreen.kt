@@ -916,7 +916,7 @@ fun CameraScreen(vm: AppViewModel) {
             title = { Text("Camera & Backup Settings") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionCaption("HEIC / JPEG save location")
+                    SectionCaption("Camera developed (HEIC / JPEG)")
                     PrintSaveDestination.entries.forEach { dest ->
                         val sel = vm.cameraPrintDestination == dest
                         Row(
@@ -939,7 +939,7 @@ fun CameraScreen(vm: AppViewModel) {
 
                     HairlineDivider()
 
-                    SectionCaption("DNG storage (Google Photos)")
+                    SectionCaption("Camera RAW (.dng)")
                     DngSaveDestination.entries.forEach { dest ->
                         val sel = vm.cameraDngDestination == dest
                         Row(
@@ -964,7 +964,7 @@ fun CameraScreen(vm: AppViewModel) {
                         onClick = { vm.syncLibraryRawsToExternal(); showSensorDialog = false },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Copy existing Library DNGs to Pictures/Film Computer RAW", fontSize = 11.sp, color = FcColors.Marker)
+                        Text("Sync existing Library to Pictures/Film Computer/", fontSize = 11.sp, color = FcColors.Marker)
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

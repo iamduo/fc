@@ -84,7 +84,9 @@ import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.ExportFormat
+import studio.filmcomputer.android.core.ExportSaveDestination
 import studio.filmcomputer.android.core.FilmOptions
+import studio.filmcomputer.android.core.FilmStoragePaths
 import studio.filmcomputer.android.core.Finish
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
@@ -92,7 +94,6 @@ import studio.filmcomputer.android.core.IntentMode
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.NormRect
 import studio.filmcomputer.android.core.PrintPaper
-import studio.filmcomputer.android.core.PrintSaveDestination
 import studio.filmcomputer.android.core.StockLabVariation
 import studio.filmcomputer.android.core.VirtualStock
 import java.util.Locale
@@ -898,17 +899,18 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
 
             SectionCaption("Save location")
             Row(modifier = Modifier.fillMaxWidth()) {
-                PrintSaveDestination.entries.forEach { dest ->
-                    val short = when (dest) {
-                        PrintSaveDestination.FILM_COMPUTER_DCIM -> "Film Comp."
-                        PrintSaveDestination.CAMERA_ROLL -> "Camera roll"
-                        PrintSaveDestination.PICTURES_FC -> "Pictures"
-                    }
-                    PanelOption(short, vm.cameraPrintDestination == dest, Modifier.weight(1f)) {
-                        vm.setCameraPrintDest(dest)
+                ExportSaveDestination.entries.forEach { dest ->
+                    PanelOption(dest.shortLabel, vm.exportDestination == dest, Modifier.weight(1f)) {
+                        vm.setExportDest(dest)
                     }
                 }
             }
+            Text(
+                vm.exportDestination.relativePath,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                color = FcColors.SilverDim,
+            )
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Include .film.json recipe", color = FcColors.Ink, fontSize = 14.sp)
@@ -920,14 +922,17 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
             }
 
             if (vm.catalog?.let { frame.isRaw(it) } == true) {
+                val isCamShot = frame.name.startsWith("FC_") && frame.extension.equals("dng", ignoreCase = true)
+                val origDest = if (isCamShot) FilmStoragePaths.CAMERA_RAW else FilmStoragePaths.ROLL
+                val origLabel = if (isCamShot) "Camera/RAW" else "Roll"
                 OutlinedButton(
                     onClick = {
-                        vm.exportOriginalDng(frame)
+                        vm.exportOriginalDng(frame, origDest)
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Save original uncropped DNG to Pictures/Film Computer RAW", fontSize = 12.sp, color = FcColors.Silver)
+                    Text("Save original uncropped RAW to $origLabel", fontSize = 12.sp, color = FcColors.Silver)
                 }
             }
 
@@ -976,10 +981,10 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                             scope.launch {
                                 vm.exportFrame(frame, format, sidecar)
                                     .onSuccess { res ->
-                                        val destPath = vm.cameraPrintDestination.relativePath
+                                        val destPath = vm.exportDestination.relativePath
                                         vm.engine.saveToGallery(res.file, res.actualFormat.mime, destPath)
                                         res.sidecarFile?.let { sc ->
-                                            vm.engine.saveToGallery(sc, "application/json", "Download/Film Computer")
+                                            vm.engine.saveToGallery(sc, "application/json", FilmStoragePaths.RECIPES)
                                         }
                                         val note = if (res.fellBackFromHeic) "Saved JPEG to $destPath (HEIC unavailable)."
                                         else "Saved ${res.actualFormat.label} to $destPath."
