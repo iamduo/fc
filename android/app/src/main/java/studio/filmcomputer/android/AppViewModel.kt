@@ -119,6 +119,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraLiveFx by mutableStateOf(true)
     var cameraSaveSidecar by mutableStateOf(false)
     var cameraShowGrid by mutableStateOf(true)
+    var cameraLensZoom by mutableStateOf("1×")
+    var cameraRawMpLabel by mutableStateOf<String?>(null)
     var cameraActiveRollId by mutableStateOf<String?>(null)
     var cameraShaderLuts by mutableStateOf<ShaderLuts?>(null)
         private set
@@ -142,8 +144,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 index = loadedIndex
                 virtualStocks = loadedVirtual
 
-                // Restore camera preferences
+                // Restore full persistent camera rig (stock, filter, finish, paper, one-light, virtual stock, lens, roll)
                 val savedStockIdx = prefs.getInt("cam_stock", 0).coerceIn(0, cat.stocks.lastIndex.coerceAtLeast(0))
+                val restoredCamEdit = prefs.getString("cam_edit_json", null)?.let { raw ->
+                    runCatching {
+                        val decoded = store.decodeEdit(org.json.JSONObject(raw), defaultIndex = savedStockIdx)
+                        val clampedIdx = decoded.index.coerceIn(0, cat.stocks.lastIndex.coerceAtLeast(0))
+                        val stock = cat.stocks[clampedIdx]
+                        val validVirtual = decoded.virtual?.takeIf { it.validFor(stock, cat) }
+                        decoded.copy(
+                            index = clampedIdx,
+                            virtual = validVirtual,
+                            crop = null,
+                            manual = emptyMap(),
+                            pins = emptySet(),
+                            frozen = null,
+                            subject = null,
+                        )
+                    }.getOrNull()
+                } ?: Edit(index = savedStockIdx)
                 val savedAspect = runCatching { CameraAspect.valueOf(prefs.getString("cam_aspect", CameraAspect.XPAN_65_24.name)!!) }
                     .getOrDefault(CameraAspect.XPAN_65_24)
                 val savedCombo = runCatching { CaptureCombo.valueOf(prefs.getString("cam_combo", CaptureCombo.RAW_HEIC.name)!!) }
@@ -154,7 +173,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(DngSaveDestination.PICTURES_RAW)
                 val savedExportDest = runCatching { ExportSaveDestination.valueOf(prefs.getString("export_dest", ExportSaveDestination.EXPORTS.name)!!) }
                     .getOrDefault(ExportSaveDestination.EXPORTS)
-                cameraEdit = Edit(index = savedStockIdx)
+                cameraEdit = restoredCamEdit
                 cameraAspect = savedAspect
                 cameraCombo = savedCombo
                 cameraPrintDestination = savedPrintDest
@@ -163,6 +182,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 cameraLiveFx = prefs.getBoolean("cam_live_fx", true)
                 cameraSaveSidecar = prefs.getBoolean("cam_sidecar", false)
                 cameraShowGrid = prefs.getBoolean("cam_grid", true)
+                cameraLensZoom = prefs.getString("cam_lens_zoom", "1×") ?: "1×"
+                cameraRawMpLabel = prefs.getString("cam_raw_mp", null)
+                val savedRoll = prefs.getString("cam_active_roll", null)
+                cameraActiveRollId = savedRoll?.takeIf { rid -> loadedIndex.rolls.any { it.id == rid } }
                 isReady = true
                 refreshCameraShaderLuts()
             }.onFailure { e ->
@@ -269,7 +292,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openCamera(fromEdit: Edit? = null) {
         if (fromEdit != null) {
-            cameraEdit = fromEdit.copy(manual = emptyMap(), pins = emptySet(), frozen = null, subject = null)
+            val clean = fromEdit.copy(crop = null, manual = emptyMap(), pins = emptySet(), frozen = null, subject = null)
+            cameraEdit = clean
+            persistCameraEdit(clean)
             refreshCameraShaderLuts()
         }
         route = Route.Camera
@@ -572,10 +597,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Camera Mode ----
 
+    private fun persistCameraEdit(edit: Edit) {
+        prefs.edit()
+            .putInt("cam_stock", edit.index)
+            .putString("cam_edit_json", store.encodeEdit(edit).toString())
+            .apply()
+    }
+
     fun updateCameraEdit(transform: (Edit) -> Edit) {
-        cameraEdit = transform(cameraEdit)
-        prefs.edit().putInt("cam_stock", cameraEdit.index).apply()
+        val next = transform(cameraEdit)
+        cameraEdit = next
+        persistCameraEdit(next)
         refreshCameraShaderLuts()
+    }
+
+    fun setCameraLensPreference(zoomLabel: String) {
+        cameraLensZoom = zoomLabel
+        prefs.edit().putString("cam_lens_zoom", zoomLabel).apply()
+    }
+
+    fun setCameraRawMpPreference(label: String?) {
+        cameraRawMpLabel = label
+        prefs.edit().putString("cam_raw_mp", label).apply()
+    }
+
+    fun setCameraActiveRoll(rollId: String?) {
+        cameraActiveRollId = rollId
+        prefs.edit().putString("cam_active_roll", rollId).apply()
     }
 
     fun setCameraAspectPreset(aspect: CameraAspect) {

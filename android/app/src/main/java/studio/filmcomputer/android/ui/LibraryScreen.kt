@@ -36,7 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
@@ -175,43 +174,54 @@ fun LibraryScreen(vm: AppViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FilmComputerMark(size = 26.dp)
-                    Column {
-                        Text(
-                            "Film Computer",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.5).sp,
-                            color = FcColors.Ink,
-                        )
-                        Text(
-                            String.format(Locale.US, "%02d FRAMES  ·  %02d ROLLS", vm.frames.size, vm.index.rolls.size),
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 0.6.sp,
-                            color = FcColors.SilverDim,
-                        )
-                    }
+                    FilmComputerMark(size = 16.dp)
+                    Text(
+                        "Film Computer",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.55).sp,
+                        color = FcColors.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
-                // Direct Camera button (sharp architectural darkroom style)
-                Button(
-                    onClick = { vm.openCamera() },
-                    colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(3.dp),
-                    modifier = Modifier.height(34.dp),
+                // Quiet darkroom Shoot action matching iPad LibraryBrowser chrome
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clickable { vm.openCamera() }
+                        .padding(horizontal = 10.dp),
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("SHOOT", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    DarkroomShutterIcon(size = 16.dp)
+                    Text(
+                        "Shoot",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = FcColors.Ink,
+                    )
                 }
 
-                Spacer(Modifier.width(6.dp))
+                Box(modifier = Modifier.width(0.5.dp).height(20.dp).background(FcColors.Rule))
 
                 Box {
-                    IconButton(onClick = { showImportMenu = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Import", tint = FcColors.Ink)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clickable { showImportMenu = true }
+                            .padding(start = 10.dp, end = 4.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Import", tint = FcColors.Marker, modifier = Modifier.size(18.dp))
+                        Text(
+                            "Import",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = FcColors.Ink,
+                        )
                     }
                     DropdownMenu(
                         expanded = showImportMenu,
@@ -272,6 +282,8 @@ fun LibraryScreen(vm: AppViewModel) {
                 }
             }
         }
+
+        HairlineDivider()
 
         // Filter bar
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -545,7 +557,7 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
                 Text("$stockName · ${roll.frames.size} frames", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
             }
             TextButton(onClick = {
-                vm.cameraActiveRollId = roll.id
+                vm.setCameraActiveRoll(roll.id)
                 vm.updateCameraEdit { it.copy(index = catalog.indexOfStock(roll.stockId)) }
                 vm.openCamera()
             }) { Text("Shoot into", color = FcColors.Marker, fontSize = 12.sp) }
@@ -694,33 +706,52 @@ private fun EmptyLibraryState(onShoot: () -> Unit, onImportFiles: () -> Unit, on
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        FilmComputerMark(size = 44.dp)
-        Spacer(Modifier.height(18.dp))
-        Text("Film Computer", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp, color = FcColors.Ink)
-        Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FilmComputerMark(size = 20.dp)
+            Text("Film Computer", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.55).sp, color = FcColors.Ink)
+        }
+        Spacer(Modifier.height(10.dp))
         Text(
-            "Shoot directly in native spectral simulation (65:24 or 4:3 RAW + HEIC), or import a RAW, TIFF, or JPEG.",
+            "Shoot directly in native spectral simulation (65:24 or 4:3 RAW + HEIC), or open a photograph to start a roll.",
             fontSize = 13.sp,
             color = FcColors.Silver,
         )
         Spacer(Modifier.height(26.dp))
-        Button(
-            onClick = onShoot,
-            colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-            shape = RoundedCornerShape(3.dp),
-            modifier = Modifier.fillMaxWidth().height(46.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(FcColors.Panel)
+                .border(0.8.dp, FcColors.RuleStrong)
+                .clickable(onClick = onShoot)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("OPEN SPECTRAL CAMERA", fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-        }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onImportFiles, shape = RoundedCornerShape(3.dp), modifier = Modifier.fillMaxWidth().height(44.dp)) {
-            Text("Import RAW / TIFF from Files", color = FcColors.Ink, fontSize = 13.sp)
+            DarkroomShutterIcon(size = 17.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Open Spectral Camera", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = FcColors.Ink)
         }
         Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .background(FcColors.Stage)
+                .border(0.5.dp, FcColors.Rule)
+                .clickable(onClick = onImportFiles)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text("Import RAW / TIFF from Files", color = FcColors.Silver, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(4.dp))
         TextButton(onClick = onImportPhotos) {
-            Text("Import from Photos", color = FcColors.Silver, fontSize = 13.sp)
+            Text("Import from Photos", color = FcColors.SilverDim, fontSize = 13.sp)
         }
     }
 }

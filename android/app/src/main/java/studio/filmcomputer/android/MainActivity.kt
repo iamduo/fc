@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import studio.filmcomputer.android.ui.CameraScreen
 import studio.filmcomputer.android.ui.DevelopScreen
 import studio.filmcomputer.android.ui.FcColors
+import studio.filmcomputer.android.ui.FilmComputerMark
 import studio.filmcomputer.android.ui.FilmComputerTheme
 import studio.filmcomputer.android.ui.LibraryScreen
 import studio.filmcomputer.android.ui.RollDetailScreen
@@ -83,9 +84,11 @@ class MainActivity : ComponentActivity() {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
-                                    CircularProgressIndicator(color = FcColors.Marker, strokeWidth = 2.dp)
+                                    FilmComputerMark(size = 24.dp)
+                                    Spacer(Modifier.height(20.dp))
+                                    CircularProgressIndicator(color = FcColors.Marker, strokeWidth = 1.6.dp)
                                     Spacer(Modifier.height(14.dp))
-                                    Text("Preparing spectral calibration tables…", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver)
+                                    Text("Preparing spectral calibration tables…", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
                                 }
                             }
                             else -> {

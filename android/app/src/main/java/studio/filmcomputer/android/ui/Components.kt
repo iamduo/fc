@@ -53,45 +53,48 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Film Computer signature sprocket-and-diagonal-frame mark matching native/Icon.svg.
+ * Film Computer signature three-blade slanted mark (`///`), ported directly from
+ * native/iPad/Sources/Studio.swift (`Mark`: 30×18 aspect, two white blades + one orange blade).
  */
 @Composable
-fun FilmComputerMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
+fun FilmComputerMark(size: Dp = 18.dp, modifier: Modifier = Modifier) {
+    val width = size * (30f / 18f)
+    Canvas(modifier = modifier.size(width = width, height = size)) {
+        val sx = this.size.width / 30f
+        val sy = this.size.height / 18f
+        for (i in 0 until 3) {
+            val x = i * 8f * sx
+            val blade = Path().apply {
+                moveTo(x, 18f * sy)
+                lineTo(x + 8f * sx, 0f)
+                lineTo(x + 13.5f * sx, 0f)
+                lineTo(x + 5.5f * sx, 18f * sy)
+                close()
+            }
+            drawPath(blade, if (i == 2) FcColors.Marker else FcColors.Ink)
+        }
+    }
+}
+
+/**
+ * Minimal rangefinder shutter mark for the Library header: fine circular bezel + orange release dot.
+ */
+@Composable
+fun DarkroomShutterIcon(size: Dp = 17.dp, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val r = w * 0.22f
-        drawRoundRect(
-            color = Color(0xFF232427),
-            cornerRadius = CornerRadius(r, r),
+        val r = this.size.minDimension * 0.5f
+        val c = Offset(this.size.width * 0.5f, this.size.height * 0.5f)
+        drawCircle(
+            color = FcColors.Ink,
+            radius = r * 0.86f,
+            center = c,
+            style = Stroke(width = max(1.5f, this.size.minDimension * 0.085f)),
         )
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.22f),
-            cornerRadius = CornerRadius(r, r),
-            style = Stroke(width = max(1f, w * 0.04f)),
+        drawCircle(
+            color = FcColors.Marker,
+            radius = r * 0.34f,
+            center = c,
         )
-        // Sprocket holes (top & bottom)
-        val spW = w * 0.09f
-        val spH = h * 0.07f
-        for (i in 0..3) {
-            val sx = w * (0.16f + i * 0.20f)
-            drawRect(Color(0xFF88888B), Offset(sx, h * 0.16f), Size(spW, spH))
-            drawRect(Color(0xFF88888B), Offset(sx, h * 0.77f), Size(spW, spH))
-        }
-        // Center frame silver + orange diagonal split
-        val fx = w * 0.20f
-        val fy = h * 0.32f
-        val fw = w * 0.60f
-        val fh = h * 0.36f
-        drawRect(Color(0xFFE0DDD5), Offset(fx, fy), Size(fw, fh))
-        val orange = Path().apply {
-            moveTo(fx, fy)
-            lineTo(fx + fw * 0.58f, fy)
-            lineTo(fx + fw * 0.34f, fy + fh)
-            lineTo(fx, fy + fh)
-            close()
-        }
-        drawPath(orange, FcColors.Marker)
     }
 }
 
@@ -194,6 +197,25 @@ fun PanelOption(
                 .height(if (selected) 2.dp else 0.5.dp)
                 .background(if (selected) FcColors.Marker else FcColors.Rule),
         )
+    }
+}
+
+/**
+ * Exact Film Computer `Off | On` hairline switch matching native/iPad/Sources/Panels.swift (`PanelSwitch`).
+ */
+@Composable
+fun PanelSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.width(96.dp)) {
+        PanelOption(title = "Off", selected = !checked, modifier = Modifier.weight(1f)) {
+            if (checked) onCheckedChange(false)
+        }
+        PanelOption(title = "On", selected = checked, modifier = Modifier.weight(1f)) {
+            if (!checked) onCheckedChange(true)
+        }
     }
 }
 

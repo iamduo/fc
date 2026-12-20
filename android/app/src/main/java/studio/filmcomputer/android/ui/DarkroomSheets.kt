@@ -45,8 +45,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -325,10 +323,9 @@ fun StockAndFinishSheet(
                     if (stock.slide && edit.virtual == null) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Stock grain · Experimental", fontSize = 13.sp, color = FcColors.Silver)
-                            Switch(
+                            PanelSwitch(
                                 checked = edit.stockGrain,
                                 onCheckedChange = { on -> onUpdateEdit { it.copy(stockGrain = on) } },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = FcColors.Marker),
                             )
                         }
                     }
@@ -632,10 +629,9 @@ fun LabTechSheet(
                 "Lab Tech",
                 "${decision.source.replaceFirstChar { it.uppercase() }} · ${decision.status}",
                 trailing = {
-                    Switch(
+                    PanelSwitch(
                         checked = edit.assisted,
                         onCheckedChange = { on -> vm.updateEdit(frame) { it.copy(assisted = on, frozen = null) } },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = FcColors.Marker),
                     )
                 },
             )
@@ -914,10 +910,9 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Include .film.json recipe", color = FcColors.Ink, fontSize = 14.sp)
-                Switch(
+                PanelSwitch(
                     checked = sidecar,
                     onCheckedChange = { sidecar = it },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = FcColors.Marker),
                 )
             }
 

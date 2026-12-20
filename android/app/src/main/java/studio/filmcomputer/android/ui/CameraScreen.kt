@@ -52,8 +52,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -135,12 +134,14 @@ fun CameraScreen(vm: AppViewModel) {
         if (hasPermission) CameraCapabilityScanner.scanBackLenses(context) else emptyList()
     }
     var selectedLensIdx by remember(lenses) {
-        val main = lenses.indexOfFirst { it.zoomLabel == "1×" }.coerceAtLeast(0)
-        mutableIntStateOf(main)
+        val preferred = lenses.indexOfFirst { it.zoomLabel == vm.cameraLensZoom }
+        val fallback = lenses.indexOfFirst { it.zoomLabel == "1×" }.coerceAtLeast(0)
+        mutableIntStateOf(if (preferred >= 0) preferred else fallback)
     }
     val activeLens: CameraLensInfo? = lenses.getOrNull(selectedLensIdx)
     var selectedRawOpt by remember(activeLens?.openCameraId, activeLens?.physicalCameraId) {
-        mutableStateOf(activeLens?.defaultRaw)
+        val pref = vm.cameraRawMpLabel?.let { lbl -> activeLens?.rawSizes?.firstOrNull { it.label == lbl } }
+        mutableStateOf(pref ?: activeLens?.defaultRaw)
     }
 
     var surfaceReady by remember { mutableStateOf(false) }
@@ -339,7 +340,9 @@ fun CameraScreen(vm: AppViewModel) {
                     TelemetryTap(selectedRawOpt?.label ?: "NO RAW", highlight = selectedRawOpt?.isMaxResolutionMode == true) {
                         val opts = activeLens?.rawSizes ?: emptyList()
                         if (opts.size > 1) {
-                            selectedRawOpt = opts[(opts.indexOf(selectedRawOpt).coerceAtLeast(0) + 1) % opts.size]
+                            val nextOpt = opts[(opts.indexOf(selectedRawOpt).coerceAtLeast(0) + 1) % opts.size]
+                            selectedRawOpt = nextOpt
+                            vm.setCameraRawMpPreference(nextOpt.label)
                         } else showSensorDialog = true
                     }
                     TelemetryPipe()
@@ -723,6 +726,7 @@ fun CameraScreen(vm: AppViewModel) {
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         selectedLensIdx = idx
+                                        vm.setCameraLensPreference(lens.zoomLabel)
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -844,28 +848,79 @@ fun CameraScreen(vm: AppViewModel) {
                         }
                     }
 
-                    // Machined rangefinder shutter release
+                    // Precision machined rangefinder shutter release (anodized collar + concave silver cap + orange cable socket)
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(76.dp)
                             .graphicsLayer { scaleX = shutterScale; scaleY = shutterScale }
                             .clip(CircleShape)
-                            .border(2.5.dp, Color.White.copy(alpha = 0.92f), CircleShape)
-                            .padding(5.dp)
-                            .clip(CircleShape)
-                            .background(if (isCapturing) FcColors.Marker else Color.White)
                             .clickable(enabled = !isCapturing) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 controller.capture()
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(if (isCapturing) Color.Black else FcColors.Marker.copy(alpha = 0.14f)),
-                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension * 0.5f
+                            val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                            // Outer machined anodized bezel
+                            drawCircle(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color(0xFF424348), Color(0xFF1D1E21), Color(0xFF0E0F11)),
+                                    start = Offset(c.x, 0f),
+                                    end = Offset(c.x, size.height),
+                                ),
+                                radius = r,
+                                center = c,
+                            )
+                            // Specular hairline rim (lights orange while capturing)
+                            drawCircle(
+                                color = if (isCapturing) FcColors.Marker else Color.White.copy(alpha = 0.28f),
+                                radius = r - 0.8f,
+                                center = c,
+                                style = Stroke(width = if (isCapturing) 2.2f else 1.2f),
+                            )
+                            // Recessed matte-black well
+                            drawCircle(
+                                color = Color(0xFF08080A),
+                                radius = r * 0.84f,
+                                center = c,
+                            )
+                            // Concave satin-silver shutter button cap
+                            val capR = r * 0.75f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = if (isCapturing) {
+                                        listOf(Color(0xFFFF8638), FcColors.Marker, Color(0xFFC24304))
+                                    } else {
+                                        listOf(Color(0xFFFCFBF7), Color(0xFFE7E6E0), Color(0xFFC5C4BE))
+                                    },
+                                    center = Offset(c.x - capR * 0.16f, c.y - capR * 0.18f),
+                                    radius = capR * 1.35f,
+                                ),
+                                radius = capR,
+                                center = c,
+                            )
+                            // Fine lathe-turned concentric groove on cap
+                            drawCircle(
+                                color = Color.Black.copy(alpha = if (isCapturing) 0.25f else 0.14f),
+                                radius = capR * 0.86f,
+                                center = c,
+                                style = Stroke(width = 1f),
+                            )
+                            // Threaded cable-release index socket (signature Film Computer orange)
+                            drawCircle(
+                                color = if (isCapturing) Color(0xFF141414) else FcColors.Marker,
+                                radius = r * 0.145f,
+                                center = c,
+                            )
+                            drawCircle(
+                                color = Color.Black.copy(alpha = 0.26f),
+                                radius = r * 0.145f,
+                                center = c,
+                                style = Stroke(width = 1f),
+                            )
+                        }
                     }
 
                     IconButton(
@@ -1004,20 +1059,18 @@ fun CameraScreen(vm: AppViewModel) {
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Live viewfinder grain & halation", fontSize = 13.sp, color = FcColors.Ink)
-                        Switch(
+                        Text("Live grain & halation", fontSize = 13.sp, color = FcColors.Ink)
+                        PanelSwitch(
                             checked = vm.cameraLiveFx,
                             onCheckedChange = { vm.setCameraLiveFxEnabled(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = FcColors.Marker),
                         )
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Save .film.json sidecar", fontSize = 13.sp, color = FcColors.Ink)
-                        Switch(
+                        Text("Export .film.json sidecar", fontSize = 13.sp, color = FcColors.Ink)
+                        PanelSwitch(
                             checked = vm.cameraSaveSidecar,
                             onCheckedChange = { vm.setCameraSidecar(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = FcColors.Marker),
                         )
                     }
 

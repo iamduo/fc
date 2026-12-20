@@ -73,98 +73,102 @@ class LibraryStore(context: Context) {
             else -> return Edit(index = defaultIndex, crop = initialCrop)
         }
         return runCatching {
-            val o = JSONObject(f.readText())
-            val finObj = o.optJSONObject("finish")
-            val finish = if (finObj != null) {
-                Finish(
-                    grain = finObj.optDouble("grain", 1.0),
-                    halation = finObj.optDouble("halation", 1.0),
-                    diffusion = finObj.optDouble("diffusion", 1.0),
-                    gateMm = finObj.optDouble("gateMm", 36.0),
-                    seed = finObj.optLong("seed", 137L),
-                )
-            } else Finish()
-            val manual = mutableMapOf<Control, Double>()
-            o.optJSONObject("manual")?.let { m ->
-                m.keys().forEach { k -> Control.fromId(k)?.let { manual[it] = m.getDouble(k) } }
-            }
-            val pins = mutableSetOf<Control>()
-            o.optJSONArray("pins")?.let { a ->
-                for (i in 0 until a.length()) Control.fromId(a.getString(i))?.let { pins += it }
-            }
-            val frozen = o.optJSONObject("frozen")?.let { d ->
-                val dm = mutableMapOf<String, Double>()
-                d.optJSONObject("delta")?.let { delta -> delta.keys().forEach { k -> dm[k] = delta.getDouble(k) } }
-                Decision(
-                    delta = dm,
-                    reason = d.optString("reason", ""),
-                    status = d.optString("status", "manual"),
-                    source = d.optString("source", "scene"),
-                    gain = d.optDouble("gain", 0.0),
-                    risk = d.optDouble("risk", 0.0),
-                )
-            }
-            Edit(
-                crop = o.optJSONArray("crop")?.let { a -> List(a.length()) { a.getDouble(it) } },
-                intent = IntentMode.fromWire(o.optString("intent", "auto")),
-                subject = o.optJSONArray("subject")?.let { a -> List(a.length()) { a.getDouble(it) } },
-                finish = finish,
-                filter81c = o.optBoolean("filter81c", false),
-                lensFilter = if (o.isNull("lensFilter")) null else LensFilter.fromCode(o.optString("lensFilter")),
-                areaGrain = o.optBoolean("areaGrain", true),
-                wideTIFF = o.optBoolean("wideTIFF", true),
-                oneLight = o.optBoolean("oneLight", false),
-                paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
-                stockGrain = o.optBoolean("stockGrain", false),
-                virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
-                frozen = frozen,
-                index = o.optInt("index", defaultIndex),
-                individualStock = o.optBoolean("individualStock", false),
-                assisted = o.optBoolean("assisted", true),
-                manual = manual,
-                pins = pins,
-            )
+            decodeEdit(JSONObject(f.readText()), defaultIndex, initialCrop)
         }.getOrElse { Edit(index = defaultIndex, crop = initialCrop) }
     }
 
-    fun saveEdit(id: String, edit: Edit) {
-        val o = JSONObject().apply {
-            edit.crop?.let { put("crop", JSONArray(it)) }
-            put("intent", edit.intent.wire)
-            edit.subject?.let { put("subject", JSONArray(it)) }
-            put("finish", JSONObject().apply {
-                put("grain", edit.finish.grain)
-                put("halation", edit.finish.halation)
-                put("diffusion", edit.finish.diffusion)
-                put("gateMm", edit.finish.gateMm)
-                put("seed", edit.finish.seed)
-            })
-            put("filter81c", edit.filter81c)
-            edit.lensFilter?.let { put("lensFilter", it.code) }
-            put("areaGrain", edit.areaGrain)
-            put("wideTIFF", edit.wideTIFF)
-            put("oneLight", edit.oneLight)
-            edit.paper?.let { put("paper", it) }
-            put("stockGrain", edit.stockGrain)
-            edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }
-            edit.frozen?.let { d ->
-                put("frozen", JSONObject().apply {
-                    put("delta", JSONObject().apply { d.delta.forEach { (k, v) -> put(k, v) } })
-                    put("reason", d.reason)
-                    put("status", d.status)
-                    put("source", d.source)
-                    put("gain", d.gain)
-                    put("risk", d.risk)
-                })
-            }
-            put("index", edit.index)
-            put("individualStock", edit.individualStock)
-            put("assisted", edit.assisted)
-            put("manual", JSONObject().apply { edit.manual.forEach { (k, v) -> put(k.id, v) } })
-            put("pins", JSONArray(edit.pins.map { it.id }))
+    fun decodeEdit(o: JSONObject, defaultIndex: Int = 0, initialCrop: List<Double>? = null): Edit {
+        val finObj = o.optJSONObject("finish")
+        val finish = if (finObj != null) {
+            Finish(
+                grain = finObj.optDouble("grain", 1.0),
+                halation = finObj.optDouble("halation", 1.0),
+                diffusion = finObj.optDouble("diffusion", 1.0),
+                gateMm = finObj.optDouble("gateMm", 36.0),
+                seed = finObj.optLong("seed", 137L),
+            )
+        } else Finish()
+        val manual = mutableMapOf<Control, Double>()
+        o.optJSONObject("manual")?.let { m ->
+            m.keys().forEach { k -> Control.fromId(k)?.let { manual[it] = m.getDouble(k) } }
         }
+        val pins = mutableSetOf<Control>()
+        o.optJSONArray("pins")?.let { a ->
+            for (i in 0 until a.length()) Control.fromId(a.getString(i))?.let { pins += it }
+        }
+        val frozen = o.optJSONObject("frozen")?.let { d ->
+            val dm = mutableMapOf<String, Double>()
+            d.optJSONObject("delta")?.let { delta -> delta.keys().forEach { k -> dm[k] = delta.getDouble(k) } }
+            Decision(
+                delta = dm,
+                reason = d.optString("reason", ""),
+                status = d.optString("status", "manual"),
+                source = d.optString("source", "scene"),
+                gain = d.optDouble("gain", 0.0),
+                risk = d.optDouble("risk", 0.0),
+            )
+        }
+        return Edit(
+            crop = o.optJSONArray("crop")?.let { a -> List(a.length()) { a.getDouble(it) } } ?: initialCrop,
+            intent = IntentMode.fromWire(o.optString("intent", "auto")),
+            subject = o.optJSONArray("subject")?.let { a -> List(a.length()) { a.getDouble(it) } },
+            finish = finish,
+            filter81c = o.optBoolean("filter81c", false),
+            lensFilter = if (o.isNull("lensFilter")) null else LensFilter.fromCode(o.optString("lensFilter")),
+            areaGrain = o.optBoolean("areaGrain", true),
+            wideTIFF = o.optBoolean("wideTIFF", true),
+            oneLight = o.optBoolean("oneLight", false),
+            paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
+            stockGrain = o.optBoolean("stockGrain", false),
+            virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
+            frozen = frozen,
+            index = o.optInt("index", defaultIndex),
+            individualStock = o.optBoolean("individualStock", false),
+            assisted = o.optBoolean("assisted", true),
+            manual = manual,
+            pins = pins,
+        )
+    }
+
+    fun encodeEdit(edit: Edit): JSONObject = JSONObject().apply {
+        edit.crop?.let { put("crop", JSONArray(it)) }
+        put("intent", edit.intent.wire)
+        edit.subject?.let { put("subject", JSONArray(it)) }
+        put("finish", JSONObject().apply {
+            put("grain", edit.finish.grain)
+            put("halation", edit.finish.halation)
+            put("diffusion", edit.finish.diffusion)
+            put("gateMm", edit.finish.gateMm)
+            put("seed", edit.finish.seed)
+        })
+        put("filter81c", edit.filter81c)
+        edit.lensFilter?.let { put("lensFilter", it.code) }
+        put("areaGrain", edit.areaGrain)
+        put("wideTIFF", edit.wideTIFF)
+        put("oneLight", edit.oneLight)
+        edit.paper?.let { put("paper", it) }
+        put("stockGrain", edit.stockGrain)
+        edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }
+        edit.frozen?.let { d ->
+            put("frozen", JSONObject().apply {
+                put("delta", JSONObject().apply { d.delta.forEach { (k, v) -> put(k, v) } })
+                put("reason", d.reason)
+                put("status", d.status)
+                put("source", d.source)
+                put("gain", d.gain)
+                put("risk", d.risk)
+            })
+        }
+        put("index", edit.index)
+        put("individualStock", edit.individualStock)
+        put("assisted", edit.assisted)
+        put("manual", JSONObject().apply { edit.manual.forEach { (k, v) -> put(k.id, v) } })
+        put("pins", JSONArray(edit.pins.map { it.id }))
+    }
+
+    fun saveEdit(id: String, edit: Edit) {
         editsDir.mkdirs()
-        atomicWrite(editFile(id), o.toString())
+        atomicWrite(editFile(id), encodeEdit(edit).toString())
         legacyEditFile(id).takeIf { it.exists() }?.delete()
     }
 

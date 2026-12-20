@@ -1,23 +1,87 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Top and bottom film rails -->
-    <path android:fillColor="#080808" android:pathData="M18,34h72v1.2h-72z" />
-    <path android:fillColor="#080808" android:pathData="M18,72.8h72v1.2h-72z" />
-    <!-- Sprocket holes (top) -->
-    <path android:fillColor="#858485" android:pathData="M24,37h6v4h-6zM34,37h6v4h-6zM44,37h6v4h-6zM54,37h6v4h-6zM64,37h6v4h-6zM74,37h6v4h-6z" />
-    <!-- Sprocket holes (bottom) -->
-    <path android:fillColor="#858485" android:pathData="M24,67h6v4h-6zM34,67h6v4h-6zM44,67h6v4h-6zM54,67h6v4h-6zM64,67h6v4h-6zM74,67h6v4h-6z" />
-    <!-- Side frames -->
-    <path android:fillColor="#565759" android:pathData="M18,44h15v20h-15z" />
-    <path android:fillColor="#565759" android:pathData="M75,44h15v20h-15z" />
-    <!-- Center frame (silver) -->
-    <path android:fillColor="#E2DFD7" android:pathData="M36,44h36v20h-36z" />
-    <!-- Center frame (Film Computer orange diagonal split) -->
-    <path android:fillColor="#FF6B14" android:pathData="M36,44L58,44L47,64L36,64Z" />
-    <!-- Top index triangle -->
-    <path android:fillColor="#FF883F" android:pathData="M51,28L57,28L54,32Z" />
+    <!-- Exact three-plate slanted parallelogram mark from native/iPad/Icon.swift
+         mapped to the Android adaptive icon 66x66 safe zone (scale = 0.068, centered at 54,54).
+         In CoreGraphics (y-up), plate base is (0,0)-(146,0), top is (216,488)-(362,488);
+         in Android vector (y-down), plates lean right from bottom-left to top-right. -->
+
+    <!-- Plate 1 (silver-white) shadow + body -->
+    <path
+        android:fillColor="#66000000"
+        android:pathData="M28.5,71.8 L43.2,38.6 L53.1,38.6 L38.4,71.8 Z" />
+    <path
+        android:fillColor="#FF77787A"
+        android:pathData="M28.5,70.9 L43.2,37.7 L53.1,37.7 L38.4,70.9 Z" />
+    <path
+        android:strokeWidth="0.35"
+        android:strokeColor="#A6FFFFFF"
+        android:pathData="M28.5,70.5 L43.2,37.3 L53.1,37.3 L38.4,70.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="35.0"
+                android:startY="38.8"
+                android:endX="45.2"
+                android:endY="69.1"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF4F3EE" android:offset="0.45" />
+                <item android:color="#FFB9BABC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Plate 2 (silver-white) shadow + body -->
+    <path
+        android:fillColor="#66000000"
+        android:pathData="M41.7,71.8 L56.4,38.6 L66.3,38.6 L51.6,71.8 Z" />
+    <path
+        android:fillColor="#FF77787A"
+        android:pathData="M41.7,70.9 L56.4,37.7 L66.3,37.7 L51.6,70.9 Z" />
+    <path
+        android:strokeWidth="0.35"
+        android:strokeColor="#A6FFFFFF"
+        android:pathData="M41.7,70.5 L56.4,37.3 L66.3,37.3 L51.6,70.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="48.2"
+                android:startY="38.8"
+                android:endX="58.4"
+                android:endY="69.1"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF4F3EE" android:offset="0.45" />
+                <item android:color="#FFB9BABC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Plate 3 (Film Computer orange accent) shadow + body -->
+    <path
+        android:fillColor="#66000000"
+        android:pathData="M54.9,71.8 L69.6,38.6 L79.5,38.6 L64.8,71.8 Z" />
+    <path
+        android:fillColor="#FFB43106"
+        android:pathData="M54.9,70.9 L69.6,37.7 L79.5,37.7 L64.8,70.9 Z" />
+    <path
+        android:strokeWidth="0.35"
+        android:strokeColor="#45FFFFFF"
+        android:pathData="M54.9,70.5 L69.6,37.3 L79.5,37.3 L64.8,70.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="61.4"
+                android:startY="38.8"
+                android:endX="71.6"
+                android:endY="69.1"
+                android:type="linear">
+                <item android:color="#FFFFA344" android:offset="0.0" />
+                <item android:color="#FFFF6713" android:offset="0.52" />
+                <item android:color="#FFFF4605" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>
