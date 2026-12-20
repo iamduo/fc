@@ -92,6 +92,7 @@ import studio.filmcomputer.android.core.IntentMode
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.NormRect
 import studio.filmcomputer.android.core.PrintPaper
+import studio.filmcomputer.android.core.PrintSaveDestination
 import studio.filmcomputer.android.core.StockLabVariation
 import studio.filmcomputer.android.core.VirtualStock
 import java.util.Locale
@@ -895,6 +896,20 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 }
             }
 
+            SectionCaption("Save location")
+            Row(modifier = Modifier.fillMaxWidth()) {
+                PrintSaveDestination.entries.forEach { dest ->
+                    val short = when (dest) {
+                        PrintSaveDestination.FILM_COMPUTER_DCIM -> "Film Comp."
+                        PrintSaveDestination.CAMERA_ROLL -> "Camera roll"
+                        PrintSaveDestination.PICTURES_FC -> "Pictures"
+                    }
+                    PanelOption(short, vm.cameraPrintDestination == dest, Modifier.weight(1f)) {
+                        vm.setCameraPrintDest(dest)
+                    }
+                }
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Include .film.json recipe", color = FcColors.Ink, fontSize = 14.sp)
                 Switch(
@@ -961,12 +976,13 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                             scope.launch {
                                 vm.exportFrame(frame, format, sidecar)
                                     .onSuccess { res ->
-                                        vm.engine.saveToGallery(res.file, res.actualFormat.mime, "DCIM/Film Computer")
+                                        val destPath = vm.cameraPrintDestination.relativePath
+                                        vm.engine.saveToGallery(res.file, res.actualFormat.mime, destPath)
                                         res.sidecarFile?.let { sc ->
                                             vm.engine.saveToGallery(sc, "application/json", "Download/Film Computer")
                                         }
-                                        val note = if (res.fellBackFromHeic) "Saved JPEG (HEIC encoder unavailable)."
-                                        else "Saved ${res.actualFormat.label} to DCIM/Film Computer."
+                                        val note = if (res.fellBackFromHeic) "Saved JPEG to $destPath (HEIC unavailable)."
+                                        else "Saved ${res.actualFormat.label} to $destPath."
                                         vm.showMessage(note)
                                         onDismiss()
                                     }

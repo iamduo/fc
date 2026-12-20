@@ -33,6 +33,7 @@ import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.LibraryIndex
 import studio.filmcomputer.android.core.LibraryStore
 import studio.filmcomputer.android.core.MaterialsManager
+import studio.filmcomputer.android.core.PrintSaveDestination
 import studio.filmcomputer.android.core.RecipeCodec
 import studio.filmcomputer.android.core.ShaderLuts
 import studio.filmcomputer.android.core.Stock
@@ -104,6 +105,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraEdit by mutableStateOf(Edit(index = 0))
     var cameraAspect by mutableStateOf(CameraAspect.XPAN_65_24)
     var cameraCombo by mutableStateOf(CaptureCombo.RAW_HEIC)
+    var cameraPrintDestination by mutableStateOf(PrintSaveDestination.FILM_COMPUTER_DCIM)
     var cameraDngDestination by mutableStateOf(DngSaveDestination.PICTURES_RAW)
     var cameraLiveFx by mutableStateOf(true)
     var cameraSaveSidecar by mutableStateOf(false)
@@ -137,11 +139,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrDefault(CameraAspect.XPAN_65_24)
                 val savedCombo = runCatching { CaptureCombo.valueOf(prefs.getString("cam_combo", CaptureCombo.RAW_HEIC.name)!!) }
                     .getOrDefault(CaptureCombo.RAW_HEIC)
+                val savedPrintDest = runCatching { PrintSaveDestination.valueOf(prefs.getString("cam_print_dest", PrintSaveDestination.FILM_COMPUTER_DCIM.name)!!) }
+                    .getOrDefault(PrintSaveDestination.FILM_COMPUTER_DCIM)
                 val savedDngDest = runCatching { DngSaveDestination.valueOf(prefs.getString("cam_dng_dest", DngSaveDestination.PICTURES_RAW.name)!!) }
                     .getOrDefault(DngSaveDestination.PICTURES_RAW)
                 cameraEdit = Edit(index = savedStockIdx)
                 cameraAspect = savedAspect
                 cameraCombo = savedCombo
+                cameraPrintDestination = savedPrintDest
                 cameraDngDestination = savedDngDest
                 cameraLiveFx = prefs.getBoolean("cam_live_fx", true)
                 cameraSaveSidecar = prefs.getBoolean("cam_sidecar", false)
@@ -502,6 +507,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("cam_combo", combo.name).apply()
     }
 
+    fun setCameraPrintDest(dest: PrintSaveDestination) {
+        cameraPrintDestination = dest
+        prefs.edit().putString("cam_print_dest", dest.name).apply()
+    }
+
     fun setCameraDngDest(dest: DngSaveDestination) {
         cameraDngDestination = dest
         prefs.edit().putString("cam_dng_dest", dest.name).apply()
@@ -589,6 +599,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         shotEdit: Edit,
         shotAspect: CameraAspect,
         shotCombo: CaptureCombo,
+        printDest: PrintSaveDestination,
         dngDest: DngSaveDestination,
         saveSidecar: Boolean,
         rollId: String?,
@@ -650,7 +661,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val targetFmt = if (shotCombo.preferHeic) ExportFormat.HEIC else ExportFormat.JPEG
                     val res = engine.export(frame, finalEdit, targetFmt, saveSidecar, customStem = stem)
                     withContext(Dispatchers.IO) {
-                        engine.saveToGallery(res.file, res.actualFormat.mime, "DCIM/Film Computer")
+                        engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
                         res.sidecarFile?.let { sc ->
                             engine.saveToGallery(sc, "application/json", "Download/Film Computer")
                         }

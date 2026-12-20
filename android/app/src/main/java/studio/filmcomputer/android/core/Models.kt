@@ -192,6 +192,12 @@ enum class DngSaveDestination(val label: String, val detail: String) {
     DCIM("DCIM/Film Computer", "Survives uninstall · Google Photos backs up both");
 }
 
+enum class PrintSaveDestination(val label: String, val detail: String, val relativePath: String) {
+    FILM_COMPUTER_DCIM("Film Computer (DCIM)", "DCIM/Film Computer · separate album, Google Photos", "DCIM/Film Computer"),
+    CAMERA_ROLL("Camera roll", "DCIM/Camera · right in main Camera roll, Google Photos", "DCIM/Camera"),
+    PICTURES_FC("Pictures/Film Computer", "Pictures/Film Computer · excluded from Google Photos", "Pictures/Film Computer");
+}
+
 enum class ExportFormat(val label: String, val ext: String, val mime: String, val detail: String) {
     JPEG("JPEG", "jpg", "image/jpeg", "8-bit sRGB · 96%"),
     HEIC("HEIC", "heic", "image/heic", "High-efficiency · 96%"),

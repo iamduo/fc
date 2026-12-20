@@ -102,6 +102,7 @@ import studio.filmcomputer.android.core.CameraAspect
 import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.DngSaveDestination
 import studio.filmcomputer.android.core.LensFilter
+import studio.filmcomputer.android.core.PrintSaveDestination
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -180,6 +181,7 @@ fun CameraScreen(vm: AppViewModel) {
                     shotEdit = vm.cameraEdit,
                     shotAspect = vm.cameraAspect,
                     shotCombo = vm.cameraCombo,
+                    printDest = vm.cameraPrintDestination,
                     dngDest = vm.cameraDngDestination,
                     saveSidecar = vm.cameraSaveSidecar,
                     rollId = vm.cameraActiveRollId,
@@ -914,6 +916,29 @@ fun CameraScreen(vm: AppViewModel) {
             title = { Text("Camera & Backup Settings") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionCaption("HEIC / JPEG save location")
+                    PrintSaveDestination.entries.forEach { dest ->
+                        val sel = vm.cameraPrintDestination == dest
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (sel) FcColors.PanelElevated else FcColors.Surround)
+                                .border(0.5.dp, if (sel) FcColors.Marker else FcColors.Rule)
+                                .clickable { vm.setCameraPrintDest(dest) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(modifier = Modifier.width(3.dp).height(26.dp).background(if (sel) FcColors.Marker else Color.Transparent))
+                            Column {
+                                Text(dest.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) FcColors.Ink else FcColors.Silver)
+                                Text(dest.detail, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                            }
+                        }
+                    }
+
+                    HairlineDivider()
+
                     SectionCaption("DNG storage (Google Photos)")
                     DngSaveDestination.entries.forEach { dest ->
                         val sel = vm.cameraDngDestination == dest
