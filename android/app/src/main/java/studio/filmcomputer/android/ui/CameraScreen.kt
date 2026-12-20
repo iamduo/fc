@@ -189,6 +189,8 @@ fun CameraScreen(vm: AppViewModel) {
                     printDest = vm.cameraPrintDestination,
                     dngDest = vm.cameraDngDestination,
                     saveSidecar = vm.cameraSaveSidecar,
+                    labTechEnabled = vm.cameraLabTech,
+                    shotEv = evSlider,
                     rollId = vm.cameraActiveRollId,
                     isLandscapeCapture = isLandscape,
                 )
@@ -1056,6 +1058,17 @@ fun CameraScreen(vm: AppViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Sync all RAWs & edits now", fontSize = 11.sp, color = FcColors.Marker)
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Lab Tech auto-assist", fontSize = 13.sp, color = FcColors.Ink)
+                            Text("Off by default for WYSIWYG viewfinder prints", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                        }
+                        PanelSwitch(
+                            checked = vm.cameraLabTech,
+                            onCheckedChange = { vm.setCameraLabTechEnabled(it) },
+                        )
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

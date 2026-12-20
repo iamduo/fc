@@ -117,6 +117,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraDngDestination by mutableStateOf(DngSaveDestination.PICTURES_RAW)
     var exportDestination by mutableStateOf(ExportSaveDestination.EXPORTS)
     var cameraLiveFx by mutableStateOf(true)
+    var cameraLabTech by mutableStateOf(false)
     var cameraSaveSidecar by mutableStateOf(false)
     var cameraShowGrid by mutableStateOf(true)
     var cameraLensZoom by mutableStateOf("1×")
@@ -180,6 +181,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 cameraDngDestination = savedDngDest
                 exportDestination = savedExportDest
                 cameraLiveFx = prefs.getBoolean("cam_live_fx", true)
+                cameraLabTech = prefs.getBoolean("cam_lab_tech", false)
                 cameraSaveSidecar = prefs.getBoolean("cam_sidecar", false)
                 cameraShowGrid = prefs.getBoolean("cam_grid", true)
                 cameraLensZoom = prefs.getString("cam_lens_zoom", "1×") ?: "1×"
@@ -656,6 +658,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putBoolean("cam_live_fx", enabled).apply()
     }
 
+    fun setCameraLabTechEnabled(enabled: Boolean) {
+        cameraLabTech = enabled
+        prefs.edit().putBoolean("cam_lab_tech", enabled).apply()
+    }
+
     private fun mimeForExtension(ext: String): String = when (ext.lowercase(Locale.US)) {
         "dng" -> "image/x-adobe-dng"
         "jpg", "jpeg" -> "image/jpeg"
@@ -839,6 +846,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         printDest: PrintSaveDestination,
         dngDest: DngSaveDestination,
         saveSidecar: Boolean,
+        labTechEnabled: Boolean,
+        shotEv: Float,
         rollId: String?,
         isLandscapeCapture: Boolean,
     ) {
@@ -873,7 +882,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     else -> 1.0 / shotAspect.ratio
                 }
                 val cropRect = Framing.cropForAspect(frame.width, frame.height, targetRatio)
-                val finalEdit = shotEdit.copy(crop = cropRect)
+                val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
+                    shotEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
+                } else shotEdit.manual
+                val finalEdit = shotEdit.copy(
+                    crop = cropRect,
+                    assisted = labTechEnabled,
+                    frozen = null,
+                    manual = manualWithEv,
+                )
 
                 frames = listOf(frame) + frames.filter { it.id != frame.id }
                 edits[frame.id] = finalEdit
