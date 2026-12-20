@@ -4,9 +4,10 @@ cd "$(dirname "$0")/.."
 app="Film Computer.app/Contents"
 mkdir -p .work/swift "$app/MacOS" "$app/Resources"
 bash native/build-faces.sh
+( source env.sh; "$PY" native/inside_film.py "$app/Resources/InsideFilm" )
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" \
     native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift native/Engine.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift native/Workspace.swift \
-    native/StockLab.swift native/StockFigures.swift -o .work/FilmComputer
+    native/StockLab.swift native/StockFigures.swift native/InsideFilm.swift -o .work/FilmComputer
 # Swap the executable without truncating a mapped copy in an open session.
 cp .work/FilmComputer "$app/MacOS/FilmComputer.new"
 mv "$app/MacOS/FilmComputer.new" "$app/MacOS/FilmComputer"

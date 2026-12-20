@@ -34,12 +34,16 @@ struct FinishPanel: View {
             if showHeading {
                 HStack {
                     PanelHeading(title: "Film finish", caption: session.filmName)
-                    if session.stock.id != "neutral" { resetButton }
+                    if session.stock.id != "neutral" {
+                        InsideFilmButton(stockID: session.stock.id)
+                        resetButton
+                    }
                 }
-            } else if session.stock.id != "neutral" && !isDefault {
+            } else if session.stock.id != "neutral" {
                 HStack {
                     Text(session.filmName).font(.subheadline).foregroundStyle(Color.silver)
                     Spacer()
+                    InsideFilmButton(stockID: session.stock.id)
                     resetButton
                 }
             }

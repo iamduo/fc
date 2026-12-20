@@ -177,8 +177,11 @@ struct FilmStack: View {
     @Binding var tilt: Double
     @ViewState private var start: CGPoint?
     @Binding var expanded: Bool
-    let tune: (Double) -> Void
-    let finish: () -> Void
+    var tune: ((Double) -> Void)?
+    var finish: (() -> Void)?
+    var guideStockID: String?
+    var response: [Double]?
+    var returning = false
 
     private var beam: Color {
         switch waveName(wavelength) {
@@ -240,7 +243,14 @@ struct FilmStack: View {
                     let dx = cx - (i == index && expanded ? 7 : 0)
                     let center = CGPoint(x: dx, y: dy)
                     plate(c, layer: i, center: center, width: width)
-                    c.mark(center, 9, beam.opacity(0.65))
+                    if let response, response.indices.contains(i) {
+                        let power = pow(response[i], 0.25)
+                        let hit = CGPoint(x: returning ? cx + CGFloat(i+1)*width*0.084 : cx, y: dy)
+                        c.mark(hit, 6 + 22 * power, beam.opacity(0.8 * power))
+                        c.mark(hit, 2 + 10 * power, .white.opacity(power))
+                    } else {
+                        c.mark(center, 9, beam.opacity(0.65))
+                    }
                     c.mark(center, 2, .white)
                     let point = CGPoint(x: dx+a*width/2, y: dy + width*sin(tilt)*(sin(yaw)-0.67*cos(yaw))/2)
                     let target = CGPoint(x: w+8, y: cy+CGFloat(1-i)*h/5)
@@ -252,6 +262,13 @@ struct FilmStack: View {
                 c.strokeLine(top,bottom,beam.opacity(0.12),width: 15)
                 c.strokeLine(top,bottom,beam.opacity(0.48),width: 4)
                 c.strokeLine(top,bottom,.white.opacity(0.84),width: 1)
+                if returning {
+                    let tip = CGPoint(x: cx + width*0.252, y: cy-gap)
+                    c.strokeLine(bottom, tip, beam.opacity(0.6), width: 7)
+                    c.strokeLine(bottom, tip, .white, width: 1.5)
+                    c.strokeLine(tip, CGPoint(x: tip.x-10, y: tip.y+4), .white, width: 2)
+                    c.strokeLine(tip, CGPoint(x: tip.x+1, y: tip.y+11), .white, width: 2)
+                }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2).onChanged { value in
@@ -269,23 +286,34 @@ struct FilmStack: View {
                     }
                 }
             })
-            let pinX = cx - (expanded ? 7 : 0) + a*width/2
-            let pinY = cy + CGFloat(1-index)*gap + width*sin(tilt)*(sin(yaw)-0.67*cos(yaw))/2
-            Circle().strokeBorder(accent,lineWidth: 2).frame(width: 17,height: 17)
-                .background(Circle().fill(graphite))
-                .overlay { Circle().fill(accent).frame(width: 8,height: 8) }
-                .padding(6).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 1).onChanged { value in
-                    tune(-value.translation.height/180)
-                }.onEnded { _ in finish() })
-                .help("Drag up or down to adjust the selected parameter")
-                .position(x: pinX,y: pinY)
+            if let tune, let finish {
+                let pinX = cx - (expanded ? 7 : 0) + a*width/2
+                let pinY = cy + CGFloat(1-index)*gap + width*sin(tilt)*(sin(yaw)-0.67*cos(yaw))/2
+                Circle().strokeBorder(accent,lineWidth: 2).frame(width: 17,height: 17)
+                    .background(Circle().fill(graphite))
+                    .overlay { Circle().fill(accent).frame(width: 8,height: 8) }
+                    .padding(6).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 1).onChanged { value in
+                        tune(-value.translation.height/180)
+                    }.onEnded { _ in finish() })
+                    .help("Drag up or down to adjust the selected parameter")
+                    .position(x: pinX,y: pinY)
+            }
             ForEach(-1..<4, id: \.self) { i in
                 Group {
                     if (0...2).contains(i) {
                         Button { index = i } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(recordNames[i]+" record").fontWeight(index == i ? .semibold : .regular)
+                                HStack(spacing: 4) {
+                                    if let response {
+                                        Text(recordNames[i])
+                                        Spacer()
+                                        Text(String(format: returning ? "%.2f%%" : "%.1f%%", response[i] * 100)).monospacedDigit()
+                                            .foregroundStyle(recordColors[i])
+                                    } else {
+                                        Text(recordNames[i]+" record")
+                                    }
+                                }.fontWeight(index == i ? .semibold : .regular)
                                 HStack(spacing: 6) {
                                     Circle().fill(dyeColors[i]).frame(width: 7, height: 7)
                                     Text(dyeNames[i]+" dye").font(.callout)
@@ -303,7 +331,10 @@ struct FilmStack: View {
                     Label(expanded ? "Exploded schematic" : "Stacked schematic", systemImage: "square.3.layers.3d")
                 }
                 Spacer()
-                Text("Drag to rotate")
+                if let guideStockID {
+                    InsideFilmButton(stockID: guideStockID, startOnLayers: true)
+                }
+                if g.size.width > 400 || guideStockID == nil { Text("Drag to rotate") }
                 Button { yaw = 0.48; tilt = 0.34 } label: { Image(systemName: "arrow.counterclockwise") }
                     .help("Reset view")
             }.buttonStyle(.plain).font(.callout).foregroundStyle(silver).padding(15)

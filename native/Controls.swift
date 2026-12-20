@@ -160,6 +160,7 @@ struct FilmControl: View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
                 Text("Film finish").font(.headline)
+                if m.edit.material != "neutral" { InsideFilmButton(stockID: m.edit.stockID) }
                 Spacer()
                 Button("Reset") {
                     m.edit.finish = Edit.Finish()

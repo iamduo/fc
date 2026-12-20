@@ -23,6 +23,10 @@ targets:
       - ../FilterDataSheet.swift
       - ../StockLab.swift
       - ../StockFigures.swift
+      - ../InsideFilm.swift
+      - path: ../../.work/ipad/InsideFilm
+        type: folder
+        buildPhase: resources
       - Core
       - ../../.work/ipad/Assets.xcassets
       - path: ../../.work/ipad/LibRaw-0.22.2/src

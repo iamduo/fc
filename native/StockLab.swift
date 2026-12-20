@@ -632,7 +632,7 @@ struct StockLab: View {
                     VStack(spacing: 0) {
                         FilmStack(index: $lab.record,wavelength: lab.wavelength,negative: m.edit.material == "negative",
                                   yaw: $lab.yaw,tilt: $lab.tilt,expanded: $lab.expanded,
-                                  tune: lab.tune, finish: lab.endDrag)
+                                  tune: lab.tune, finish: lab.endDrag, guideStockID: m.edit.guideStockID)
                         probe(p)
                     }.background(RadialGradient(colors: [Color(white: 0.13),Color(white: 0.05)],
                                                 center: .center,startRadius: 30,endRadius: 480))

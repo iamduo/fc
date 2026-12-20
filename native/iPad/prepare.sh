@@ -12,6 +12,7 @@ fi
 echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $archive" | shasum -a 256 -c -
 tar -xzf "$archive" -C "$root"
 "$PY" native/iPad/prepare.py "$@"
+"$PY" native/inside_film.py "$root/InsideFilm"
 # Render the full-bleed iPad mark before compiling the asset catalog.
 icons="$root/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"

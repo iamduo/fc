@@ -1022,6 +1022,20 @@ import XCTest
         }
     }
 
+    func testInsideFilmExamples() throws {
+        for stock in Catalog.shared.stocks where stock.id != "neutral" {
+            let example = try XCTUnwrap(FilmExample.load(stock.id))
+            let baseline = try XCTUnwrap(stock.baseline)
+            XCTAssertEqual(example.sensitivity, baseline.sensitivity)
+            XCTAssertEqual(example.bounce.map(\.count), [81, 81, 81])
+            XCTAssertEqual(example.plain.first, example.plain.last)
+            XCTAssertNotEqual(example.halation.first, example.halation.last)
+            for effect in ["plain", "halation", "grain", "diffusion"] {
+                XCTAssertNotNil(FilmExample.image(stock.id, effect))
+            }
+        }
+    }
+
     func testLayouts() {
         for (w, h) in [(1210,834), (834,1210), (1376,1032), (375,810), (1133,744)] {
             let layout = Layout(size: CGSize(width: w, height: h))
