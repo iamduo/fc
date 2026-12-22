@@ -135,9 +135,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             }
             edit.lens?.let { append("  ${it.code}") }
             if (edit.oneLight) append("  1L")
-            if (stock.paper && edit.paper != null) {
-                append(if (edit.paper == "lab_scan_m") "  Scan M" else "  CA II")
-            }
+            stock.outputBadge(edit.paper, catalog)?.let { append("  $it") }
         }
     }
 

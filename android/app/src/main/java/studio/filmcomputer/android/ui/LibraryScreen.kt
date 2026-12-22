@@ -558,7 +558,7 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
             }
             TextButton(onClick = {
                 vm.setCameraActiveRoll(roll.id)
-                vm.updateCameraEdit { it.copy(index = catalog.indexOfStock(roll.stockId)) }
+                vm.updateCameraEdit { it.copy(index = catalog.indexOfStock(roll.stockId), paper = null) }
                 vm.openCamera()
             }) { Text("Shoot into", color = FcColors.Marker, fontSize = 12.sp) }
             IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
@@ -769,9 +769,12 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Roll name") }, singleLine = true)
                 SectionCaption("Starting stock")
-                Column(modifier = Modifier.height(180.dp).verticalScroll(rememberScrollState())) {
-                    catalog.stocks.forEach { s ->
-                        PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
+                Column(modifier = Modifier.height(210.dp).verticalScroll(rememberScrollState())) {
+                    catalog.groupedStocks().forEach { (title, entries) ->
+                        SectionCaption(title, Modifier.padding(top = 6.dp, bottom = 2.dp))
+                        entries.forEach { (_, s) ->
+                            PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
+                        }
                     }
                 }
             }

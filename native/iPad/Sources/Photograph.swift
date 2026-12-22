@@ -198,6 +198,7 @@ extension Session {
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
             value.virtual = nil
             value.index = index
+            value.paper = nil
             value.frozen = nil
         }
         return PrintView(frame: frame, edit: value, crop: crop, destRect: destRect,

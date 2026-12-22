@@ -15,17 +15,30 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import brentq
 
-from . import material, spectra as sp, stocks
+from . import emulsions, material, spectra as sp, stocks
 
-# Default (None) is each negative stock's built-in Portra Endura paper.
-CODES = ('crystal_archive', 'lab_scan_m')
+# All selectable negative output stages. When paper is None, each negative uses
+# its native default (DEFAULTS).
+CODES = ('endura', 'crystal_archive', 'kodak_2383', 'lab_scan_m')
 PROFILES = {
+    'endura': 'kodak_portra_endura',
     'crystal_archive': 'fujifilm_crystal_archive_typeii',
+    'kodak_2383': 'kodak_2383',
 }
 SCANNERS = frozenset(('lab_scan_m',))
 LABELS = {
+    'endura': 'Portra Endura',
     'crystal_archive': 'Crystal Archive II',
+    'kodak_2383': 'Kodak 2383',
     'lab_scan_m': 'Lab Scan M',
+}
+DEFAULTS = {
+    'negative': 'endura',
+    'cinestill800t': 'endura',
+    'ektar100': 'endura',
+    'pro400h': 'crystal_archive',
+    'vision3_250d': 'kodak_2383',
+    'aerocolor125': 'lab_scan_m',
 }
 
 # Scanner log10 transmittance exposure range mapped linearly to [0, 1] in the
@@ -62,6 +75,26 @@ _M_SENS = {
         [-0.057357436218535826, 1.0830522522554455, -0.02569481603690978],
         [-0.0314799773097945, -0.1152970141513997, 1.146776991461194],
     ], dtype=float),
+    'pro400h': np.array([
+        [1.289901877269, -0.158281423218, -0.131620454051],
+        [-0.033542918648, 1.066362670112, -0.032819751464],
+        [-0.037984480910, -0.078112145389, 1.116096626299],
+    ], dtype=float),
+    'ektar100': np.array([
+        [1.097166228932, 0.097177379231, -0.194343608162],
+        [-0.041412767858, 1.206968872250, -0.165556104392],
+        [-0.038234158468, -0.076062567506, 1.114296725974],
+    ], dtype=float),
+    'vision3_250d': np.array([
+        [1.036806840750, 0.162151021313, -0.198957862063],
+        [-0.049604873599, 1.088223544347, -0.038618670747],
+        [-0.034989390606, -0.076312892726, 1.111302283333],
+    ], dtype=float),
+    'aerocolor125': np.array([
+        [1.051654355848, 0.200355668061, -0.252010023909],
+        [-0.043352585710, 1.322336386825, -0.278983801115],
+        [-0.025354432616, -0.250532528064, 1.275886960679],
+    ], dtype=float),
 }
 
 # Stephen Hill's ACES RRT+ODT fit (sRGB -> AP1 inset, rational curve, AP1 -> sRGB),
@@ -97,8 +130,33 @@ class ScanSpec:
     k_hill: float       # ACES RRT+ODT 0.18-pinning gain
 
 
+def default_paper(stock: str) -> str | None:
+    return DEFAULTS.get(stock)
+
+
+def effective(stock: str, code: str | None) -> str | None:
+    if not emulsions.is_negative(stock):
+        return None
+    return code or default_paper(stock)
+
+
+def override(stock: str, code: str | None) -> str | None:
+    if not code or not emulsions.is_negative(stock) or code == default_paper(stock):
+        return None
+    return code
+
+
+def alt_codes(stock: str) -> tuple[str, ...]:
+    d = default_paper(stock)
+    return tuple(c for c in CODES if c != d)
+
+
 def is_scanner(code: str | None) -> bool:
     return bool(code) and code in SCANNERS
+
+
+def uses_scanner(stock: str, code: str | None = None) -> bool:
+    return is_scanner(effective(stock, code))
 
 
 def profile_name(code: str) -> str:
@@ -131,15 +189,14 @@ def scan_spec(stock: str, code: str = 'lab_scan_m') -> ScanSpec:
     """Build the fixed densitometric unmixing and display transform for a negative stock."""
     if code != 'lab_scan_m' or stock not in _M_SENS:
         raise ValueError(f'Unsupported scanner {code!r} for stock {stock!r}')
-    base = stocks.process(stock)
-    film = base.film
+    film, strength = emulsions.film_layer(stock)
     weights = status_m_weights()
 
     def scan_d(d):
         t = 10.0 ** (-(film.base[None, :] + d @ film.dye))
         return -np.log10(np.maximum(t @ weights, 1e-12))
 
-    h0 = _default_h_target(stock, film, base.strength)
+    h0 = _default_h_target(stock, film, strength)
     d0 = film.develop(h0[None, :])[0]
     eps = 1e-4
     jac = np.column_stack([
@@ -156,7 +213,7 @@ def scan_spec(stock: str, code: str = 'lab_scan_m') -> ScanSpec:
     d_grid = film.develop(np.repeat(h_grid[:, None], 3, axis=1))
     gamma_c = np.polyfit(h_grid, d_grid, 1)[0]
     unmix = j_inv / gamma_c[:, None]
-    return ScanSpec(unmix=unmix, matrix=_M_SENS[stock], strength=float(base.strength), k_hill=K_ACES_HILL)
+    return ScanSpec(unmix=unmix, matrix=_M_SENS[stock], strength=float(strength), k_hill=K_ACES_HILL)
 
 
 def scan_eval(e: np.ndarray, spec: ScanSpec) -> np.ndarray:
@@ -197,20 +254,20 @@ def scan_eval(e: np.ndarray, spec: ScanSpec) -> np.ndarray:
 
 def viewer(base: material.Process, stock: str, code: str | None):
     """Return a pointwise (3,) -> (3,) pre-gamut linear sRGB evaluator for paper/scanner."""
-    if is_scanner(code):
-        spec = scan_spec(stock, code)
+    if uses_scanner(stock, code):
+        spec = scan_spec(stock, 'lab_scan_m')
         return lambda x: scan_eval(x, spec)
     return lambda x: material._transmit(base.paper.develop(x[None, :]), base.paper.dye, base.view)[0]
 
 
 def finish(d: np.ndarray, p: material.Process, controls, bias: np.ndarray,
            stock: str, code: str | None) -> np.ndarray:
-    """Reference finish stage for both RA-4 papers and the Status M scanner."""
-    if is_scanner(code) and p.paper is not None:
+    """Reference finish stage for both RA-4/ECP papers and the Status M scanner."""
+    if uses_scanner(stock, code) and p.paper is not None:
         lamp = p.lamp * 10.0 ** (p.filters @ bias)[:, None]
         paper_x = material._transmit(d, p.film.dye, lamp)
         e = np.log10(np.maximum(paper_x, 1e-15)) + material._LOG2 * controls.print_ev
-        return material._gamut(scan_eval(e, scan_spec(stock, code)))
+        return material._gamut(scan_eval(e, scan_spec(stock, 'lab_scan_m')))
     return material._finish(d, p, controls, bias)
 
 
@@ -226,21 +283,22 @@ def _scanner_layer() -> material.Layer:
                           np.zeros(len(sp.WAVELENGTH), dtype=float), curves, SCAN_E_MIN, SCAN_E_MAX)
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=32)
 def process(stock: str, code: str | None = None) -> material.Process:
     """Return the stock Process re-balanced on an alternate print paper or scanner."""
-    if not code or not stocks.is_negative(stock):
-        return stocks.process(stock)
+    pcode = override(stock, code)
+    if not pcode:
+        return emulsions.process(stock)
     from . import balance
-    base = stocks.process(stock)
+    base = emulsions.process(stock)
     h_target = _default_h_target(stock, base.film, base.strength)
 
-    if is_scanner(code):
+    if is_scanner(pcode):
         paper = _scanner_layer()
         view = np.zeros((len(sp.WAVELENGTH), 3), dtype=float)
         solved = balance._solve_enlarger(replace(base, paper=paper, view=view), h_target,
-                                         stock=stock, paper_code=code)
-        spec = scan_spec(stock, code)
+                                         stock=stock, paper_code=pcode)
+        spec = scan_spec(stock, pcode)
 
         def scan_at(x):
             return np.log2(np.maximum(scan_eval(x, spec), 1e-12))
@@ -249,14 +307,15 @@ def process(stock: str, code: str | None = None) -> material.Process:
         correction = np.linalg.solve(ptangent, material._BIAS)
         return replace(solved, correction=correction)
 
-    paper = material._profile(profile_name(code))
+    paper = material._profile(profile_name(pcode))
     view = sp.viewing(paper.base)
 
     def see(x):
         return material._transmit(paper.develop(x[None, :]), paper.dye, view)[0]
 
     grey = material._solve(lambda x: see(x) - material._MID)
-    solved = balance._solve_enlarger(replace(base, paper=paper, view=view), h_target)
+    solved = balance._solve_enlarger(replace(base, paper=paper, view=view), h_target,
+                                     stock=stock, paper_code=pcode)
 
     def paper_at(x):
         return np.log2(see(grey + x))
@@ -266,17 +325,18 @@ def process(stock: str, code: str | None = None) -> material.Process:
     return replace(solved, correction=correction)
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=32)
 def prepared(stock: str, view_grid: int = 81, code: str | None = None):
     """Build accelerated preview/print tables for an alternate print paper or scanner."""
-    if not code or not stocks.is_negative(stock):
-        return stocks.prepared(stock, view_grid)
+    pcode = override(stock, code)
+    if not pcode:
+        return emulsions.prepared(stock, view_grid)
     from . import fast
-    p = process(stock, code)
-    _, exposure, fcurve, finv, fmax, transmission, *_ = stocks.prepared(stock, view_grid)
+    p = process(stock, pcode)
+    _, exposure, fcurve, finv, fmax, transmission, *_ = emulsions.prepared(stock, view_grid)
 
-    if is_scanner(code):
-        spec = scan_spec(stock, code)
+    if is_scanner(pcode):
+        spec = scan_spec(stock, pcode)
         pcurve, pmax = fast._curves(p.paper)
         grid_1d = np.linspace(SCAN_E_MIN, SCAN_E_MAX, view_grid)
         pts = np.stack(np.meshgrid(grid_1d, grid_1d, grid_1d, indexing='ij'), axis=-1).reshape(-1, 3)
@@ -310,6 +370,7 @@ def fingerprint(code: str) -> str:
 
 
 def model(base: str, stock: str, code: str | None = None) -> str:
-    if code and stocks.is_negative(stock):
-        return hashlib.sha256((base + fingerprint(code) + code).encode()).hexdigest()
+    pcode = override(stock, code)
+    if pcode:
+        return hashlib.sha256((base + fingerprint(pcode) + pcode).encode()).hexdigest()
     return base

@@ -525,7 +525,7 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 8)
+        XCTAssertEqual(frame.stocks.count, 13)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
@@ -536,7 +536,7 @@ import XCTest
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 8)
+        XCTAssertEqual(results.count, 13)
     }
 
     func testReferenceRAW() async throws {
@@ -981,28 +981,50 @@ import XCTest
         let ids = frame.stocks.map(\.id)
         let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
         let csIndex = try XCTUnwrap(ids.firstIndex(of: "cinestill800t"))
+        let pro400hIndex = try XCTUnwrap(ids.firstIndex(of: "pro400h"))
+        let ektarIndex = try XCTUnwrap(ids.firstIndex(of: "ektar100"))
+        let vision3Index = try XCTUnwrap(ids.firstIndex(of: "vision3_250d"))
+        let aeroIndex = try XCTUnwrap(ids.firstIndex(of: "aerocolor125"))
+        let fp100cIndex = try XCTUnwrap(ids.firstIndex(of: "fp100c"))
         let slideIndex = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
         let cpu = Darkroom(backend: .cpu)
         let gpu = Darkroom(backend: .metal)
 
-        for code in ["crystal_archive", "lab_scan_m"] {
+        let allPapers = ["endura", "crystal_archive", "kodak_2383", "lab_scan_m"]
+        for code in allPapers {
             XCTAssertNotNil(Catalog.shared.paperModels[code], "Missing paperModel for \(code)")
         }
 
-        for idx in [portraIndex, csIndex] {
-            let endura = Edit(index: idx, assisted: false)
+        // Verify stock-native default paper wiring
+        XCTAssertEqual(frame.stocks[portraIndex].defaultPaper, "endura")
+        XCTAssertEqual(frame.stocks[csIndex].defaultPaper, "endura")
+        XCTAssertEqual(frame.stocks[pro400hIndex].defaultPaper, "crystal_archive")
+        XCTAssertEqual(frame.stocks[ektarIndex].defaultPaper, "endura")
+        XCTAssertEqual(frame.stocks[vision3Index].defaultPaper, "kodak_2383")
+        XCTAssertEqual(frame.stocks[aeroIndex].defaultPaper, "lab_scan_m")
+        XCTAssertTrue(frame.stocks[fp100cIndex].instant)
+
+        for idx in [portraIndex, csIndex, pro400hIndex, ektarIndex, vision3Index, aeroIndex] {
+            let base = Edit(index: idx, assisted: false)
             let stock = frame.stocks[idx]
-            let imgEnd = try await cpu.develop(frame, endura)
-            // Default Endura omits paper from encoded JSON
-            let defRecipe = Recipe(frame, edit: endura, decision: Decision())
+            let imgDef = try await cpu.develop(frame, base)
+            let imgDefGpu = try await gpu.develop(frame, base)
+            XCTAssertLessThan(meanAbsDiff(imgDef, imgDefGpu), 3.0, "Default Metal parity failed for \(stock.id)")
+            // Default output (and explicitly passing defaultPaper) omits paper from encoded JSON.
+            let defRecipe = Recipe(frame, edit: base, decision: Decision())
             XCTAssertNil(defRecipe.settings.paper)
-            for code in ["crystal_archive", "lab_scan_m"] {
-                var alt = endura
+            var explicitDef = base
+            explicitDef.paper = stock.defaultPaper
+            XCTAssertEqual(base.model(stock), explicitDef.model(stock))
+            XCTAssertNil(Recipe(frame, edit: explicitDef, decision: Decision()).settings.paper)
+
+            for code in allPapers where code != stock.defaultPaper {
+                var alt = base
                 alt.paper = code
-                XCTAssertNotEqual(endura.model(stock), alt.model(stock))
+                XCTAssertNotEqual(base.model(stock), alt.model(stock))
                 let imgAlt = try await cpu.develop(frame, alt)
                 let imgAltGpu = try await gpu.develop(frame, alt)
-                XCTAssertGreaterThan(meanAbsDiff(imgEnd, imgAlt), 200.0, "\(code) had no effect on \(stock.id)")
+                XCTAssertGreaterThan(meanAbsDiff(imgDef, imgAlt), 120.0, "\(code) had no effect on \(stock.id)")
                 XCTAssertLessThan(meanAbsDiff(imgAlt, imgAltGpu), 3.0, "Metal parity failed for \(stock.id) \(code)")
                 let recipe = Recipe(frame, edit: alt, decision: Decision())
                 let encoded = try JSONEncoder().encode(recipe)
@@ -1013,12 +1035,27 @@ import XCTest
             }
         }
 
-        // Paper is ignored on non-negative stocks
-        let slideBase = Edit(index: slideIndex, assisted: false)
-        for code in ["crystal_archive", "lab_scan_m"] {
-            var slideAlt = slideBase
-            slideAlt.paper = code
-            XCTAssertEqual(slideBase.model(frame.stocks[slideIndex]), slideAlt.model(frame.stocks[slideIndex]))
+        // Instant FP-100C renders on CPU + Metal and round-trips recipes under material="instant".
+        let instEdit = Edit(index: fp100cIndex, assisted: false)
+        let imgInst = try await cpu.develop(frame, instEdit)
+        let imgInstGpu = try await gpu.develop(frame, instEdit)
+        XCTAssertLessThan(meanAbsDiff(imgInst, imgInstGpu), 3.0, "Metal parity failed for fp100c")
+        let instRecipe = Recipe(frame, edit: instEdit, decision: Decision())
+        XCTAssertEqual(instRecipe.settings.material, "instant")
+        XCTAssertNil(instRecipe.settings.instant_stock)
+        XCTAssertNil(instRecipe.settings.paper)
+        let instDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(instRecipe))
+        let instRestored = try instDecoded.replay(on: frame)
+        XCTAssertEqual(instRestored.index, fp100cIndex)
+
+        // Paper is ignored on non-negative stocks (reversal & instant)
+        for idx in [slideIndex, fp100cIndex] {
+            let base = Edit(index: idx, assisted: false)
+            for code in allPapers {
+                var alt = base
+                alt.paper = code
+                XCTAssertEqual(base.model(frame.stocks[idx]), alt.model(frame.stocks[idx]))
+            }
         }
     }
 

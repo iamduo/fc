@@ -15,6 +15,8 @@ struct Edit: Codable, Equatable {
     var slide_stock = "ektachrome100"
     var negative_stock: String?
     var negativeStock: String { negative_stock ?? "portra400" }
+    var instant_stock: String?
+    var instantStock: String { instant_stock ?? "fp100c" }
     var filter_81c = false
     var lens_filter: LensFilter?
     var lens: LensFilter? {
@@ -44,13 +46,67 @@ struct Edit: Codable, Equatable {
         }
         finish_scale = 1
     }
+    var defaultPaper: String? {
+        guard material == "negative" else { return nil }
+        switch negativeStock {
+        case "pro400h": return "crystal_archive"
+        case "vision3_250d": return "kodak_2383"
+        case "aerocolor125": return "lab_scan_m"
+        default: return "endura"
+        }
+    }
+    var effectivePaper: String? {
+        guard material == "negative" else { return nil }
+        return paper ?? defaultPaper
+    }
+    var outputBadge: String? {
+        guard material == "negative", let p = paper, p != defaultPaper else { return nil }
+        switch p {
+        case "endura": return "Endura"
+        case "crystal_archive": return "CA II"
+        case "kodak_2383": return "2383"
+        case "lab_scan_m": return "Scan M"
+        default: return nil
+        }
+    }
+    var outputCaption: String {
+        switch material {
+        case "negative":
+            switch effectivePaper {
+            case "crystal_archive": return "Crystal Archive II paper"
+            case "kodak_2383": return "Kodak 2383 print"
+            case "lab_scan_m": return "ISO 5-3 Status M scan"
+            default: return "Portra Endura paper"
+            }
+        case "reversal": return "D50 lightbox"
+        case "instant": return "Instant peel-apart print"
+        case "original": return "Direct positive"
+        default: return "sRGB baseline"
+        }
+    }
+    var stockLabCaption: String {
+        switch material {
+        case "negative":
+            switch effectivePaper {
+            case "crystal_archive": return "Crystal Archive print"
+            case "kodak_2383": return "Kodak 2383 print"
+            case "lab_scan_m": return "Lab Scan M"
+            default: return "Endura print"
+            }
+        case "instant": return "Instant print"
+        default: return "D50 lightbox"
+        }
+    }
     var stockName: String {
         if let virtual { return virtual.name }
         switch material {
         case "reversal":
             let full = slideStocks.first { $0.0 == slide_stock }?.1 ?? "Slide film"
             return String(full.split(separator: " ").dropFirst().joined(separator: " "))
-        case "negative": return negativeStock == "cinestill800t" ? "CineStill 800T" : "Portra 400"
+        case "negative":
+            return negativeStocks.first { $0.0 == negativeStock }?.1 ?? "Portra 400"
+        case "instant":
+            return instantStocks.first { $0.0 == instantStock }?.1 ?? "FP-100C"
         case "original": return "Original 01"
         default: return "Neutral"
         }
@@ -91,7 +147,13 @@ let labDirectory: URL = {
     }
     return root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local")
 }()
-let films = [("neutral","Neutral"),("negative","Color negative"),("reversal","Reversal"),("original","Original")]
+let films = [("neutral","Neutral"),("negative","Color negative"),("reversal","Reversal"),("instant","Instant"),("original","Original")]
+let negativeStocks = [("portra400","Portra 400"),("cinestill800t","CineStill 800T"),
+                      ("pro400h","Pro 400H"),("ektar100","Ektar 100"),
+                      ("vision3_250d","Vision3 250D"),("aerocolor125","Aerocolor 125")]
+let instantStocks = [("fp100c","FP-100C")]
+let outputOptions = [("endura","Endura"),("crystal_archive","Crystal Archive"),
+                     ("kodak_2383","Kodak 2383"),("lab_scan_m","Lab Scan M")]
 let slideStocks = [("ektachrome100","Kodak Ektachrome 100"),("provia100f","Fujifilm Provia 100F"),
                    ("velvia100","Fujifilm Velvia 100"),("kodachrome64","Kodak Kodachrome 64")]
 let intents = [("auto","Read the scene"),("portrait","Portrait"),("low-key","Low key"),("high-key","High key"),("silhouette","Silhouette"),("preserve","Preserve as metered")]
@@ -470,18 +532,23 @@ struct Inspection {
     }
 
     func useStock(_ stock: VirtualStock) {
+        let prevID = edit.stockID
         if stock.parent == "negative" {
             edit.material = "negative"
             edit.negative_stock = nil
-        } else if stock.parent == "cinestill800t" {
+        } else if negativeStocks.contains(where: { $0.0 == stock.parent }) {
             edit.material = "negative"
-            edit.negative_stock = "cinestill800t"
+            edit.negative_stock = stock.parent == "portra400" ? nil : stock.parent
+        } else if instantStocks.contains(where: { $0.0 == stock.parent }) || stock.parent == "instant" {
+            edit.material = "instant"
+            edit.instant_stock = stock.parent == "fp100c" || stock.parent == "instant" ? nil : stock.parent
         } else if stock.parent == "original" {
             edit.material = stock.parent
         } else {
             edit.material = "reversal"
             edit.slide_stock = stock.parent == "reversal" ? "ektachrome100" : stock.parent
         }
+        if edit.stockID != prevID { edit.paper = nil }
         edit.virtual = stock
         changed()
     }
@@ -511,7 +578,7 @@ struct Inspection {
             var candidate = edit
             candidate.setStock(id)
             return ["material": candidate.material, "slide_stock": candidate.slide_stock,
-                    "negative_stock": candidate.negativeStock]
+                    "negative_stock": candidate.negativeStock, "instant_stock": candidate.instantStock]
         }
         var req: Object = ["source": source.path, "linear_surface": true, "settings": edit.json,
                            "mode": "films", "stocks": stocks]

@@ -7,7 +7,7 @@ import unittest
 import colour
 import numpy as np
 
-from filmcomputer import fast, grain_preview, grain_v2, material, optics, spectra, stocks
+from filmcomputer import emulsions, fast, grain_preview, grain_v2, material, optics, spectra, stocks
 from filmcomputer.darkroom import Darkroom, Finish, Recipe, Settings
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo
@@ -55,7 +55,7 @@ class GrainResolution(unittest.TestCase):
 
     def test_replay_crops_and_compiled_rendering(self):
         for params in materials():
-            if stocks.is_custom(Settings(**params).stock):
+            if emulsions.is_custom(Settings(**params).stock):
                 continue
             base = Settings(**params, assist=False, finish=Finish(gate_mm=8.), area_grain=False)
             legacy = self.room.resolve(base)
@@ -93,7 +93,7 @@ class GrainResolution(unittest.TestCase):
             self.assertEqual(default.settings.finish.halation, 1.)
             self.assertFalse(cfg.use_stock_grain)
             self.assertEqual(Recipe.parse(default.as_dict()), default)
-            if stocks.is_custom(cfg.stock):
+            if emulsions.is_custom(cfg.stock):
                 self.assertEqual(default.as_dict()['stock_revision'], stock_revision(cfg.stock, cfg.base_renderer))
                 reference = default.render(self.photo)
                 crop = native_crop(self.photo, default, 50, 0, 180, 10)

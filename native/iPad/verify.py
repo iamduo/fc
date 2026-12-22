@@ -9,8 +9,18 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, filters, grain_preview, optics, papers, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, emulsions, filters, grain_preview, optics, papers, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
+
+
+def _settings_for(key, code, **kw):
+    if key in SLIDES.values():
+        return darkroom.Settings(material='reversal', slide_stock=code, **kw)
+    if emulsions.is_negative(key):
+        return darkroom.Settings(material='negative', negative_stock='portra400' if key == 'negative' else code, **kw)
+    if emulsions.is_instant(key):
+        return darkroom.Settings(material='instant', instant_stock=code, **kw)
+    return darkroom.Settings(material=key, **kw)
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / ".work/ipad/Materials"
@@ -43,20 +53,19 @@ def compare(lib):
         assert film
         try:
             for physical in (False, True):
-                is_neg = stocks.is_negative(key)
+                is_neg = emulsions.is_negative(key)
                 cfg = Controls(.3, -.14 if is_neg else 0, .12, -.05)
                 effects = (1.,.75,1.1,36.) if physical else (0.,0.,0.,56.)
                 filt = physical and key in SLIDES.values()
-                area = 1. if stocks.is_custom(key) else 0.
+                area = 1. if emulsions.is_custom(key) else 0.
                 xs = np.array((*cfg.vector(), *effects, area), "d")
                 actual = np.empty_like(rgb)
                 assert lib.pad_render(film, rgb.ctypes.data, 171, 95, xs.ctypes.data,
                                       137, filt, actual.ctypes.data)
-                if stocks.is_custom(key):
-                    s = darkroom.Settings(material='negative', negative_stock=code,
-                        finish=darkroom.Finish(*effects, 137), manual=cfg)
+                if emulsions.is_custom(key):
+                    s = _settings_for(key, code, finish=darkroom.Finish(*effects, 137), manual=cfg)
                     job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
-                    ref = stocks.accelerated(rgb, job)
+                    ref = emulsions.accelerated(rgb, job)
                 else:
                     ref = fast.render(rgb,key,cfg,seed=137,grain=effects[0],halation=effects[1],
                                       diffusion=effects[2],gate_mm=effects[3],filter_81c=filt)
@@ -65,7 +74,7 @@ def compare(lib):
             if key != 'neutral':
                 for edge, gate in [(11656, 16.), (6000, 36.), (5760, 120.)]:
                     gain = lib.pad_preview_gain(film, gate, edge, 1440)
-                    expected = grain_preview._gain(stocks.optic(key).grain_um, gate, edge, 1440)
+                    expected = grain_preview._gain(emulsions.optic(key).grain_um, gate, edge, 1440)
                     np.testing.assert_allclose(gain, expected, atol=1e-6, rtol=0)
                 # Exercise every kind of Stock Lab transform against the Mac
                 # editor, including the filtered slide path and printing paper.
@@ -76,14 +85,12 @@ def compare(lib):
                 draft = lib.pad_draft(bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
                 assert draft
                 try:
-                    cases = [(True,False,False), (True,True,False)] if stocks.is_custom(key) else [
+                    cases = [(True,False,False), (True,True,False)] if emulsions.is_custom(key) else [
                         (True,False,False), (True,False,True), (True,True,False), (False,True,False)]
                     for area, custom, experiment in cases:
                         variation = None if not custom else stock_lab.VirtualStock.draft(key, changes)
-                        settings = darkroom.Settings(
-                            material='reversal' if filt else ('negative' if stocks.is_negative(key) else key),
-                            slide_stock=code if filt else 'ektachrome100',
-                            negative_stock=code if stocks.is_negative(key) and key != 'negative' else 'portra400',
+                        settings = _settings_for(
+                            key, code,
                             filter_81c=filt,
                             finish=darkroom.Finish(grain=1., halation=.75, diffusion=1.1),
                             manual=cfg, virtual=variation, area_grain=area, stock_grain=experiment)
@@ -102,10 +109,8 @@ def compare(lib):
                         if key in SLIDES.values() and index == 1:
                             continue
                         for target, variation in [(film, None), (draft, stock_lab.VirtualStock.draft(key, changes))]:
-                            s = darkroom.Settings(
-                                material='reversal' if key in SLIDES.values() else ('negative' if stocks.is_negative(key) else key),
-                                slide_stock=code if key in SLIDES.values() else 'ektachrome100',
-                                negative_stock=code if stocks.is_negative(key) and key != 'negative' else 'portra400',
+                            s = _settings_for(
+                                key, code,
                                 filter_81c=(lens == '81C'),
                                 lens_filter=None if lens == '81C' else lens,
                                 finish=settings.finish, manual=cfg, virtual=variation)
@@ -173,9 +178,9 @@ def compare(lib):
                                 lib.pad_close(t_film)
                 finally:
                     lib.pad_close(draft)
-                if stocks.is_negative(key):
+                if emulsions.is_negative(key):
                     neg_stock = code if key != 'negative' else 'portra400'
-                    for pcode in papers.CODES:
+                    for pcode in papers.alt_codes(key):
                         p_path = bytes(DATA / f"{code}-{pcode}.fcp")
                         p_film = lib.pad_stock(p_path)
                         assert p_film, f"missing {p_path!r}"

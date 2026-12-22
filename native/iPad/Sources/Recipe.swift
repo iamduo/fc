@@ -15,6 +15,7 @@ struct Recipe: Codable {
         let finish: Finish
         let slide_stock: String
         let negative_stock: String?
+        let instant_stock: String?
         let filter_81c: Bool
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff, one_light: Bool?
@@ -50,13 +51,14 @@ struct Recipe: Codable {
         scene_wb = sceneWB
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
-        settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : stock.id), assist: edit.assisted,
+        settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : (stock.instant ? "instant" : stock.id)), assist: edit.assisted,
                             intent: edit.intent, crop: edit.crop, subject: edit.subject, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
                             negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
+                            instant_stock: stock.instant && stock.id != "fp100c" ? stock.id : nil,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
-                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, paper: stock.paper ? edit.paper : nil, virtual: edit.virtual)
+                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
             let value = !stock.paper && control == .paper ? 0 : edit.offset(control)
@@ -73,13 +75,16 @@ struct Recipe: Codable {
         let id: String
         if s.material == "reversal" { id = s.slide_stock }
         else if s.material == "negative", let neg = s.negative_stock, neg != "portra400" { id = neg }
+        else if s.material == "instant" { id = s.instant_stock ?? "fp100c" }
         else { id = s.material }
         guard schema == "filmcomputer.photo.1", input_version == Catalog.shared.inputVersion,
               abs(anchor_ev - (anchor ?? frame.anchor)) <= 1e-7,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
               frame.stocks[index].paper == (s.material == "negative"),
               frame.stocks[index].slide == (s.material == "reversal"),
-              s.negative_stock == nil || s.negative_stock == "portra400" || s.negative_stock == "cinestill800t",
+              frame.stocks[index].instant == (s.material == "instant"),
+              s.negative_stock == nil || s.negative_stock == "portra400" || frame.stocks.contains(where: { $0.paper && $0.id == s.negative_stock }),
+              s.instant_stock == nil || frame.stocks.contains(where: { $0.instant && $0.id == s.instant_stock }),
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
@@ -99,7 +104,7 @@ struct Recipe: Codable {
         }
         var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
-                        wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil, paper: s.paper, stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
+                        wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil, paper: frame.stocks[index].overridePaper(s.paper), stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
         guard edit.model(frame.stocks[index], sceneWB: scene_wb) == renderer_sha256,
               edit.revision(frame.stocks[index], sceneWB: scene_wb) == stock_revision else {
             throw Failure("The source meter or film revision differs from this recipe.")

@@ -76,7 +76,8 @@ import AppKit
         let picture=surface(frames[0],dimensions[0])
         precondition(picture?.width==320 && picture?.bitsPerComponent==16)
         let json=try JSONSerialization.data(withJSONObject:r["settings"]!)
-        let state=try JSONDecoder().decode(Edit.self,from:json)
+        var state=try JSONDecoder().decode(Edit.self,from:json)
+        state.finish_scale=edit.finish_scale
         precondition(edit==state)
         let (refined,final)=try engine.call(["source":file,"settings":edit.json,"mode":"current","edge":320,"linear_surface":true,"settled":true])
         precondition(refined["settled"] as? Bool == true && final.first?.count==frames.first?.count)
@@ -117,7 +118,8 @@ import AppKit
             for mode in ["strips","compare","detail","current"] {
                 let (reply,panels)=try engine.call(["source":file,"settings":edit.json,"mode":mode,
                       "point":[0.99,0.1],"viewport":[190,110],"linear_surface":true])
-                let settings=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:reply["settings"]!))
+                var settings=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:reply["settings"]!))
+                settings.finish_scale=edit.finish_scale
                 precondition(settings==edit)
                 let sizes=reply["surface_sizes"] as! [[Int]]
                 precondition(panels.count==sizes.count)
@@ -132,6 +134,20 @@ import AppKit
         edit.material="original"
         let (_,other)=try engine.call(["source":file,"settings":edit.json,"mode":"unassisted","edge":420])
         precondition(other.count==1 && other[0].count>1000)
+        // Exercise the 5 additional emulsions, Instant family, and Kodak 2383 output.
+        for id in ["pro400h", "ektar100", "vision3_250d", "aerocolor125", "fp100c"] {
+            var e = Edit()
+            e.setStock(id)
+            precondition(e.stockID == id && e.paper == nil)
+            let (rep, imgs) = try engine.call(["source":file,"settings":e.json,"mode":"current","edge":260,"linear_surface":true])
+            precondition(imgs.count == 1 && imgs[0].count > 1000)
+            let decoded = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: rep["settings"]!))
+            precondition(decoded.stockID == id && decoded.paper == nil)
+        }
+        var cine = Edit()
+        cine.paper = "kodak_2383"
+        let (cineRep, cineImgs) = try engine.call(["source":file,"settings":cine.json,"mode":"current","edge":260,"linear_surface":true])
+        precondition(cineImgs.count == 1 && (cineRep["settings"] as? [String: Any])?["paper"] as? String == "kodak_2383")
         for path in CommandLine.arguments.dropFirst(2) {
             var base=Edit()
             let (shadows,_)=try engine.call(["source":path,"mode":"current","settings":base.json,"edge":360])

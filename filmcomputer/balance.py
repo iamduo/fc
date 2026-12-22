@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import least_squares
 
-from . import filters, material, papers, spectra as sp, stocks
+from . import emulsions, filters, material, papers, spectra as sp, stocks
 from .types import Controls
 
 # Fraction of the scene-vs-film color shift removed by the enlarger after
@@ -51,8 +51,8 @@ def canonical_wb(wb):
 
 def scene_h(stock, scene_wb):
     """Exposure offset (log10 relative to 0.18 + interlayer) of a neutral scene gray."""
-    base = stocks.process(stock)
-    tbl = stocks.table(stock, 0, False)
+    base = emulsions.process(stock)
+    tbl = emulsions.table(stock, 0, False)
     wb = np.asarray(scene_wb, dtype=float)
     gray_scene = np.array([[0.18, 0.18, 0.18]], dtype=float) * wb[None, :]
     x = sp.expose(gray_scene, tbl)[0]
@@ -62,10 +62,11 @@ def scene_h(stock, scene_wb):
 
 def _solve_enlarger(base, h_target, stock=None, paper_code=None):
     film, paper = base.film, base.paper
-    see = papers.viewer(base, stock, paper_code) if papers.is_scanner(paper_code) else (
+    scanner = bool(stock) and papers.uses_scanner(stock, paper_code) if paper_code is None else papers.is_scanner(paper_code)
+    see = papers.viewer(base, stock, paper_code) if scanner else (
         lambda x: material._transmit(paper.develop(x[None, :]), paper.dye, base.view)[0]
     )
-    grey = np.zeros(3) if papers.is_scanner(paper_code) else material._solve(lambda x: see(x) - material._MID)
+    grey = np.zeros(3) if scanner else material._solve(lambda x: see(x) - material._MID)
     source = stocks._planck(3200.)
     basis = np.stack([sp.gauss(656, 47), sp.gauss(547, 43), sp.gauss(445, 42)], axis=1)
     basis /= basis.sum(axis=1, keepdims=True)
@@ -90,9 +91,9 @@ def _solve_enlarger(base, h_target, stock=None, paper_code=None):
     return replace(base, lamp=lamp, filters=filters_p)
 
 
-@lru_cache(maxsize=48)
+@lru_cache(maxsize=64)
 def _process_cached(stock, mode, wb, paper=None):
-    base = papers.process(stock, paper) if paper else stocks.process(stock)
+    base = papers.process(stock, paper) if paper else emulsions.process(stock)
     if mode == 'one_light':
         return _solve_enlarger(base, np.zeros(3), stock=stock, paper_code=paper)
     if mode == 'timed' and wb is not None:
@@ -102,57 +103,57 @@ def _process_cached(stock, mode, wb, paper=None):
 
 def process(stock, one_light=False, scene_wb=None, paper=None):
     """Return the stock process with One-light (3200 K), Lab Timing (40%), and optional paper."""
-    pcode = paper if (paper and stocks.is_negative(stock)) else None
+    pcode = papers.override(stock, paper)
     if one_light and has_one_light_enlarger(stock):
         return _process_cached(stock, 'one_light', None, pcode)
     if not one_light and uses_lab_timing(stock) and scene_wb is not None:
         return _process_cached(stock, 'timed', canonical_wb(scene_wb), pcode)
-    return papers.process(stock, pcode) if pcode else stocks.process(stock)
+    return papers.process(stock, pcode) if pcode else emulsions.process(stock)
 
 
 def exposure(stock, sensitivity, code):
     """Integrate incident light through a Wratten lens filter using the stock's reference white."""
     i, j, _, basis = sp.reconstruction(0)
     weights = sp._cie()[1][:, None] * sensitivity
-    denom = (stocks.reference_white(stock)[:, None] * sensitivity).sum(axis=0)
+    denom = (emulsions.reference_white(stock)[:, None] * sensitivity).sum(axis=0)
     table = np.zeros((sp.N + 2, sp.N + 2, 3))
     table[i, j] = basis @ (weights * filters.transmission(code)[:, None]) / denom
     return table
 
 
-@lru_cache(maxsize=48)
+@lru_cache(maxsize=64)
 def _print_lut_cached(stock, warmth, tint, mode, wb, paper=None):
     from . import fast
     p = _process_cached(stock, mode, wb, paper)
-    _, _, _, _, _, transmission, *_ = stocks.prepared(stock, 81)
+    _, _, _, _, _, transmission, *_ = emulsions.prepared(stock, 81)
     bias = np.array([warmth, tint])
     lamp = p.lamp * 10. ** (p.filters @ bias)[:, None]
     return fast._quad(np.log10(np.maximum(transmission @ lamp, 1e-15)))
 
 
 def print_lut(stock, warmth, tint, one_light=False, scene_wb=None, paper=None):
-    pcode = paper if (paper and stocks.is_negative(stock)) else None
+    pcode = papers.override(stock, paper)
     if one_light and has_one_light_enlarger(stock):
         return _print_lut_cached(stock, float(warmth), float(tint), 'one_light', None, pcode)
     if not one_light and uses_lab_timing(stock) and scene_wb is not None:
         return _print_lut_cached(stock, float(warmth), float(tint), 'timed', canonical_wb(scene_wb), pcode)
     if pcode:
         return _print_lut_cached(stock, float(warmth), float(tint), 'default', None, pcode)
-    return stocks.print_lut(stock, warmth, tint)
+    return emulsions.print_lut(stock, warmth, tint)
 
 
 def forward(rgb, stock, controls=Controls(), *, spectrum=0, filter_81c=False, one_light=False, scene_wb=None, paper=None):
-    pcode = paper if (paper and stocks.is_negative(stock)) else None
+    pcode = papers.override(stock, paper)
     custom_enlarger = bool(pcode) or (one_light and has_one_light_enlarger(stock)) or (
         not one_light and uses_lab_timing(stock) and scene_wb is not None
     )
     if not custom_enlarger:
-        return stocks.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
+        return emulsions.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
     x = material._inputs(rgb, stock, controls, spectrum)
     a = x.reshape(-1, 3)
     bias = np.array([controls.warmth, controls.tint])
     p = process(stock, one_light=one_light, scene_wb=scene_wb, paper=pcode)
-    tbl = stocks.table(stock, spectrum, filter_81c)
+    tbl = emulsions.table(stock, spectrum, filter_81c)
 
     def run(block):
         exposed = sp.expose(np.maximum(np.asarray(block, float), 0.), tbl)

@@ -89,7 +89,7 @@ class DarkroomEngine(
     }
 
     private fun getOrLoadBaseStockLocked(stock: Stock, paper: String?, oneLight: Boolean): Long {
-        val validPaper = if (stock.paper && paper != null && catalog.paperModels.containsKey(paper)) paper else null
+        val validPaper = stock.overridePaper(paper, catalog)
         val ol = oneLight && stock.hasOneLightEnlarger
         val key = StockKey(stock.id, validPaper, ol)
         baseStocks[key]?.let { return it }
@@ -113,7 +113,7 @@ class DarkroomEngine(
         sceneWB: DoubleArray?,
         block: (Long) -> T,
     ): T {
-        val validPaper = if (stock.paper && edit.paper != null && catalog.paperModels.containsKey(edit.paper)) edit.paper else null
+        val validPaper = stock.overridePaper(edit.paper, catalog)
         val basePtr = getOrLoadBaseStockLocked(stock, validPaper, edit.oneLight)
         val virtual = edit.virtual
         if (virtual != null && virtual.validFor(stock, catalog)) {
@@ -639,7 +639,7 @@ class DarkroomEngine(
             val x = changes[axisKey] ?: 0.0
             val gap = min(axis.gap, floor((axis.hi - axis.lo) / (5.0 * axis.step) + 1e-8) * axis.step).coerceAtLeast(axis.step)
             val center = max(4 - ((axis.hi - x) / gap + 1e-8).toInt(), min(2, ((x - axis.lo) / gap + 1e-8).toInt()))
-            val validPaper = if (stock.paper && baseEdit.paper != null && catalog.paperModels.containsKey(baseEdit.paper)) baseEdit.paper else null
+            val validPaper = stock.overridePaper(baseEdit.paper, catalog)
             val file = materials.stockFile(stock, validPaper)
 
             (0..4).map { i ->

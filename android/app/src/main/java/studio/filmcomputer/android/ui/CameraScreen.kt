@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -788,11 +789,12 @@ fun CameraScreen(vm: AppViewModel) {
                 }
 
                 // Row 3: Architectural film stock underline strip
+                val orderedStocks = remember(catalog) { catalog.groupedStocks().flatMap { it.second } }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    itemsIndexed(catalog.stocks) { idx, stock ->
+                    items(orderedStocks, key = { (_, s) -> s.id }) { (idx, stock) ->
                         val sel = vm.cameraEdit.index == idx && vm.cameraEdit.virtual == null
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -802,7 +804,7 @@ fun CameraScreen(vm: AppViewModel) {
                                     it.copy(
                                         index = idx,
                                         virtual = null,
-                                        paper = if (stock.paper) it.paper else null,
+                                        paper = if (it.index == idx && stock.paper) it.paper else null,
                                         oneLight = if (stock.hasOneLightEnlarger) it.oneLight else false,
                                     )
                                 }

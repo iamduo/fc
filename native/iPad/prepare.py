@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, filters, grain_sampling, grain_v2, halation, papers, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, emulsions, filters, grain_sampling, grain_v2, halation, papers, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -22,6 +22,11 @@ STOCKS = {
     "original": ("Original 01", "Positive"),
     "neutral": ("Neutral", "Baseline"),
     "cinestill800t": ("CineStill 800T", "Negative"),
+    "pro400h": ("Pro 400H", "Negative"),
+    "ektar100": ("Ektar 100", "Negative"),
+    "vision3_250d": ("Vision3 250D", "Negative"),
+    "aerocolor125": ("Aerocolor 125", "Negative"),
+    "fp100c": ("FP-100C", "Instant"),
 }
 
 
@@ -38,15 +43,16 @@ def pack(path, key, paper_code=None):
             write(data.curves[0].x, [c.c for c in data.curves], data.dye)
 
         slide = key in SLIDES.values()
-        paper_flag = stocks.is_negative(key)
-        grid = 81 if (key not in MATERIALS or papers.is_scanner(paper_code)) else 49
+        paper_flag = emulsions.is_negative(key)
+        uses_scan = papers.uses_scanner(key, paper_code)
+        grid = 81 if (key not in MATERIALS or uses_scan) else 49
         write(0x46435008, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
             return
         p, table, curve, inv, _, transmission, paper, pinv, view, matrix = (
-            papers.prepared(key, grid, paper_code) if paper_code else stocks.prepared(key, grid)
+            papers.prepared(key, grid, paper_code) if paper_code else emulsions.prepared(key, grid)
         )
         write(p.offsets, p.strength, p.correction, p.view)
         layer(p.film)
@@ -61,7 +67,7 @@ def pack(path, key, paper_code=None):
                 basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
                 basis /= basis.sum(axis=1, keepdims=True)
                 light_base = (source * 10. ** (-p.film.base))[:, None] * p.paper.sensitivity
-                if papers.is_scanner(paper_code):
+                if uses_scan:
                     grey = np.zeros(3)
                 else:
                     def see(x):
@@ -69,8 +75,8 @@ def pack(path, key, paper_code=None):
                     grey = material._solve(lambda x: see(x) - material._MID)
                 write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
         for spectrum in range(3):
-            write(stocks.table(key, spectrum))
-        o = stocks.optic(key)
+            write(emulsions.table(key, spectrum))
+        o = emulsions.optic(key)
         write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
               o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
         write(table, curve, inv, paper, pinv, view, matrix, dtype="<f4")
@@ -93,10 +99,10 @@ def pack(path, key, paper_code=None):
                 htf, hpf = halation.exposure_tables(key, None, code)
                 write(fast._quad(htf), fast._quad(hpf), dtype="<f4")
 
-        is_scan = int(papers.is_scanner(paper_code))
+        is_scan = int(uses_scan)
         write(is_scan, dtype="<i4")
         if is_scan:
-            spec = papers.scan_spec(key, paper_code)
+            spec = papers.scan_spec(key, "lab_scan_m")
             write(spec.unmix, spec.matrix, spec.strength, spec.k_hill)
 
         # The draft editor derives new tables from the original spectral
@@ -105,7 +111,7 @@ def pack(path, key, paper_code=None):
         i, j, _, basis = spectra.reconstruction(0)
         mesh = np.zeros((38, 38, 81))
         mesh[i, j] = basis
-        write(mesh, spectra._cie()[1], stocks.reference_white(key))
+        write(mesh, spectra._cie()[1], emulsions.reference_white(key))
         for code in filters.CODES:
             write(filters.transmission(code))
 
@@ -122,12 +128,14 @@ def main():
         stocks_out, examples = [], []
         for code, (name, family) in STOCKS.items():
             key = SLIDES.get(code, code)
-            model = stocks.fingerprint(key)
-            fast_id = stocks.fingerprint(key, accelerated=True)
+            model = emulsions.fingerprint(key)
+            fast_id = emulsions.fingerprint(key, accelerated=True)
             stocks_list_entry = dict(id=code, name=name, family=family, model=model,
                                      fast=fast_id, revision=stock_revision(key, model))
+            if emulsions.is_negative(key):
+                stocks_list_entry["defaultPaper"] = papers.default_paper(key)
             if key != "neutral":
-                if stocks.is_custom(key):
+                if emulsions.is_custom(key):
                     stocks_list_entry.update(
                         axes=stock_lab.axes(key),
                         baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
@@ -146,8 +154,8 @@ def main():
                     )
             stocks_out.append(stocks_list_entry)
             pack(folder / (code + ".fcp"), key)
-            if stocks.is_negative(key):
-                for pcode in papers.CODES:
+            if emulsions.is_negative(key):
+                for pcode in papers.alt_codes(key):
                     pack(folder / f"{code}-{pcode}.fcp", key, pcode)
             print(name, stocks_out[-1]["revision"], flush=True)
         for i, path in enumerate(args.photos):
@@ -169,7 +177,7 @@ def main():
             expected = {"catalog.json", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
             expected.update(code + ".fcp" for code in STOCKS)
             for code in STOCKS:
-                if stocks.is_negative(SLIDES.get(code, code)):
+                if emulsions.is_negative(SLIDES.get(code, code)):
                     expected.update(f"{code}-{pcode}.fcp" for pcode in papers.CODES)
             if dest.is_symlink() or not (dest / "catalog.json").is_file() or any(
                 item.is_symlink() or not item.is_file() or

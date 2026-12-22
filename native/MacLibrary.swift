@@ -4,24 +4,52 @@ extension Edit {
     var stockID: String {
         if material == "reversal" { return slide_stock }
         if material == "negative", negativeStock != "portra400" { return negativeStock }
+        if material == "instant" { return instantStock }
         return material
     }
     mutating func setStock(_ id: String) {
         virtual = nil
+        paper = nil
         if slideStocks.contains(where: { $0.0 == id }) {
             material = "reversal"
             slide_stock = id
-        } else if id == "cinestill800t" {
+        } else if id == "negative" || id == "portra400" {
             material = "negative"
-            negative_stock = "cinestill800t"
+            negative_stock = nil
+        } else if negativeStocks.contains(where: { $0.0 == id }) {
+            material = "negative"
+            negative_stock = id
+        } else if instantStocks.contains(where: { $0.0 == id }) || id == "instant" {
+            material = "instant"
+            instant_stock = (id == "fp100c" || id == "instant") ? nil : id
         } else {
             material = id
-            if id == "negative" { negative_stock = nil }
         }
     }
 }
 
-let selectableStocks = [("negative","Portra 400"), ("cinestill800t","CineStill 800T")] + slideStocks + [("original","Original 01"), ("neutral","Neutral")]
+let stockGroups: [(String, [(String, String)])] = [
+    ("Negative", [
+        ("negative", "Portra 400"),
+        ("cinestill800t", "CineStill 800T"),
+        ("pro400h", "Pro 400H"),
+        ("ektar100", "Ektar 100"),
+        ("vision3_250d", "Vision3 250D"),
+        ("aerocolor125", "Aerocolor 125"),
+    ]),
+    ("Reversal", slideStocks),
+    ("Instant", [
+        ("fp100c", "FP-100C"),
+    ]),
+    ("Original", [
+        ("original", "Original 01"),
+    ]),
+    ("Baseline", [
+        ("neutral", "Neutral"),
+    ]),
+]
+
+let selectableStocks: [(String, String)] = stockGroups.flatMap(\.1)
 
 struct MacFrame: Codable, Identifiable, Equatable {
     let url: URL

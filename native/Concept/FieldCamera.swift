@@ -178,7 +178,9 @@ struct FieldCamera: View {
                     Button("Reset edit") {
                         let stock = m.edit.slide_stock
                         let neg = m.edit.negative_stock
-                        m.edit = Edit(material: m.edit.material, slide_stock: stock, negative_stock: neg)
+                        let inst = m.edit.instant_stock
+                        m.edit = Edit(material: m.edit.material, slide_stock: stock,
+                                      negative_stock: neg, instant_stock: inst)
                         m.picking = false
                         m.changed()
                     }.disabled(!m.hasImage)

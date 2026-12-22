@@ -161,51 +161,52 @@ fun StockAndFinishSheet(
                     }
                 }
 
-                // Stock contact sheet list/grid
-                val pairs = catalog.stocks.chunked(2)
-                pairs.forEach { row ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { s ->
-                            val idx = catalog.stocks.indexOf(s)
-                            val selected = edit.index == idx && edit.virtual == null
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
-                                    .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
-                                    .clickable {
-                                        if (applyScopeRoll && roll != null) {
-                                            vm.setRollStock(roll.id, s.id, applyToAll = false)
-                                        } else {
-                                            onUpdateEdit {
-                                                it.copy(
-                                                    index = idx,
-                                                    individualStock = roll != null && s.id != roll.stockId,
-                                                    virtual = null,
-                                                    paper = if (s.paper) it.paper else null,
-                                                    oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
-                                                    frozen = null,
-                                                )
+                // Stock contact sheet grouped by family
+                catalog.groupedStocks().forEach { (groupTitle, entries) ->
+                    SectionCaption(groupTitle, Modifier.padding(top = 4.dp))
+                    entries.chunked(2).forEach { row ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { (idx, s) ->
+                                val selected = edit.index == idx && edit.virtual == null
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
+                                        .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
+                                        .clickable {
+                                            if (applyScopeRoll && roll != null) {
+                                                vm.setRollStock(roll.id, s.id, applyToAll = false)
+                                            } else {
+                                                onUpdateEdit {
+                                                    it.copy(
+                                                        index = idx,
+                                                        individualStock = roll != null && s.id != roll.stockId,
+                                                        virtual = null,
+                                                        paper = if (it.index == idx && s.paper) it.paper else null,
+                                                        oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
+                                                        frozen = null,
+                                                    )
+                                                }
                                             }
                                         }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(28.dp)
+                                            .background(if (selected) FcColors.Marker else Color.Transparent),
+                                    )
+                                    Column {
+                                        Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
+                                        Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(28.dp)
-                                        .background(if (selected) FcColors.Marker else Color.Transparent),
-                                )
-                                Column {
-                                    Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
-                                    Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
                                 }
                             }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
 
@@ -220,7 +221,14 @@ fun StockAndFinishSheet(
                                 .background(if (selected) FcColors.PanelElevated else FcColors.Surround, RoundedCornerShape(4.dp))
                                 .border(if (selected) 1.dp else 0.5.dp, if (selected) FcColors.Marker else FcColors.Rule, RoundedCornerShape(4.dp))
                                 .clickable {
-                                    onUpdateEdit { it.copy(index = parentIdx, virtual = vs, frozen = null) }
+                                    onUpdateEdit {
+                                        it.copy(
+                                            index = parentIdx,
+                                            virtual = vs,
+                                            paper = if (it.index == parentIdx) it.paper else null,
+                                            frozen = null,
+                                        )
+                                    }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -248,7 +256,8 @@ fun StockAndFinishSheet(
                 if (stock.id == "neutral") {
                     Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = FcColors.Silver)
                 } else {
-                    val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight && edit.paper == null && !edit.stockGrain
+                    val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight &&
+                        stock.overridePaper(edit.paper, catalog) == null && !edit.stockGrain
                     PanelHeading(
                         title = "Film finish",
                         caption = edit.stockName(catalog),
@@ -287,11 +296,18 @@ fun StockAndFinishSheet(
 
                     // Output paper (color negatives only)
                     if (stock.paper) {
+                        val activePaper = stock.effectivePaper(edit.paper, catalog)
+                        val defaultPaper = stock.defaultPaper ?: "endura"
                         SectionCaption("Output")
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            PrintPaper.entries.forEach { p ->
-                                PanelOption(p.label, edit.paper == p.code, Modifier.weight(1f)) {
-                                    onUpdateEdit { it.copy(paper = p.code, frozen = null) }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            PrintPaper.entries.chunked(2).forEach { row ->
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    row.forEach { p ->
+                                        PanelOption(p.label, activePaper == p.code, Modifier.weight(1f)) {
+                                            val stored = if (p.code == defaultPaper) null else p.code
+                                            onUpdateEdit { it.copy(paper = stored, frozen = null) }
+                                        }
+                                    }
                                 }
                             }
                         }

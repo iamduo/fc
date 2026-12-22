@@ -1,4 +1,4 @@
-"""Verification tests for alternate output stages (Crystal Archive II, Lab Scan M)."""
+"""Verification tests for selectable negative output stages (Endura, Crystal Archive II, Kodak 2383, Lab Scan M)."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,10 +9,10 @@ import unittest
 
 import numpy as np
 
-from filmcomputer import balance, darkroom, fast, material, metal, papers, preview, stock_lab, stocks
+from filmcomputer import balance, darkroom, emulsions, fast, material, metal, papers, preview, stock_lab, stocks
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
-from filmcomputer.types import Controls, MATERIALS, SLIDES
+from filmcomputer.types import Controls, MATERIALS, NEGATIVES, SLIDES
 from filmcomputer.versions import history
 
 
@@ -37,29 +37,41 @@ class AlternatePapersTests(unittest.TestCase):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
             self.assertEqual(fast.fingerprint(stock), v1['accelerated_sha256'], stock)
-        # Settings default omits 'paper' and matches base renderer hash
-        for neg in ('portra400', 'cinestill800t'):
+        # Settings default (and passing the stock's native default paper explicitly)
+        # omits 'paper' and matches base renderer hash.
+        for neg, stock in NEGATIVES.items():
             s_def = darkroom.Settings(material='negative', negative_stock=neg, assist=False)
             self.assertIsNone(s_def.paper)
             self.assertIsNone(s_def.active_paper)
+            self.assertEqual(papers.effective(stock, s_def.paper), papers.default_paper(stock))
+            s_explicit = darkroom.Settings(
+                material='negative', negative_stock=neg, assist=False,
+                paper=papers.default_paper(stock),
+            )
+            self.assertIsNone(s_explicit.active_paper)
+            self.assertEqual(s_explicit.renderer, s_def.renderer)
             r = self.room.resolve(s_def)
             self.assertNotIn('paper', r.as_dict()['settings'])
+            r_exp = self.room.resolve(s_explicit)
+            self.assertNotIn('paper', r_exp.as_dict()['settings'])
 
     def test_crystal_archive_neutral_midpoint_and_distinct_look(self):
-        for pcode in papers.CODES:
-            for neg in ('portra400', 'cinestill800t'):
-                s_end = darkroom.Settings(material='negative', negative_stock=neg, assist=False, finish=darkroom.PLAIN)
-                s_alt = replace(s_end, paper=pcode)
-                self.assertNotEqual(s_end.renderer, s_alt.renderer)
-                r_end = self.room.resolve(s_end)
+        for neg, stock in NEGATIVES.items():
+            s_def = darkroom.Settings(material='negative', negative_stock=neg, assist=False, finish=darkroom.PLAIN)
+            r_def = self.room.resolve(s_def)
+            img_def = r_def.full_frame(self.photo)
+            for pcode in papers.alt_codes(stock):
+                s_alt = replace(s_def, paper=pcode)
+                self.assertEqual(s_alt.active_paper, pcode)
+                self.assertNotEqual(s_def.renderer, s_alt.renderer)
                 r_alt = self.room.resolve(s_alt)
-                img_end = r_end.full_frame(self.photo)
                 img_alt = r_alt.full_frame(self.photo)
-                self.assertGreater(float(np.max(np.abs(img_alt - img_end))), 0.02, (pcode, neg))
+                self.assertGreater(float(np.max(np.abs(img_alt - img_def))), 0.02, (pcode, neg))
 
     def test_reference_accelerated_crop_metal_stock_lab_and_replay(self):
-        for pcode in papers.CODES:
-            for neg in ('portra400', 'cinestill800t'):
+        for neg in ('portra400', 'cinestill800t', 'vision3_250d', 'aerocolor125'):
+            stock = NEGATIVES[neg]
+            for pcode in papers.alt_codes(stock):
                 with self.subTest(paper=pcode, negative_stock=neg):
                     cfg = darkroom.Settings(
                         material='negative', negative_stock=neg, assist=True,
@@ -104,7 +116,7 @@ class AlternatePapersTests(unittest.TestCase):
         wb = [1.22, 0.96, 0.47]
         p_raw = Photo(Path('raw.dng'), 'a' * 64, gray,
                       {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb}, 0.0)
-        for pcode in papers.CODES:
+        for pcode in papers.alt_codes('cinestill800t'):
             for one_light, flt in [(False, None), (True, None), (True, '85B')]:
                 cfg = darkroom.Settings(
                     material='negative', negative_stock='cinestill800t', assist=False,
@@ -121,7 +133,7 @@ class AlternatePapersTests(unittest.TestCase):
     def test_lab_scan_m_constants_and_neutral_pinning(self):
         from research import check_material as cm
         np.testing.assert_allclose(papers.status_m_weights(), cm.status('M'), atol=1e-12)
-        for stock in ('negative', 'cinestill800t'):
+        for stock in NEGATIVES.values():
             spec = papers.scan_spec(stock, 'lab_scan_m')
             mid = papers.scan_eval(np.zeros(3), spec)
             np.testing.assert_allclose(mid, np.full(3, 0.18), atol=1e-10)
@@ -138,11 +150,14 @@ class AlternatePapersTests(unittest.TestCase):
             s_slide = darkroom.Settings(material='reversal', slide_stock='ektachrome100', paper=pcode)
             self.assertIsNone(s_slide.active_paper)
             self.assertEqual(s_slide.renderer, darkroom.Settings(material='reversal', slide_stock='ektachrome100').renderer)
+            s_inst = darkroom.Settings(material='instant', instant_stock='fp100c', paper=pcode)
+            self.assertIsNone(s_inst.active_paper)
+            self.assertEqual(s_inst.renderer, darkroom.Settings(material='instant', instant_stock='fp100c').renderer)
 
         with self.assertRaises(ValueError):
             darkroom.Settings(paper='unknown_paper')
 
-        for pcode in papers.CODES:
+        for pcode in papers.alt_codes('cinestill800t'):
             out = self.folder / f'cli-{pcode}.png'
             subprocess.run([sys.executable, '-m', 'filmcomputer', str(self.src), str(out),
                             '--material', 'negative', '--negative-stock', 'cinestill800t',
@@ -150,3 +165,12 @@ class AlternatePapersTests(unittest.TestCase):
                            check=True, capture_output=True)
             sidecar = json.loads(Path(str(out) + '.film.json').read_text())
             self.assertEqual(sidecar['settings']['paper'], pcode)
+
+        # Explicitly passing a stock's native default paper omits it in the sidecar.
+        out_def = self.folder / 'cli-vision3-default.png'
+        subprocess.run([sys.executable, '-m', 'filmcomputer', str(self.src), str(out_def),
+                        '--material', 'negative', '--negative-stock', 'vision3_250d',
+                        '--paper', 'kodak_2383', '--plain'],
+                       check=True, capture_output=True)
+        sidecar_def = json.loads(Path(str(out_def) + '.film.json').read_text())
+        self.assertNotIn('paper', sidecar_def['settings'])

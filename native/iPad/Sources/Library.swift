@@ -237,6 +237,7 @@ extension FilmRoll {
 extension Session {
     func useStock(_ index: Int, individual: Bool) {
         update {
+            if $0.index != index { $0.paper = nil }
             $0.virtual = nil
             $0.index = index
             $0.individualStock = individual ? true : nil

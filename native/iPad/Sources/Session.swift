@@ -84,6 +84,7 @@ enum Control: String, Codable, CaseIterable, Identifiable {
 
 struct Stock: Decodable, Identifiable {
     let id, name, family, model, fast, revision: String
+    let defaultPaper: String?
     let axes: [String: StockAxis]?
     let baseline: StockProfile?
     let areaModel, areaRevision: String?
@@ -93,11 +94,43 @@ struct Stock: Decodable, Identifiable {
     var decision: Decision?
     var paper: Bool { family == "Negative" }
     var slide: Bool { family == "Reversal" }
+    var instant: Bool { family == "Instant" }
     var hasOneLightEnlarger: Bool { id == "cinestill800t" }
     var usesLabTiming: Bool { id == "cinestill800t" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }
+
+    func overridePaper(_ selected: String?) -> String? {
+        guard paper, let code = selected, code != (defaultPaper ?? "endura"),
+              Catalog.shared.paperModels[code] != nil else { return nil }
+        return code
+    }
+    func effectivePaper(_ selected: String?) -> String? {
+        guard paper else { return nil }
+        return overridePaper(selected) ?? defaultPaper ?? "endura"
+    }
+    func outputBadge(_ selected: String?) -> String? {
+        guard let code = overridePaper(selected) else { return nil }
+        switch code {
+        case "endura": return "Endura"
+        case "crystal_archive": return "CA II"
+        case "kodak_2383": return "2383"
+        case "lab_scan_m": return "Scan M"
+        default: return nil
+        }
+    }
+    func stockLabCaption(_ selected: String?) -> String {
+        if paper {
+            switch effectivePaper(selected) {
+            case "crystal_archive": return "Crystal Archive print"
+            case "kodak_2383": return "Kodak 2383 print"
+            case "lab_scan_m": return "Lab Scan M"
+            default: return "Endura print"
+            }
+        }
+        return instant ? "Instant print" : "D50 lightbox"
+    }
 }
 
 struct Catalog: Decodable {

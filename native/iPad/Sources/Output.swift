@@ -9,7 +9,7 @@ struct FinishPanel: View {
 
     private var isDefault: Bool {
         value == Finish() && session.edit.lens == nil && session.edit.oneLight != true
-            && session.edit.paper == nil && session.edit.stockGrain != true
+            && session.stock.overridePaper(session.edit.paper) == nil && session.edit.stockGrain != true
     }
 
     var body: some View {
@@ -77,17 +77,23 @@ struct FinishPanel: View {
                     .opacity(session.frame.raw ? 1 : 0.45)
                 }
                 if session.stock.paper {
+                    let activePaper = session.stock.effectivePaper(session.edit.paper)
+                    let defaultPaper = session.stock.defaultPaper ?? "endura"
+                    let options = [
+                        ("endura", "Endura"), ("crystal_archive", "Crystal Archive"),
+                        ("kodak_2383", "Kodak 2383"), ("lab_scan_m", "Lab Scan M"),
+                    ]
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Output")
-                        HStack(spacing: 0) {
-                            PanelOption(title: "Endura", selected: session.edit.paper == nil) {
-                                session.update { $0.paper = nil }
-                            }
-                            PanelOption(title: "Crystal Archive", selected: session.edit.paper == "crystal_archive") {
-                                session.update { $0.paper = "crystal_archive" }
-                            }
-                            PanelOption(title: "Lab Scan M", selected: session.edit.paper == "lab_scan_m") {
-                                session.update { $0.paper = "lab_scan_m" }
+                        VStack(spacing: 0) {
+                            ForEach(0..<2) { row in
+                                HStack(spacing: 0) {
+                                    ForEach(options.dropFirst(row * 2).prefix(2), id: \.0) { code, title in
+                                        PanelOption(title: title, selected: activePaper == code) {
+                                            session.update { $0.paper = (code == defaultPaper) ? nil : code }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

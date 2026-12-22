@@ -234,10 +234,15 @@ enum class ExportFormat(val label: String, val ext: String, val mime: String, va
     TIFF("TIFF", "tif", "image/tiff", "16-bit uncompressed sRGB");
 }
 
-enum class PrintPaper(val code: String?, val label: String) {
-    ENDURA(null, "Endura"),
-    CRYSTAL_ARCHIVE("crystal_archive", "Crystal Archive"),
-    LAB_SCAN_M("lab_scan_m", "Lab Scan M");
+enum class PrintPaper(val code: String, val label: String, val badge: String) {
+    ENDURA("endura", "Endura", "Endura"),
+    CRYSTAL_ARCHIVE("crystal_archive", "Crystal Archive", "CA II"),
+    KODAK_2383("kodak_2383", "Kodak 2383", "2383"),
+    LAB_SCAN_M("lab_scan_m", "Lab Scan M", "Scan M");
+
+    companion object {
+        fun fromCode(code: String?): PrintPaper? = entries.firstOrNull { it.code == code }
+    }
 }
 
 data class StockAxis(
@@ -265,6 +270,7 @@ data class Stock(
     val model: String,
     val fast: String,
     val revision: String,
+    val defaultPaper: String? = null,
     val axes: Map<String, StockAxis>?,
     val baseline: StockProfile?,
     val areaModel: String?,
@@ -276,9 +282,24 @@ data class Stock(
     val parent: String get() = if (id == "ektachrome100") "reversal" else id
     val paper: Boolean get() = family == "Negative"
     val slide: Boolean get() = family == "Reversal"
+    val instant: Boolean get() = family == "Instant"
     val hasOneLightEnlarger: Boolean get() = id == "cinestill800t"
     val usesLabTiming: Boolean get() = id == "cinestill800t"
     val controls: List<Control> get() = Control.entries.filter { it != Control.PAPER || paper }
+
+    fun overridePaper(selected: String?, catalog: Catalog): String? {
+        if (!paper || selected == null) return null
+        if (selected == (defaultPaper ?: "endura")) return null
+        return if (catalog.paperModels.containsKey(selected)) selected else null
+    }
+
+    fun effectivePaper(selected: String?, catalog: Catalog): String? {
+        if (!paper) return null
+        return overridePaper(selected, catalog) ?: defaultPaper ?: "endura"
+    }
+
+    fun outputBadge(selected: String?, catalog: Catalog): String? =
+        overridePaper(selected, catalog)?.let { PrintPaper.fromCode(it)?.badge }
 }
 
 data class VirtualStock(
@@ -338,6 +359,16 @@ data class Catalog(
 ) {
     fun stockById(id: String): Stock? = stocks.firstOrNull { it.id == id }
     fun indexOfStock(id: String): Int = stocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
+    fun groupedStocks(): List<Pair<String, List<Pair<Int, Stock>>>> {
+        val indexed = stocks.mapIndexed { i, s -> i to s }
+        return listOf(
+            "Negative" to indexed.filter { it.second.paper },
+            "Reversal" to indexed.filter { it.second.slide },
+            "Instant" to indexed.filter { it.second.instant },
+            "Original" to indexed.filter { it.second.id == "original" },
+            "Baseline" to indexed.filter { it.second.id == "neutral" },
+        ).filter { it.second.isNotEmpty() }
+    }
 }
 
 data class FilmRoll(
@@ -547,9 +578,10 @@ data class Edit(
             val tag = String.format(Locale.US, "timed:%.6f,%.6f,%.6f", sceneWB[0], sceneWB[1], sceneWB[2])
             digest = sha256Hex(digest + catalog.balanceModel + tag)
         }
-        if (stock.paper && paper != null) {
-            val pm = catalog.paperModels[paper]
-            if (pm != null) digest = sha256Hex(digest + pm + paper)
+        val activePaper = stock.overridePaper(paper, catalog)
+        if (activePaper != null) {
+            val pm = catalog.paperModels[activePaper]
+            if (pm != null) digest = sha256Hex(digest + pm + activePaper)
         }
         return digest
     }

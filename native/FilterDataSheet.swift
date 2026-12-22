@@ -104,7 +104,10 @@ private enum ReferenceStock: String, CaseIterable, Identifiable {
     static func from(stockID: String?) -> ReferenceStock {
         guard let id = stockID?.lowercased() else { return .ektachrome100 }
         if id.contains("800") || id.contains("cinestill") { return .cinestill800t }
-        if id.contains("portra") || id == "negative" { return .portra400 }
+        if id.contains("portra") || id == "negative" || id.contains("pro400h")
+            || id.contains("ektar") || id.contains("vision3") || id.contains("aerocolor") {
+            return .portra400
+        }
         return .ektachrome100
     }
 

@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, fast, halation, material, optics, papers, spectra, stocks
+from . import balance, emulsions, fast, halation, material, optics, papers, spectra
 from .types import MATERIALS
 
 
@@ -55,8 +55,8 @@ def prepare(recipe):
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(name)) else None
     paper_code = getattr(cfg, 'active_paper', None)
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
-    grid = 81 if (cfg.filtered or cfg.extra_filter or papers.is_scanner(paper_code)) or name not in MATERIALS else fast._GRID_VIEW
-    base = papers.prepared(name, grid, paper_code) if paper_code else stocks.prepared(name, grid)
+    grid = 81 if (cfg.filtered or cfg.extra_filter or papers.uses_scanner(name, paper_code)) or name not in MATERIALS else fast._GRID_VIEW
+    base = papers.prepared(name, grid, paper_code) if paper_code else emulsions.prepared(name, grid)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if custom_lamp:
         p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
@@ -71,7 +71,7 @@ def prepare(recipe):
         vp = stock_lab.process(variation)
         p = replace(p, film=vp.film, strength=vp.strength) if custom_lamp else vp
         if not cfg.extra_filter:
-            exposure = fast._quad(stocks.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
+            exposure = fast._quad(emulsions.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
         film, maximum = fast._curves(p.film)
         if np.any(maximum <= 0):
             raise RuntimeError('Invalid preview density range')
@@ -142,7 +142,7 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
         raise RuntimeError('Unexpected preview dimensions')
     native = fast._library()
     t, f = tables, cfg.finish
-    optic = stocks.optic(cfg.stock)
+    optic = emulsions.optic(cfg.stock)
     pitch = f.gate_mm*1000./max(w, h)
     # Light spread precedes exposure offsets, film curves and grain. Reuse
     # only if the original, sensitivity (including filter) and optics agree.
@@ -246,7 +246,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     if cfg.stock == 'neutral' or not metal.available():
         return None
     f = cfg.finish
-    optic = stocks.optic(cfg.stock)
+    optic = emulsions.optic(cfg.stock)
     pitch = f.gate_mm * 1000. / max(h, w)
     pad = 0
     if f.diffusion or f.halation:
@@ -269,7 +269,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     one_light = bool(getattr(cfg, 'one_light', False)) and balance.has_one_light_enlarger(cfg.stock)
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(cfg.stock)) else None
     paper_code = getattr(cfg, 'active_paper', None)
-    if papers.is_scanner(paper_code):
+    if papers.uses_scanner(cfg.stock, paper_code):
         return None
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     variation = getattr(cfg, 'virtual', None)

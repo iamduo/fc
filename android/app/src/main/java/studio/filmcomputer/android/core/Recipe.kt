@@ -44,10 +44,11 @@ object RecipeCodec {
             edit.lensFilter?.let { put("lens_filter", it.code) }
             put("locks", JSONArray(Control.entries.filter { it in edit.pins }.map { it.id }))
             put("manual", manualObj)
-            put("material", if (stock.paper) "negative" else if (stock.slide) "reversal" else stock.id)
+            put("material", if (stock.paper) "negative" else if (stock.slide) "reversal" else if (stock.instant) "instant" else stock.id)
             if (stock.paper && stock.id != "negative") put("negative_stock", stock.id)
+            if (stock.instant && stock.id != "fp100c") put("instant_stock", stock.id)
             if (edit.oneLight) put("one_light", true)
-            if (stock.paper && edit.paper != null) put("paper", edit.paper)
+            stock.overridePaper(edit.paper, catalog)?.let { put("paper", it) }
             put("slide_stock", if (stock.slide) stock.id else "ektachrome100")
             put("stock_grain", edit.stockGrain)
             edit.subject?.let { put("subject", JSONArray(it)) }
@@ -99,10 +100,12 @@ object RecipeCodec {
 
         val material = s.getString("material")
         val negStock = if (!s.has("negative_stock") || s.isNull("negative_stock")) null else s.getString("negative_stock")
+        val instStock = if (!s.has("instant_stock") || s.isNull("instant_stock")) null else s.getString("instant_stock")
         val slideStock = s.optString("slide_stock", "ektachrome100")
         val stockId = when {
             material == "reversal" -> slideStock
             material == "negative" && negStock != null && negStock != "portra400" -> negStock
+            material == "instant" -> instStock ?: "fp100c"
             else -> material
         }
 
@@ -112,7 +115,8 @@ object RecipeCodec {
             "The source meter or film revision differs from this recipe."
         }
         val stock = catalog.stocks[index]
-        require(stock.paper == (material == "negative") && stock.slide == (material == "reversal")) {
+        require(stock.paper == (material == "negative") && stock.slide == (material == "reversal") &&
+            stock.instant == (material == "instant")) {
             "The source meter or film revision differs from this recipe."
         }
         val virtual = if (s.has("virtual") && !s.isNull("virtual")) decodeVirtualStock(s.getJSONObject("virtual")) else null
@@ -202,7 +206,7 @@ object RecipeCodec {
             areaGrain = areaGrain,
             wideTIFF = s.optBoolean("wide_tiff", false),
             oneLight = oneLight,
-            paper = paper,
+            paper = stock.overridePaper(paper, catalog),
             stockGrain = stockGrain,
             virtual = virtual,
             frozen = frozen,

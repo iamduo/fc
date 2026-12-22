@@ -31,12 +31,13 @@ struct FilmControl: View {
     var description: String {
         let lens = m.edit.material != "neutral" ? m.edit.lens.map { " · " + $0.rawValue } ?? "" : ""
         let gate = m.edit.one_light == true ? " · One-light" : ""
+        let output = m.edit.outputBadge.map { " · " + $0 } ?? ""
         if m.currentRoll != nil {
-            return (diverged ? "This frame only" : "Following roll") + lens + gate
+            return (diverged ? "This frame only" : "Following roll") + lens + gate + output
         }
         if m.edit.material == "neutral" { return "sRGB" + gate }
-        let family = ["negative": "Negative", "reversal": "Reversal", "original": "Positive"][m.edit.material] ?? ""
-        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + lens + gate
+        let family = ["negative": "Negative", "reversal": "Reversal", "instant": "Instant", "original": "Positive"][m.edit.material] ?? ""
+        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + lens + gate + output
     }
     func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
         Binding(get: { m.edit.finish[keyPath: property] }, set: {
@@ -59,6 +60,8 @@ struct FilmControl: View {
         k.material = "negative"
         k.slide_stock = "ektachrome100"
         k.negative_stock = nil
+        k.instant_stock = nil
+        k.paper = nil
         k.virtual = nil
         return FilmSheetKey(source: m.source?.path, edit: k)
     }
@@ -118,27 +121,38 @@ struct FilmControl: View {
                     }
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                ForEach(selectableStocks.indices, id: \.self) { i in
-                    let choice = selectableStocks[i]
-                    let active = (applyRoll && m.currentRoll != nil)
-                        ? m.currentRoll?.stockID == choice.0
-                        : (m.edit.virtual == nil && m.edit.stockID == choice.0)
-                    Button { choose(choice.0) } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ZStack {
-                                Color.white.opacity(0.04)
-                                if proofs.indices.contains(i) {
-                                    if detail { LinkedCrop(image: proofs[i], point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)) }
-                                    else { Image(nsImage: proofs[i]).resizable().scaledToFit() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(stockGroups, id: \.0) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.0.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(silver)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                                ForEach(group.1, id: \.0) { choice in
+                                    let i = selectableStocks.firstIndex { $0.0 == choice.0 } ?? 0
+                                    let active = (applyRoll && m.currentRoll != nil)
+                                        ? m.currentRoll?.stockID == choice.0
+                                        : (m.edit.virtual == nil && m.edit.stockID == choice.0)
+                                    Button { choose(choice.0) } label: {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            ZStack {
+                                                Color.white.opacity(0.04)
+                                                if proofs.indices.contains(i) {
+                                                    if detail { LinkedCrop(image: proofs[i], point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)) }
+                                                    else { Image(nsImage: proofs[i]).resizable().scaledToFit() }
+                                                }
+                                            }.frame(height: 76)
+                                                .overlay { if active { Rectangle().strokeBorder(accent, lineWidth: 2) } }
+                                            Text(choice.1).font(.caption).lineLimit(1).minimumScaleFactor(0.82)
+                                                .foregroundStyle(active ? accent : .white)
+                                        }.contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
                                 }
-                            }.frame(height: 79)
-                                .overlay { if active { Rectangle().strokeBorder(accent, lineWidth: 2) } }
-                            Text(choice.1).font(.caption).foregroundStyle(active ? accent : .white)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-            }
+                            }
+                        }
+                    }
+                }.padding(.trailing, 4)
+            }.frame(maxHeight: 460)
             if !problem.isEmpty { Text(problem).foregroundStyle(accent).font(.caption) }
         }.frame(width: 300)
         .task(id: filmSheetKey) {
@@ -176,7 +190,7 @@ struct FilmControl: View {
                         m.edit.lens = $0
                         m.changed()
                     }),
-                    stockID: m.edit.material == "negative" ? m.edit.negativeStock : m.edit.slide_stock
+                    stockID: m.edit.stockID
                 ) {
                     if let photo = m.filterProof {
                         LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
@@ -200,15 +214,15 @@ struct FilmControl: View {
                     .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film with no balance correction (RAW only).")
                 if m.edit.material == "negative" {
                     Text("Output")
-                    Picker("Output", selection: Binding(get: { m.edit.paper ?? "" }, set: {
-                        m.edit.paper = $0.isEmpty ? nil : $0
+                    Picker("Output", selection: Binding(get: { m.edit.effectivePaper ?? "endura" }, set: {
+                        m.edit.paper = ($0 == m.edit.defaultPaper) ? nil : $0
                         m.changed()
                     })) {
-                        Text("Endura").tag("")
-                        Text("Crystal Archive").tag("crystal_archive")
-                        Text("Lab Scan M").tag("lab_scan_m")
+                        ForEach(outputOptions, id: \.0) { code, title in
+                            Text(title).tag(code)
+                        }
                     }.labelsHidden().pickerStyle(.segmented).frame(height: 26)
-                        .help("Output stage for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II; Lab Scan M is an ISO 5-3 Status M scan.")
+                        .help("Output stage for color negatives: Portra Endura, Fujifilm Crystal Archive Type II, Kodak 2383 theatrical print, or ISO 5-3 Status M lab scan.")
                 }
                 Picker("Film format", selection: effect(\.gate_mm)) {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
@@ -251,8 +265,7 @@ struct FilmControl: View {
                 }.buttonStyle(.plain).disabled((m.waiting && !m.refining) || !m.error.isEmpty)
             }
             HStack {
-                Text(["negative":"Portra Endura paper", "reversal":"D50 lightbox",
-                      "original":"Direct positive", "neutral":"sRGB baseline"][m.edit.material] ?? "")
+                Text(m.edit.outputCaption)
                     .foregroundStyle(silver)
                 Spacer()
                 Button("Done") { show = false }.keyboardShortcut(.defaultAction)

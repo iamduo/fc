@@ -63,7 +63,7 @@ struct Deck: View {
     private var stockDetail: String {
         let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
-        let output = session.stock.paper ? (session.edit.paper == "crystal_archive" ? "  CA II" : session.edit.paper == "lab_scan_m" ? "  Scan M" : "") : ""
+        let output = session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
         if let roll = library.editorRoll {
             return (roll.follows(session) ? "Following roll" : "This frame only") + lens + gate + output
         }
@@ -275,7 +275,7 @@ private struct FilmPanel: View {
 
     private var hasActiveFinish: Bool {
         session.edit.finish != Finish() || session.edit.lens != nil || session.edit.oneLight == true
-            || session.edit.paper != nil || session.edit.stockGrain == true
+            || session.stock.overridePaper(session.edit.paper) != nil || session.edit.stockGrain == true
     }
 
     var body: some View {
@@ -471,7 +471,11 @@ struct StockList: View {
                     ForEach(VirtualStock.library(.standard), id: \.self) { film in
                         if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
                             Button(film.name) {
-                                session.update { $0.index = index; $0.virtual = film }
+                                session.update {
+                                    if $0.index != index { $0.paper = nil }
+                                    $0.index = index
+                                    $0.virtual = film
+                                }
                                 dismiss()
                             }.frame(minHeight: 40)
                         }
@@ -479,34 +483,44 @@ struct StockList: View {
                 }
                 let wide = session.aspect >= 1.55
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
-                let order = stocks.indices.filter { stocks[$0].id != "neutral" }.sorted { a, b in
-                    let rank: (Stock) -> Int = { $0.paper ? 0 : ($0.slide ? 1 : 2) }
-                    let ra = rank(stocks[a]), rb = rank(stocks[b])
-                    return ra != rb ? ra < rb : a < b
-                }
-                LazyVGrid(columns: columns, spacing: 13) {
-                    ForEach(order, id: \.self) { index in
-                        let item = stocks[index]
-                        let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
-                        Button { choose(index) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                GeometryReader { geo in
-                                    thumbnail(item, size: geo.size, active: active)
-                                }.frame(height: wide ? 98 : min(158, max(92, 125 / session.aspect)))
-                                HStack(spacing: 4) {
-                                    Text(item.name).font(.system(size: 15, weight: .medium))
-                                    Spacer(minLength: 0)
-                                    if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                let sections: [(String, [Int])] = [
+                    ("Negative", stocks.indices.filter { stocks[$0].paper }),
+                    ("Reversal", stocks.indices.filter { stocks[$0].slide }),
+                    ("Instant", stocks.indices.filter { stocks[$0].instant }),
+                    ("Original", stocks.indices.filter { stocks[$0].id == "original" }),
+                ].filter { !$0.1.isEmpty }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(sections, id: \.0) { title, indices in
+                            VStack(alignment: .leading, spacing: 8) {
+                                SectionCaption(title)
+                                LazyVGrid(columns: columns, spacing: 13) {
+                                    ForEach(indices, id: \.self) { index in
+                                        let item = stocks[index]
+                                        let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
+                                        Button { choose(index) } label: {
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                GeometryReader { geo in
+                                                    thumbnail(item, size: geo.size, active: active)
+                                                }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
+                                                HStack(spacing: 4) {
+                                                    Text(item.name).font(.system(size: 15, weight: .medium))
+                                                    Spacer(minLength: 0)
+                                                    if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                                                }
+                                                .foregroundStyle(active ? Color.marker : .white)
+                                                .lineLimit(1).minimumScaleFactor(0.75)
+                                            }.contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel(item.name + ", " + item.family)
+                                        .accessibilityIdentifier(item.id)
+                                        .accessibilityAddTraits(active ? .isSelected : [])
+                                    }
                                 }
-                                .foregroundStyle(active ? Color.marker : .white)
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                            }.contentShape(Rectangle())
+                            }
                         }
-                        .accessibilityLabel(item.name + ", " + item.family)
-                        .accessibilityIdentifier(item.id)
-                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
-                }
+                }.frame(maxHeight: 500)
                 if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
                     let active = activeIndex == index
                     Divider()

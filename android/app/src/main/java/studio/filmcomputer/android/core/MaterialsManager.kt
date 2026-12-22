@@ -17,9 +17,7 @@ class MaterialsManager(private val context: Context) {
         private set
 
     fun stockFile(stock: Stock, paperCode: String?): File {
-        val validPaper = if (stock.paper && paperCode != null && catalog?.paperModels?.containsKey(paperCode) == true) {
-            paperCode
-        } else null
+        val validPaper = catalog?.let { stock.overridePaper(paperCode, it) }
         val name = if (validPaper != null) "${stock.id}-$validPaper.fcp" else "${stock.id}.fcp"
         return File(materialsDir, name)
     }
@@ -132,6 +130,7 @@ class MaterialsManager(private val context: Context) {
             model = o.getString("model"),
             fast = o.getString("fast"),
             revision = o.getString("revision"),
+            defaultPaper = o.optNullableString("defaultPaper"),
             axes = axes,
             baseline = baseline,
             areaModel = o.optNullableString("areaModel"),

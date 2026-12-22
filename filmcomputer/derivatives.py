@@ -6,7 +6,7 @@ types.FIELDS. At a clipping boundary use the zero slope on the saturated side.
 from __future__ import annotations
 import numpy as np
 
-from . import spectra as sp, stocks
+from . import emulsions, papers, spectra as sp
 from .material import (_MID, _LN10, _LOG2, _NEUTRAL_BIAS, _inputs, _gamut)
 from .types import Controls
 
@@ -66,8 +66,8 @@ def _block(rgb,material,controls,spectrum):
     bias=np.array([controls.warmth,controls.tint])
     if material=='neutral':
         return _neutral(rgb,controls,bias)
-    p=stocks.process(material)
-    x=sp.expose(rgb,stocks.table(material,spectrum))
+    p=emulsions.process(material)
+    x=sp.expose(rgb,emulsions.table(material,spectrum))
     h=np.log10(np.maximum(x/_MID,1.e-12))+_LOG2*controls.film_ev
     # The exposure derivative of h - mean(h) vanishes for a common EV shift.
     h+=p.offsets+p.strength*.7*np.tanh((h-h.mean(axis=1,keepdims=True))/.7)
@@ -76,6 +76,27 @@ def _block(rgb,material,controls,spectrum):
     d,dd=_develop(p.film,h)
     tangent=np.zeros((len(x),3,4))
     tangent[:,:,0]=_LOG2*dd
+    if p.paper and papers.uses_scanner(material, None):
+        # Analytic chain for film + finite-difference tangent for ACES RRT+ODT scanner.
+        spec = papers.scan_spec(material, 'lab_scan_m')
+        lamp = p.lamp * 10.**(p.filters @ bias)[:, None]
+        trans = np.exp(-_LN10 * (d @ p.film.dye))
+        light = trans @ lamp
+        tangent[:, :, 0] = -(trans * (tangent[:, :, 0] @ p.film.dye)) @ lamp
+        for j in range(2):
+            tangent[:, :, 2 + j] = trans @ (lamp * p.filters[:, j, None])
+        tangent /= np.maximum(light, 1e-15)[:, :, None]
+        tangent[light <= 1e-15] = 0.
+        tangent[:, :, 1] = _LOG2
+        e = np.log10(np.maximum(light, 1e-15)) + _LOG2 * controls.print_ev
+        values = papers.scan_eval(e, spec)
+        eps = 1e-6
+        dscan = np.empty((len(x), 3, 3), dtype=float)
+        for c in range(3):
+            step = np.zeros(3)
+            step[c] = eps
+            dscan[:, :, c] = (papers.scan_eval(e + step, spec) - papers.scan_eval(e - step, spec)) / (2.0 * eps)
+        return _gamut_tangent(values, dscan @ tangent)
     if p.paper:
         lamp=p.lamp*10.**(p.filters@bias)[:,None]
         trans=np.exp(-_LN10*(d@p.film.dye))

@@ -17,7 +17,7 @@ struct MeterKey: Hashable {
     init(_ frame: Frame, _ edit: Edit) {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
-        paper = frame.stocks[edit.index].paper ? edit.paper : nil
+        paper = frame.stocks[edit.index].overridePaper(edit.paper)
         self.frame = frame.id
         index = edit.index
         intent = edit.intent
@@ -254,7 +254,7 @@ private final class Film {
     let pointer: UnsafeMutableRawPointer
     let profile: StockProfile?
     init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil) throws {
-        let pcode = (stock.paper && paper != nil && Catalog.shared.paperModels[paper!] != nil) ? paper : nil
+        let pcode = stock.overridePaper(paper)
         let url = Catalog.folder.appendingPathComponent((pcode.map { "\(stock.id)-\($0)" } ?? stock.id) + ".fcp")
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
@@ -731,7 +731,7 @@ actor Darkroom {
         let ol = oneLight && stock.hasOneLightEnlarger
         let wb: [Double]? = (!oneLight && stock.usesLabTiming) ? sceneWB.flatMap { $0.count == 3 ? $0 : nil } : nil
         let wbKey = wb.map { String(format: "%.6f,%.6f,%.6f", $0[0], $0[1], $0[2]) } ?? ""
-        let pcode = (stock.paper && paper != nil && Catalog.shared.paperModels[paper!] != nil) ? paper : nil
+        let pcode = stock.overridePaper(paper)
         let pKey = pcode ?? ""
         if let draft {
             if let (last, lastOL, lastWB, lastP, film) = variation, last == draft, lastOL == ol, lastWB == wbKey, lastP == pKey { return film }

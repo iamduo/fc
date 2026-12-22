@@ -131,7 +131,8 @@ struct Stock: Identifiable, Equatable {
     let stripe: Color
     var material: String {
         switch id {
-        case "negative", "cinestill800t": return "negative"
+        case "negative", "cinestill800t", "pro400h", "ektar100", "vision3_250d", "aerocolor125": return "negative"
+        case "fp100c": return "instant"
         case "original", "neutral": return id
         default: return "reversal"
         }
@@ -139,6 +140,7 @@ struct Stock: Identifiable, Equatable {
     var process: String {
         switch material {
         case "negative": return "Color negative"
+        case "instant": return "Instant"
         case "original": return "Positive"
         case "neutral": return "sRGB"
         default: return "Reversal"
@@ -147,15 +149,20 @@ struct Stock: Identifiable, Equatable {
     static let all = [
         Stock(id: "negative", name: "Portra 400", index: "400", shell: .init(red: 1, green: 0.75, blue: 0.21), stripe: .init(red: 0.76, green: 0.21, blue: 0.11)),
         Stock(id: "cinestill800t", name: "CineStill 800T", index: "800T", shell: .init(red: 0.26, green: 0.52, blue: 0.68), stripe: .init(red: 0.88, green: 0.22, blue: 0.14)),
+        Stock(id: "pro400h", name: "Pro 400H", index: "400H", shell: .init(red: 0.76, green: 0.89, blue: 0.82), stripe: .init(red: 0.12, green: 0.52, blue: 0.34)),
+        Stock(id: "ektar100", name: "Ektar 100", index: "100", shell: .init(red: 0.98, green: 0.72, blue: 0.14), stripe: .init(red: 0.82, green: 0.11, blue: 0.12)),
+        Stock(id: "vision3_250d", name: "Vision3 250D", index: "250D", shell: .init(red: 0.92, green: 0.76, blue: 0.32), stripe: .init(red: 0.14, green: 0.24, blue: 0.34)),
+        Stock(id: "aerocolor125", name: "Aerocolor 125", index: "125", shell: .init(red: 0.88, green: 0.84, blue: 0.66), stripe: .init(red: 0.78, green: 0.34, blue: 0.12)),
         Stock(id: "ektachrome100", name: "Ektachrome 100", index: "100", shell: .init(red: 0.64, green: 0.82, blue: 0.97), stripe: .blue),
         Stock(id: "provia100f", name: "Provia 100F", index: "100F", shell: .init(red: 0.48, green: 0.84, blue: 0.69), stripe: .indigo),
         Stock(id: "velvia100", name: "Velvia 100", index: "100", shell: .init(red: 0.94, green: 0.54, blue: 0.62), stripe: .purple),
         Stock(id: "kodachrome64", name: "Kodachrome 64", index: "64", shell: .init(red: 1, green: 0.52, blue: 0.26), stripe: .yellow),
+        Stock(id: "fp100c", name: "FP-100C", index: "100C", shell: .init(red: 0.93, green: 0.92, blue: 0.88), stripe: .init(red: 0.12, green: 0.48, blue: 0.28)),
         Stock(id: "original", name: "Original 01", index: "01", shell: Field.gray(239), stripe: Field.orange),
         Stock(id: "neutral", name: "Neutral", index: "—", shell: Field.silver, stripe: .white)
     ]
     static func active(_ edit: Edit) -> Stock {
-        let id = edit.material == "reversal" ? edit.slide_stock : (edit.material == "negative" && edit.negativeStock != "portra400" ? edit.negativeStock : edit.material)
+        let id = edit.stockID
         return all.first { $0.id == id } ?? all[0]
     }
 }

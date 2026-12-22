@@ -8,10 +8,10 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from filmcomputer import material, photo, stocks
+from filmcomputer import emulsions, material, photo
 from filmcomputer.darkroom import Darkroom, Finish, PLAIN, Settings
 from filmcomputer.detail import native_crop
-from filmcomputer.types import MATERIALS, NEGATIVES, SLIDES
+from filmcomputer.types import FAMILIES, INSTANTS, NEGATIVES, SLIDES
 from filmcomputer.versions import history
 from research.stock_versions import ROOT, git
 
@@ -153,13 +153,16 @@ def rebuild(root, verify=False):
 
 
 def materials():
-    for name in MATERIALS:
+    for name in FAMILIES:
         if name == 'negative':
             for negative in NEGATIVES:
                 yield dict(material=name, negative_stock=negative)
         elif name == 'reversal':
             for slide in SLIDES:
                 yield dict(material=name, slide_stock=slide)
+        elif name == 'instant':
+            for instant in INSTANTS:
+                yield dict(material=name, instant_stock=instant)
         else:
             yield dict(material=name)
 
@@ -200,7 +203,7 @@ def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=No
     entries = history().get(stock, [])
     entry = next((e for e in entries if e['revision'] == revision), None)
     name = entry['name'] if entry else (entries[-1]['name'] if entries else stock)
-    profiles = {k: photo.sha256(material._path(k)) for k in stocks.profile_names(stock)}
+    profiles = {k: photo.sha256(p) for k, p in emulsions.profile_paths(stock).items()}
     return stock, dict(name=name, revision=revision, views=views, recipes=recipes,
                        profiles=profiles, register=entry)
 

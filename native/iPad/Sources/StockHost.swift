@@ -34,7 +34,8 @@ extension VirtualStock {
 extension Edit {
     var parentStock: Stock { Catalog.shared.stocks[index] }
     var stockName: String { virtual?.name ?? parentStock.name }
-    var material: String { parentStock.paper ? "negative" : parentStock.parent }
+    var material: String { parentStock.paper ? "negative" : (parentStock.instant ? "instant" : parentStock.parent) }
+    var stockLabCaption: String { parentStock.stockLabCaption(paper) }
     var assist: Bool { assisted }
     private var useStockGrain: Bool { stockGrain == true && virtual == nil }
     func areaScale(_ stock: Stock) -> Double {
@@ -56,8 +57,8 @@ extension Edit {
             digest = SHA256.hash(data: Data((digest + Catalog.shared.balanceModel + tag).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
-        if stock.paper, let paper, let pm = Catalog.shared.paperModels[paper] {
-            digest = SHA256.hash(data: Data((digest + pm + paper).utf8))
+        if let activePaper = stock.overridePaper(paper), let pm = Catalog.shared.paperModels[activePaper] {
+            digest = SHA256.hash(data: Data((digest + pm + activePaper).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
         return digest

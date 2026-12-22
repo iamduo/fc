@@ -20,7 +20,7 @@ struct StockBay: View {
                     } else {
                         let filter = m.edit.lens
                         let gate = m.edit.one_light == true ? " · One-light" : ""
-                        let output = m.edit.material == "negative" ? (m.edit.paper == "crystal_archive" ? " · CA II" : m.edit.paper == "lab_scan_m" ? " · Scan M" : "") : ""
+                        let output = m.edit.outputBadge.map { " · " + $0 } ?? ""
                         Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
@@ -33,29 +33,30 @@ struct StockBay: View {
         .popover(isPresented: $showing, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Film stock").font(Field.title)
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(96)), count: 4), spacing: 8) {
-                    ForEach(Stock.all) { item in
-                        Button {
-                            if item.material == "reversal" { m.edit.slide_stock = item.id }
-                            else if item.material == "negative" { m.edit.negative_stock = item.id == "negative" ? nil : item.id }
-                            m.select(item.material)
-                        } label: {
-                            VStack(spacing: 8) {
-                                Cartridge(stock: item)
-                                Text(item.name).font(.system(size: 11, weight: .medium))
-                                    .lineLimit(1).minimumScaleFactor(0.82)
-                            }.frame(width: 96, height: 112)
-                                .background(stock == item ? Color.black.opacity(0.07) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 8))
-                                .overlay {
-                                    if stock == item {
-                                        RoundedRectangle(cornerRadius: 8).strokeBorder(Field.ink, lineWidth: 1.5)
-                                    }
-                                }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .accessibilityAddTraits(stock == item ? .isSelected : [])
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96)), count: 4), spacing: 8) {
+                        ForEach(Stock.all) { item in
+                            Button {
+                                m.edit.setStock(item.id)
+                                m.changed()
+                            } label: {
+                                VStack(spacing: 8) {
+                                    Cartridge(stock: item)
+                                    Text(item.name).font(.system(size: 11, weight: .medium))
+                                        .lineLimit(1).minimumScaleFactor(0.82)
+                                }.frame(width: 96, height: 112)
+                                    .background(stock == item ? Color.black.opacity(0.07) : .clear,
+                                                in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay {
+                                        if stock == item {
+                                            RoundedRectangle(cornerRadius: 8).strokeBorder(Field.ink, lineWidth: 1.5)
+                                        }
+                                    }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityAddTraits(stock == item ? .isSelected : [])
+                        }
                     }
-                }
+                }.frame(maxHeight: 356)
                 Divider()
                 if m.edit.material != "neutral" {
                     Picker("Film format", selection: Binding(get: { m.edit.finish.gate_mm }, set: {
@@ -80,22 +81,22 @@ struct StockBay: View {
                         .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film (RAW only).")
                     if m.edit.material == "negative" {
                         Text("Output").font(.system(size: 12, weight: .medium))
-                        Picker("Output", selection: Binding(get: { m.edit.paper ?? "" }, set: {
-                            m.edit.paper = $0.isEmpty ? nil : $0
+                        Picker("Output", selection: Binding(get: { m.edit.effectivePaper ?? "endura" }, set: {
+                            m.edit.paper = ($0 == m.edit.defaultPaper) ? nil : $0
                             m.changed()
                         })) {
-                            Text("Endura").tag("")
-                            Text("Crystal Archive").tag("crystal_archive")
-                            Text("Lab Scan M").tag("lab_scan_m")
+                            ForEach(outputOptions, id: \.0) { code, title in
+                                Text(title).tag(code)
+                            }
                         }.labelsHidden().pickerStyle(.segmented)
-                            .help("Output stage for color negatives. Endura is Portra Endura; Crystal Archive is Fujifilm Crystal Archive Type II; Lab Scan M is an ISO 5-3 Status M scan.")
+                            .help("Output stage for color negatives: Portra Endura, Fujifilm Crystal Archive Type II, Kodak 2383 theatrical print, or ISO 5-3 Status M lab scan.")
                     }
                     SpectralFilters(
                         mounted: Binding(get: { m.edit.lens }, set: {
                             m.edit.lens = $0
                             m.changed()
                         }),
-                        stockID: m.edit.material == "negative" ? m.edit.negativeStock : m.edit.slide_stock
+                        stockID: m.edit.stockID
                     ) {
                         if let photo = m.filterProof {
                             Image(nsImage: photo).resizable().scaledToFill()
@@ -105,8 +106,7 @@ struct StockBay: View {
                     .foregroundStyle(.white).environment(\.colorScheme, .dark)
                 }
                 HStack {
-                    Text(["negative": m.edit.paper == "crystal_archive" ? "Crystal Archive II paper" : m.edit.paper == "lab_scan_m" ? "ISO 5-3 Status M scan" : "Portra Endura paper", "reversal": "D50 lightbox",
-                          "neutral": "sRGB baseline", "original": "Direct positive"][m.edit.material] ?? "")
+                    Text(m.edit.outputCaption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Done") { showing = false }.keyboardShortcut(.defaultAction)

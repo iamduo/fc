@@ -128,6 +128,84 @@
       "uncertainty": "Inherits v4's modeled optical-stack and multi-bounce hypotheses; independent physical photographic validation remains pending."
     }
   ],
+  "pro400h": [
+    {
+      "revision": "pro400h-v1",
+      "name": "Fujifilm Pro 400H with Crystal Archive II",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Pro 400H daylight C-41 color negative with stock-native Crystal Archive Type II default paper, MTF-fitted optical spread/adjacency and pixel-area grain.",
+      "evidence": "Spektrafilm fujifilm_pro_400h and fujifilm_crystal_archive_typeii spectral profiles balanced to 0.18 gray under D55 (enlarger residual 2.4e-16). Emulsion spread and inhibition fitted to Fuji Pro 400H MTF (RMSE 0.0077). Grain scaled to published RMS granularity ratio vs Portra 400 (3.5 vs 3.7).",
+      "reference_sha256": "95ca89e305cac379831f2b6d01a148e79d8b189d1fd6bd29677cd3ff954881e0",
+      "accelerated_sha256": "2f73473e7563db456d10c917703837ebad9c6072095a31712072a7fadad4c155",
+      "profiles": {
+        "fujifilm_pro_400h": "da1be731ab79fb5535c43042494fa7298c942179abb68270b928aa012c629b31",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer interlayer inhibition; grain size/correlation and backing return remain modeled hypotheses. Independent physical photographic validation pending."
+    }
+  ],
+  "ektar100": [
+    {
+      "revision": "ektar100-v1",
+      "name": "Kodak Ektar 100 with Portra Endura",
+      "date": "2026-12-23",
+      "change": "Add Kodak Ektar 100 fine-grain vivid daylight C-41 color negative printed on Portra Endura paper with 3-channel MTF-fitted optics and fine pixel-area grain.",
+      "evidence": "Spektrafilm kodak_ektar_100 and kodak_portra_endura spectral profiles balanced to 0.18 gray under D55 (enlarger residual 6.2e-14). Emulsion spread and inhibition fitted to Kodak Ektar 100 3-channel MTF (RMSE 0.012-0.016). Grain scaled to published RMS granularity ratio vs Portra 400 (2.1 vs 3.7).",
+      "reference_sha256": "243e101df7b61e89a6af0a24dfae52dd340770e8c2d8083ee4cac36c089886aa",
+      "accelerated_sha256": "ddf1f3306616803f2a86ab4d9d362966d5567c240d3e9a10f7ebde68e83b07c3",
+      "profiles": {
+        "kodak_ektar_100": "60acbd46c75005771569eafb97f534a4495e9d4e1e9c1e419b90cea2676ec7cf",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses; independent physical photographic validation pending."
+    }
+  ],
+  "vision3_250d": [
+    {
+      "revision": "vision3-250d-v1",
+      "name": "Kodak Vision3 250D with Kodak 2383",
+      "date": "2026-12-23",
+      "change": "Add Kodak Vision3 250D (5207) daylight ECN-2 motion-picture negative with stock-native Kodak Vision 2383 theatrical print default, 3-channel MTF-fitted optics, remjet-damped halation and pixel-area grain.",
+      "evidence": "Spektrafilm kodak_vision3_250d and kodak_2383 spectral profiles balanced to 0.18 gray under D55 (enlarger residual 2.1e-16). Emulsion spread and inhibition fitted to Kodak 5207 3-channel MTF (RMSE 0.005-0.010). Grain scaled to 5207 vs 5219 published midscale RMS granularity ratio (0.70x).",
+      "reference_sha256": "6a40ce00b59041906033ea3e919fcaf7f9b01335748fb376ed780d74e92ea8fe",
+      "accelerated_sha256": "380ce304c5a54a1bacd99c12812e49fe4bd102645b94c18ff390da1cd163f3ac",
+      "profiles": {
+        "kodak_vision3_250d": "9ab85c8627c0533beb925b747e441e93beabe9e98c2429695b0a53866b56fcc7",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Enlarger-printed 2383 approximation under D50 viewing rather than theatrical xenon projection; grain size/correlation and residual backing return remain modeled hypotheses. Independent physical photographic validation pending."
+    }
+  ],
+  "aerocolor125": [
+    {
+      "revision": "aerocolor125-v1",
+      "name": "Kodak Aerocolor IV 125 with Lab Scan M",
+      "date": "2026-12-23",
+      "change": "Add Kodak Aerocolor IV 125 (2460) maskless clear-base daylight C-41 negative with stock-native Lab Scan M default output, 3-channel MTF-fitted aerial optics, subtle clear-base halation and pixel-area grain.",
+      "evidence": "Datasheet sensitivities, clear base d_min_sd, decomposed d_ref_sd dye spectra and 31-knot Status M curves (inversion RMSE 1.9e-11 D) paired with datasheet ColorChecker M_sens (RMSE 0.0309) and ACES RRT+ODT scanner finish. Emulsion spread and inhibition fitted to Kodak 2460 3-channel MTF (RMSE 0.010-0.022).",
+      "reference_sha256": "30c54218ab93e5de3f22a2a47b5a1f54dfed6900f4148d3352eccbd3bffdc815",
+      "accelerated_sha256": "6579f2fac4f11d7cf38788c88f9178816613d6b69b71ac84635334d18766b95e",
+      "profiles": {
+        "kodak_aerocolor_iv_2460": "e383b284166f7eb5b8caa9c75abb9bb2dca53158d89fce2421b835ff6660ca34"
+      },
+      "uncertainty": "Decomposed C/M/Y dye bands from combined neutral spectral density; clear Estar base halation return and grain size/correlation remain modeled hypotheses. Independent physical photographic validation pending."
+    }
+  ],
+  "fp100c": [
+    {
+      "revision": "fp100c-v1",
+      "name": "Fujifilm FP-100C Instant",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm FP-100C peel-apart instant dye-diffusion positive print under Instant family with Status A inverted sensitometry, MTF-fitted optics and pixel-area grain.",
+      "evidence": "Datasheet sensitivities, 3-channel dye absorption spectra and 41-knot Status A characteristic curves (inversion RMSE 0.00002-0.00013 D) viewed directly under D50. Emulsion spread and adjacency fitted to Fuji FP-100C MTF (RMSE 0.0046-0.0048).",
+      "reference_sha256": "9c5c1d956cef2f61bcba889722b3a4428a1b39fafe9563cc4135cde7bdc15590",
+      "accelerated_sha256": "332233a0ef72bb27f7b0d0b3d57d992a2b0526172ab2eaf247b59c0aa7942d0c",
+      "profiles": {
+        "fujifilm_fp100c": "02d04c6990bc50d1f9eed18656d6975baa328528d27ce708837bcb1956236cb3"
+      },
+      "uncertainty": "Instant print support whiteness, DIR interlayer strength (0.20), dye-diffusion grain strength/correlation and backing return remain modeled hypotheses. Independent physical photographic validation pending."
+    }
+  ],
   "reversal": [
     {
       "revision": "ektachrome100-v1",

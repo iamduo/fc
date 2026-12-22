@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import material, spectra, stocks
+from . import emulsions, material, spectra
 from .types import STOCKS
 from .versions import stock_revision, LAB_REPLAY
 
@@ -36,7 +36,7 @@ def implementation():
 
 @lru_cache(maxsize=8)
 def axes(parent):
-    p = stocks.process(parent)
+    p = emulsions.process(parent)
     result = {}
     for i, channel in enumerate('rgb'):
         for key, label, unit, lo, hi, step, gap in _AXES:
@@ -67,7 +67,7 @@ class VirtualStock:
             raise ValueError('Enter a stock name of up to 48 characters.')
         if self.parent not in STOCKS or self.parent == 'neutral':
             raise ValueError('Choose a film stock first.')
-        if (stocks.fingerprint(self.parent) != self.renderer
+        if (emulsions.fingerprint(self.parent) != self.renderer
                 or stock_revision(self.parent, self.renderer) != self.revision
                 or (self.transform != implementation() and LAB_REPLAY.get(self.transform) != implementation())):
             raise ValueError('This virtual stock needs a different parent revision or Stock Lab version.')
@@ -85,7 +85,7 @@ class VirtualStock:
 
     @classmethod
     def draft(cls, parent, changes):
-        base = stocks.fingerprint(parent)
+        base = emulsions.fingerprint(parent)
         return cls('Draft', parent, stock_revision(parent, base), base, implementation(), changes)
 
     @property
@@ -106,7 +106,7 @@ def _curve(original, pivot, shift, contrast, maximum, film):
 
 def process(stock):
     """Transform independent arrays only. Preserve gray offsets, paper and viewing light."""
-    p = stocks.process(stock.parent)
+    p = emulsions.process(stock.parent)
     if not stock.changes:
         return p
     f = p.film

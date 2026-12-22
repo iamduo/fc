@@ -280,7 +280,7 @@ class Workspace:
             images=[]
             for stock in request['stocks']:
                 checkpoint()
-                candidate=replace(cfg, **stock, virtual=None)
+                candidate=replace(cfg, **{'paper': None, **stock}, virtual=None)
                 need_dg=balance.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
                 cand_room=room if need_dg==daylight_gate else self._open(request['source'],cfg.wide_tiff,with_native=False,daylight_gate=need_dg)
                 cand_photo=cand_room.photo

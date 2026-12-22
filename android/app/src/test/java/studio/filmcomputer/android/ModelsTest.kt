@@ -8,8 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import studio.filmcomputer.android.core.CameraAspect
 import studio.filmcomputer.android.core.CaptureCombo
+import studio.filmcomputer.android.core.Catalog
 import studio.filmcomputer.android.core.Control
+import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.Framing
+import studio.filmcomputer.android.core.PrintPaper
+import studio.filmcomputer.android.core.Stock
 import studio.filmcomputer.android.core.VirtualStock
 import kotlin.math.abs
 
@@ -90,5 +94,93 @@ class ModelsTest {
         val px32 = Framing.pixels(threeTwoPortrait, 3000, 4000)
         assertEquals(4000, px32.h)
         assertTrue(px32.w < px32.h)
+    }
+
+    @Test
+    fun stockNativeOutputsInstantFamilyAndRecipeRoundTrip() {
+        val paperModels = mapOf(
+            "endura" to "pm-endura",
+            "crystal_archive" to "pm-ca",
+            "kodak_2383" to "pm-2383",
+            "lab_scan_m" to "pm-scan",
+        )
+        fun stock(id: String, name: String, family: String, defPaper: String? = null) = Stock(
+            id = id, name = name, family = family,
+            model = "m-$id", fast = "f-$id", revision = "$id-v1",
+            defaultPaper = defPaper,
+            axes = null, baseline = null,
+            areaModel = "m-$id", areaRevision = "$id-v1",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+        )
+        val catalog = Catalog(
+            stocks = listOf(
+                stock("negative", "Portra 400", "Negative", "endura"),
+                stock("ektachrome100", "Ektachrome 100", "Reversal"),
+                stock("original", "Original 01", "Positive"),
+                stock("neutral", "Neutral", "Baseline"),
+                stock("pro400h", "Pro 400H", "Negative", "crystal_archive"),
+                stock("vision3_250d", "Vision3 250D", "Negative", "kodak_2383"),
+                stock("aerocolor125", "Aerocolor 125", "Negative", "lab_scan_m"),
+                stock("fp100c", "FP-100C", "Instant"),
+            ),
+            raw = setOf("dng"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "lm",
+            balanceModel = "bm",
+            paperModels = paperModels,
+            inputVersion = "iv1",
+            transform = "tr1",
+        )
+
+        assertEquals(4, PrintPaper.entries.size)
+        val v3 = catalog.stockById("vision3_250d")!!
+        assertEquals("kodak_2383", v3.effectivePaper(null, catalog))
+        assertNull(v3.overridePaper("kodak_2383", catalog))
+        assertEquals("endura", v3.overridePaper("endura", catalog))
+        assertEquals("Endura", v3.outputBadge("endura", catalog))
+        assertNull(v3.outputBadge("kodak_2383", catalog))
+
+        val fp = catalog.stockById("fp100c")!!
+        assertTrue(fp.instant)
+        assertFalse(fp.paper)
+        assertNull(fp.overridePaper("kodak_2383", catalog))
+        assertEquals(listOf(Control.EXPOSURE, Control.WARMTH, Control.TINT), fp.controls)
+
+        val groups = catalog.groupedStocks().map { it.first }
+        assertEquals(listOf("Negative", "Reversal", "Instant", "Original", "Baseline"), groups)
+
+        val v3Idx = catalog.indexOfStock("vision3_250d")
+        val v3None = Edit(index = v3Idx, assisted = false, paper = null)
+        val v3Default = Edit(index = v3Idx, assisted = false, paper = "kodak_2383")
+        val v3Endura = Edit(index = v3Idx, assisted = false, paper = "endura")
+        assertEquals(v3None.model(v3, catalog), v3Default.model(v3, catalog))
+        assertFalse(v3None.model(v3, catalog) == v3Endura.model(v3, catalog))
+
+        val pro = catalog.stockById("pro400h")!!
+        val proIdx = catalog.indexOfStock("pro400h")
+        assertEquals("crystal_archive", pro.effectivePaper(null, catalog))
+        assertEquals(
+            Edit(index = proIdx, paper = null).model(pro, catalog),
+            Edit(index = proIdx, paper = "crystal_archive").model(pro, catalog),
+        )
+        assertFalse(
+            Edit(index = proIdx, paper = null).model(pro, catalog) ==
+                Edit(index = proIdx, paper = "kodak_2383").model(pro, catalog),
+        )
+
+        val aero = catalog.stockById("aerocolor125")!!
+        val aeroIdx = catalog.indexOfStock("aerocolor125")
+        assertEquals("lab_scan_m", aero.effectivePaper(null, catalog))
+        assertEquals(
+            Edit(index = aeroIdx, paper = null).model(aero, catalog),
+            Edit(index = aeroIdx, paper = "lab_scan_m").model(aero, catalog),
+        )
+
+        val fpIdx = catalog.indexOfStock("fp100c")
+        assertEquals(
+            Edit(index = fpIdx, paper = null).model(fp, catalog),
+            Edit(index = fpIdx, paper = "kodak_2383").model(fp, catalog),
+        )
     }
 }

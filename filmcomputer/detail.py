@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,halation,optics,material,papers,spectra,stocks
+from . import balance,emulsions,halation,optics,material,papers,spectra
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish,stock=None):
@@ -66,7 +66,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
         return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     pitch=f.gate_mm*1000/max(h,w)
-    optic=stocks.optic(film)
+    optic=emulsions.optic(film)
     pad=_margin(optic,pitch,f,film)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
@@ -84,9 +84,9 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         from . import stock_lab
         vp=stock_lab.process(cfg.virtual)
         process=replace(base_proc,film=vp.film,strength=vp.strength) if custom_lamp else vp
-        exposure=stocks.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
+        exposure=emulsions.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
     else:
-        exposure=stocks.table(film,0,cfg.filtered)
+        exposure=emulsions.table(film,0,cfg.filtered)
         process=base_proc
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
@@ -119,8 +119,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     central=field if field.shape[:2]==(height,width) else field[y-top:y-top+height,x-left:x-left+width].copy()
     maximum=process.film.develop(np.full((1,3),process.film.hi if process.paper else process.film.lo))[0]
     if f.grain and cfg.use_area_grain:
-        if stocks.is_custom(film):
-            stocks.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
+        if emulsions.is_custom(film):
+            emulsions.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
         else:
             cfg.grain_renderer.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
     elif f.grain:
