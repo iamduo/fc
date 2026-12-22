@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, fast, halation, material, optics, papers, spectra, stocks
+from . import balance, fast, halation, material, optics, papers, slides, spectra, stocks
 from .types import MATERIALS
 
 
@@ -30,9 +30,9 @@ class Tables:
 
 
 @lru_cache(maxsize=12)
-def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None, paper_code=None):
+def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None, paper_code=None, slide_v3=False):
     """Only a dye or density range change requires a new transmission grid."""
-    p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+    p = slides.process(name) if (slide_v3 and slides.is_upgraded(name)) else balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     dye = np.frombuffer(dye_bytes, np.float64).reshape(3, -1)
     layer = replace(p.film, dye=dye)
     weights = (p.lamp * 10.**(p.filters @ bias)[:, None] if p.paper
@@ -55,13 +55,14 @@ def prepare(recipe):
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(name)) else None
     paper_code = getattr(cfg, 'active_paper', None)
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
-    grid = 81 if (cfg.filtered or cfg.extra_filter or papers.is_scanner(paper_code)) or name not in MATERIALS else fast._GRID_VIEW
-    base = papers.prepared(name, grid, paper_code) if paper_code else stocks.prepared(name, grid)
+    v3 = cfg.use_slide_v3
+    grid = 81 if (v3 or cfg.filtered or cfg.extra_filter or papers.is_scanner(paper_code)) or name not in MATERIALS else fast._GRID_VIEW
+    base = slides.prepared(name, grid) if v3 else (papers.prepared(name, grid, paper_code) if paper_code else stocks.prepared(name, grid))
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if custom_lamp:
         p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     if cfg.filtered and not cfg.extra_filter:
-        exposure = fast._filtered_table(name)
+        exposure = slides.filtered_table(name) if v3 else fast._filtered_table(name)
     light = None
     variation = getattr(cfg, 'virtual', None)
     if variation and variation.changes:
@@ -71,7 +72,8 @@ def prepare(recipe):
         vp = stock_lab.process(variation)
         p = replace(p, film=vp.film, strength=vp.strength) if custom_lamp else vp
         if not cfg.extra_filter:
-            exposure = fast._quad(stocks.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
+            exposure = fast._quad(slides.exposure_table(name, p.film.sensitivity, 0, cfg.filtered) if v3
+                                  else stocks.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
         film, maximum = fast._curves(p.film)
         if np.any(maximum <= 0):
             raise RuntimeError('Invalid preview density range')
@@ -81,18 +83,18 @@ def prepare(recipe):
             if p.paper:
                 light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias), one_light, scene_wb, paper_code)
             else:
-                view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None)
+                view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None, v3)
     if cfg.extra_filter:
         exposure = fast._quad(balance.exposure(name, p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
         light = balance.print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
-    exp_key = (name, cfg.extra_filter or cfg.filtered, vkey)
-    film_key = (name, vkey)
+    exp_key = (name, v3, cfg.extra_filter or cfg.filtered, vkey)
+    film_key = (name, v3, vkey)
     lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code) if p.paper else exp_key
     paper_key = (name, paper_code)
-    view_key = (name, grid, vkey, paper_code)
+    view_key = (name, v3, grid, vkey, paper_code)
     hal_tir = hal_plate = hal_ratios = None
     if halation.has_spectral(name):
         sens = p.film.sensitivity if (variation and variation.changes) else None
@@ -142,14 +144,14 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
         raise RuntimeError('Unexpected preview dimensions')
     native = fast._library()
     t, f = tables, cfg.finish
-    optic = stocks.optic(cfg.stock)
+    optic = slides.optic(cfg.stock) if cfg.use_slide_v3 else stocks.optic(cfg.stock)
     pitch = f.gate_mm*1000./max(w, h)
     # Light spread precedes exposure offsets, film curves and grain. Reuse
     # only if the original, sensitivity (including filter) and optics agree.
     if f.diffusion or f.halation:
         plane = np.empty((h, w), np.float32)
         temp = np.empty_like(plane)
-    key = (cfg.stock, f.gate_mm, f.halation, f.diffusion, t.exposure.tobytes()) if cache else None
+    key = (cfg.stock, cfg.use_slide_v3, f.gate_mm, f.halation, f.diffusion, t.exposure.tobytes()) if cache else None
     field = cache.lookup(rgb, key) if cache else None
     if field is None:
         field = np.empty_like(x)
@@ -246,7 +248,8 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     if cfg.stock == 'neutral' or not metal.available():
         return None
     f = cfg.finish
-    optic = stocks.optic(cfg.stock)
+    v3 = cfg.use_slide_v3
+    optic = slides.optic(cfg.stock) if v3 else stocks.optic(cfg.stock)
     pitch = f.gate_mm * 1000. / max(h, w)
     pad = 0
     if f.diffusion or f.halation:
@@ -278,7 +281,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         vp = stock_lab.process(variation)
         proc = replace(balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code), film=vp.film, strength=vp.strength) if custom_lamp else vp
     else:
-        proc = balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        proc = slides.process(cfg.stock) if v3 else balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     ctl = recipe.final
     bias = np.array([ctl.warmth, ctl.tint])
     ln10 = math.log(10.)
@@ -294,7 +297,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         spectral[81:162, :3] = proc.view
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key, film_key, _, paper_key, view_key = tables.keys
-    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code)
+    exact_lamp_key = ('exact', cfg.stock, v3, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code)
     exact_tables = replace(tables, light=spectral, keys=(exp_key, film_key, exact_lamp_key, paper_key, view_key))
     checkpoint()
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)

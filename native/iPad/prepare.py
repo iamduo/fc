@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, filters, grain_sampling, grain_v2, halation, papers, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, filters, grain_sampling, grain_v2, halation, papers, slides, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 
@@ -38,15 +38,16 @@ def pack(path, key, paper_code=None):
             write(data.curves[0].x, [c.c for c in data.curves], data.dye)
 
         slide = key in SLIDES.values()
+        upgraded = slides.is_upgraded(key)
         paper_flag = stocks.is_negative(key)
-        grid = 81 if (key not in MATERIALS or papers.is_scanner(paper_code)) else 49
+        grid = 81 if (upgraded or key not in MATERIALS or papers.is_scanner(paper_code)) else 49
         write(0x46435008, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
             return
         p, table, curve, inv, _, transmission, paper, pinv, view, matrix = (
-            papers.prepared(key, grid, paper_code) if paper_code else stocks.prepared(key, grid)
+            slides.prepared(key, grid) if upgraded else (papers.prepared(key, grid, paper_code) if paper_code else stocks.prepared(key, grid))
         )
         write(p.offsets, p.strength, p.correction, p.view)
         layer(p.film)
@@ -69,8 +70,8 @@ def pack(path, key, paper_code=None):
                     grey = material._solve(lambda x: see(x) - material._MID)
                 write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
         for spectrum in range(3):
-            write(stocks.table(key, spectrum))
-        o = stocks.optic(key)
+            write(slides.table(key, spectrum) if upgraded else stocks.table(key, spectrum))
+        o = slides.optic(key) if upgraded else stocks.optic(key)
         write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
               o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
         write(table, curve, inv, paper, pinv, view, matrix, dtype="<f4")
@@ -122,12 +123,13 @@ def main():
         stocks_out, examples = [], []
         for code, (name, family) in STOCKS.items():
             key = SLIDES.get(code, code)
-            model = stocks.fingerprint(key)
-            fast_id = stocks.fingerprint(key, accelerated=True)
+            upgraded = slides.is_upgraded(key)
+            model = slides.fingerprint(key) if upgraded else stocks.fingerprint(key)
+            fast_id = slides.fingerprint(key, accelerated=True) if upgraded else stocks.fingerprint(key, accelerated=True)
             stocks_list_entry = dict(id=code, name=name, family=family, model=model,
                                      fast=fast_id, revision=stock_revision(key, model))
             if key != "neutral":
-                if stocks.is_custom(key):
+                if stocks.is_custom(key) or upgraded:
                     stocks_list_entry.update(
                         axes=stock_lab.axes(key),
                         baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),

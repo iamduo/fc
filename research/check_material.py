@@ -15,7 +15,7 @@ from scipy.optimize import minimize_scalar
 
 from filmcomputer.material import _density, _process, _table
 from filmcomputer.optics import PROPERTIES, _optical, _adjacency
-from filmcomputer import spectra as sp
+from filmcomputer import slides, spectra as sp
 from filmcomputer.types import Controls
 
 ROOT=Path(os.environ['FC_DATA'])
@@ -181,6 +181,73 @@ def native():
                 min=float(y.min()),max=float(y.max()),finite=bool(np.isfinite(y).all()))
 
 
+def _interp_curve(curve, x):
+    kx, ky = zip(*sorted(curve.items()))
+    return np.interp(x, kx, ky)
+
+
+def slide_grating(stock, freq, weights):
+    """Modulation ratio at ±8% around metered neutral for an upgraded slide stock."""
+    width, height, pitch = 3000, 8, 2.
+    x = np.arange(width) * pitch / 1000
+    mask = (x >= 1) & (x < 5)
+    p = slides.process(stock)
+    opt = slides.optic(stock)
+    tbl = slides.table(stock, 0)
+    wave = np.cos(2 * np.pi * freq * x)
+    rgb = np.broadcast_to(.18 * (1. + .08 * wave)[None, :, None], (height, width, 3))
+
+    def signal(active):
+        field = sp.expose(rgb.reshape(-1, 3), tbl).reshape(height, width, 3).astype('f')
+        temp = np.empty(field.shape[:2], 'f')
+        if active:
+            _optical(field, pitch, opt, 1., 1., temp)
+        d = _density(field.reshape(-1, 3).astype(float), p, Controls(), np.zeros(2))
+        d = d.reshape(height, width, 3).astype('f')
+        if active:
+            _adjacency(d, pitch, opt, 1., temp)
+        readout = -np.log10((10. ** (-p.film.base - d[0] @ p.film.dye)) @ weights)
+        return readout[mask].T @ wave[mask]
+
+    return signal(True) / signal(False)
+
+
+def slide_calibration():
+    """Verify Ektachrome E100 v3 and Kodachrome 64 v3 Status A curves and MTF."""
+    sa = status('A')
+    k64_curves = external('reversal_film/kodachrome_64', 'sensiometric_curve')
+    k64_sorted = [sorted(c.items()) for c in k64_curves]
+    lo_e = max(c[0][0] for c in k64_sorted)
+    hi_e = min(c[-1][0] for c in k64_sorted)
+    scale = np.linspace(lo_e, hi_e, 101)
+    target = np.column_stack([_interp_curve(c, scale) for c in k64_curves])
+    k64_sa = align(slides.process('kodachrome64').film, scale, target, sa)
+
+    mtf_report = {}
+    specs = (
+        ('reversal', 'reversal_film/kodak_ektachrome_100d', {5, 10, 20, 30, 40, 50, 60, 70}),
+        ('kodachrome64', 'reversal_film/kodachrome_64', {5, 10, 15, 20, 30, 40, 50, 60, 70}),
+    )
+    for stock, path, fit_set in specs:
+        responses = external(path, 'mtf')
+        single = len(responses) == 1
+        rows = {}
+        for f in (5, 8, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70):
+            sim = slide_grating(stock, f, sa)
+            if single:
+                val = float(_interp_curve(responses[0], f))
+                ref = [val, val, val]
+            else:
+                ref = [float(_interp_curve(c, f)) for c in responses]
+            rows[str(f)] = {'model': sim.tolist(), 'reference': ref, 'fit_frequency': f in fit_set}
+        err = np.array([np.array(v['model']) - v['reference'] for v in rows.values() if not v['fit_frequency']])
+        mtf_report[stock] = {
+            'mtf_other_frequency_rmse': np.sqrt((err ** 2).mean(axis=0)).tolist(),
+            'mtf': rows,
+        }
+    return {'kodachrome64_status_A': k64_sa, 'mtf': mtf_report}
+
+
 def calibration():
     p=_process('negative')
     refs=json.loads(source(ROOT/'Portra400_datasheet_curves.json'))
@@ -210,7 +277,7 @@ def calibration():
     err=np.array([np.array(v['model'])-v['reference'] for v in mtf.values() if not v['fit_frequency']])
     return {'negative_status_M':neg,'paper_status_A':print_check,'spectral':spectra,
             'mtf_other_frequency_rmse':np.sqrt((err**2).mean(axis=0)).tolist(),
-            'mtf':mtf,'sources':SOURCES,'reflectance_chart':chart_comparison(),
+            'mtf':mtf,'slides_v3':slide_calibration(),'sources':SOURCES,'reflectance_chart':chart_comparison(),
             'small_signal_fit':fit_spread()}
 
 

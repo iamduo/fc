@@ -275,7 +275,7 @@ private struct FilmPanel: View {
 
     private var hasActiveFinish: Bool {
         session.edit.finish != Finish() || session.edit.lens != nil || session.edit.oneLight == true
-            || session.edit.paper != nil || session.edit.stockGrain == true
+            || session.edit.paper != nil || (session.stock.grainModel != nil && session.edit.stockGrain == true)
     }
 
     var body: some View {

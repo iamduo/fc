@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from filmcomputer import photo, stocks
+from filmcomputer import photo, slides, stocks
 from filmcomputer.darkroom import Recipe
 from filmcomputer.types import STOCKS
 from research import visual_log as log
@@ -32,10 +32,10 @@ class VisualLogTests(unittest.TestCase):
                 previous = Recipe.parse(original['stocks'][stock]['recipes'][mode])
                 self.assertEqual(recipe.settings.finish, previous.settings.finish)
                 self.assertEqual(recipe.settings.use_stock_grain,
-                                 stock != 'neutral' and not stocks.is_custom(stock))
+                                 stock != 'neutral' and not stocks.is_custom(stock) and not slides.is_upgraded(stock))
             for key, file in item['views'].items():
                 self.assertEqual(original['files'][file] == trial['files'][file],
-                                 stock not in ('reversal', 'provia100f', 'velvia100', 'kodachrome64') or key in ('frame', '0-plain'))
+                                 stock not in ('provia100f', 'velvia100') or key in ('frame', '0-plain'))
 
     def test_repeatable_captures_and_offline_index(self):
         with self.assertRaises(FileExistsError):

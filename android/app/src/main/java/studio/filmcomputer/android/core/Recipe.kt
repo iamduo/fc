@@ -49,7 +49,7 @@ object RecipeCodec {
             if (edit.oneLight) put("one_light", true)
             if (stock.paper && edit.paper != null) put("paper", edit.paper)
             put("slide_stock", if (stock.slide) stock.id else "ektachrome100")
-            put("stock_grain", edit.stockGrain)
+            if (edit.stockGrain && stock.grainModel != null) put("stock_grain", true)
             edit.subject?.let { put("subject", JSONArray(it)) }
             edit.virtual?.let { put("virtual", encodeVirtualStock(it)) }
             put("wide_tiff", edit.wideTIFF)

@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, material, filters, papers, stocks
+from . import balance, material, filters, papers, slides, stocks
 from .types import MATERIALS, NEGATIVES, SLIDES, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -118,8 +118,13 @@ class Settings:
         return (self.area_grain or self.use_stock_grain or stocks.is_custom(self.stock)) and self.stock!='neutral'
 
     @property
+    def use_slide_v3(self):
+        return slides.is_upgraded(self.stock) and self.area_grain
+
+    @property
     def use_stock_grain(self):
-        return self.stock_grain and self.stock!='neutral' and self.virtual is None and not stocks.is_custom(self.stock)
+        return (self.stock_grain and self.stock!='neutral' and self.virtual is None
+                and not stocks.is_custom(self.stock) and not slides.is_upgraded(self.stock))
 
     @property
     def grain_renderer(self):
@@ -134,6 +139,8 @@ class Settings:
     def base_implementation(self):
         if stocks.is_custom(self.stock):
             return stocks.fingerprint(self.stock, accelerated=True)
+        if self.use_slide_v3:
+            return slides.fingerprint(self.stock, accelerated=True)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock, accelerated=True)
         from . import fast
@@ -149,10 +156,14 @@ class Settings:
             if not self.use_area_grain:
                 return self.virtual.fingerprint
             import hashlib
-            grain_id = stocks.fingerprint(self.stock) if stocks.is_custom(self.stock) else self.grain_renderer.fingerprint(self.stock)
+            grain_id = (stocks.fingerprint(self.stock) if stocks.is_custom(self.stock)
+                        else (slides.fingerprint(self.stock) if self.use_slide_v3
+                              else self.grain_renderer.fingerprint(self.stock)))
             return hashlib.sha256((self.virtual.fingerprint+grain_id).encode()).hexdigest()
         if stocks.is_custom(self.stock):
             return stocks.fingerprint(self.stock)
+        if self.use_slide_v3:
+            return slides.fingerprint(self.stock)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
@@ -289,6 +300,11 @@ class Recipe:
                 return stocks.accelerated(rgb, self)
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
+        if self.settings.use_slide_v3:
+            if accelerated:
+                return slides.accelerated(rgb, self)
+            from .detail import native_crop
+            return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if self.settings.use_area_grain and self.settings.finish.grain:
             if accelerated:
                 return self.settings.grain_renderer.accelerated(rgb,self)
@@ -305,11 +321,11 @@ class Darkroom:
         self.photo=photo
         scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
         self.scene=scene
-        def meter(roi,material_name,intent,locks,one_light=False,scene_wb=None,paper=None):
+        def meter(roi,material_name,intent,locks,one_light=False,scene_wb=None,paper=None,slide_v3=True):
             # Manual corrections remain independent offsets. Locked values are included
             # in the assisted forward pass, all unlocked offsets are applied afterward.
             base=Controls(**dict(locks))
-            return recommend(scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb,paper=paper)
+            return recommend(scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb,paper=paper,slide_v3=slide_v3)
         self._meter=lru_cache(maxsize=48)(meter)
 
     def resolve(self,settings=Settings()):
@@ -327,7 +343,7 @@ class Darkroom:
         locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
         delta=Controls()
         if settings.assist:
-            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb,settings.active_paper)
+            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb,settings.active_paper,settings.use_slide_v3)
             decision=rec.as_dict()
             delta=rec.delta
             if self.photo.info['latitude']=='display-limited' and any(

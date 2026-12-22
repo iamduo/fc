@@ -12,7 +12,7 @@ import tempfile
 from threading import Lock
 
 import numpy as np
-from . import fast, halation, optics, spectra, stocks
+from . import fast, halation, optics, slides, spectra, stocks
 
 _HERE = Path(__file__).parent
 _HOST = _HERE/'metal_preview.mm'
@@ -114,7 +114,7 @@ def trim():
 def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=False):
     # ABI shared with preview.metal and checked by tests/PreviewKernel.cpp.
     f = cfg.finish
-    optic = stocks.optic(cfg.stock)
+    optic = slides.optic(cfg.stock) if cfg.use_slide_v3 else stocks.optic(cfg.stock)
     if region is not None:
         ox, oy, full_w, full_h = region
         pitch = f.gate_mm*1000./max(full_h, full_w)
@@ -285,7 +285,7 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None, 
     else:
         lut_keys = (_U64*5)(0, 0, 0, 0, 0)
     f = cfg.finish
-    opt_key = _hash64('opt', source_key, w, h, region, lut_keys[0], cfg.stock, f.gate_mm, f.diffusion, f.halation)
+    opt_key = _hash64('opt', source_key, w, h, region, lut_keys[0], cfg.stock, cfg.use_slide_v3, f.gate_mm, f.diffusion, f.halation)
     den_key = _hash64('den', opt_key, lut_keys[1], bytes(params.shift), params.strength)
     grain_key = _hash64('grain', w, h, grain_meta) if grain_meta else 0
 
@@ -323,7 +323,7 @@ def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, 
     """Gate each stock and filter on this device before displaying GPU pixels."""
     global _disabled
     from .preview import cpu
-    key = cfg.stock, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)), cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False)), getattr(cfg, 'active_paper', None)
+    key = cfg.stock, cfg.use_slide_v3, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)), cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False)), getattr(cfg, 'active_paper', None)
     lib = _device()
     if lib is None or _disabled:
         return None

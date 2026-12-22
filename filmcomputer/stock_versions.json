@@ -166,6 +166,19 @@
         "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "ektachrome100-v3",
+      "name": "Ektachrome E100",
+      "date": "2026-12-22",
+      "change": "Upgrade Ektachrome E100 via filmcomputer/slides.py to stock-specific optics, physical D50 lightbox viewing, and calibrated default granularity while keeping frozen core modules and all six other stocks untouched. Preserves the E-6 base transmission on a shared D50 lightbox calibrated so clear E-6 base reaches Y = 1.0 (gain = 1.267847), fits per-layer optical spread to Kodak E100D/E-4000 MTF with zero artificial adjacency overshoot, retains AHU backing halation (0.010, 0.002, 0.001 at 58 um), and promotes 48 um RMS granularity 8 (concentration_rms = 0.02993) to the standard Grain = 1.0 baseline.",
+      "evidence": "Retains kodak_ektachrome_100 E-4000 sensitometric curves, dyes and sensitivities. Nonlinear sinusoidal grating replay matches Kodak E100D/E-4000 MTF across 5-70 c/mm with held-out RMSE [0.0248, 0.0277, 0.0161] (down from [0.226, 0.190, 0.147] in v2). Calibrated pixel-area 48 um diffuse visual granularity measures 8.02 at 2 um and 7.93 at 6 um (-1.15% pitch drift). Verified across Python reference, C++, Mac Metal, iPad C++/Metal, Android, and private visual log comparison (see research/E100-vs-Kodachrome-64.md).",
+      "reference_sha256": "35552a687e157a9549922afec96dd9d4ec0c77a88e0ec8b928e6de8f8fedfba3",
+      "accelerated_sha256": "74f6bcce2cd9ad3e4fd04ffe2882beac3a0c38541dfc43c40010c064a99a89d9",
+      "profiles": {
+        "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
+      },
+      "uncertainty": "E-4000 publishes per-layer MTF data only via E100D (5294); grain size (3.6 um), layer correlation (0.65), AHU return and scalar interlayer strength (0.28) remain modeled estimates. Independent physical photographic validation pending."
     }
   ],
   "provia100f": [
@@ -286,6 +299,19 @@
         "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "kodachrome64-v3",
+      "name": "Kodachrome 64",
+      "date": "2026-12-22",
+      "change": "Upgrade Kodachrome 64 via filmcomputer/slides.py to Kodak E-55 Beer-Lambert Status A inverted sensitometry, smooth dye-tail decay and <415 nm UV blue sensitivity rolloff, shared physical D50 lightbox viewing (gain = 1.267847 calibrated to clear E-6 base, preserving Kodachrome's warmer ~0.07 D denser acetate base without chromatic highlight inversion), Kodak E-55 MTF with its ~121% K-14 adjacency edge-enhancement peak (inhibition 0.318 at 43.6 um), remjet-suppressed backing halation (0.0012, 0.0003, 0.0001 at 58 um), and calibrated default 48 um RMS granularity 10 (concentration_rms = 0.04427) at Grain = 1.0.",
+      "evidence": "21-knot Beer-Lambert Status A inversion against kodak_kodachrome_64 dyes and base achieves held-out Status A RMSE [0.0015, 0.0016, 0.0023] D and peak <0.010 D (down from [0.096, 0.064, 0.117] D in v2). Nonlinear sinusoidal grating replay matches Kodak E-55 MTF across 5-70 c/mm with held-out RMSE [0.0101, 0.0098, 0.0093] (down from 0.197 in v2), reproducing 1.210 at 8 c/mm (sheet 1.215). Calibrated pixel-area 48 um diffuse visual granularity measures 10.05 at 2 um and 9.93 at 6 um (-1.13% pitch drift). Across 60 development RAWs, highlight b* shift vs E100 flips from -1.72 (inverted cool) to +2.05 (warm) with -2.32 dL* highlight density depth. Verified across Python reference, C++, Mac Metal, iPad C++/Metal, Android, and private visual log comparison (see research/E100-vs-Kodachrome-64.md).",
+      "reference_sha256": "05577436c1e090a941e37093dcb784852359a7dded15fb521dfa535e39ac2a99",
+      "accelerated_sha256": "0fabfb821ce643d836a042bc68a65828d86ef751311d83c877b2f8500d48c266",
+      "profiles": {
+        "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
+      },
+      "uncertainty": "Kodak E-55 publishes a single green-light visual MTF curve rather than separate R/G/B layer curves; grain size (3.6 um), layer correlation (0.65), residual remjet return and scalar interlayer strength (0.28) remain modeled estimates. Independent physical photographic validation pending."
     }
   ],
   "original": [

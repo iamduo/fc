@@ -22,6 +22,10 @@ def default_renderer(stock):
     if stocks.is_custom(stock):
         return stocks.fingerprint(stock), stocks.fingerprint(stock, accelerated=True)
     # Snapshot verification also runs against earlier packages on sys.path.
+    if Path(material.__file__).with_name('slides.py').exists():
+        from filmcomputer import slides
+        if slides.is_upgraded(stock):
+            return slides.fingerprint(stock), slides.fingerprint(stock, accelerated=True)
     if stock != 'neutral' and Path(material.__file__).with_name('grain_sampling.py').exists():
         from filmcomputer import grain_sampling
         return grain_sampling.fingerprint(stock), grain_sampling.fingerprint(stock, accelerated=True)
@@ -72,6 +76,13 @@ def check():
                 if (not experiment or experiment['profiles'] != active['profiles']
                         or experiment['accelerated_sha256'] != grain_v2.fingerprint(stock, accelerated=True)):
                     raise ValueError(f'{stock} stock grain differs from its registered experiment')
+            if stock != 'neutral' and Path(material.__file__).with_name('grain_sampling.py').exists():
+                from filmcomputer import grain_sampling
+                v2_ref = grain_sampling.fingerprint(stock)
+                v2_entry = next((r for r in entries if r['reference_sha256'] == v2_ref), None)
+                if (not v2_entry or v2_entry['profiles'] != active['profiles']
+                        or v2_entry['accelerated_sha256'] != grain_sampling.fingerprint(stock, accelerated=True)):
+                    raise ValueError(f'{stock} revision 2 sampling differs from its registered entry')
         profiles.update(paths)
     return profiles
 

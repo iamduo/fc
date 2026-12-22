@@ -56,7 +56,7 @@ struct Recipe: Codable {
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
                             negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
-                            area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, paper: stock.paper ? edit.paper : nil, virtual: edit.virtual)
+                            area_grain: edit.areaGrain, stock_grain: (stock.grainModel != nil && edit.stockGrain == true) ? true : nil, wide_tiff: edit.wideTIFF ?? false, one_light: edit.oneLight == true ? true : nil, paper: stock.paper ? edit.paper : nil, virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
             let value = !stock.paper && control == .paper ? 0 : edit.offset(control)

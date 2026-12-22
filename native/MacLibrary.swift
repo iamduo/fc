@@ -11,6 +11,7 @@ extension Edit {
         if slideStocks.contains(where: { $0.0 == id }) {
             material = "reversal"
             slide_stock = id
+            if id == "ektachrome100" || id == "kodachrome64" { stock_grain = nil }
         } else if id == "cinestill800t" {
             material = "negative"
             negative_stock = "cinestill800t"

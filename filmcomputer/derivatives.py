@@ -6,7 +6,7 @@ types.FIELDS. At a clipping boundary use the zero slope on the saturated side.
 from __future__ import annotations
 import numpy as np
 
-from . import spectra as sp, stocks
+from . import slides, spectra as sp, stocks
 from .material import (_MID, _LN10, _LOG2, _NEUTRAL_BIAS, _inputs, _gamut)
 from .types import Controls
 
@@ -62,12 +62,13 @@ def _develop(layer, exposure):
     return layer.develop(exposure),slope
 
 
-def _block(rgb,material,controls,spectrum):
+def _block(rgb,material,controls,spectrum,slide_v3=False):
     bias=np.array([controls.warmth,controls.tint])
     if material=='neutral':
         return _neutral(rgb,controls,bias)
-    p=stocks.process(material)
-    x=sp.expose(rgb,stocks.table(material,spectrum))
+    v3=slide_v3 and slides.is_upgraded(material)
+    p=slides.process(material) if v3 else stocks.process(material)
+    x=sp.expose(rgb,slides.table(material,spectrum) if v3 else stocks.table(material,spectrum))
     h=np.log10(np.maximum(x/_MID,1.e-12))+_LOG2*controls.film_ev
     # The exposure derivative of h - mean(h) vanishes for a common EV shift.
     h+=p.offsets+p.strength*.7*np.tanh((h-h.mean(axis=1,keepdims=True))/.7)
@@ -102,7 +103,7 @@ def _block(rgb,material,controls,spectrum):
     return _gamut_tangent(values,dview@tangent)
 
 
-def linearize(rgb,material,controls=Controls(),*,spectrum=0):
+def linearize(rgb,material,controls=Controls(),*,spectrum=0,slide_v3=False):
     """Compute the full pointwise image and local derivative w.r.t. four settings."""
     x=_inputs(rgb,material,controls,spectrum)
     a=x.reshape(-1,3)
@@ -111,5 +112,5 @@ def linearize(rgb,material,controls=Controls(),*,spectrum=0):
     for start in range(0,len(a),8192):
         sl=slice(start,start+8192)
         values[sl],jacobian[sl]=_block(np.maximum(np.asarray(a[sl],float),0.),
-                                      material,controls,spectrum)
+                                      material,controls,spectrum,slide_v3=slide_v3)
     return values.reshape(x.shape),jacobian.reshape(x.shape+(4,))

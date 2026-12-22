@@ -214,7 +214,8 @@ struct FilmControl: View {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                 }.labelsHidden().pickerStyle(.segmented).frame(height: 26).help("Larger formats give finer grain and narrower halos.")
                 MeterSlider(label: "Grain", value: effect(\.grain), range: 0...2, editing: m.groupDrag)
-                if m.edit.material == "reversal" && m.edit.virtual == nil {
+                if m.edit.material == "reversal" && m.edit.virtual == nil
+                    && m.edit.slide_stock != "ektachrome100" && m.edit.slide_stock != "kodachrome64" {
                     Toggle("Stock grain · Experimental", isOn: Binding(get: { m.edit.stock_grain == true }, set: {
                         m.edit.stock_grain = $0 ? true : nil
                         m.changed(slow: true)

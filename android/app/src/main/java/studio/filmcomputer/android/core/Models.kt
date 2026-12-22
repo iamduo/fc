@@ -511,10 +511,10 @@ data class Edit(
 
     fun total(c: Control, decision: Decision?): Double = offset(c) + contribution(c, decision)
 
-    private val useStockGrain: Boolean get() = stockGrain && virtual == null
+    private fun useStockGrain(stock: Stock): Boolean = stockGrain && virtual == null && stock.grainModel != null
 
     fun areaScale(stock: Stock): Double {
-        if (useStockGrain) return stock.grainScale ?: 0.0
+        if (useStockGrain(stock)) return stock.grainScale ?: 0.0
         return if (areaGrain && stock.areaModel != null) 1.0 else 0.0
     }
 
@@ -527,7 +527,7 @@ data class Edit(
             return if (areaGrain && stock.areaModel != null) sha256Hex(v.fingerprint + stock.areaModel)
             else v.fingerprint
         }
-        if (useStockGrain) return stock.grainModel ?: stock.model
+        if (useStockGrain(stock)) return stock.grainModel ?: stock.model
         return if (areaGrain) stock.areaModel ?: stock.model else stock.model
     }
 
@@ -557,7 +557,7 @@ data class Edit(
     fun revision(stock: Stock, catalog: Catalog, sceneWB: DoubleArray? = null): String {
         val v = virtual
         if (v != null) return "${v.revision}-virtual-${model(stock, catalog, sceneWB).take(12)}"
-        if (useStockGrain) return stock.grainRevision ?: stock.revision
+        if (useStockGrain(stock)) return stock.grainRevision ?: stock.revision
         return if (areaGrain) stock.areaRevision ?: stock.revision else stock.revision
     }
 

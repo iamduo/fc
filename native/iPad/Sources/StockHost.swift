@@ -36,9 +36,9 @@ extension Edit {
     var stockName: String { virtual?.name ?? parentStock.name }
     var material: String { parentStock.paper ? "negative" : parentStock.parent }
     var assist: Bool { assisted }
-    private var useStockGrain: Bool { stockGrain == true && virtual == nil }
+    private func useStockGrain(_ stock: Stock) -> Bool { stockGrain == true && virtual == nil && stock.grainModel != nil }
     func areaScale(_ stock: Stock) -> Double {
-        if useStockGrain { return stock.grainScale ?? 0 }
+        if useStockGrain(stock) { return stock.grainScale ?? 0 }
         return areaGrain == true && stock.areaModel != nil ? 1 : 0
     }
     func model(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
@@ -68,12 +68,12 @@ extension Edit {
             return SHA256.hash(data: Data((virtual.fingerprint + area).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
-        if useStockGrain { return stock.grainModel ?? stock.model }
+        if useStockGrain(stock) { return stock.grainModel ?? stock.model }
         return areaGrain == true ? stock.areaModel ?? stock.model : stock.model
     }
     func revision(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
         if let virtual { return virtual.revision + "-virtual-" + model(stock, sceneWB: sceneWB).prefix(12) }
-        if useStockGrain { return stock.grainRevision ?? stock.revision }
+        if useStockGrain(stock) { return stock.grainRevision ?? stock.revision }
         return areaGrain == true ? stock.areaRevision ?? stock.revision : stock.revision
     }
 }

@@ -9,7 +9,7 @@ struct FinishPanel: View {
 
     private var isDefault: Bool {
         value == Finish() && session.edit.lens == nil && session.edit.oneLight != true
-            && session.edit.paper == nil && session.edit.stockGrain != true
+            && session.edit.paper == nil && !(session.stock.grainModel != nil && session.edit.stockGrain == true)
     }
 
     var body: some View {
@@ -126,7 +126,7 @@ struct FinishPanel: View {
                     effect("Halation", \.halation)
                     effect("Diffusion", \.diffusion)
                 }
-                if session.stock.slide && session.edit.virtual == nil {
+                if session.stock.slide && session.stock.grainModel != nil && session.edit.virtual == nil {
                     HStack {
                         Text("Stock grain · Experimental")
                         Spacer()

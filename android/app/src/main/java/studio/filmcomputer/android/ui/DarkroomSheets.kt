@@ -248,7 +248,7 @@ fun StockAndFinishSheet(
                 if (stock.id == "neutral") {
                     Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = FcColors.Silver)
                 } else {
-                    val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight && edit.paper == null && !edit.stockGrain
+                    val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight && edit.paper == null && !(stock.grainModel != null && edit.stockGrain)
                     PanelHeading(
                         title = "Film finish",
                         caption = edit.stockName(catalog),
@@ -320,7 +320,7 @@ fun StockAndFinishSheet(
                         onUpdateEdit { it.copy(finish = it.finish.copy(diffusion = v)) }
                     }
 
-                    if (stock.slide && edit.virtual == null) {
+                    if (stock.slide && stock.grainModel != null && edit.virtual == null) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Stock grain · Experimental", fontSize = 13.sp, color = FcColors.Silver)
                             PanelSwitch(

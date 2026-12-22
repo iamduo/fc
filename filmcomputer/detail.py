@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,halation,optics,material,papers,spectra,stocks
+from . import balance,halation,optics,material,papers,slides,spectra,stocks
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish,stock=None):
@@ -63,15 +63,18 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     scene_wb=balance.canonical_wb(recipe.scene_wb) if (not one_light and balance.uses_lab_timing(film)) else None
     paper_code=cfg.active_paper
     custom_lamp=one_light or scene_wb is not None or bool(paper_code)
+    v3=cfg.use_slide_v3
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
+        if v3:
+            return slides.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered)
         return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     pitch=f.gate_mm*1000/max(h,w)
-    optic=stocks.optic(film)
+    optic=slides.optic(film) if v3 else stocks.optic(film)
     pad=_margin(optic,pitch,f,film)
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
-    base_proc=balance.process(film,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
+    base_proc=slides.process(film) if v3 else balance.process(film,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     if cfg.extra_filter:
         from . import stock_lab
         if cfg.virtual:
@@ -84,9 +87,10 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         from . import stock_lab
         vp=stock_lab.process(cfg.virtual)
         process=replace(base_proc,film=vp.film,strength=vp.strength) if custom_lamp else vp
-        exposure=stocks.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
+        exposure=(slides.exposure_table(film,process.film.sensitivity,0,cfg.filtered) if v3
+                  else stocks.exposure_table(film,process.film.sensitivity,0,cfg.filtered))
     else:
-        exposure=stocks.table(film,0,cfg.filtered)
+        exposure=slides.table(film,0,cfg.filtered) if v3 else stocks.table(film,0,cfg.filtered)
         process=base_proc
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
@@ -121,6 +125,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     if f.grain and cfg.use_area_grain:
         if stocks.is_custom(film):
             stocks.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
+        elif v3:
+            slides.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
         else:
             cfg.grain_renderer.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
     elif f.grain:
