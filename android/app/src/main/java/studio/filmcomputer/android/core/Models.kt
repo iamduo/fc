@@ -180,10 +180,18 @@ enum class CameraAspect(val label: String, val w: Int, val h: Int) {
     val ratio: Double get() = w.toDouble() / h.toDouble()
 }
 
-enum class CaptureCombo(val label: String, val shortLabel: String, val saveCompanion: Boolean, val preferHeic: Boolean) {
-    RAW_HEIC("RAW + HEIC", "RAW+HEIC", true, true),
-    RAW_JPEG("RAW + JPEG", "RAW+JPG", true, false),
-    RAW_ONLY("RAW (DNG)", "RAW", false, false);
+enum class CaptureCombo(
+    val label: String,
+    val shortLabel: String,
+    val detail: String,
+    val keepRaw: Boolean,
+    val saveCompanion: Boolean,
+    val preferHeic: Boolean,
+) {
+    RAW_HEIC("RAW + HEIC", "RAW+HEIC", "Saves DNG to Library + developed HEIC print", keepRaw = true, saveCompanion = true, preferHeic = true),
+    HEIC_ONLY("HEIC only", "HEIC", "Develops spectral HEIC print · discards RAW to save space", keepRaw = false, saveCompanion = true, preferHeic = true),
+    RAW_JPEG("RAW + JPEG", "RAW+JPG", "Saves DNG to Library + developed JPEG print", keepRaw = true, saveCompanion = true, preferHeic = false),
+    RAW_ONLY("RAW (DNG)", "RAW", "Saves uncropped DNG only · develop later in Library", keepRaw = true, saveCompanion = false, preferHeic = false);
 }
 
 object FilmStoragePaths {
@@ -394,6 +402,19 @@ object Framing {
         val srcAspect = sourceW.toDouble() / sourceH.toDouble()
         val rect = fitted(targetAspect / srcAspect)
         return if (rect.isFull()) null else rect.toList()
+    }
+
+    /**
+     * Match the viewfinder mask: 65:24 is always a wide horizontal panoramic strip;
+     * other ratios (4:3, 3:2, 1:1, 16:9) follow the captured frame orientation.
+     */
+    fun cameraShotCrop(sourceW: Int, sourceH: Int, aspect: CameraAspect): List<Double>? {
+        val targetRatio = when {
+            aspect == CameraAspect.XPAN_65_24 -> aspect.ratio
+            sourceW >= sourceH -> aspect.ratio
+            else -> 1.0 / aspect.ratio
+        }
+        return cropForAspect(sourceW, sourceH, targetRatio)
     }
 
     fun cameraCrop(data: IntArray): List<Double>? {

@@ -45,6 +45,14 @@ data class ExportResult(
     val fellBackFromHeic: Boolean = false,
 )
 
+data class EphemeralExportResult(
+    val file: File,
+    val actualFormat: ExportFormat,
+    val sidecarFile: File?,
+    val thumbnail: Bitmap?,
+    val fellBackFromHeic: Boolean = false,
+)
+
 data class StockLabVariation(
     val value: Double,
     val bitmap: Bitmap?,
@@ -397,8 +405,10 @@ class DarkroomEngine(
         }
     }
 
-    private fun detectFaces(frameId: String, raster: NativeRaster): DoubleArray {
-        facesCache[frameId]?.let { return it }
+    private fun detectFaces(frameId: String?, raster: NativeRaster): DoubleArray {
+        if (frameId != null) {
+            facesCache[frameId]?.let { return it }
+        }
         val maxEdge = 512
         val scale = min(1.0, maxEdge.toDouble() / max(raster.width, raster.height))
         val sw = max(2, ((raster.width * scale).roundToInt()) and 0x7FFFFFFE) // even width required by FaceDetector
@@ -441,23 +451,24 @@ class DarkroomEngine(
                 boxes.add(face.confidence().toDouble().coerceIn(0.0, 1.0))
             }
             val arr = boxes.toDoubleArray()
-            facesCache[frameId] = arr
+            if (frameId != null) {
+                facesCache[frameId] = arr
+            }
             return arr
         } finally {
             if (smallHandle != raster.handle) NativeEngine.nativeReleaseRaster(smallHandle)
         }
     }
 
-    suspend fun resolveDecision(frame: Frame, edit: Edit): Decision = withContext(Dispatchers.Default) {
-        edit.frozen?.let { return@withContext it }
-        if (!edit.assisted) return@withContext Decision()
-        val stock = catalog.stocks.getOrElse(edit.index) { return@withContext Decision() }
-        if (stock.id == "neutral") return@withContext Decision(reason = "Neutral baseline.")
-
-        val dg = needsDaylightGate(frame, edit)
-        val wn = getWorking(frame, dg)
-        if (wn.raster.isClosed) return@withContext Decision()
-
+    private suspend fun meterRaster(
+        raster: NativeRaster,
+        isRaw: Boolean,
+        stock: Stock,
+        edit: Edit,
+        sceneWB: DoubleArray?,
+        cacheFrameId: String?,
+    ): Decision {
+        if (raster.isClosed) return Decision()
         val boxes: DoubleArray
         val count: Int
         val subject = edit.subject
@@ -465,7 +476,7 @@ class DarkroomEngine(
             boxes = subject.toDoubleArray()
             count = -1
         } else {
-            val detected = detectFaces(frame.id, wn.raster)
+            val detected = detectFaces(cacheFrameId, raster)
             boxes = detected
             count = detected.size / 5
         }
@@ -474,15 +485,15 @@ class DarkroomEngine(
             if (c in edit.pins) acc or (1 shl idx) else acc
         }
         val manual = DoubleArray(4) { i -> edit.offset(Control.entries[i]) }
-        val limited = if (frame.isRaw(catalog)) 0 else 1
+        val limited = if (isRaw) 0 else 1
         val outResult = DoubleArray(8)
 
-        engineMutex.withLock {
-            if (wn.raster.isClosed) return@withLock Decision()
-            val scenePtr = NativeEngine.nativeCreateScene(wn.raster.handle, if (boxes.isEmpty()) null else boxes, count)
+        return engineMutex.withLock {
+            if (raster.isClosed) return@withLock Decision()
+            val scenePtr = NativeEngine.nativeCreateScene(raster.handle, if (boxes.isEmpty()) null else boxes, count)
             if (scenePtr == 0L) return@withLock Decision(reason = "Could not analyze scene.")
             try {
-                withStockLocked(stock, edit, wn.sceneWB) { stockPtr ->
+                withStockLocked(stock, edit, sceneWB) { stockPtr ->
                     val reason = NativeEngine.nativeMeterScene(
                         stockPtr, scenePtr, edit.intent.wire, locks, manual, limited, outResult
                     )
@@ -507,6 +518,17 @@ class DarkroomEngine(
                 NativeEngine.nativeCloseScene(scenePtr)
             }
         }
+    }
+
+    suspend fun resolveDecision(frame: Frame, edit: Edit): Decision = withContext(Dispatchers.Default) {
+        edit.frozen?.let { return@withContext it }
+        if (!edit.assisted) return@withContext Decision()
+        val stock = catalog.stocks.getOrElse(edit.index) { return@withContext Decision() }
+        if (stock.id == "neutral") return@withContext Decision(reason = "Neutral baseline.")
+
+        val dg = needsDaylightGate(frame, edit)
+        val wn = getWorking(frame, dg)
+        meterRaster(wn.raster, frame.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = frame.id)
     }
 
     private fun buildControls(
@@ -741,7 +763,7 @@ class DarkroomEngine(
         }
 
         val stem = (customStem ?: "${frame.name} - ${edit.stockName(catalog)}").replace("/", "-")
-        val outDir = File(exportCacheDir, "${System.currentTimeMillis()}").apply { mkdirs() }
+        val outDir = File(exportCacheDir, "${System.currentTimeMillis()}_${System.nanoTime()}").apply { mkdirs() }
         val crop = Framing.pixels(edit.crop, nativeRaster.width, nativeRaster.height)
 
         var actualFormat = format
@@ -817,6 +839,157 @@ class DarkroomEngine(
         } else null
 
         ExportResult(outFile, actualFormat, sidecar, fellBack)
+    }
+
+    /**
+     * Develops a temporary camera capture (RAW DNG or JPEG fallback) directly into a HEIC/JPEG
+     * print without saving the RAW into Library or keeping a working-negative cache on disk.
+     */
+    suspend fun developTempCapture(
+        sourceFile: File,
+        isRaw: Boolean,
+        stem: String,
+        shotEdit: Edit,
+        shotAspect: CameraAspect,
+        shotEv: Float,
+        labTechEnabled: Boolean,
+        format: ExportFormat = ExportFormat.HEIC,
+        includeSidecar: Boolean = false,
+    ): EphemeralExportResult = withContext(Dispatchers.IO) {
+        val stock = catalog.stocks.getOrElse(shotEdit.index) { catalog.stocks.first() }
+        val effectiveEdit = if (isRaw) shotEdit else shotEdit.copy(oneLight = false)
+        val dg = isRaw && (effectiveEdit.oneLight || stock.usesLabTiming)
+
+        val nativeRaster: NativeRaster
+        var anchor = 0.0
+        var sceneWB: DoubleArray? = null
+
+        if (isRaw) {
+            val meta = DoubleArray(6)
+            val wb = DoubleArray(3)
+            val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, meta, wb)
+            if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
+            nativeRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
+            anchor = meta[5]
+            if (wb.all { it.isFinite() }) sceneWB = wb
+        } else {
+            val bmp = decodeOrientedBitmap(sourceFile, maxEdge = 0)
+                ?: throw IllegalStateException("Could not decode image.")
+            val h = NativeEngine.nativeCreateRasterFromBitmap(bmp)
+            val w = bmp.width
+            val ht = bmp.height
+            bmp.recycle()
+            if (h == 0L) throw IllegalStateException("Could not prepare raster.")
+            nativeRaster = NativeRaster(h, w, ht)
+        }
+
+        val outDir = File(exportCacheDir, "${System.currentTimeMillis()}_${System.nanoTime()}").apply { mkdirs() }
+        var actualFormat = format
+        var fellBack = false
+        val outFile: File
+        val thumb: Bitmap?
+        val finalEdit: Edit
+        val decision: Decision
+
+        try {
+            val cropRect = Framing.cameraShotCrop(nativeRaster.width, nativeRaster.height, shotAspect)
+            val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
+                effectiveEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
+            } else effectiveEdit.manual
+            finalEdit = effectiveEdit.copy(
+                crop = cropRect,
+                assisted = labTechEnabled,
+                frozen = null,
+                manual = manualWithEv,
+            )
+
+            decision = if (!finalEdit.assisted || stock.id == "neutral") {
+                Decision()
+            } else {
+                val meterInput = downscaleIfNeeded(nativeRaster, 1440)
+                try {
+                    meterRaster(meterInput, isRaw, stock, finalEdit, sceneWB, cacheFrameId = null)
+                } finally {
+                    if (meterInput !== nativeRaster) meterInput.close()
+                }
+            }
+
+            val crop = Framing.pixels(finalEdit.crop, nativeRaster.width, nativeRaster.height)
+            val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+            try {
+                val ok = engineMutex.withLock {
+                    withStockLocked(stock, finalEdit, sceneWB) { stockPtr ->
+                        val (controls, filter) = buildControls(
+                            stock, stockPtr, finalEdit, decision, nativeRaster.width, nativeRaster.height,
+                            max(nativeRaster.width, nativeRaster.height),
+                        )
+                        NativeEngine.nativeRenderToBitmap(
+                            stockPtr, nativeRaster.handle, controls, finalEdit.finish.seed.toInt(), filter,
+                            crop.x, crop.y, crop.w, crop.h, bmp,
+                        )
+                    }
+                }
+                if (!ok) throw IllegalStateException("The print could not be developed.")
+
+                val edge = max(bmp.width, bmp.height)
+                thumb = if (edge > 480) {
+                    val scale = 480.0 / edge
+                    Bitmap.createScaledBitmap(
+                        bmp,
+                        max(1, (bmp.width * scale).roundToInt()),
+                        max(1, (bmp.height * scale).roundToInt()),
+                        true,
+                    )
+                } else {
+                    bmp.copy(Bitmap.Config.ARGB_8888, false)
+                }
+
+                val cleanStem = stem.replace("/", "-")
+                if (format == ExportFormat.HEIC) {
+                    val heicFile = File(outDir, "$cleanStem.heic")
+                    val wroteHeic = writeHeic(bmp, heicFile, quality = 96)
+                    if (wroteHeic) {
+                        outFile = heicFile
+                    } else {
+                        Log.w(tag, "HEIC encoder unavailable; falling back to JPEG 96%")
+                        actualFormat = ExportFormat.JPEG
+                        fellBack = true
+                        outFile = File(outDir, "$cleanStem.jpg")
+                        FileOutputStream(outFile).use { out ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                        }
+                    }
+                } else {
+                    outFile = File(outDir, "$cleanStem.jpg")
+                    FileOutputStream(outFile).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                    }
+                }
+            } finally {
+                bmp.recycle()
+            }
+        } finally {
+            nativeRaster.close()
+        }
+
+        val sidecar = if (includeSidecar) {
+            val sourceHash = store.sha256File(sourceFile)
+            val ext = if (isRaw) "dng" else "jpg"
+            val ephemeralFrame = Frame(
+                id = sourceHash,
+                name = stem,
+                file = "original.$ext",
+                width = nativeRaster.width,
+                height = nativeRaster.height,
+                anchor = anchor,
+                createdMs = System.currentTimeMillis(),
+            )
+            val wbForRecipe = if (!finalEdit.oneLight && stock.usesLabTiming && isRaw) sceneWB else null
+            val json = RecipeCodec.encode(ephemeralFrame, finalEdit, decision, catalog, anchor, wbForRecipe)
+            File(outDir, "${outFile.name}.film.json").also { it.writeText(json) }
+        } else null
+
+        EphemeralExportResult(outFile, actualFormat, sidecar, thumb, fellBack)
     }
 
     private fun writeHeic(bitmap: Bitmap, dest: File, quality: Int): Boolean {

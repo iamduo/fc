@@ -128,6 +128,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameraDevelopingCount by mutableIntStateOf(0)
         private set
     var lastCapturedFrameId by mutableStateOf<String?>(null)
+    var lastCapturedGalleryUri by mutableStateOf<Uri?>(null)
+        private set
+    var lastCapturedGalleryMime by mutableStateOf<String?>(null)
+        private set
     var lastCapturedThumb by mutableStateOf<Bitmap?>(null)
         private set
     var shutterTrigger by mutableIntStateOf(0)
@@ -837,9 +841,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Called by SpectralCameraController when a RAW DNG has been written to tempDng.
-    fun onCameraRawCaptured(
-        tempDng: File,
+    // Called by SpectralCameraController when a capture (RAW DNG or JPEG fallback) has been written to tempFile.
+    fun onCameraCaptured(
+        tempFile: File,
+        isRaw: Boolean,
         shotEdit: Edit,
         shotAspect: CameraAspect,
         shotCombo: CaptureCombo,
@@ -860,8 +865,46 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val aspectTag = "${shotAspect.w}x${shotAspect.h}"
                 val stem = "FC_${ts}_${aspectTag}_${stock.id}"
 
-                val dngNamed = File(tempDng.parentFile, "$stem.dng")
-                tempDng.renameTo(dngNamed)
+                if (!shotCombo.keepRaw) {
+                    // HEIC-only mode: develop spectral print from the temporary capture, save print only, discard temp RAW.
+                    val targetFmt = if (shotCombo.preferHeic) ExportFormat.HEIC else ExportFormat.JPEG
+                    val res = engine.developTempCapture(
+                        sourceFile = tempFile,
+                        isRaw = isRaw,
+                        stem = stem,
+                        shotEdit = shotEdit,
+                        shotAspect = shotAspect,
+                        shotEv = shotEv,
+                        labTechEnabled = labTechEnabled,
+                        format = targetFmt,
+                        includeSidecar = saveSidecar,
+                    )
+                    val savedUri = withContext(Dispatchers.IO) {
+                        try {
+                            val uri = engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
+                            res.sidecarFile?.let { sc ->
+                                editBackup.writeExportSidecar(sc.name, sc.readText())
+                            }
+                            uri
+                        } finally {
+                            res.file.parentFile?.deleteRecursively()
+                        }
+                    }
+                    lastCapturedFrameId = null
+                    lastCapturedGalleryUri = savedUri
+                    lastCapturedGalleryMime = res.actualFormat.mime
+                    res.thumbnail?.let { lastCapturedThumb = it }
+
+                    if (savedUri == null) {
+                        showMessage("Could not save ${res.actualFormat.label} to ${printDest.relativePath}.")
+                    } else if (res.fellBackFromHeic) {
+                        showMessage("HEIC encoder unavailable; saved JPEG instead.")
+                    }
+                    return@launch
+                }
+
+                val dngNamed = File(tempFile.parentFile, "$stem.dng")
+                tempFile.renameTo(dngNamed)
 
                 // 1. Save uncropped DNG to Pictures/Film Computer/Camera/RAW by default (survives uninstall, excluded from Google Photos)
                 dngDest.relativePath?.let { path ->
@@ -874,14 +917,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val (frame, _) = engine.importLocalFile(dngNamed, stem, "dng", initialCropOverride = null)
                 dngNamed.delete()
 
-                // Match the viewfinder mask: 65:24 is always a wide horizontal panoramic strip;
-                // other ratios (4:3, 3:2, 16:9) follow the captured frame orientation.
-                val targetRatio = when {
-                    shotAspect == CameraAspect.XPAN_65_24 -> shotAspect.ratio
-                    frame.width >= frame.height -> shotAspect.ratio
-                    else -> 1.0 / shotAspect.ratio
-                }
-                val cropRect = Framing.cropForAspect(frame.width, frame.height, targetRatio)
+                val cropRect = Framing.cameraShotCrop(frame.width, frame.height, shotAspect)
                 val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
                     shotEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
                 } else shotEdit.manual
@@ -901,6 +937,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     addFramesToRoll(rollId, listOf(frame.id))
                 }
                 lastCapturedFrameId = frame.id
+                lastCapturedGalleryUri = null
+                lastCapturedGalleryMime = null
 
                 // Quick thumbnail for camera corner immediately
                 val thumb = engine.getOrCreateContactThumb(frame, finalEdit)
@@ -912,9 +950,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val targetFmt = if (shotCombo.preferHeic) ExportFormat.HEIC else ExportFormat.JPEG
                     val res = engine.export(frame, finalEdit, targetFmt, saveSidecar, customStem = stem)
                     withContext(Dispatchers.IO) {
-                        engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
-                        res.sidecarFile?.let { sc ->
-                            editBackup.writeExportSidecar(sc.name, sc.readText())
+                        try {
+                            engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
+                            res.sidecarFile?.let { sc ->
+                                editBackup.writeExportSidecar(sc.name, sc.readText())
+                            }
+                        } finally {
+                            res.file.parentFile?.deleteRecursively()
                         }
                     }
                     if (res.fellBackFromHeic) {
@@ -922,10 +964,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } catch (e: Exception) {
-                Log.e("AppViewModel", "Failed processing captured RAW", e)
+                Log.e("AppViewModel", "Failed processing captured photo", e)
                 showMessage("Capture processing error: ${e.message}")
-                tempDng.delete()
             } finally {
+                tempFile.delete()
                 cameraDevelopingCount = (cameraDevelopingCount - 1).coerceAtLeast(0)
             }
         }

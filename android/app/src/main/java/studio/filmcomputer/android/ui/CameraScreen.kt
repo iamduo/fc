@@ -2,6 +2,7 @@ package studio.filmcomputer.android.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -65,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -180,9 +182,10 @@ fun CameraScreen(vm: AppViewModel) {
                 isCapturing = true
                 flashAlphaTarget = 0.65f
             },
-            onRawCaptured = { file, isLandscape ->
-                vm.onCameraRawCaptured(
-                    tempDng = file,
+            onCaptured = { file, isRaw, isLandscape ->
+                vm.onCameraCaptured(
+                    tempFile = file,
+                    isRaw = isRaw,
                     shotEdit = vm.cameraEdit,
                     shotAspect = vm.cameraAspect,
                     shotCombo = vm.cameraCombo,
@@ -264,7 +267,7 @@ fun CameraScreen(vm: AppViewModel) {
     LaunchedEffect(vm.shutterTrigger) {
         if (vm.shutterTrigger > 0 && hasPermission && isResumed && !isCapturing) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            controller.capture()
+            controller.capture(allowJpegFallback = !vm.cameraCombo.keepRaw)
         }
     }
 
@@ -334,12 +337,15 @@ fun CameraScreen(vm: AppViewModel) {
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TelemetryTap(vm.cameraCombo.shortLabel, highlight = false) {
+                    TelemetryTap(vm.cameraCombo.shortLabel, highlight = !vm.cameraCombo.keepRaw) {
                         val entries = CaptureCombo.entries
                         vm.setCameraComboMode(entries[(entries.indexOf(vm.cameraCombo) + 1) % entries.size])
                     }
                     TelemetryPipe()
-                    TelemetryTap(selectedRawOpt?.label ?: "NO RAW", highlight = selectedRawOpt?.isMaxResolutionMode == true) {
+                    TelemetryTap(
+                        selectedRawOpt?.label ?: if (!vm.cameraCombo.keepRaw) "JPG SRC" else "NO RAW",
+                        highlight = selectedRawOpt?.isMaxResolutionMode == true,
+                    ) {
                         val opts = activeLens?.rawSizes ?: emptyList()
                         if (opts.size > 1) {
                             val nextOpt = opts[(opts.indexOf(selectedRawOpt).coerceAtLeast(0) + 1) % opts.size]
@@ -832,8 +838,20 @@ fun CameraScreen(vm: AppViewModel) {
                             .background(FcColors.Panel)
                             .border(0.8.dp, FcColors.RuleStrong)
                             .clickable {
-                                val fid = vm.lastCapturedFrameId ?: vm.frames.firstOrNull()?.id
-                                if (fid != null) vm.openDevelop(fid)
+                                val fid = vm.lastCapturedFrameId
+                                val galleryUri = vm.lastCapturedGalleryUri
+                                when {
+                                    fid != null -> vm.openDevelop(fid)
+                                    galleryUri != null -> {
+                                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(galleryUri, vm.lastCapturedGalleryMime ?: "image/heic")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                            .onFailure { vm.showMessage("Saved to ${vm.cameraPrintDestination.relativePath}.") }
+                                    }
+                                    else -> vm.frames.firstOrNull()?.id?.let { vm.openDevelop(it) }
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -858,7 +876,7 @@ fun CameraScreen(vm: AppViewModel) {
                             .clip(CircleShape)
                             .clickable(enabled = !isCapturing) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                controller.capture()
+                                controller.capture(allowJpegFallback = !vm.cameraCombo.keepRaw)
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -977,12 +995,36 @@ fun CameraScreen(vm: AppViewModel) {
             title = { Text("Camera & Backup Settings") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionCaption("Capture format")
+                    CaptureCombo.entries.forEach { combo ->
+                        val sel = vm.cameraCombo == combo
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (sel) FcColors.PanelElevated else FcColors.Surround)
+                                .border(0.5.dp, if (sel) FcColors.Marker else FcColors.Rule)
+                                .clickable { vm.setCameraComboMode(combo) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(modifier = Modifier.width(3.dp).height(26.dp).background(if (sel) FcColors.Marker else Color.Transparent))
+                            Column {
+                                Text(combo.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) FcColors.Ink else FcColors.Silver)
+                                Text(combo.detail, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                            }
+                        }
+                    }
+
+                    HairlineDivider()
+
                     SectionCaption("Camera developed (HEIC / JPEG)")
                     PrintSaveDestination.entries.forEach { dest ->
                         val sel = vm.cameraPrintDestination == dest
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .alpha(if (vm.cameraCombo.saveCompanion) 1f else 0.45f)
                                 .background(if (sel) FcColors.PanelElevated else FcColors.Surround)
                                 .border(0.5.dp, if (sel) FcColors.Marker else FcColors.Rule)
                                 .clickable { vm.setCameraPrintDest(dest) }
@@ -1001,11 +1043,20 @@ fun CameraScreen(vm: AppViewModel) {
                     HairlineDivider()
 
                     SectionCaption("Camera RAW (.dng)")
+                    if (!vm.cameraCombo.keepRaw) {
+                        Text(
+                            "Skipped in HEIC only mode — temporary RAW is discarded after spectral development.",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = FcColors.Marker,
+                        )
+                    }
                     DngSaveDestination.entries.forEach { dest ->
                         val sel = vm.cameraDngDestination == dest
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .alpha(if (vm.cameraCombo.keepRaw) 1f else 0.45f)
                                 .background(if (sel) FcColors.PanelElevated else FcColors.Surround)
                                 .border(0.5.dp, if (sel) FcColors.Marker else FcColors.Rule)
                                 .clickable { vm.setCameraDngDest(dest) }

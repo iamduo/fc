@@ -1,11 +1,13 @@
 package studio.filmcomputer.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import studio.filmcomputer.android.core.CameraAspect
+import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.VirtualStock
@@ -53,5 +55,40 @@ class ModelsTest {
         val vs2 = VirtualStock("Test", "negative", "r1", "rend", "t1", mapOf("b.peak" to -5.5, "r.contrast" to 10.0))
         assertEquals(vs1.fingerprint, vs2.fingerprint)
         assertEquals(64, vs1.fingerprint.length)
+    }
+
+    @Test
+    fun captureComboHeicOnlyDiscardsRaw() {
+        assertFalse(CaptureCombo.HEIC_ONLY.keepRaw)
+        assertTrue(CaptureCombo.HEIC_ONLY.saveCompanion)
+        assertTrue(CaptureCombo.HEIC_ONLY.preferHeic)
+        assertEquals("HEIC", CaptureCombo.HEIC_ONLY.shortLabel)
+
+        assertTrue(CaptureCombo.RAW_HEIC.keepRaw)
+        assertTrue(CaptureCombo.RAW_HEIC.saveCompanion)
+        assertTrue(CaptureCombo.RAW_HEIC.preferHeic)
+
+        assertTrue(CaptureCombo.RAW_JPEG.keepRaw)
+        assertTrue(CaptureCombo.RAW_JPEG.saveCompanion)
+        assertFalse(CaptureCombo.RAW_JPEG.preferHeic)
+
+        assertTrue(CaptureCombo.RAW_ONLY.keepRaw)
+        assertFalse(CaptureCombo.RAW_ONLY.saveCompanion)
+    }
+
+    @Test
+    fun cameraShotCropMatchesViewfinderOrientation() {
+        val xpanPortrait = Framing.cameraShotCrop(3000, 4000, CameraAspect.XPAN_65_24)
+        assertNotNull(xpanPortrait)
+        val xpanPx = Framing.pixels(xpanPortrait, 3000, 4000)
+        assertEquals(3000, xpanPx.w)
+        assertTrue(xpanPx.h < xpanPx.w)
+
+        assertNull(Framing.cameraShotCrop(3000, 4000, CameraAspect.FOUR_THREE))
+        val threeTwoPortrait = Framing.cameraShotCrop(3000, 4000, CameraAspect.THREE_TWO)
+        assertNotNull(threeTwoPortrait)
+        val px32 = Framing.pixels(threeTwoPortrait, 3000, 4000)
+        assertEquals(4000, px32.h)
+        assertTrue(px32.w < px32.h)
     }
 }
