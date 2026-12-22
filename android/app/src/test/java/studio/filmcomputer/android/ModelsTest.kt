@@ -183,4 +183,68 @@ class ModelsTest {
             Edit(index = fpIdx, paper = "kodak_2383").model(fp, catalog),
         )
     }
+
+    @Test
+    fun underReviewGroupingAndTungstenTiming() {
+        val paperModels = mapOf(
+            "endura" to "pm-endura",
+            "crystal_archive" to "pm-ca",
+            "kodak_2383" to "pm-2383",
+            "lab_scan_m" to "pm-scan",
+        )
+        fun stock(
+            id: String,
+            name: String,
+            family: String,
+            defPaper: String? = null,
+            underReview: Boolean = false,
+            tungsten: Boolean = false,
+        ) = Stock(
+            id = id, name = name, family = family,
+            model = "m-$id", fast = "f-$id", revision = "$id-v1",
+            defaultPaper = defPaper, underReview = underReview, tungsten = tungsten,
+            axes = null, baseline = null,
+            areaModel = "m-$id", areaRevision = "$id-v1",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+        )
+        val catalog = Catalog(
+            stocks = listOf(
+                stock("negative", "Portra 400", "Negative", "endura"),
+                stock("ektachrome100", "Ektachrome 100", "Reversal"),
+                stock("original", "Original 01", "Positive"),
+                stock("neutral", "Neutral", "Baseline"),
+                stock("gold200", "Gold 200", "Negative", "endura", underReview = true),
+                stock("vision3_500t", "Vision3 500T", "Negative", "kodak_2383", underReview = true, tungsten = true),
+                stock("velvia50", "Velvia 50", "Reversal", null, underReview = true),
+            ),
+            raw = setOf("dng"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "lm",
+            balanceModel = "bm",
+            paperModels = paperModels,
+            inputVersion = "iv1",
+            transform = "tr1",
+        )
+        val grouped = catalog.groupedStocks()
+        assertEquals(listOf("Negative", "Reversal", "Original", "Under Review", "Baseline"), grouped.map { it.first })
+        val reviewIds = grouped.first { it.first == "Under Review" }.second.map { it.second.id }
+        assertEquals(listOf("gold200", "vision3_500t", "velvia50"), reviewIds)
+
+        val v500 = catalog.stockById("vision3_500t")!!
+        assertTrue(v500.usesLabTiming)
+        assertTrue(v500.hasOneLightEnlarger)
+        val gold = catalog.stockById("gold200")!!
+        assertFalse(gold.usesLabTiming)
+        assertFalse(gold.hasOneLightEnlarger)
+
+        val idx = catalog.indexOfStock("vision3_500t")
+        val wb = doubleArrayOf(1.22, 0.96, 0.47)
+        val baseModel = Edit(index = idx, oneLight = false).model(v500, catalog, null)
+        val timedModel = Edit(index = idx, oneLight = false).model(v500, catalog, wb)
+        val olModel = Edit(index = idx, oneLight = true).model(v500, catalog, wb)
+        assertFalse(baseModel == timedModel)
+        assertFalse(baseModel == olModel)
+        assertFalse(timedModel == olModel)
+    }
 }

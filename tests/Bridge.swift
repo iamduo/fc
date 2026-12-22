@@ -134,11 +134,13 @@ import AppKit
         edit.material="original"
         let (_,other)=try engine.call(["source":file,"settings":edit.json,"mode":"unassisted","edge":420])
         precondition(other.count==1 && other[0].count>1000)
-        // Exercise the 5 additional emulsions, Instant family, and Kodak 2383 output.
-        for id in ["pro400h", "ektar100", "vision3_250d", "aerocolor125", "fp100c"] {
+        // Exercise the 5 additional emulsions, Instant family, Under Review stocks, and Kodak 2383 output.
+        for id in ["pro400h", "ektar100", "vision3_250d", "aerocolor125", "fp100c",
+                   "gold200", "superia400", "vision3_500t", "velvia50", "eastman_5247"] {
             var e = Edit()
             e.setStock(id)
             precondition(e.stockID == id && e.paper == nil)
+            precondition(e.isUnderReview == underReviewStocks.contains(id))
             let (rep, imgs) = try engine.call(["source":file,"settings":e.json,"mode":"current","edge":260,"linear_surface":true])
             precondition(imgs.count == 1 && imgs[0].count > 1000)
             let decoded = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: rep["settings"]!))

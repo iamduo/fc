@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
-from . import balance as _balance, emulsions as _emulsions, material as _material, papers as _papers, spectra as _spectra
+from . import catalog as _catalog, material as _material, papers as _papers, spectra as _spectra
 from .material import forward
 from .scene import Scene, _chroma
 from .types import Controls, FIELDS, STOCKS, NEGATIVES, SLIDES, INTENTS
@@ -216,10 +216,10 @@ class _Objective:
             if plan.material == 'neutral':
                 self._process = None
             else:
-                p = _balance.process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
+                p = _catalog.balance_process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
                 self._process = p
-                self._scan_spec = _papers.scan_spec(plan.material, 'lab_scan_m') if _papers.uses_scanner(plan.material, plan.paper) else None
-                exposed = _spectra.expose(pts, _emulsions.table(plan.material, spectrum, False))
+                self._scan_spec = _catalog.scan_spec(plan.material, 'lab_scan_m') if _catalog.uses_scanner(plan.material, plan.paper) else None
+                exposed = _spectra.expose(pts, _catalog.table(plan.material, spectrum, False))
                 log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
                 diff = log_x - log_x.mean(axis=1, keepdims=True)
                 self._base_h = log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7)
@@ -500,7 +500,7 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
             if (fallback.status=='apply' and not disputed and not tie and
                     not any(proposed.vector()[2:]+fallback.delta.vector()[2:])):
                 def lightness(delta):
-                    rgb = _balance.forward(plan.points,target,plan.base+delta,one_light=plan.one_light,scene_wb=plan.scene_wb,paper=plan.paper) if forward is _material.forward else forward(plan.points,target,plan.base+delta)
+                    rgb = _catalog.balance_forward(plan.points,target,plan.base+delta,one_light=plan.one_light,scene_wb=plan.scene_wb,paper=plan.paper) if forward is _material.forward else forward(plan.points,target,plan.base+delta)
                     return _ciel(rgb@_LUMA)
                 drift = np.abs(lightness(fallback.delta)-lightness(proposed))
                 audit['evaluations'] += 2

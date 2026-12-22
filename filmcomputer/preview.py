@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, emulsions, fast, halation, material, optics, papers, spectra
+from . import balance, catalog, fast, halation, material, optics, spectra
 from .types import MATERIALS
 
 
@@ -32,7 +32,7 @@ class Tables:
 @lru_cache(maxsize=12)
 def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None, paper_code=None):
     """Only a dye or density range change requires a new transmission grid."""
-    p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+    p = catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     dye = np.frombuffer(dye_bytes, np.float64).reshape(3, -1)
     layer = replace(p.film, dye=dye)
     weights = (p.lamp * 10.**(p.filters @ bias)[:, None] if p.paper
@@ -51,17 +51,17 @@ def prepare(recipe):
     cfg, ctl = recipe.settings, recipe.final
     name = cfg.stock
     bias = np.array([ctl.warmth, ctl.tint])
-    one_light = bool(getattr(cfg, 'one_light', False)) and balance.has_one_light_enlarger(name)
-    scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(name)) else None
+    one_light = bool(getattr(cfg, 'one_light', False)) and catalog.has_one_light_enlarger(name)
+    scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and catalog.uses_lab_timing(name)) else None
     paper_code = getattr(cfg, 'active_paper', None)
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
-    grid = 81 if (cfg.filtered or cfg.extra_filter or papers.uses_scanner(name, paper_code)) or name not in MATERIALS else fast._GRID_VIEW
-    base = papers.prepared(name, grid, paper_code) if paper_code else emulsions.prepared(name, grid)
+    grid = 81 if (cfg.filtered or cfg.extra_filter or catalog.uses_scanner(name, paper_code)) or name not in MATERIALS else fast._GRID_VIEW
+    base = catalog.paper_prepared(name, grid, paper_code) if paper_code else catalog.prepared(name, grid)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if custom_lamp:
-        p = balance.process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        p = catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     if cfg.filtered and not cfg.extra_filter:
-        exposure = fast._filtered_table(name)
+        exposure = fast._quad(catalog.table(name, 0, True)) if catalog.is_review(name) else fast._filtered_table(name)
     light = None
     variation = getattr(cfg, 'virtual', None)
     if variation and variation.changes:
@@ -71,7 +71,7 @@ def prepare(recipe):
         vp = stock_lab.process(variation)
         p = replace(p, film=vp.film, strength=vp.strength) if custom_lamp else vp
         if not cfg.extra_filter:
-            exposure = fast._quad(emulsions.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
+            exposure = fast._quad(catalog.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
         film, maximum = fast._curves(p.film)
         if np.any(maximum <= 0):
             raise RuntimeError('Invalid preview density range')
@@ -83,9 +83,9 @@ def prepare(recipe):
             else:
                 view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None)
     if cfg.extra_filter:
-        exposure = fast._quad(balance.exposure(name, p.film.sensitivity, cfg.extra_filter))
+        exposure = fast._quad(catalog.balance_exposure(name, p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
-        light = balance.print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        light = catalog.balance_print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key = (name, cfg.extra_filter or cfg.filtered, vkey)
@@ -142,7 +142,7 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
         raise RuntimeError('Unexpected preview dimensions')
     native = fast._library()
     t, f = tables, cfg.finish
-    optic = emulsions.optic(cfg.stock)
+    optic = catalog.optic(cfg.stock)
     pitch = f.gate_mm*1000./max(w, h)
     # Light spread precedes exposure offsets, film curves and grain. Reuse
     # only if the original, sensitivity (including filter) and optics agree.
@@ -246,7 +246,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     if cfg.stock == 'neutral' or not metal.available():
         return None
     f = cfg.finish
-    optic = emulsions.optic(cfg.stock)
+    optic = catalog.optic(cfg.stock)
     pitch = f.gate_mm * 1000. / max(h, w)
     pad = 0
     if f.diffusion or f.halation:
@@ -266,19 +266,19 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     tables = prepare(recipe)
     # Build exact 81-band spectral weights so 1:1 inspection matches the
     # computational reference without 3D LUT interpolation error.
-    one_light = bool(getattr(cfg, 'one_light', False)) and balance.has_one_light_enlarger(cfg.stock)
-    scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and balance.uses_lab_timing(cfg.stock)) else None
+    one_light = bool(getattr(cfg, 'one_light', False)) and catalog.has_one_light_enlarger(cfg.stock)
+    scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and catalog.uses_lab_timing(cfg.stock)) else None
     paper_code = getattr(cfg, 'active_paper', None)
-    if papers.uses_scanner(cfg.stock, paper_code):
+    if catalog.uses_scanner(cfg.stock, paper_code):
         return None
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     variation = getattr(cfg, 'virtual', None)
     if variation and variation.changes:
         from . import stock_lab
         vp = stock_lab.process(variation)
-        proc = replace(balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code), film=vp.film, strength=vp.strength) if custom_lamp else vp
+        proc = replace(catalog.balance_process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code), film=vp.film, strength=vp.strength) if custom_lamp else vp
     else:
-        proc = balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        proc = catalog.balance_process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     ctl = recipe.final
     bias = np.array([ctl.warmth, ctl.tint])
     ln10 = math.log(10.)

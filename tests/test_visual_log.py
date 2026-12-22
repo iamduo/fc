@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from filmcomputer import emulsions, photo
+from filmcomputer import catalog, emulsions, photo
 from filmcomputer.darkroom import Recipe
 from filmcomputer.types import STOCKS
 from research import visual_log as log
@@ -32,7 +32,7 @@ class VisualLogTests(unittest.TestCase):
                 previous = Recipe.parse(original['stocks'][stock]['recipes'][mode])
                 self.assertEqual(recipe.settings.finish, previous.settings.finish)
                 self.assertEqual(recipe.settings.use_stock_grain,
-                                 stock != 'neutral' and not emulsions.is_custom(stock))
+                                 stock != 'neutral' and not catalog.is_custom(stock))
             for key, file in item['views'].items():
                 self.assertEqual(original['files'][file] == trial['files'][file],
                                  stock not in ('reversal', 'provia100f', 'velvia100', 'kodachrome64') or key in ('frame', '0-plain'))

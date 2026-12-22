@@ -8,7 +8,7 @@ import json
 
 import numpy as np
 
-from filmcomputer import material, stock_lab
+from filmcomputer import catalog, material, stock_lab
 from filmcomputer.darkroom import Darkroom, Recipe, Settings, PLAIN, export
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import load, write_image
@@ -32,7 +32,7 @@ class LabTest(TestCase):
         settings += [Settings(material='reversal', slide_stock=s, assist=False, filter_81c=True) for s in SLIDES]
         for base in settings:
             stock = base.stock
-            before = material._process(stock)
+            before = catalog.process(stock)
             original = before.film.sensitivity.copy()
             for finish in (base.finish, PLAIN):
                 parent = replace(base, finish=finish)
@@ -47,7 +47,7 @@ class LabTest(TestCase):
                 self.assertFalse(np.allclose(virtual.render(self.photo), rendered))
                 np.testing.assert_allclose(native_crop(self.photo, edited, 13, 27, 51, 31),
                                            rendered[27:58, 13:64], atol=1e-6)
-                self.assertIs(material._process(stock), before)
+                self.assertIs(catalog.process(stock), before)
                 np.testing.assert_array_equal(before.film.sensitivity, original)
                 self.assertEqual(Recipe.parse(edited.as_dict()).settings, edited.settings)
 
@@ -63,7 +63,7 @@ class LabTest(TestCase):
             p = stock_lab.profile(VirtualStock.draft(parent, {}))
             density = np.array(p['curves']).T @ p['dyes'] + p['base']
             self.assertTrue(np.all(density >= 0))
-            self.assertEqual(p['interaction'],material._process(parent).strength)
+            self.assertEqual(p['interaction'],catalog.process(parent).strength)
             np.testing.assert_allclose(np.max(p['sensitivity'], axis=1), 1)
         self.assertEqual(stock_lab.axes('negative')['g.peak']['origin'], 545)
         for changes in ({'unknown':0}, {'interaction':float('nan')}, {'b.width':-100}, {'r.shift':True}):

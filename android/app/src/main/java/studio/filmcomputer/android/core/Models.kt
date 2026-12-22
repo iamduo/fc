@@ -271,6 +271,8 @@ data class Stock(
     val fast: String,
     val revision: String,
     val defaultPaper: String? = null,
+    val underReview: Boolean = false,
+    val tungsten: Boolean = false,
     val axes: Map<String, StockAxis>?,
     val baseline: StockProfile?,
     val areaModel: String?,
@@ -283,8 +285,8 @@ data class Stock(
     val paper: Boolean get() = family == "Negative"
     val slide: Boolean get() = family == "Reversal"
     val instant: Boolean get() = family == "Instant"
-    val hasOneLightEnlarger: Boolean get() = id == "cinestill800t"
-    val usesLabTiming: Boolean get() = id == "cinestill800t"
+    val hasOneLightEnlarger: Boolean get() = tungsten || id == "cinestill800t"
+    val usesLabTiming: Boolean get() = tungsten || id == "cinestill800t"
     val controls: List<Control> get() = Control.entries.filter { it != Control.PAPER || paper }
 
     fun overridePaper(selected: String?, catalog: Catalog): String? {
@@ -362,10 +364,11 @@ data class Catalog(
     fun groupedStocks(): List<Pair<String, List<Pair<Int, Stock>>>> {
         val indexed = stocks.mapIndexed { i, s -> i to s }
         return listOf(
-            "Negative" to indexed.filter { it.second.paper },
-            "Reversal" to indexed.filter { it.second.slide },
-            "Instant" to indexed.filter { it.second.instant },
+            "Negative" to indexed.filter { it.second.paper && !it.second.underReview },
+            "Reversal" to indexed.filter { it.second.slide && !it.second.underReview },
+            "Instant" to indexed.filter { it.second.instant && !it.second.underReview },
             "Original" to indexed.filter { it.second.id == "original" },
+            "Under Review" to indexed.filter { it.second.underReview },
             "Baseline" to indexed.filter { it.second.id == "neutral" },
         ).filter { it.second.isNotEmpty() }
     }

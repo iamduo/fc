@@ -12,7 +12,7 @@ import tempfile
 from threading import Lock
 
 import numpy as np
-from . import emulsions, fast, halation, optics, spectra
+from . import catalog, fast, halation, optics, spectra
 
 _HERE = Path(__file__).parent
 _HOST = _HERE/'metal_preview.mm'
@@ -114,7 +114,7 @@ def trim():
 def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=False):
     # ABI shared with preview.metal and checked by tests/PreviewKernel.cpp.
     f = cfg.finish
-    optic = emulsions.optic(cfg.stock)
+    optic = catalog.optic(cfg.stock)
     if region is not None:
         ox, oy, full_w, full_h = region
         pitch = f.gate_mm*1000./max(full_h, full_w)

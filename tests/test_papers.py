@@ -9,10 +9,10 @@ import unittest
 
 import numpy as np
 
-from filmcomputer import balance, darkroom, emulsions, fast, material, metal, papers, preview, stock_lab, stocks
+from filmcomputer import balance, catalog, darkroom, emulsions, fast, material, metal, papers, preview, stock_lab, stocks
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
-from filmcomputer.types import Controls, MATERIALS, NEGATIVES, SLIDES
+from filmcomputer.types import Controls, MATERIALS, NEGATIVES, RELEASED_SLIDES, SLIDES
 from filmcomputer.versions import history
 
 
@@ -33,7 +33,7 @@ class AlternatePapersTests(unittest.TestCase):
 
     def test_default_paper_none_preserves_all_stock_hashes(self):
         reg = history()
-        for stock in (*MATERIALS, *SLIDES.values()):
+        for stock in (*MATERIALS, *RELEASED_SLIDES.values()):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
             self.assertEqual(fast.fingerprint(stock), v1['accelerated_sha256'], stock)
@@ -43,10 +43,10 @@ class AlternatePapersTests(unittest.TestCase):
             s_def = darkroom.Settings(material='negative', negative_stock=neg, assist=False)
             self.assertIsNone(s_def.paper)
             self.assertIsNone(s_def.active_paper)
-            self.assertEqual(papers.effective(stock, s_def.paper), papers.default_paper(stock))
+            self.assertEqual(catalog.effective_paper(stock, s_def.paper), catalog.default_paper(stock))
             s_explicit = darkroom.Settings(
                 material='negative', negative_stock=neg, assist=False,
-                paper=papers.default_paper(stock),
+                paper=catalog.default_paper(stock),
             )
             self.assertIsNone(s_explicit.active_paper)
             self.assertEqual(s_explicit.renderer, s_def.renderer)
@@ -60,7 +60,7 @@ class AlternatePapersTests(unittest.TestCase):
             s_def = darkroom.Settings(material='negative', negative_stock=neg, assist=False, finish=darkroom.PLAIN)
             r_def = self.room.resolve(s_def)
             img_def = r_def.full_frame(self.photo)
-            for pcode in papers.alt_codes(stock):
+            for pcode in catalog.alt_codes(stock):
                 s_alt = replace(s_def, paper=pcode)
                 self.assertEqual(s_alt.active_paper, pcode)
                 self.assertNotEqual(s_def.renderer, s_alt.renderer)
@@ -134,7 +134,7 @@ class AlternatePapersTests(unittest.TestCase):
         from research import check_material as cm
         np.testing.assert_allclose(papers.status_m_weights(), cm.status('M'), atol=1e-12)
         for stock in NEGATIVES.values():
-            spec = papers.scan_spec(stock, 'lab_scan_m')
+            spec = catalog.scan_spec(stock, 'lab_scan_m')
             mid = papers.scan_eval(np.zeros(3), spec)
             np.testing.assert_allclose(mid, np.full(3, 0.18), atol=1e-10)
             np.testing.assert_allclose(spec.matrix.sum(axis=1), np.ones(3), atol=1e-12)

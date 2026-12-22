@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <memory>
+#include <thread>
 #include <vector>
 
 namespace pad {
@@ -91,10 +92,91 @@ struct Material {
     float finv[3],pinv[3],matrix[9];
     Bias cached{};
 
+    double fmax[3]{}, pmax[3]{}, srgbToXyz[3][3]{};
     streamoff draftOffset = 0;
+
+    template<class Fn> static void parallelWork(int n, int chunk, Fn fn) {
+        unsigned hw = max(1u, min(8u, thread::hardware_concurrency()));
+        if (n <= chunk || hw <= 1) { fn(0, n); return; }
+        int workers = min<int>(hw, (n + chunk - 1) / chunk);
+        vector<thread> pool;
+        pool.reserve(workers - 1);
+        for (int t = 1; t < workers; t++) {
+            int first = int((long long)n * t / workers);
+            int last = int((long long)n * (t + 1) / workers);
+            pool.emplace_back([&, first, last]() { fn(first, last); });
+        }
+        fn(0, int((long long)n / workers));
+        for (auto &th : pool) th.join();
+    }
+
+    void buildTransmission() {
+        transmission = make_shared<vector<double>>(lampSize * 81);
+        constexpr int n = 33;
+        vector<array<double, 81>> terms(3 * n);
+        for (int c = 0; c < 3; c++)
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < 81; j++)
+                    terms[c * n + i][j] = pow(10.0, -film.dye[c][j] * fmax[c] * i / double(n - 1));
+        double *trans = transmission->data();
+        parallelWork(lampSize, 1024, [&](int first, int last) {
+            for (int i = first; i < last; i++) {
+                const auto &a = terms[i / (n * n)];
+                const auto &b = terms[n + (i / n) % n];
+                const auto &d = terms[2 * n + i % n];
+                double *dst = &trans[i * 81];
+                for (int j = 0; j < 81; j++) dst[j] = a[j] * b[j] * d[j];
+            }
+        });
+    }
+
+    void buildDisplay(int n, vector<Texel> &target) const {
+        target.resize(n * n * n);
+        if (isScanner) {
+            parallelWork(n * n * n, 4096, [&](int first, int last) {
+                for (int i = first; i < last; i++) {
+                    double e0 = -2.2 + 4.4 * (i / (n * n)) / double(n - 1);
+                    double e1 = -2.2 + 4.4 * ((i / n) % n) / double(n - 1);
+                    double e2 = -2.2 + 4.4 * (i % n) / double(n - 1);
+                    V rgb = scanEval({e0, e1, e2});
+                    Texel t{};
+                    for (int c = 0; c < 3; c++) {
+                        double v = srgbToXyz[c][0] * rgb[0] + srgbToXyz[c][1] * rgb[1] + srgbToXyz[c][2] * rgb[2];
+                        t[c] = float(log2(max(v, 1e-12)));
+                    }
+                    target[i] = t;
+                }
+            });
+            return;
+        }
+        const Layer &sup = paper ? support : film;
+        Spectrum obs{};
+        for (int j = 0; j < 81; j++)
+            for (int c = 0; c < 3; c++)
+                obs[j][c] = view[j][0] * srgbToXyz[c][0] + view[j][1] * srgbToXyz[c][1] + view[j][2] * srgbToXyz[c][2];
+        vector<array<double, 81>> terms(3 * n);
+        for (int c = 0; c < 3; c++)
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < 81; j++)
+                    terms[c * n + i][j] = pow(10.0, -sup.dye[c][j] * pmax[c] * i / double(n - 1));
+        parallelWork(n * n * n, 4096, [&](int first, int last) {
+            for (int i = first; i < last; i++) {
+                const auto &a = terms[i / (n * n)];
+                const auto &b = terms[n + (i / n) % n];
+                const auto &d = terms[2 * n + i % n];
+                V xyz{};
+                for (int j = 0; j < 81; j++) {
+                    double tr = a[j] * b[j] * d[j];
+                    for (int c = 0; c < 3; c++) xyz[c] += obs[j][c] * tr;
+                }
+                target[i] = Texel{float(log2(xyz[0])), float(log2(xyz[1])), float(log2(xyz[2])), 0.f};
+            }
+        });
+    }
+
     explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr) {
         Reader r(path);
-        if (r.integer()!=0x46435008) throw runtime_error("Material schema");
+        if (r.integer()!=0x46435009) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -103,8 +185,7 @@ struct Material {
         film.load(r);
         if (paper) {
             support.load(r);
-            transmission = make_shared<vector<double>>();
-            r.read(lamp); r.read(filters); r.read(*transmission,lampSize*81);
+            r.read(lamp); r.read(filters);
             hasOneLight = r.integer();
             if (hasOneLight) {
                 r.read(oneLightLamp); r.read(oneLightFilters);
@@ -121,12 +202,12 @@ struct Material {
         r.read(table,tableSize);
         r.read(filmCurve,3*16385); r.read(finv);
         r.read(paperCurve,3*16385); r.read(pinv);
-        r.read(display,grid*grid*grid); r.read(matrix);
+        r.read(matrix);
+        r.read(fmax); r.read(pmax); r.read(srgbToXyz);
         int count=r.integer();
         if (count<1 || count>64) throw runtime_error("Lens catalog");
         filtered.resize(count);
         for (auto &t:filtered) r.read(t,tableSize);
-        if (grid!=81) r.read(fine,81*81*81);
         hasSpectralHalation = r.integer();
         if (hasSpectralHalation) {
             int tirCount = r.integer();
@@ -146,6 +227,9 @@ struct Material {
             r.read(scanUnmix); r.read(scanMatrix); r.read(scanStrength); r.read(scanKHill);
         }
         draftOffset = r.input.tellg();
+        if (paper) buildTransmission();
+        buildDisplay(grid, display);
+        if (grid != 81) buildDisplay(81, fine);
         if (!oneLight && sceneWB && hasOneLight) applyLabTiming(sceneWB);
     }
     static bool solve3(double A[3][3], const double b[3], double x[3]) {

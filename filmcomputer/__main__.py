@@ -68,12 +68,12 @@ def main():
             if args.material!='negative' and args.paper:
                 parser.error('Use --material negative for alternate print papers')
             edge=args.edge or 0
-            from . import balance
+            from . import catalog
             is_raw=args.source.suffix.lower()[1:] in RAWS
             target_stock=(SLIDES[args.slide_stock] if args.material=='reversal'
                           else (NEGATIVES[args.negative_stock] if args.material=='negative'
                                 else (INSTANTS[args.instant_stock] if args.material=='instant' else args.material)))
-            dg=balance.needs_daylight_gate(target_stock,args.one_light,is_raw)
+            dg=catalog.needs_daylight_gate(target_stock,args.one_light,is_raw)
             working,photo=load(args.source,with_native=True,one_light=args.one_light,daylight_gate=dg) if edge==0 else (load(args.source,one_light=args.one_light,daylight_gate=dg),None)
             if photo is None:photo=working
             desk=Darkroom(working)

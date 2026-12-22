@@ -5,6 +5,31 @@ struct StockBay: View {
     @State private var showing = false
     var stock: Stock { .active(m.edit) }
 
+    private func cartridgeGrid(_ items: [Stock]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(96)), count: 4), spacing: 8) {
+            ForEach(items) { item in
+                Button {
+                    m.edit.setStock(item.id)
+                    m.changed()
+                } label: {
+                    VStack(spacing: 8) {
+                        Cartridge(stock: item)
+                        Text(item.name).font(.system(size: 11, weight: .medium))
+                            .lineLimit(1).minimumScaleFactor(0.82)
+                    }.frame(width: 96, height: 112)
+                        .background(stock == item ? Color.black.opacity(0.07) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .overlay {
+                            if stock == item {
+                                RoundedRectangle(cornerRadius: 8).strokeBorder(Field.ink, lineWidth: 1.5)
+                            }
+                        }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(stock == item ? .isSelected : [])
+            }
+        }
+    }
+
     var body: some View {
         Button { showing.toggle() } label: {
             HStack(spacing: 15) {
@@ -18,10 +43,11 @@ struct StockBay: View {
                     if m.edit.material == "neutral" {
                         Text("sRGB").font(Field.data)
                     } else {
+                        let review = stock.underReview ? " · Under review" : ""
                         let filter = m.edit.lens
                         let gate = m.edit.one_light == true ? " · One-light" : ""
                         let output = m.edit.outputBadge.map { " · " + $0 } ?? ""
-                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
+                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + review + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
                     }
@@ -34,27 +60,11 @@ struct StockBay: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Film stock").font(Field.title)
                 ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96)), count: 4), spacing: 8) {
-                        ForEach(Stock.all) { item in
-                            Button {
-                                m.edit.setStock(item.id)
-                                m.changed()
-                            } label: {
-                                VStack(spacing: 8) {
-                                    Cartridge(stock: item)
-                                    Text(item.name).font(.system(size: 11, weight: .medium))
-                                        .lineLimit(1).minimumScaleFactor(0.82)
-                                }.frame(width: 96, height: 112)
-                                    .background(stock == item ? Color.black.opacity(0.07) : .clear,
-                                                in: RoundedRectangle(cornerRadius: 8))
-                                    .overlay {
-                                        if stock == item {
-                                            RoundedRectangle(cornerRadius: 8).strokeBorder(Field.ink, lineWidth: 1.5)
-                                        }
-                                    }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                                .accessibilityAddTraits(stock == item ? .isSelected : [])
-                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        cartridgeGrid(Stock.released)
+                        Divider()
+                        Engraving("Under Review").foregroundStyle(Field.secondary)
+                        cartridgeGrid(Stock.underReviewList)
                     }
                 }.frame(maxHeight: 356)
                 Divider()

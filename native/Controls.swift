@@ -29,15 +29,16 @@ struct FilmControl: View {
         return m.library.frames[id]?.follows(roll) == false
     }
     var description: String {
+        let review = m.edit.isUnderReview ? " · Under review" : ""
         let lens = m.edit.material != "neutral" ? m.edit.lens.map { " · " + $0.rawValue } ?? "" : ""
         let gate = m.edit.one_light == true ? " · One-light" : ""
         let output = m.edit.outputBadge.map { " · " + $0 } ?? ""
         if m.currentRoll != nil {
-            return (diverged ? "This frame only" : "Following roll") + lens + gate + output
+            return (diverged ? "This frame only" : "Following roll") + review + lens + gate + output
         }
         if m.edit.material == "neutral" { return "sRGB" + gate }
         let family = ["negative": "Negative", "reversal": "Reversal", "instant": "Instant", "original": "Positive"][m.edit.material] ?? ""
-        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + lens + gate + output
+        return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + review + lens + gate + output
     }
     func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
         Binding(get: { m.edit.finish[keyPath: property] }, set: {

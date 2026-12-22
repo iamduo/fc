@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 
 from filmcomputer import optics
-from filmcomputer.types import SLIDES
+from filmcomputer.types import RELEASED_SLIDES
 from research import stock_texture as study
 
 
@@ -16,7 +16,7 @@ class StockTextureTests(unittest.TestCase):
             np.testing.assert_array_equal(kernel, kernel[::-1, ::-1])
             self.assertAlmostEqual(float(kernel.sum()), 1.)
             self.assertLess(kernel[0, 0], kernel[len(kernel)//2, len(kernel)//2])
-        for stock in SLIDES.values():
+        for stock in RELEASED_SLIDES.values():
             flat = study.flat_field(stock, amount=0, count=12)
             self.assertLess(flat['rms'], 1e-8)
             self.assertLess(abs(flat['drift']), 1e-6)
@@ -26,7 +26,7 @@ class StockTextureTests(unittest.TestCase):
                 self.assertEqual(flat['target'], 1.)
 
     def test_grain_amplitude_and_replay(self):
-        self.assertEqual(set(study.GRAIN_TRIAL), set(SLIDES.values()))
+        self.assertEqual(set(study.GRAIN_TRIAL), set(RELEASED_SLIDES.values()))
         for stock, value in study.GRAIN_TRIAL.items():
             standard = study.flat_field(stock, count=20, amount=.7)
             trial = study.flat_field(stock, count=20, amount=value)
