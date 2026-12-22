@@ -196,6 +196,7 @@ struct Gallery: View {
                 }
             } else {
                 Wordmark(size: 17)
+                InsideFilmButton(stockID: "negative")
                 Button("Sample") { m.sample() }
             }
             Spacer()

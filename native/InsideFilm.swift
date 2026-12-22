@@ -310,11 +310,15 @@ private struct FilmWipe: View {
     private let focus = UnitPoint(x: 0.37, y: 0.44)
 
     var body: some View {
+        // Clipping is visual only. Keep zoomed pixels from intercepting taps on
+        // the controls above the crop. Only the in-frame drag surface handles input.
         before.resizable().scaledToFit().scaleEffect(enlarged ? 3 : 1, anchor: focus).clipped()
+            .allowsHitTesting(false)
             .overlay {
                 GeometryReader { box in
                     let x = box.size.width * fraction
                     after.resizable().scaleEffect(enlarged ? 3 : 1, anchor: focus).clipped()
+                        .allowsHitTesting(false)
                         .mask(alignment: .trailing) { Rectangle().frame(width: box.size.width - x) }
                     Rectangle().frame(width: 1.5).offset(x: x-0.75)
                     Image(systemName: "chevron.left.chevron.right")

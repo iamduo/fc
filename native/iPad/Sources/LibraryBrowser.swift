@@ -128,6 +128,7 @@ struct LibraryBrowser: View {
                         if layout.width > 950 || layout.compact && layout.width > 420 {
                             Text("Film Computer").font(.system(size: 21, weight: .semibold)).tracking(-0.65)
                         }
+                        InsideFilmButton(stockID: "negative")
                     }
                     Spacer(minLength: 0)
                     if !library.sessions.isEmpty {

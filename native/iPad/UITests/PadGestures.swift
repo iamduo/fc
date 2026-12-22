@@ -29,6 +29,40 @@ import XCTest
         first.tap()
     }
 
+    func testInsideFilmFromLibrary() {
+        func drag(_ name: String) {
+            let control = app.sliders[name]
+            let initial = control.value as? String
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: control.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+            XCTAssertNotEqual(initial, control.value as? String)
+        }
+        app.launch()
+        let guide = app.buttons["How film works"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 8))
+        guide.tap()
+        let plain = app.buttons["Color only"]
+        XCTAssertTrue(plain.waitForExistence(timeout: 5))
+        plain.tap()
+        XCTAssertTrue(plain.isSelected)
+        app.buttons["With halation"].tap()
+        XCTAssertFalse(plain.isSelected)
+        app.buttons["Layers"].tap()
+        let bounce = app.buttons["Halation return"]
+        bounce.tap()
+        XCTAssertTrue(bounce.isSelected)
+        drag("Wavelength")
+        app.buttons["Finish loupe"].tap()
+        app.buttons["Diffusion"].tap()
+        app.buttons["Magnify three times"].tap()
+        app.buttons["Grain"].tap()
+        XCTAssertTrue(app.buttons["Grain"].isSelected)
+        XCTAssertTrue(app.buttons["Show full scene"].exists)
+        drag("Color only portion")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(guide.waitForExistence(timeout: 3))
+    }
+
     func testLensMount() throws {
         app.launch()
         try openExample()

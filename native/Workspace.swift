@@ -351,7 +351,16 @@ struct Desktop: View {
     }
 }
 
-#if !SCALE_TEST
+#if INSIDE_FILM
+// The standalone guide never constructs Studio or opens the user's library.
+@main struct InsideFilmApp: App {
+    var body: some Scene {
+        Window("Inside Film", id: "guide") {
+            InsideFilm(stockID: "negative", page: .pixels)
+        }.windowResizability(.contentSize)
+    }
+}
+#elseif !SCALE_TEST
 @main struct FilmComputerApp: App {
     @StateObject private var studio = Studio(libraryURL: MacLibrary.location)
     @StateObject private var scale = VisualScale()
