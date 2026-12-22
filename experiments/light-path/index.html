@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100f0e">
+  <title>From light to print · Film Computer</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preload" as="image" href="coast.webp">
+  <script defer src="scene.js"></script>
+  <script defer src="sound.js"></script>
+  <script defer src="tour.js"></script>
+</head>
+<body>
+  <div class="room">
+    <canvas id="air" aria-hidden="true"></canvas>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" aria-hidden="true" class="mark">
+          <path fill="#ff813e" d="M1 11 18 2l17 9-17 9z"/>
+          <path fill="#ff813e" d="m1 16 17 9 17-9v4l-17 9-17-9z" transform="translate(0 -1.5)"/>
+          <path fill="#ff813e" d="m1 22 17 9 17-9v4l-17 9-17-9z"/>
+        </svg>
+        Film Computer
+      </div>
+      <div class="tools">
+        <button id="audio" aria-label="Sound" aria-pressed="false" title="Toggle sound">
+          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span>Sound off</span>
+        </button>
+        <button class="icon" id="about" aria-label="About the tour" title="About the tour">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11.5v5M12 7.5v.25" stroke-width="2.1"/></svg>
+        </button>
+        <button class="icon" id="expand" aria-label="Enter full screen" title="Full screen">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section id="story" aria-label="Current chapter">
+        <div id="copy" aria-live="polite" aria-atomic="true">
+          <div class="eyebrow"><span id="count">01 / 06</span><i></i><span id="name">Overview</span></div>
+          <h1>From light <br>to <em>print.</em></h1>
+          <p id="caption">Follow one photograph through Film Computer, from the light in each pixel to a finished color print.</p>
+        </div>
+        <div class="detail">
+          <button class="stock" id="stock" title="See the film and print settings">
+            <span class="canister" aria-hidden="true"><b>400</b></span>
+            <span>Kodak Portra 400<small>35 mm &nbsp;·&nbsp; Color negative</small></span>
+            <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <label hidden>Wavelength <output aria-live="off" for="wavelength"></output>
+            <input id="wavelength" type="range" min="380" max="780" step="5" value="550">
+          </label>
+          <div class="choices" id="layers" role="group" aria-label="Isolate a color record" hidden>
+            <button data-index="0" aria-pressed="false"><i></i>Blue</button>
+            <button data-index="1" aria-pressed="false"><i></i>Green</button>
+            <button data-index="2" aria-pressed="false"><i></i>Red</button>
+          </div>
+          <label hidden>Separate dyes <output aria-live="off" for="separation"></output>
+            <input id="separation" type="range" min="0" max="100" value="100">
+          </label>
+          <div id="exposures" class="choices" role="group" aria-label="Film exposure" hidden>
+            <button data-index="-1" aria-pressed="false">−1 EV</button>
+            <button data-index="0" aria-pressed="true">0 EV</button>
+            <button data-index="1" aria-pressed="false">+1 EV</button>
+          </div>
+          <label hidden>Original <span>Print</span>
+            <input id="compare" type="range" aria-label="Reveal print over original" min="0" max="100" value="50">
+          </label>
+        </div>
+      </section>
+      <div class="stage">
+        <div id="model" role="img" aria-label="An exploded view of the input photograph, color records, negative and print.">
+          <div id="assembly" aria-hidden="true"></div>
+          <canvas id="light" aria-hidden="true"></canvas>
+        </div>
+        <div class="hint">
+          <svg viewBox="0 0 26 20"><path d="M8 10.7C3.5 10 1 8.5 1 6.7 1 4.2 6.4 2 13 2s12 2.2 12 4.7c0 1.8-2.5 3.3-7 4M5 7.6l3.7 3.2-4.2 2"/><path d="M13 6v11"/></svg>
+          <span>Drag to rotate</span>
+          <button id="reset" hidden>Reset view</button>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="transport">
+        <button id="prev" class="icon" aria-label="Previous chapter" title="Previous chapter (←)">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m18 5-10 7 10 7zM5 5h2v14H5z"/></svg>
+        </button>
+        <button id="play" aria-label="Pause" title="Play / pause (Space)">
+          <svg viewBox="0 0 24 24"><path class="stop" d="M8 5.5v13M16 5.5v13" stroke-width="4"/><path class="go" d="m7 5 12 7-12 7Z" fill="currentColor"/></svg>
+        </button>
+        <button id="next" class="icon" aria-label="Next chapter" title="Next chapter (→)">
+          <svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="m6 5 10 7-10 7zM17 5h2v14h-2z"/></svg>
+        </button>
+      </div>
+      <div class="timeline">
+        <input type="range" id="scrub" title="Drag to seek" min="0" max="59.99" step=".01" value="0" aria-label="Tour position">
+        <nav aria-label="Chapters"></nav>
+      </div>
+      <div class="clock">
+        <time>00:00</time><span>/</span>01:00
+        <button id="speed" aria-label="Playback speed" title="Change playback speed">1×</button>
+      </div>
+    </footer>
+    <p id="error" role="alert" hidden></p>
+  </div>
+  <dialog aria-labelledby="dialog-title">
+    <form method="dialog">
+      <button class="icon" autofocus aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </form>
+    <div class="eyebrow">Film Computer <i></i> Process notes</div>
+    <h2 id="dialog-title">Kodak Portra 400</h2>
+    <p>This tour follows one color negative through Film Computer’s reference model. The layer views use the model’s exposure and dye data at 0 EV. Their colors, spacing and light beams are illustrative. The final prints come from Film Computer’s reference renderer.</p>
+    <dl>
+      <div><dt>Input</dt><dd>Generated coastal scene</dd></div>
+      <div><dt>Format</dt><dd>35 mm · 36 mm frame</dd></div>
+      <div><dt>Film exposure</dt><dd>−1, 0 or +1 EV · Lab Tech off</dd></div>
+      <div><dt>Enlarger</dt><dd>Filtered tungsten · 3,200 K</dd></div>
+      <div><dt>Paper</dt><dd>Portra Endura · D50 viewing</dd></div>
+    </dl>
+    <p>Choose a chapter or scrub the timeline. Drag the model to turn it. Space toggles playback and the arrow keys step through chapters. The tour loops every minute at normal speed.</p>
+  </dialog>
+  <noscript>Enable JavaScript to play the tour.</noscript>
+</body>
+</html>
