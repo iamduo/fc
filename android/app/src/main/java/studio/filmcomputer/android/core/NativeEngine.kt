@@ -101,6 +101,42 @@ object NativeEngine {
         outBitmap: Bitmap,
     ): Boolean
 
+    external fun nativeCreateLinearFromFloat(rgb: FloatArray, w: Int, h: Int): Long
+
+    external fun nativeRenderToLinear(
+        stockPtr: Long,
+        rasterHandle: Long,
+        controls: DoubleArray,
+        seed: Int,
+        filter: Int,
+        cropX: Int,
+        cropY: Int,
+        cropW: Int,
+        cropH: Int,
+    ): Long
+
+    external fun nativeLinearToBitmap(
+        linearHandle: Long,
+        outBitmap: Bitmap,
+    ): Boolean
+
+    external fun nativeEncodeLinearTileToP010(
+        linearHandle: Long,
+        tileX: Int,
+        tileY: Int,
+        tileW: Int,
+        tileH: Int,
+        fullRange: Boolean,
+        yBuf: java.nio.ByteBuffer,
+        yRowStride: Int,
+        uBuf: java.nio.ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vBuf: java.nio.ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int,
+    ): Boolean
+
     external fun nativeExport16Bit(
         outPath: String,
         isTiff: Boolean,

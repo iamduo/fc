@@ -981,8 +981,11 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                                         res.sidecarFile?.let { sc ->
                                             vm.editBackup.writeExportSidecar(sc.name, sc.readText())
                                         }
-                                        val note = if (res.fellBackFromHeic) "Saved JPEG to $destPath (HEIC unavailable)."
-                                        else "Saved ${res.actualFormat.label} to $destPath."
+                                        val note = when {
+                                            res.fellBackFromHeic -> "Saved JPEG to $destPath (HEIC unavailable)."
+                                            res.actualFormat == ExportFormat.HEIC -> "Saved ${res.bitDepth}-bit HEIC to $destPath."
+                                            else -> "Saved ${res.actualFormat.label} to $destPath."
+                                        }
                                         vm.showMessage(note)
                                         onDismiss()
                                     }

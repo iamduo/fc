@@ -229,7 +229,7 @@ enum class ExportSaveDestination(val label: String, val shortLabel: String, val 
 
 enum class ExportFormat(val label: String, val ext: String, val mime: String, val detail: String) {
     JPEG("JPEG", "jpg", "image/jpeg", "8-bit sRGB · 96%"),
-    HEIC("HEIC", "heic", "image/heic", "High-efficiency · 96%"),
+    HEIC("HEIC", "heic", "image/heic", "10-bit sRGB · 96%"),
     PNG("PNG", "png", "image/png", "16-bit lossless sRGB"),
     TIFF("TIFF", "tif", "image/tiff", "16-bit uncompressed sRGB");
 }

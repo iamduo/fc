@@ -296,6 +296,118 @@ JNI_FN(jboolean, nativeRenderToBitmap)(JNIEnv *env, jobject, jlong stockPtr, jlo
     return JNI_TRUE;
 }
 
+JNI_FN(jlong, nativeCreateLinearFromFloat)(JNIEnv *env, jobject, jfloatArray rgbArr, jint w, jint h) {
+    if (!rgbArr || w <= 0 || h <= 0) return 0;
+    const size_t count = size_t(w) * size_t(h) * 3;
+    if (size_t(env->GetArrayLength(rgbArr)) < count) return 0;
+    auto *buf = new (std::nothrow) float[count];
+    if (!buf) return 0;
+    env->GetFloatArrayRegion(rgbArr, 0, jsize(count), buf);
+    return reinterpret_cast<jlong>(new NativeRaster(buf, w, h, true));
+}
+
+JNI_FN(jlong, nativeRenderToLinear)(JNIEnv *env, jobject, jlong stockPtr, jlong rasterHandle,
+                                    jdoubleArray controlsArr, jint seed, jint filter,
+                                    jint cropX, jint cropY, jint cropW, jint cropH) {
+    if (!stockPtr || !rasterHandle || !controlsArr) return 0;
+    if (env->GetArrayLength(controlsArr) < 9) return 0;
+    auto *src = reinterpret_cast<NativeRaster *>(rasterHandle);
+    jdouble controls[9];
+    env->GetDoubleArrayRegion(controlsArr, 0, 9, controls);
+
+    auto *linear = new (std::nothrow) float[size_t(src->w) * src->h * 3];
+    if (!linear) return 0;
+
+    int ok = pad_render(reinterpret_cast<void *>(stockPtr), src->data, src->w, src->h,
+                        controls, uint32_t(seed), filter, linear);
+    if (!ok) {
+        delete[] linear;
+        return 0;
+    }
+
+    if (cropW > 0 && cropH > 0 && (cropX != 0 || cropY != 0 || cropW != src->w || cropH != src->h)) {
+        int cx = std::clamp(int(cropX), 0, std::max(0, src->w - 1));
+        int cy = std::clamp(int(cropY), 0, std::max(0, src->h - 1));
+        int fw = std::clamp(int(cropW), 1, src->w - cx);
+        int fh = std::clamp(int(cropH), 1, src->h - cy);
+        auto *cropped = new (std::nothrow) float[size_t(fw) * fh * 3];
+        if (!cropped) {
+            delete[] linear;
+            return 0;
+        }
+        for (int row = 0; row < fh; ++row) {
+            std::memcpy(cropped + size_t(row) * fw * 3,
+                        linear + (size_t(cy + row) * src->w + cx) * 3,
+                        size_t(fw) * 3 * sizeof(float));
+        }
+        delete[] linear;
+        return reinterpret_cast<jlong>(new NativeRaster(cropped, fw, fh, true));
+    }
+
+    return reinterpret_cast<jlong>(new NativeRaster(linear, src->w, src->h, true));
+}
+
+JNI_FN(jboolean, nativeLinearToBitmap)(JNIEnv *env, jobject, jlong linearHandle, jobject outBitmap) {
+    if (!linearHandle || !outBitmap) return JNI_FALSE;
+    auto *src = reinterpret_cast<NativeRaster *>(linearHandle);
+    AndroidBitmapInfo info{};
+    if (AndroidBitmap_getInfo(env, outBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return JNI_FALSE;
+    void *pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, outBitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+
+    if (int(info.width) == src->w && int(info.height) == src->h) {
+        fc_io::encodeLinearToRgba8(src->data, src->w, src->h, static_cast<uint8_t *>(pixels), int(info.stride));
+    } else {
+        std::vector<float> scaled(size_t(info.width) * info.height * 3);
+        pad_scale(src->data, src->w, src->h, scaled.data(), int(info.width), int(info.height));
+        fc_io::encodeLinearToRgba8(scaled.data(), int(info.width), int(info.height),
+                                   static_cast<uint8_t *>(pixels), int(info.stride));
+    }
+
+    AndroidBitmap_unlockPixels(env, outBitmap);
+    return JNI_TRUE;
+}
+
+JNI_FN(jboolean, nativeEncodeLinearTileToP010)(
+    JNIEnv *env, jobject, jlong linearHandle,
+    jint tileX, jint tileY, jint tileW, jint tileH, jboolean fullRange,
+    jobject yBuf, jint yRowStride,
+    jobject uBuf, jint uRowStride, jint uPixelStride,
+    jobject vBuf, jint vRowStride, jint vPixelStride
+) {
+    if (!linearHandle || !yBuf || !uBuf || !vBuf || tileW <= 0 || tileH <= 0) return JNI_FALSE;
+    auto *src = reinterpret_cast<NativeRaster *>(linearHandle);
+    auto *yPtr = static_cast<uint8_t *>(env->GetDirectBufferAddress(yBuf));
+    auto *uPtr = static_cast<uint8_t *>(env->GetDirectBufferAddress(uBuf));
+    auto *vPtr = static_cast<uint8_t *>(env->GetDirectBufferAddress(vBuf));
+    if (!yPtr || !uPtr || !vPtr) return JNI_FALSE;
+
+    const jlong yCap = env->GetDirectBufferCapacity(yBuf);
+    const jlong uCap = env->GetDirectBufferCapacity(uBuf);
+    const jlong vCap = env->GetDirectBufferCapacity(vBuf);
+    const jlong minY = jlong(tileH - 1) * yRowStride + jlong(tileW) * 2;
+    const int chromaH = (tileH + 1) / 2;
+    const int chromaW = (tileW + 1) / 2;
+    const jlong minU = jlong(chromaH - 1) * uRowStride + jlong(chromaW - 1) * uPixelStride + 2;
+    const jlong minV = jlong(chromaH - 1) * vRowStride + jlong(chromaW - 1) * vPixelStride + 2;
+    if (yCap < minY || uCap < minU || vCap < minV) {
+        LOGE("P010 buffer capacity too small: y=%lld/%lld u=%lld/%lld v=%lld/%lld",
+             (long long)yCap, (long long)minY, (long long)uCap, (long long)minU, (long long)vCap, (long long)minV);
+        return JNI_FALSE;
+    }
+
+    fc_io::encodeLinearTileToP010(
+        src->data, src->w, src->h,
+        tileX, tileY, tileW, tileH,
+        fullRange == JNI_TRUE,
+        yPtr, yRowStride,
+        uPtr, uRowStride, uPixelStride,
+        vPtr, vRowStride, vPixelStride
+    );
+    return JNI_TRUE;
+}
+
 JNI_FN(jstring, nativeExport16Bit)(JNIEnv *env, jobject, jstring outPath, jboolean isTiff,
                                    jlong stockPtr, jlong rasterHandle, jdoubleArray controlsArr,
                                    jint seed, jint filter,

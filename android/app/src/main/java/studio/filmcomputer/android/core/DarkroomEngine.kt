@@ -43,6 +43,7 @@ data class ExportResult(
     val actualFormat: ExportFormat,
     val sidecarFile: File?,
     val fellBackFromHeic: Boolean = false,
+    val bitDepth: Int = 8,
 )
 
 data class EphemeralExportResult(
@@ -51,6 +52,7 @@ data class EphemeralExportResult(
     val sidecarFile: File?,
     val thumbnail: Bitmap?,
     val fellBackFromHeic: Boolean = false,
+    val bitDepth: Int = 8,
 )
 
 data class StockLabVariation(
@@ -768,6 +770,7 @@ class DarkroomEngine(
 
         var actualFormat = format
         var fellBack = false
+        var bitDepth = if (format == ExportFormat.PNG || format == ExportFormat.TIFF) 16 else 8
         val outFile: File
 
         try {
@@ -787,6 +790,53 @@ class DarkroomEngine(
                     }
                 }
                 if (err != null) throw IllegalStateException(err)
+            } else if (format == ExportFormat.HEIC) {
+                val linearHandle = engineMutex.withLock {
+                    withStockLocked(stock, edit, sceneWB) { stockPtr ->
+                        val (controls, filter) = buildControls(
+                            stock, stockPtr, edit, decision, nativeRaster.width, nativeRaster.height,
+                            max(nativeRaster.width, nativeRaster.height),
+                        )
+                        NativeEngine.nativeRenderToLinear(
+                            stockPtr, nativeRaster.handle, controls, edit.finish.seed.toInt(), filter,
+                            crop.x, crop.y, crop.w, crop.h,
+                        )
+                    }
+                }
+                if (linearHandle == 0L) throw IllegalStateException("The print could not be developed.")
+                try {
+                    val linW = NativeEngine.nativeRasterWidth(linearHandle)
+                    val linH = NativeEngine.nativeRasterHeight(linearHandle)
+                    val heicFile = File(outDir, "$stem.heic")
+                    if (Heic10BitEncoder.encode(linearHandle, linW, linH, heicFile, quality = 96)) {
+                        outFile = heicFile
+                        bitDepth = 10
+                    } else {
+                        val bmp = Bitmap.createBitmap(linW, linH, Bitmap.Config.ARGB_8888)
+                        try {
+                            if (!NativeEngine.nativeLinearToBitmap(linearHandle, bmp)) {
+                                throw IllegalStateException("The print could not be converted to 8-bit.")
+                            }
+                            if (writeHeic(bmp, heicFile, quality = 96)) {
+                                outFile = heicFile
+                                bitDepth = 8
+                            } else {
+                                Log.w(tag, "HEIC encoder unavailable; falling back to JPEG 96%")
+                                actualFormat = ExportFormat.JPEG
+                                fellBack = true
+                                bitDepth = 8
+                                outFile = File(outDir, "$stem.jpg")
+                                FileOutputStream(outFile).use { out ->
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                                }
+                            }
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
+                } finally {
+                    NativeEngine.nativeReleaseRaster(linearHandle)
+                }
             } else {
                 val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
                 try {
@@ -803,26 +853,9 @@ class DarkroomEngine(
                         }
                     }
                     if (!ok) throw IllegalStateException("The print could not be developed.")
-
-                    if (format == ExportFormat.HEIC) {
-                        val heicFile = File(outDir, "$stem.heic")
-                        val wroteHeic = writeHeic(bmp, heicFile, quality = 96)
-                        if (wroteHeic) {
-                            outFile = heicFile
-                        } else {
-                            Log.w(tag, "HEIC encoder unavailable; falling back to JPEG 96%")
-                            actualFormat = ExportFormat.JPEG
-                            fellBack = true
-                            outFile = File(outDir, "$stem.jpg")
-                            FileOutputStream(outFile).use { out ->
-                                bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
-                            }
-                        }
-                    } else {
-                        outFile = File(outDir, "$stem.jpg")
-                        FileOutputStream(outFile).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
-                        }
+                    outFile = File(outDir, "$stem.jpg")
+                    FileOutputStream(outFile).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
                     }
                 } finally {
                     bmp.recycle()
@@ -838,7 +871,7 @@ class DarkroomEngine(
             File(outDir, "${outFile.name}.film.json").also { it.writeText(json) }
         } else null
 
-        ExportResult(outFile, actualFormat, sidecar, fellBack)
+        ExportResult(outFile, actualFormat, sidecar, fellBack, bitDepth)
     }
 
     /**
@@ -886,6 +919,7 @@ class DarkroomEngine(
         val outDir = File(exportCacheDir, "${System.currentTimeMillis()}_${System.nanoTime()}").apply { mkdirs() }
         var actualFormat = format
         var fellBack = false
+        var bitDepth = 8
         val outFile: File
         val thumb: Bitmap?
         val finalEdit: Edit
@@ -915,58 +949,100 @@ class DarkroomEngine(
             }
 
             val crop = Framing.pixels(finalEdit.crop, nativeRaster.width, nativeRaster.height)
-            val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
-            try {
-                val ok = engineMutex.withLock {
+            val cleanStem = stem.replace("/", "-")
+
+            if (format == ExportFormat.HEIC) {
+                val linearHandle = engineMutex.withLock {
                     withStockLocked(stock, finalEdit, sceneWB) { stockPtr ->
                         val (controls, filter) = buildControls(
                             stock, stockPtr, finalEdit, decision, nativeRaster.width, nativeRaster.height,
                             max(nativeRaster.width, nativeRaster.height),
                         )
-                        NativeEngine.nativeRenderToBitmap(
+                        NativeEngine.nativeRenderToLinear(
                             stockPtr, nativeRaster.handle, controls, finalEdit.finish.seed.toInt(), filter,
-                            crop.x, crop.y, crop.w, crop.h, bmp,
+                            crop.x, crop.y, crop.w, crop.h,
                         )
                     }
                 }
-                if (!ok) throw IllegalStateException("The print could not be developed.")
+                if (linearHandle == 0L) throw IllegalStateException("The print could not be developed.")
+                try {
+                    val linW = NativeEngine.nativeRasterWidth(linearHandle)
+                    val linH = NativeEngine.nativeRasterHeight(linearHandle)
+                    val edge = max(linW, linH)
+                    val scale = if (edge > 480) 480.0 / edge else 1.0
+                    val tw = max(1, (linW * scale).roundToInt())
+                    val th = max(1, (linH * scale).roundToInt())
+                    thumb = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888).also { t ->
+                        NativeEngine.nativeLinearToBitmap(linearHandle, t)
+                    }
 
-                val edge = max(bmp.width, bmp.height)
-                thumb = if (edge > 480) {
-                    val scale = 480.0 / edge
-                    Bitmap.createScaledBitmap(
-                        bmp,
-                        max(1, (bmp.width * scale).roundToInt()),
-                        max(1, (bmp.height * scale).roundToInt()),
-                        true,
-                    )
-                } else {
-                    bmp.copy(Bitmap.Config.ARGB_8888, false)
-                }
-
-                val cleanStem = stem.replace("/", "-")
-                if (format == ExportFormat.HEIC) {
                     val heicFile = File(outDir, "$cleanStem.heic")
-                    val wroteHeic = writeHeic(bmp, heicFile, quality = 96)
-                    if (wroteHeic) {
+                    if (Heic10BitEncoder.encode(linearHandle, linW, linH, heicFile, quality = 96)) {
                         outFile = heicFile
+                        bitDepth = 10
                     } else {
-                        Log.w(tag, "HEIC encoder unavailable; falling back to JPEG 96%")
-                        actualFormat = ExportFormat.JPEG
-                        fellBack = true
-                        outFile = File(outDir, "$cleanStem.jpg")
-                        FileOutputStream(outFile).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                        val bmp = Bitmap.createBitmap(linW, linH, Bitmap.Config.ARGB_8888)
+                        try {
+                            if (!NativeEngine.nativeLinearToBitmap(linearHandle, bmp)) {
+                                throw IllegalStateException("The print could not be converted to 8-bit.")
+                            }
+                            if (writeHeic(bmp, heicFile, quality = 96)) {
+                                outFile = heicFile
+                                bitDepth = 8
+                            } else {
+                                Log.w(tag, "HEIC encoder unavailable; falling back to JPEG 96%")
+                                actualFormat = ExportFormat.JPEG
+                                fellBack = true
+                                bitDepth = 8
+                                outFile = File(outDir, "$cleanStem.jpg")
+                                FileOutputStream(outFile).use { out ->
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                                }
+                            }
+                        } finally {
+                            bmp.recycle()
                         }
                     }
-                } else {
+                } finally {
+                    NativeEngine.nativeReleaseRaster(linearHandle)
+                }
+            } else {
+                val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+                try {
+                    val ok = engineMutex.withLock {
+                        withStockLocked(stock, finalEdit, sceneWB) { stockPtr ->
+                            val (controls, filter) = buildControls(
+                                stock, stockPtr, finalEdit, decision, nativeRaster.width, nativeRaster.height,
+                                max(nativeRaster.width, nativeRaster.height),
+                            )
+                            NativeEngine.nativeRenderToBitmap(
+                                stockPtr, nativeRaster.handle, controls, finalEdit.finish.seed.toInt(), filter,
+                                crop.x, crop.y, crop.w, crop.h, bmp,
+                            )
+                        }
+                    }
+                    if (!ok) throw IllegalStateException("The print could not be developed.")
+
+                    val edge = max(bmp.width, bmp.height)
+                    thumb = if (edge > 480) {
+                        val scale = 480.0 / edge
+                        Bitmap.createScaledBitmap(
+                            bmp,
+                            max(1, (bmp.width * scale).roundToInt()),
+                            max(1, (bmp.height * scale).roundToInt()),
+                            true,
+                        )
+                    } else {
+                        bmp.copy(Bitmap.Config.ARGB_8888, false)
+                    }
+
                     outFile = File(outDir, "$cleanStem.jpg")
                     FileOutputStream(outFile).use { out ->
                         bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
                     }
+                } finally {
+                    bmp.recycle()
                 }
-            } finally {
-                bmp.recycle()
             }
         } finally {
             nativeRaster.close()
@@ -989,7 +1065,7 @@ class DarkroomEngine(
             File(outDir, "${outFile.name}.film.json").also { it.writeText(json) }
         } else null
 
-        EphemeralExportResult(outFile, actualFormat, sidecar, thumb, fellBack)
+        EphemeralExportResult(outFile, actualFormat, sidecar, thumb, fellBack, bitDepth)
     }
 
     private fun writeHeic(bitmap: Bitmap, dest: File, quality: Int): Boolean {

@@ -80,6 +80,97 @@ void encodeLinearToRgba8(const float *linearRgb, int w, int h, uint8_t *rgba8, i
     }
 }
 
+void encodeLinearTileToP010(
+    const float *linearRgb, int imgW, int imgH,
+    int tileX, int tileY, int tileW, int tileH,
+    bool fullRange,
+    uint8_t *yDst, int yRowStride,
+    uint8_t *uDst, int uRowStride, int uPixelStride,
+    uint8_t *vDst, int vRowStride, int vPixelStride
+) {
+    if (!linearRgb || imgW <= 0 || imgH <= 0 || tileW <= 0 || tileH <= 0) return;
+
+    // ITU-R BT.709 luma/chroma matrix (same primaries as sRGB)
+    constexpr float KR = 0.2126f;
+    constexpr float KG = 0.7152f;
+    constexpr float KB = 0.0722f;
+    constexpr float CB_SCALE = 0.5f / (1.0f - KB);
+    constexpr float CR_SCALE = 0.5f / (1.0f - KR);
+
+    const float yScale = fullRange ? 1023.f : 876.f;
+    const float yOffset = fullRange ? 0.f : 64.f;
+    const int yMin = fullRange ? 0 : 64;
+    const int yMax = fullRange ? 1023 : 940;
+
+    const float cScale = fullRange ? 1023.f : 896.f;
+    const int cMin = fullRange ? 0 : 64;
+    const int cMax = fullRange ? 1023 : 960;
+
+    auto writeU16LE = [](uint8_t *p, uint16_t v) {
+        p[0] = uint8_t(v & 0xFF);
+        p[1] = uint8_t(v >> 8);
+    };
+
+    for (int by = 0; by < tileH; by += 2) {
+        const int sy0 = std::clamp(tileY + by, 0, imgH - 1);
+        const int sy1 = std::clamp(tileY + by + 1, 0, imgH - 1);
+        const float *srcRow0 = linearRgb + size_t(sy0) * imgW * 3;
+        const float *srcRow1 = linearRgb + size_t(sy1) * imgW * 3;
+
+        uint8_t *yRow0 = yDst + size_t(by) * yRowStride;
+        uint8_t *yRow1 = (by + 1 < tileH) ? (yDst + size_t(by + 1) * yRowStride) : nullptr;
+        uint8_t *uRow = uDst + size_t(by / 2) * uRowStride;
+        uint8_t *vRow = vDst + size_t(by / 2) * vRowStride;
+
+        for (int bx = 0; bx < tileW; bx += 2) {
+            const int sx0 = std::clamp(tileX + bx, 0, imgW - 1);
+            const int sx1 = std::clamp(tileX + bx + 1, 0, imgW - 1);
+
+            const float *p00 = srcRow0 + size_t(sx0) * 3;
+            const float *p01 = srcRow0 + size_t(sx1) * 3;
+            const float *p10 = srcRow1 + size_t(sx0) * 3;
+            const float *p11 = srcRow1 + size_t(sx1) * 3;
+
+            const float r00 = linearToSrgb(p00[0]), g00 = linearToSrgb(p00[1]), b00 = linearToSrgb(p00[2]);
+            const float r01 = linearToSrgb(p01[0]), g01 = linearToSrgb(p01[1]), b01 = linearToSrgb(p01[2]);
+            const float r10 = linearToSrgb(p10[0]), g10 = linearToSrgb(p10[1]), b10 = linearToSrgb(p10[2]);
+            const float r11 = linearToSrgb(p11[0]), g11 = linearToSrgb(p11[1]), b11 = linearToSrgb(p11[2]);
+
+            const float y00 = KR * r00 + KG * g00 + KB * b00;
+            const float y01 = KR * r01 + KG * g01 + KB * b01;
+            const float y10 = KR * r10 + KG * g10 + KB * b10;
+            const float y11 = KR * r11 + KG * g11 + KB * b11;
+
+            auto quantY = [&](float y) -> uint16_t {
+                int q = std::clamp(int(std::lrintf(yOffset + y * yScale)), yMin, yMax);
+                return uint16_t(q << 6);
+            };
+
+            writeU16LE(yRow0 + size_t(bx) * 2, quantY(y00));
+            if (bx + 1 < tileW) {
+                writeU16LE(yRow0 + size_t(bx + 1) * 2, quantY(y01));
+            }
+            if (yRow1) {
+                writeU16LE(yRow1 + size_t(bx) * 2, quantY(y10));
+                if (bx + 1 < tileW) {
+                    writeU16LE(yRow1 + size_t(bx + 1) * 2, quantY(y11));
+                }
+            }
+
+            const float rAvg = 0.25f * (r00 + r01 + r10 + r11);
+            const float bAvg = 0.25f * (b00 + b01 + b10 + b11);
+            const float yAvg = 0.25f * (y00 + y01 + y10 + y11);
+            const float cb = (bAvg - yAvg) * CB_SCALE;
+            const float cr = (rAvg - yAvg) * CR_SCALE;
+
+            const int qCb = std::clamp(int(std::lrintf(512.f + cb * cScale)), cMin, cMax);
+            const int qCr = std::clamp(int(std::lrintf(512.f + cr * cScale)), cMin, cMax);
+            writeU16LE(uRow + size_t(bx / 2) * uPixelStride, uint16_t(qCb << 6));
+            writeU16LE(vRow + size_t(bx / 2) * vPixelStride, uint16_t(qCr << 6));
+        }
+    }
+}
+
 void decodeRgba8ToRec2020(const uint8_t *rgba8, int w, int h, int strideBytes, float *rec2020) {
     const float *lut = srgb8Lut();
     for (int y = 0; y < h; ++y) {

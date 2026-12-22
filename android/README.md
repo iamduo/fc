@@ -49,7 +49,7 @@ cd android && ./gradlew testDebugUnitTest
 ## Parity & Known Differences vs Mac / iPad
 
 - **Shared**: All 8 film stocks, spectral calibration tables (`.fcp`), `fast_kernel.cpp` CPU pipeline, `Lab.cpp` metering solver, 7 spectral lens filters (`81A`, `81B`, `81C`, `85B`, `82A`, `82B`, `80A`) + interactive Filter Data Sheet + spring bayonet mount & optical-glass reveal wipe, CineStill 800T `Balanced` / `One-light`, color negative output (`Endura`, `Crystal Archive`, `Lab Scan M`), Stock Lab + virtual stock SHA-256 fingerprints, Lab Tech intents/locks/spot-meter, Test strips, Compare wipe, Crop editor, Library/Rolls/Picks, `.film.json` (`filmcomputer.photo.1`) recipe export & replay, 16-bit PNG & TIFF export (via C++ `zlib` and baseline uncompressed TIFF writer).
-- **Android-specific**: Spectral Camera2 mode with live OpenGL ES 3.0 viewfinder and HEIC export.
+- **Android-specific**: Spectral Camera2 mode with live OpenGL ES 3.0 viewfinder and hardware 10-bit SDR HEIC export (`HEVC Main10` / `P010` via `MediaCodec` + `MediaMuxer` on Android 13+, with automatic fallback to 8-bit `HeifWriter` / JPEG).
 - **Current differences**:
   - Interactive Develop previews use the reference multi-threaded C++ CPU path (`pad_render`) with cached 1440 px `.fcr` working negatives (no Vulkan/Metal compute shader for offline Develop yet; OpenGL ES 3.0 is used for the live camera viewfinder).
   - Face detection for Lab Tech uses Android's offline `android.media.FaceDetector` rather than Apple Vision, so fresh automatic face-metered decisions may differ slightly from Mac/iPad.
