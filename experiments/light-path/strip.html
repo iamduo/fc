@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Film Computer · 35 mm</title>
+  <link rel="stylesheet" href="strip.css">
+  <script defer src="sound.js"></script>
+  <script defer src="ribbon.js"></script>
+  <script defer src="strip.js"></script>
+</head>
+<body>
+<div id="fc35">
+  <canvas id="studio" aria-hidden="true"></canvas>
+  <canvas id="stock" aria-hidden="true"></canvas>
+  <canvas id="glass" aria-label="Curved filmstrip. Drag to change the angle." role="img"></canvas>
+  <header>
+    <div class="wordmark">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#ff8b43" stroke="none" d="M1 9 16 1 31 9 16 17ZM1 13 16 21 31 13V17L16 25 1 17ZM1 20 16 28 31 20V24L16 32 1 24Z"/></svg>
+      Film Computer
+    </div>
+    <div class="stockname">PORTRA 400 <i></i> 35 MM</div>
+    <div class="tools">
+      <button id="reset" aria-label="Reset angle" hidden>
+        <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+      </button>
+      <button id="sound" aria-label="Sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M2 10v4m5-7v10m5-14v18m5-14v10m5-7v4"/></svg>
+      </button>
+      <button id="full" aria-label="Full screen">
+        <svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="control" id="controls">
+    <div id="points" role="group" aria-label="Sample the photograph" hidden>
+      <button>Sky</button><button>Paint</button><button>Sea</button>
+    </div>
+    <div id="records" role="group" aria-label="Isolate a record" hidden>
+      <button>Blue</button><button>Green</button><button>Red</button>
+    </div>
+    <div id="spacing" hidden>
+      <span>Negative</span><input type="range" id="separate" aria-label="Dye separation" value="100"><span>CMY</span>
+    </div>
+    <div id="bracket" role="group" aria-label="Film exposure" hidden>
+      <button>−1 EV</button><button>0 EV</button><button>+1 EV</button>
+    </div>
+    <div id="wipe" hidden>
+      <span>Original</span><input type="range" id="compare" aria-label="Print coverage" value="100"><span>Print</span>
+    </div>
+  </div>
+  <footer>
+    <div class="transport">
+      <button id="previous" aria-label="Previous">
+        <svg viewBox="0 0 20 20"><path d="M4 4v12m12-12L7 10l9 6z" fill="currentColor"/></svg>
+      </button>
+      <button id="play35" aria-label="Pause">
+        <svg viewBox="0 0 20 20"><path d="M6 4v12M14 4v12" stroke-width="4" /></svg>
+      </button>
+      <button id="next35" aria-label="Next">
+        <svg viewBox="0 0 20 20"><path d="M16 4v12M4 4l9 6-9 6z" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <div class="reel">
+      <input id="position" type="range" min="0" max="59.99" value="0" step=".01" aria-label="Time">
+      <nav aria-label="Film stages">
+        <button>Frame</button><button>Spectrum</button><button>Emulsion</button>
+        <button>Dyes</button><button>Enlarger</button><button>Print</button>
+      </nav>
+    </div>
+    <div class="end">
+      <time>00:00</time><button id="rate" aria-label="Playback speed">1×</button>
+    </div>
+  </footer>
+  <output id="failure" hidden></output>
+</div>
+</body>
+</html>

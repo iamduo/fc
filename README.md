@@ -6,6 +6,8 @@
 
 **[From light to print](experiments/light-path/index.html)** follows one photograph through Film Computer in a one-minute interactive tour. Open the file locally and drag to rotate the layers, change film exposure or compare the finished print. See [the tour notes](experiments/light-path/README.md) for the renderer data behind each view.
 
+**[35 mm](experiments/light-path/strip.html)** follows the same frame with just the filmstrip and controls. In Spectrum, choose Sky, Paint or Sea to compare the light reconstructed from each part of the scene.
+
 **[Field 01 · Mac design concept](native/Concept/README.md)** explores a portable darkroom with one dial, interchangeable film cartridges and a live design guide. It builds as a separate app alongside the editor.
 
 Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer for iPad](native/iPad/README.md). Both start in Photographs. On Mac, choose **Sample** to open the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drop photographs on the window to work with your own files.
@@ -36,7 +38,7 @@ Earlier saved edits and recipes without the `wide_tiff` setting use each platfor
 
 Mac adds automatic bracketing, background full-size refinement and reference proof commands. iPad uses a memory-bounded working image, requests native detail on zoom and offers the system share sheet. Both export panels let you omit the recipe. Include it to replay an edit on another device. Check both apps when changing either one. Run the Swift checks below, the [iPad checks](native/iPad/README.md) and the cross-platform renderer comparison after rebuilding the material bundle.
 
-The [light path tour](experiments/light-path/) runs separately from both native editors. All six chapters were checked in a desktop browser and in WebKit on an 11-inch iPad Pro simulator. The Release editor installed and launched on a paired iPad. Browser gestures on physical iPad hardware remain unverified.
+Both [light path tours](experiments/light-path/) run separately from the native editors. All six stages of each tour were checked in a desktop browser and in WebKit on an 11-inch iPad Pro simulator. The latest Release editor installed on the paired iPad. The device was locked at launch, so launch and browser gestures on physical hardware remain unverified for this delivery.
 
 [Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)
 

@@ -28,6 +28,14 @@ The source is a synthetic 1536 × 1024 coastal scene. The [reference renderer](.
 
 The capture of the numerical intermediates left the three reference renders bit-identical. The web textures use lossy compression and are intended for explanation. See [Materials](../../research/Materials.md) for the equations, profile credits and limitations.
 
+## 35 mm
+
+Open [strip.html](strip.html) for the second cut. Drag the strip to turn it, or use the timeline to stop on a detail. In Spectrum, choose Sky, Paint or Sea. In Emulsion, select a color to isolate its record. In Dyes, slide the layers together to form the negative. Select an exposure in Enlarger and drag the comparison slider in Print.
+
+Each spectrum comes from a 9 × 9 pixel patch in the original scene. The centers are (1213, 92) for sky, (863, 706) for paint and (215, 552) for sea. [Film Computer](../../filmcomputer/spectra.py) reconstructed the spectra with prior 0 under D55. Each bar represents the patch mean at one of 81 wavelengths from 380 to 780 nm in 5 nm steps. Each curve is scaled to its own peak, so compare shape and peak wavelength only. The color of each bar and the paths of the rays are illustrative.
+
+The strip uses WebGL 2 when served over HTTP or packaged with embedded textures. When you open the source files directly, Canvas 2D draws the same curved geometry to avoid browser restrictions on local textures.
+
 ## Sample artwork
 
 The built-in image generator made [the source scene](coast.webp) with the following prompt.

@@ -1,0 +1,92 @@
+body { margin:0; background:#080909 }
+#fc35 {
+  --ink:#faf6ee;
+  --amber:#ff934e;
+  --mono:ui-monospace,'SFMono-Regular',Menlo,monospace;
+  color-scheme:dark; background:#080909; color:var(--ink); position:relative;
+  font:15px/1.2 -apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif;
+  isolation:isolate; overflow:hidden; height:100vh; height:100dvh;
+  min-height:344px; user-select:none; -webkit-user-select:none;
+  -webkit-font-smoothing:antialiased; container-type:inline-size;
+}
+#fc35 * { box-sizing:border-box }
+#fc35 [hidden] { display:none!important }
+#fc35 canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+#fc35 #glass { touch-action:none; pointer-events:auto; cursor:grab }
+#fc35 #glass:active { cursor:grabbing }
+#fc35 button,#fc35 input { appearance:none; -webkit-appearance:none; border:0; margin:0; box-shadow:none; border-radius:0; font:inherit; color:inherit; padding:0; cursor:pointer; background:none; -webkit-tap-highlight-color:transparent; touch-action:manipulation }
+#fc35 button { display:inline-grid; place-items:center; min-width:42px; min-height:44px }
+#fc35 button:focus-visible,#fc35 input:focus-visible { outline:2px solid var(--amber); outline-offset:1px }
+#fc35 button:hover,#fc35 #sound[aria-pressed=true] { color:var(--amber) }
+#fc35 svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round }
+#fc35 header,#fc35 footer,#fc35 .tools,#fc35 .transport,#fc35 .end,#fc35 .control,#fc35 .control div,#fc35 .wordmark { display:flex; align-items:center }
+#fc35 header,#fc35 footer {
+  position:absolute; inset-inline:0; justify-content:space-between;
+  padding-inline:max(3.3cqw,env(safe-area-inset-left)) max(3.3cqw,env(safe-area-inset-right));
+  text-shadow:0 2px 10px #000c;
+}
+#fc35 header { top:0; height:var(--top); padding-top:env(safe-area-inset-top); background:linear-gradient(#04040580,transparent); pointer-events:none }
+#fc35 .wordmark { font-size:clamp(18px,1.55cqw,26px); letter-spacing:-.05em; gap:.6em; font-weight:560 }
+#fc35 .wordmark svg { width:1.26em; height:1.26em; margin-bottom:2px }
+#fc35 .tools { gap:6px; pointer-events:auto }
+#fc35 .stockname { font:11px var(--mono); letter-spacing:.15em; color:#e4ded0; position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap }
+#fc35 .stockname i { display:inline-block; vertical-align:middle; width:4px; height:4px; margin:0 .6em; background:var(--amber); border-radius:50% }
+#fc35 footer { height:var(--bottom); bottom:0; background:linear-gradient(transparent,#050606cc); gap:3cqw; padding-bottom:env(safe-area-inset-bottom) }
+#fc35 .transport { margin-left:-8px; gap:3px }
+#fc35 .transport svg { width:17px }
+#fc35 #play35 { width:48px; height:48px; color:#141516; background:var(--ink); border-radius:100% }
+#fc35 #play35 svg { width:19px }
+#fc35 #play35:hover { background:var(--amber) }
+#fc35 .reel { flex:1; position:relative }
+#fc35 nav { display:grid; grid-template-columns:repeat(6,1fr); gap:clamp(4px,.75cqw,13px); margin:0; padding:0 }
+#fc35 nav button {
+  position:relative; min-width:0; text-align:left; justify-items:start; padding-top:15px;
+  color:#a6a6a4; font-size:clamp(12px,1.05cqw,16px); letter-spacing:-.01em;
+}
+#fc35 nav button::before,#fc35 nav button::after {
+  content:""; position:absolute; left:0; top:3px; width:100%; height:3px;
+  background:#fff4; border-radius:4px;
+}
+#fc35 nav button::after { transform-origin:left; transform:scaleX(var(--played,0)); background:var(--amber) }
+#fc35 nav button[aria-current=true],#fc35 nav button:hover { color:var(--ink) }
+#fc35 #position { position:absolute; top:-13px; height:29px; left:0; width:100%; opacity:0; cursor:ew-resize; z-index:2 }
+#fc35 .reel:has(#position:focus-visible) { outline:1px solid var(--amber); outline-offset:4px }
+#fc35 .end { font:13px var(--mono); gap:1.5cqw; font-variant-numeric:tabular-nums }
+#fc35 #rate { min-height:32px; min-width:48px; border:1px solid #fff4; border-radius:16px }
+#fc35 .control { position:absolute; width:100%; bottom:var(--bottom); justify-content:center; pointer-events:none }
+#fc35 .control div {
+  pointer-events:auto; gap:4px; min-height:46px; background:#151514c9;
+  border:1px solid #ffeed321; box-shadow:0 4px 20px #0003; backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+  padding:3px; border-radius:40px; color:#d9d6d1; font-size:13px; font-weight:500;
+}
+#fc35 .control button { border-radius:30px; padding:0 18px; min-height:38px; min-width:64px }
+#fc35 .control button[aria-pressed=true] { background:#faf6ee; color:#171715 }
+#fc35 .control span { margin:0 14px }
+#fc35 .control input { width:clamp(106px,16cqw,205px); height:38px; background:linear-gradient(#fff6,#fff6) center/100% 2px no-repeat }
+#fc35 .control input::-webkit-slider-thumb { appearance:none; width:15px; height:15px; background:var(--ink); border-radius:50%; box-shadow:0 1px 5px #0008 }
+#fc35 .control input::-moz-range-thumb { width:15px; height:15px; background:var(--ink); border-radius:50%; border:0 }
+#fc35 #failure { position:absolute; top:50%; width:100%; text-align:center }
+@container (max-width:810px) {
+  #fc35 .stockname { font-size:10px }
+  #fc35 footer { gap:12px }
+  #fc35 .transport { gap:0 }
+  #fc35 #play35 { width:42px; height:42px }
+  #fc35 .end { font-size:12px }
+  #fc35 nav button { font-size:11px }
+}
+@container (max-width:690px) {
+  #fc35 .stockname { display:none }
+  #fc35 footer { align-content:center; flex-wrap:wrap; gap:1px; padding-inline:4.5cqw }
+  #fc35 .reel { flex-basis:100%; order:-1 }
+  #fc35 nav { gap:5px }
+  #fc35 nav button { font-size:clamp(9px,2.74cqw,13px); letter-spacing:-.025em }
+  #fc35 .end { gap:14px }
+  #fc35 .tools { gap:1px }
+  #fc35 header { padding-left:5cqw }
+}
+@container (max-width:380px) {
+  #fc35 .wordmark { font-size:16px }
+  #fc35 nav { gap:2px }
+  #fc35 nav button { font-size:9.5px }
+}
+#fc35::after { position:absolute; content:""; inset:0; opacity:.032; pointer-events:none; background:var(--dust) }
