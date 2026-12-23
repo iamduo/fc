@@ -72,3 +72,24 @@ class PreviewJobsTest(TestCase):
         self.assertTrue(set(full['paths']).isdisjoint(strip['paths']))
         with self.assertRaises(ValueError):
             self.jobs.execute(dict(self.request, job='bad', mode='export'))
+
+    def test_export_cancels_running_preview_lanes(self):
+        entered, release = Event(), Event()
+        from filmcomputer import preview
+        render = preview.cpu
+
+        def slow_preview(rgb, *args, **kwargs):
+            entered.set()
+            release.wait(2)
+            return render(rgb, *args, **kwargs)
+
+        out = Path(self.desk.root)/'exported.jpg'
+        with patch.object(preview, 'cpu', slow_preview), patch('filmcomputer.metal.available', return_value=False):
+            self.jobs.execute(dict(self.request, job='bg-full', settled=True))
+            self.assertTrue(entered.wait(5))
+            reply = self.jobs.execute(dict(self.request, mode='export', target=str(out), accelerated=True))
+            release.set()
+        self.assertTrue(reply['ok'])
+        self.assertTrue(out.exists())
+        with self.assertRaises(ValueError):
+            self.jobs.execute(dict(mode='poll', job='bg-full'))

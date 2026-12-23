@@ -231,6 +231,9 @@ class Workspace:
             if self.full is None:
                 with self._native.lock:
                     if self.full is None:
+                        if (photo.info.get('native_width'), photo.info.get('native_height')) == (photo.rgb.shape[1], photo.rgb.shape[0]):
+                            self._native.photo=photo
+                            return photo
                         self._evict_other_natives(keep_key=self.key)
                         loaded=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
                         self._native.photo=loaded
@@ -273,9 +276,16 @@ class Workspace:
                 frame=framed(frame,crop)
             return resize(frame,edge) if settled else frame
         if mode=='export':
-            reply['export']=export(recipe,self.full or photo,request['target'],
+            target=Path(request['target']).expanduser().absolute()
+            sidecar=bool(request.get('sidecar',True))
+            side=target.with_name(target.name+'.film.json')
+            source_photo=self.full or photo
+            if (self.full is None and target.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif')
+                    and not target.exists() and (not sidecar or not side.exists())):
+                source_photo=original()
+            reply['export']=export(recipe,source_photo,request['target'],
                                    accelerated=bool(request.get('accelerated',False)),
-                                   sidecar=bool(request.get('sidecar',True)))
+                                   sidecar=sidecar)
         elif mode=='films':
             images=[]
             for stock in request['stocks']:

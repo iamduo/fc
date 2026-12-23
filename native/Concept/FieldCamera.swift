@@ -190,7 +190,11 @@ struct FieldCamera: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 32).tint(Field.ink)
                     .accessibilityLabel("More options").help("File, recipe and instrument guide")
                 Menu {
-                    Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                    Button("JPEG and recipe…") { m.save(accelerated: m.edit.virtual == nil, jpeg: true) }
+                    if m.edit.virtual == nil {
+                        Button("Fast PNG and recipe…") { m.save(accelerated: true) }
+                        Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                    }
                     Divider()
                     Button("Reference PNG and recipe…") { m.save() }.keyboardShortcut("e")
                     Button("Reference TIFF and recipe…") { m.save(tiff: true) }

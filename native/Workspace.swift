@@ -88,11 +88,12 @@ private struct CommandBar: View {
                 }.disabled(!m.canRedo).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
                 Rectangle().fill(hairline).frame(width: 1, height: 20).padding(.horizontal, 5)
                 Menu {
+                    Button("JPEG and recipe…") { m.save(accelerated: m.edit.virtual == nil, jpeg: true) }
                     if m.edit.virtual == nil {
+                        Button("Fast PNG and recipe…") { m.save(accelerated: true) }
                         Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
                     }
                     Divider()
-                    Button("JPEG and recipe…") { m.save(jpeg: true) }
                     Button("Reference PNG and recipe…") { m.save() }
                     Button("Reference TIFF and recipe…") { m.save(tiff: true) }
                 } label: {
@@ -366,6 +367,8 @@ struct Desktop: View {
                     Button("Open photograph…") { studio.open() }.keyboardShortcut("o")
                         .disabled(studio.exporting || studio.inStockLab)
                     Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting || studio.inStockLab)
+                    Button("Export JPEG and recipe…") { studio.save(accelerated: studio.edit.virtual == nil, jpeg: true) }
+                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || studio.inStockLab)
                     Button("Export reference PNG and recipe…") { studio.save() }.keyboardShortcut("e")
                         .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || studio.inStockLab)
                 }

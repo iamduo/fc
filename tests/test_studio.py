@@ -198,3 +198,27 @@ class StudioTest(TestCase):
         export(r,self.room.photo,out)
         with self.assertRaises(ValueError):
             Workspace(self.root).execute({'source':str(out),'recipe':str(out)+'.film.json','mode':'load'})
+
+    def test_accelerated_jpeg_export_caches_native_and_replays(self):
+        from PIL import ImageCms
+        self.enterContext(patch.object(ImageCms, 'createProfile', return_value=ImageCms.createProfile('sRGB')))
+        large = self.root/'large.png'
+        write_image(large, np.random.default_rng(51).uniform(.05, .9, (320, 480, 3)).astype('f'))
+        desk = Workspace(self.root)
+        # Open via contact sheet (with_native=False) so self.full starts as None.
+        desk.execute(dict(source=str(large), mode='current', contact=True, edge=240, settings=dict(assist=False)))
+        self.assertIsNone(desk.full)
+        out1 = self.root/'fast-1.jpg'
+        out2 = self.root/'fast-2.jpg'
+        reply = desk.execute(dict(source=str(large), mode='export', settings=dict(assist=False),
+                                  target=str(out1), accelerated=True))
+        self.assertTrue(reply['export']['accelerated'])
+        self.assertIsNotNone(desk.full)
+        self.assertEqual(desk.full.rgb.shape[:2], (320, 480))
+        saved = json.loads(Path(str(out1)+'.film.json').read_text())
+        self.assertTrue(saved['export']['accelerated'])
+        # Second export reuses cached native decode without reloading from disk.
+        with patch('filmcomputer.darkroom.load', side_effect=AssertionError('unexpected native reload')):
+            desk.execute(dict(source=str(large), mode='export', settings=dict(assist=False),
+                              target=str(out2), accelerated=True))
+        self.assertEqual(sha256(out1), sha256(out2))

@@ -25,7 +25,7 @@ class PreviewJobs:
 
     def execute(self, request):
         if 'job' not in request:
-            if request.get('mode') == 'trim':
+            if request.get('mode') in ('trim', 'export'):
                 for lane in list(self.running):
                     self._cancel(lane)
             return self.desk.execute(request)
