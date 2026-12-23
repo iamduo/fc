@@ -632,8 +632,12 @@ data class Frame(
     val anchor: Double,
     val createdMs: Long,
     val initialCrop: List<Double>? = null,
+    val sourceUri: String? = null,
+    val sourceRelativePath: String? = null,
+    val sourceSize: Long = 0L,
 ) {
     val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
+    val externalDisplayName: String get() = "$name.$extension"
     fun isRaw(catalog: Catalog): Boolean = extension in catalog.raw
     val aspect: Double get() = if (height > 0) width.toDouble() / height.toDouble() else 1.5
     val megapixels: Double get() = (width.toDouble() * height.toDouble()) / 1_000_000.0

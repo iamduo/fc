@@ -40,8 +40,11 @@ class LibraryStore(context: Context) {
                     anchor = o.getDouble("anchor"),
                     createdMs = o.optLong("createdMs", dir.lastModified()),
                     initialCrop = o.optJSONArray("initialCrop")?.let { a -> List(a.length()) { a.getDouble(it) } },
+                    sourceUri = o.optString("sourceUri", "").ifBlank { null },
+                    sourceRelativePath = o.optString("sourceRelativePath", "").ifBlank { null },
+                    sourceSize = o.optLong("sourceSize", 0L),
                 )
-                if (f.id == dir.name && frameFile(f).exists()) f else null
+                if (f.id == dir.name && (frameFile(f).exists() || !f.sourceUri.isNullOrBlank())) f else null
             }.getOrNull()
         }.sortedByDescending { it.createdMs }
     }
@@ -57,6 +60,9 @@ class LibraryStore(context: Context) {
             put("anchor", frame.anchor)
             put("createdMs", frame.createdMs)
             frame.initialCrop?.let { put("initialCrop", JSONArray(it)) }
+            frame.sourceUri?.let { put("sourceUri", it) }
+            frame.sourceRelativePath?.let { put("sourceRelativePath", it) }
+            if (frame.sourceSize > 0L) put("sourceSize", frame.sourceSize)
         }
         atomicWrite(File(dir, "frame.json"), o.toString())
     }

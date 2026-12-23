@@ -209,6 +209,17 @@ class EditBackupManager(private val context: Context) {
         }
     }
 
+    /** Looks up an external original file inside the linked SAF folder (used if a MediaStore URI changes). */
+    fun findMediaUriInLinkedTree(frame: Frame): Uri? {
+        val tree = linkedTreeUri() ?: return null
+        val fileName = frame.externalDisplayName
+        for (sub in candidateReadSubdirs(isCameraShot(frame))) {
+            val dirUri = resolveSubdir(tree, sub, createMissing = false) ?: continue
+            findChild(tree, dirUri, fileName, wantDir = false)?.let { return it }
+        }
+        return null
+    }
+
     /** Looks for a matching `<stem>.film.json` sidecar in linked SAF folders or `Documents/Film Computer/`. */
     fun findSidecarJson(stem: String, preferCameraRaw: Boolean): String? {
         val fileName = "$stem.film.json"

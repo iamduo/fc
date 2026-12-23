@@ -151,9 +151,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var shutterTrigger by mutableIntStateOf(0)
 
     init {
+        engine.linkedSourceResolver = { f -> editBackup.findMediaUriInLinkedTree(f) }
         viewModelScope.launch {
             runCatching {
                 val cat = materials.ensureReady()
+                withContext(Dispatchers.IO) { engine.cleanupCacheOnStartup() }
                 val loadedFrames = withContext(Dispatchers.IO) { store.loadFrames() }
                 val loadedIndex = withContext(Dispatchers.IO) { store.loadIndex(loadedFrames.map { it.id }.toSet()) }
                 val loadedVirtual = withContext(Dispatchers.IO) { store.loadVirtualStocks() }
@@ -208,6 +210,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 cameraActiveRollId = savedRoll?.takeIf { rid -> loadedIndex.rolls.any { it.id == rid } }
                 isReady = true
                 refreshCameraShaderLuts()
+                deduplicateInternalOriginals()
             }.onFailure { e ->
                 Log.e("AppViewModel", "Init failed", e)
                 initError = e.message ?: "Failed to initialize Film Computer."
@@ -504,7 +507,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (rem.isEmpty()) null else r.copy(frames = rem, recent = r.recent.filter { it !in set })
         }
         saveIndex(LibraryIndex(updatedRolls, index.picks - set))
-        viewModelScope.launch(Dispatchers.IO) { set.forEach { store.deleteFrame(it) } }
+        viewModelScope.launch(Dispatchers.IO) {
+            set.forEach {
+                store.deleteFrame(it)
+                engine.deleteFrameCaches(it)
+            }
+        }
         val r = route
         if (r is Route.Develop && r.frameId in set) route = Route.Library
     }
@@ -530,27 +538,79 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private data class ExternalMediaCandidate(
         val uri: Uri,
         val displayName: String,
+        val relativePath: String?,
         val dateTakenMs: Long?,
     )
 
     private fun collectExternalMediaCandidates(): List<ExternalMediaCandidate> {
         val byName = LinkedHashMap<String, ExternalMediaCandidate>()
         for (e in editBackup.listRestorableMediaEntries()) {
+            val guessedRel = if (e.displayName.startsWith("FC_") && e.displayName.endsWith(".dng", ignoreCase = true)) {
+                FilmStoragePaths.CAMERA_RAW
+            } else {
+                FilmStoragePaths.ROLL
+            }
             byName.putIfAbsent(
                 e.displayName.lowercase(Locale.US),
-                ExternalMediaCandidate(e.uri, e.displayName, null),
+                ExternalMediaCandidate(e.uri, e.displayName, guessedRel, null),
             )
         }
         for (e in engine.listGalleryMedia(listOf(FilmStoragePaths.CAMERA_RAW, FilmStoragePaths.ROLL))) {
             val key = e.displayName.lowercase(Locale.US)
+            val cleanRel = e.relativePath.trimEnd('/').ifBlank { null }
             val existing = byName[key]
             if (existing == null) {
-                byName[key] = ExternalMediaCandidate(e.uri, e.displayName, e.dateTakenMs)
-            } else if (existing.dateTakenMs == null && e.dateTakenMs != null) {
-                byName[key] = existing.copy(dateTakenMs = e.dateTakenMs)
+                byName[key] = ExternalMediaCandidate(e.uri, e.displayName, cleanRel, e.dateTakenMs)
+            } else {
+                byName[key] = existing.copy(
+                    relativePath = cleanRel ?: existing.relativePath,
+                    dateTakenMs = existing.dateTakenMs ?: e.dateTakenMs,
+                )
             }
         }
         return byName.values.toList()
+    }
+
+    /**
+     * Migrates any legacy frames that still hold a redundant internal copy in `files/Library/Frames/`
+     * to reference their verified (SHA-256 + byte-size matched) external file in `Pictures/Film Computer/`,
+     * then removes the duplicate internal copy.
+     */
+    private fun deduplicateInternalOriginals() {
+        viewModelScope.launch {
+            val updates = withContext(Dispatchers.IO) {
+                val candidates = collectExternalMediaCandidates()
+                    .associateBy { it.displayName.lowercase(Locale.US) }
+                val changed = mutableMapOf<String, Frame>()
+                for (frame in frames) {
+                    val local = store.frameFile(frame)
+                    if (!local.exists()) continue
+                    val cand = candidates[frame.externalDisplayName.lowercase(Locale.US)]
+                        ?: engine.findGalleryMediaUri(frame.externalDisplayName, frame.sourceRelativePath)?.let { uri ->
+                            ExternalMediaCandidate(uri, frame.externalDisplayName, frame.sourceRelativePath, null)
+                        }
+                        ?: continue
+                    val verified = engine.sha256AndSize(cand.uri) ?: continue
+                    if (verified.first == frame.id && verified.second == local.length()) {
+                        val rel = cand.relativePath ?: frame.sourceRelativePath
+                            ?: if (editBackup.isCameraShot(frame)) FilmStoragePaths.CAMERA_RAW else FilmStoragePaths.ROLL
+                        val updated = frame.copy(
+                            sourceUri = cand.uri.toString(),
+                            sourceRelativePath = rel,
+                            sourceSize = verified.second,
+                        )
+                        store.saveFrame(updated)
+                        local.delete()
+                        changed[frame.id] = updated
+                    }
+                }
+                changed
+            }
+            if (updates.isNotEmpty()) {
+                frames = frames.map { updates[it.id] ?: it }
+                Log.i("AppViewModel", "Deduplicated ${updates.size} internal RAW/image copy(ies)")
+            }
+        }
     }
 
     private fun inferCameraShotEdit(frame: Frame): Edit? {
@@ -585,6 +645,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         openIfSingle: Boolean = true,
         archiveToExternal: Boolean = true,
         createdMsByUri: Map<Uri, Long> = emptyMap(),
+        externalRelativePathByUri: Map<Uri, String> = emptyMap(),
         onComplete: ((importedCount: Int, restoredEdits: Int, missingCameraSidecars: Int) -> Unit)? = null,
     ) {
         if (uris.isEmpty()) return
@@ -596,10 +657,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val imported = mutableListOf<Frame>()
             for ((i, uri) in uris.withIndex()) {
                 importProgress = "Importing ${i + 1} / ${uris.size}…"
-                runCatching { engine.importUri(uri, createdMsOverride = createdMsByUri[uri]) }
-                    .onSuccess { (frame, isNew) ->
+                runCatching {
+                    engine.importUri(
+                        uri = uri,
+                        createdMsOverride = createdMsByUri[uri],
+                        externalSourceUri = if (archiveToExternal) null else uri,
+                        externalRelativePath = if (archiveToExternal) null else externalRelativePathByUri[uri],
+                        keepInternalCopy = archiveToExternal,
+                    )
+                }
+                    .onSuccess { (rawFrame, isNew) ->
+                        var frame = rawFrame
                         ok++
-                        imported += frame
                         if (isNew) {
                             frames = (listOf(frame) + frames.filter { it.id != frame.id })
                                 .sortedByDescending { it.createdMs }
@@ -638,13 +707,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             }
 
                             if (archiveToExternal) {
-                                // Archive a browsable copy to Pictures/Film Computer/Roll (survives uninstall)
-                                withContext(Dispatchers.IO) {
-                                    archiveFrameToExternal(frame, FilmStoragePaths.ROLL)
+                                // Archive one browsable copy to Pictures/Film Computer/Roll (survives uninstall),
+                                // then drop the redundant internal original so only a single copy stays on disk.
+                                val updatedFrame = withContext(Dispatchers.IO) {
+                                    val savedUri = archiveFrameToExternalUri(frame, FilmStoragePaths.ROLL)
+                                        ?: engine.findGalleryMediaUri(frame.externalDisplayName, FilmStoragePaths.ROLL)
+                                            ?.takeIf { engine.sha256AndSize(it)?.first == frame.id }
                                     val linked = editBackup.linkedFolderDisplayName()
                                     if (linked != null && !linked.equals(FilmStoragePaths.ROOT, ignoreCase = true)) {
-                                        editBackup.ensureMediaInLinkedTree(frame, store.frameFile(frame), mimeForExtension(frame.extension))
+                                        runCatching {
+                                            engine.withSourceFile(frame) { src ->
+                                                editBackup.ensureMediaInLinkedTree(frame, src, mimeForExtension(frame.extension))
+                                            }
+                                        }
                                     }
+                                    if (savedUri != null) {
+                                        val local = store.frameFile(frame)
+                                        val sz = if (frame.sourceSize > 0L) frame.sourceSize else local.length()
+                                        val extBacked = frame.copy(
+                                            sourceUri = savedUri.toString(),
+                                            sourceRelativePath = FilmStoragePaths.ROLL,
+                                            sourceSize = sz,
+                                        )
+                                        store.saveFrame(extBacked)
+                                        local.delete()
+                                        extBacked
+                                    } else {
+                                        frame
+                                    }
+                                }
+                                if (updatedFrame != frame) {
+                                    frame = updatedFrame
+                                    frames = frames.map { if (it.id == frame.id) frame else it }
                                 }
                                 scheduleEditBackup(frame, editFor(frame), delayMs = 200L)
                             } else if (replayed != null && editBackup.linkedTreeUri() != null) {
@@ -656,6 +750,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                             }
                         }
+                        imported += frame
                     }
                     .onFailure {
                         fail++
@@ -797,18 +892,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         else -> "image/x-dcraw"
     }
 
-    private fun archiveFrameToExternal(frame: Frame, destFolder: String, existingNames: Set<String>? = null): Boolean {
+    private fun archiveFrameToExternalUri(frame: Frame, destFolder: String, existingNames: Set<String>? = null): Uri? {
         val targetName = "${frame.name}.${frame.extension}"
+        if (frame.sourceRelativePath?.trimEnd('/')?.equals(destFolder.trimEnd('/'), ignoreCase = true) == true) {
+            return null
+        }
         val existing = existingNames ?: engine.listGalleryNames(destFolder)
-        if (targetName in existing) return false
-        val src = store.frameFile(frame)
-        if (!src.exists()) return false
+        if (targetName in existing) return null
         val tmp = File(getApplication<Application>().cacheDir, targetName)
         return runCatching {
-            src.copyTo(tmp, overwrite = true)
-            engine.saveToGallery(tmp, mimeForExtension(frame.extension), destFolder) != null
-        }.getOrDefault(false).also { tmp.delete() }
+            engine.withSourceFile(frame) { src ->
+                src.copyTo(tmp, overwrite = true)
+                engine.saveToGallery(tmp, mimeForExtension(frame.extension), destFolder)
+            }
+        }.getOrNull().also { tmp.delete() }
     }
+
+    private fun archiveFrameToExternal(frame: Frame, destFolder: String, existingNames: Set<String>? = null): Boolean =
+        archiveFrameToExternalUri(frame, destFolder, existingNames) != null
 
     fun exportOriginalDng(frame: Frame, destFolder: String = FilmStoragePaths.CAMERA_RAW) {
         viewModelScope.launch {
@@ -937,12 +1038,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (c.dateTakenMs != null) put(c.uri, c.dateTakenMs)
                 }
             }
+            val relMap = buildMap {
+                for (c in toImport) {
+                    if (c.relativePath != null) put(c.uri, c.relativePath)
+                }
+            }
             importUris(
                 uris = toImport.map { it.uri },
                 targetRollId = null,
                 openIfSingle = false,
                 archiveToExternal = false,
                 createdMsByUri = dateMap,
+                externalRelativePathByUri = relMap,
             ) { importedCount, restoredEdits, missingCameraSidecars ->
                 mergeRestoredIndex(idxJson)
                 if (missingCameraSidecars > 0 && editBackup.linkedDocsTreeUri() == null) {
@@ -1128,64 +1235,82 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val dngNamed = File(tempFile.parentFile, "$stem.dng")
                 tempFile.renameTo(dngNamed)
 
-                // 1. Save uncropped DNG to Pictures/Film Computer/Camera/RAW by default (survives uninstall, excluded from Google Photos)
-                dngDest.relativePath?.let { path ->
-                    withContext(Dispatchers.IO) {
-                        engine.saveToGallery(dngNamed, "image/x-adobe-dng", path)
-                    }
-                }
-
-                // 2. Import uncropped DNG into Film Computer library
-                val (frame, _) = engine.importLocalFile(dngNamed, stem, "dng", initialCropOverride = null)
-                dngNamed.delete()
-
-                val cropRect = Framing.cameraShotCrop(frame.width, frame.height, shotAspect)
-                val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
-                    shotEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
-                } else shotEdit.manual
-                val finalEdit = shotEdit.copy(
-                    crop = cropRect,
-                    assisted = labTechEnabled,
-                    frozen = null,
-                    manual = manualWithEv,
-                )
-
-                frames = (listOf(frame) + frames.filter { it.id != frame.id })
-                    .sortedByDescending { it.createdMs }
-                prefs.edit().putBoolean("user_emptied_library", false).apply()
-                edits[frame.id] = finalEdit
-                withContext(Dispatchers.IO) { store.saveEdit(frame.id, finalEdit) }
-                scheduleEditBackup(frame, finalEdit, delayMs = 100L)
-
-                if (rollId != null && index.rolls.any { it.id == rollId }) {
-                    addFramesToRoll(rollId, listOf(frame.id))
-                }
-                lastCapturedFrameId = frame.id
-                lastCapturedGalleryUri = null
-                lastCapturedGalleryMime = null
-
-                // Quick thumbnail for camera corner immediately
-                val thumb = engine.getOrCreateContactThumb(frame, finalEdit)
-                thumbs[frame.id] = thumb
-                lastCapturedThumb = thumb
-
-                // 3. Develop companion HEIC or JPEG through the exact native spectral simulation
-                if (shotCombo.saveCompanion) {
-                    val targetFmt = if (shotCombo.preferHeic) ExportFormat.HEIC else ExportFormat.JPEG
-                    val res = engine.export(frame, finalEdit, targetFmt, saveSidecar, customStem = stem)
-                    withContext(Dispatchers.IO) {
-                        try {
-                            engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
-                            res.sidecarFile?.let { sc ->
-                                editBackup.writeExportSidecar(sc.name, sc.readText())
-                            }
-                        } finally {
-                            res.file.parentFile?.deleteRecursively()
+                try {
+                    // 1. Save uncropped DNG once to Pictures/Film Computer/Camera/RAW (survives uninstall, excluded from Google Photos)
+                    val savedDngUri = dngDest.relativePath?.let { path ->
+                        withContext(Dispatchers.IO) {
+                            engine.saveToGallery(dngNamed, "image/x-adobe-dng", path)
                         }
                     }
-                    if (res.fellBackFromHeic) {
-                        showMessage("HEIC encoder unavailable; saved RAW + JPEG instead.")
+
+                    // 2. Register in Film Computer library referencing the external DNG directly (no duplicate internal DNG copy!)
+                    val (frame, _) = engine.importLocalFile(
+                        sourceFile = dngNamed,
+                        displayName = stem,
+                        ext = "dng",
+                        initialCropOverride = null,
+                        externalSourceUri = savedDngUri,
+                        externalRelativePath = dngDest.relativePath,
+                        keepInternalCopy = (savedDngUri == null),
+                    )
+
+                    val cropRect = Framing.cameraShotCrop(frame.width, frame.height, shotAspect)
+                    val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
+                        shotEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
+                    } else shotEdit.manual
+                    val finalEdit = shotEdit.copy(
+                        crop = cropRect,
+                        assisted = labTechEnabled,
+                        frozen = null,
+                        manual = manualWithEv,
+                    )
+
+                    frames = (listOf(frame) + frames.filter { it.id != frame.id })
+                        .sortedByDescending { it.createdMs }
+                    prefs.edit().putBoolean("user_emptied_library", false).apply()
+                    edits[frame.id] = finalEdit
+                    withContext(Dispatchers.IO) { store.saveEdit(frame.id, finalEdit) }
+                    scheduleEditBackup(frame, finalEdit, delayMs = 100L)
+
+                    if (rollId != null && index.rolls.any { it.id == rollId }) {
+                        addFramesToRoll(rollId, listOf(frame.id))
                     }
+                    lastCapturedFrameId = frame.id
+                    lastCapturedGalleryUri = null
+                    lastCapturedGalleryMime = null
+
+                    // Quick thumbnail for camera corner immediately
+                    val thumb = engine.getOrCreateContactThumb(frame, finalEdit)
+                    thumbs[frame.id] = thumb
+                    lastCapturedThumb = thumb
+
+                    // 3. Develop companion HEIC or JPEG directly from the staged temp DNG before deleting it
+                    if (shotCombo.saveCompanion) {
+                        val targetFmt = if (shotCombo.preferHeic) ExportFormat.HEIC else ExportFormat.JPEG
+                        val res = engine.export(
+                            frame = frame,
+                            edit = finalEdit,
+                            format = targetFmt,
+                            includeSidecar = saveSidecar,
+                            customStem = stem,
+                            preStagedSourceFile = dngNamed,
+                        )
+                        withContext(Dispatchers.IO) {
+                            try {
+                                engine.saveToGallery(res.file, res.actualFormat.mime, printDest.relativePath)
+                                res.sidecarFile?.let { sc ->
+                                    editBackup.writeExportSidecar(sc.name, sc.readText())
+                                }
+                            } finally {
+                                res.file.parentFile?.deleteRecursively()
+                            }
+                        }
+                        if (res.fellBackFromHeic) {
+                            showMessage("HEIC encoder unavailable; saved RAW + JPEG instead.")
+                        }
+                    }
+                } finally {
+                    dngNamed.delete()
                 }
             } catch (e: Exception) {
                 Log.e("AppViewModel", "Failed processing captured photo", e)

@@ -12,6 +12,7 @@ import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.Catalog
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.Edit
+import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.PrintPaper
 import studio.filmcomputer.android.core.Stock
@@ -205,5 +206,25 @@ class ModelsTest {
 
         assertNull(CameraShotFilename.parse("IMG_20261222_121344"))
         assertNull(CameraShotFilename.parse("FC_notadate_4x3_ektachrome100"))
+    }
+
+    @Test
+    fun externalBackedFrameDisplayNameAndDefaults() {
+        val f = Frame(
+            id = "abc123",
+            name = "FC_20261222_121344_4x3_ektachrome100",
+            file = "original.dng",
+            width = 4000,
+            height = 3000,
+            anchor = 3.3,
+            createdMs = 1700000000000L,
+            sourceUri = "content://media/external/images/media/42",
+            sourceRelativePath = "Pictures/Film Computer/Camera/RAW",
+            sourceSize = 24999532L,
+        )
+        assertEquals("dng", f.extension)
+        assertEquals("FC_20261222_121344_4x3_ektachrome100.dng", f.externalDisplayName)
+        assertEquals(24999532L, f.sourceSize)
+        assertEquals("Pictures/Film Computer/Camera/RAW", f.sourceRelativePath)
     }
 }

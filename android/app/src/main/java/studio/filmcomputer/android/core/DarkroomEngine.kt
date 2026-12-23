@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -74,9 +75,127 @@ class DarkroomEngine(
     val store: LibraryStore,
 ) {
     private val tag = "DarkroomEngine"
+    private val workingMaxEdge = 1440
+    private val maxValidWorkingBytes = 32L * 1024 * 1024 // 1440×1440×3×4B = 24.9 MB max
     private val workingCacheDir = File(context.cacheDir, "WorkingNegative-v1").apply { mkdirs() }
     private val thumbCacheDir = File(context.cacheDir, "Thumbs-v1").apply { mkdirs() }
     private val exportCacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
+    var linkedSourceResolver: ((Frame) -> Uri?)? = null
+
+    /**
+     * Reclaims oversized (>32 MB) legacy unscaled `.fcr` working negatives and stale temp files
+     * left behind if the OS froze or killed the process mid-import.
+     */
+    fun cleanupCacheOnStartup(): Long {
+        var reclaimed = 0L
+        workingCacheDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".fcr") && f.length() > maxValidWorkingBytes) {
+                val len = f.length()
+                if (f.delete()) reclaimed += len
+            }
+        }
+        context.cacheDir.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.startsWith("import_") || f.name.startsWith("stage_"))) {
+                val len = f.length()
+                if (f.delete()) reclaimed += len
+            }
+        }
+        if (reclaimed > 0L) {
+            Log.i(tag, "Reclaimed ${reclaimed / (1024 * 1024)} MB of stale/oversized cache")
+        }
+        return reclaimed
+    }
+
+    fun deleteFrameCaches(frameId: String) {
+        synchronized(workingCache) {
+            listOf(WorkingKey(frameId, false), WorkingKey(frameId, true)).forEach { key ->
+                workingCache.remove(key)?.raster?.close()
+            }
+        }
+        workingDiskFile(frameId, false).delete()
+        workingDiskFile(frameId, true).delete()
+    }
+
+    fun sha256AndSize(uri: Uri): Pair<String, Long>? {
+        return runCatching {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(256 * 1024)
+            var total = 0L
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    md.update(buf, 0, n)
+                    total += n
+                }
+            } ?: return null
+            val hex = md.digest().joinToString("") { "%02x".format(it) }
+            hex to total
+        }.getOrNull()
+    }
+
+    fun findGalleryMediaUri(displayName: String, preferredSubdir: String? = null): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val subdirs = buildList {
+            if (!preferredSubdir.isNullOrBlank()) add(preferredSubdir)
+            add(FilmStoragePaths.CAMERA_RAW)
+            add(FilmStoragePaths.ROLL)
+            add(FilmStoragePaths.DCIM_FILM_COMPUTER)
+        }.distinct()
+        val cr = context.contentResolver
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val trashClause = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0"
+        } else ""
+        for (dir in subdirs) {
+            val trimmed = dir.trimEnd('/')
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+                "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ?) AND " +
+                "${MediaStore.MediaColumns.IS_PENDING} = 0$trashClause"
+            val args = arrayOf(displayName, "$trimmed/", trimmed)
+            val found = runCatching {
+                cr.query(collection, arrayOf(MediaStore.MediaColumns._ID), selection, args, null)?.use { c ->
+                    if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null
+                }
+            }.getOrNull()
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun <T> withSourceFile(frame: Frame, block: (File) -> T): T {
+        val local = store.frameFile(frame)
+        if (local.exists()) return block(local)
+
+        val candidates = buildList<Uri> {
+            frame.sourceUri?.let { raw -> runCatching { Uri.parse(raw) }.getOrNull()?.let(::add) }
+            findGalleryMediaUri(frame.externalDisplayName, frame.sourceRelativePath)?.let { if (it !in this) add(it) }
+            linkedSourceResolver?.invoke(frame)?.let { if (it !in this) add(it) }
+        }
+        val ext = frame.extension.ifBlank { "dng" }
+        for (uri in candidates) {
+            val tmp = File(context.cacheDir, "stage_${System.nanoTime()}.$ext")
+            val copied = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tmp).use { output -> input.copyTo(output, 256 * 1024) }
+                } != null && tmp.exists() && tmp.length() > 0L
+            }.getOrDefault(false)
+            if (copied) {
+                if (uri.toString() != frame.sourceUri || frame.sourceSize != tmp.length()) {
+                    store.saveFrame(frame.copy(sourceUri = uri.toString(), sourceSize = tmp.length()))
+                }
+                return try {
+                    block(tmp)
+                } finally {
+                    tmp.delete()
+                }
+            }
+            tmp.delete()
+        }
+        throw IllegalStateException(
+            "Original file ${frame.externalDisplayName} could not be read from ${frame.sourceRelativePath ?: "storage"}."
+        )
+    }
 
     private data class StockKey(val stockId: String, val paper: String?, val oneLight: Boolean)
     private data class WorkingKey(val frameId: String, val daylightGate: Boolean)
@@ -166,7 +285,13 @@ class DarkroomEngine(
         }
     }
 
-    suspend fun importUri(uri: Uri, createdMsOverride: Long? = null): Pair<Frame, Boolean> = withContext(Dispatchers.IO) {
+    suspend fun importUri(
+        uri: Uri,
+        createdMsOverride: Long? = null,
+        externalSourceUri: Uri? = null,
+        externalRelativePath: String? = null,
+        keepInternalCopy: Boolean = true,
+    ): Pair<Frame, Boolean> = withContext(Dispatchers.IO) {
         val cr = context.contentResolver
         var displayName = "photo"
         var ext = "jpg"
@@ -185,7 +310,16 @@ class DarkroomEngine(
             cr.openInputStream(uri)?.use { input ->
                 FileOutputStream(tmp).use { output -> input.copyTo(output, 256 * 1024) }
             } ?: throw IllegalStateException("Could not open selected file.")
-            importLocalFile(tmp, displayName, ext, initialCropOverride = null, createdMsOverride = createdMsOverride)
+            importLocalFile(
+                sourceFile = tmp,
+                displayName = displayName,
+                ext = ext,
+                initialCropOverride = null,
+                createdMsOverride = createdMsOverride,
+                externalSourceUri = externalSourceUri,
+                externalRelativePath = externalRelativePath,
+                keepInternalCopy = keepInternalCopy,
+            )
         } finally {
             tmp.delete()
         }
@@ -197,19 +331,39 @@ class DarkroomEngine(
         ext: String,
         initialCropOverride: List<Double>? = null,
         createdMsOverride: Long? = null,
+        externalSourceUri: Uri? = null,
+        externalRelativePath: String? = null,
+        keepInternalCopy: Boolean = true,
     ): Pair<Frame, Boolean> = withContext(Dispatchers.IO) {
         val id = store.sha256File(sourceFile)
+        val sourceSize = sourceFile.length()
         val existingMeta = File(store.frameDir(id), "frame.json")
         if (existingMeta.exists()) {
             val existing = store.loadFrames().firstOrNull { it.id == id }
-            if (existing != null) return@withContext existing to false
+            if (existing != null) {
+                if (externalSourceUri != null && existing.sourceUri == null) {
+                    val upgraded = existing.copy(
+                        sourceUri = externalSourceUri.toString(),
+                        sourceRelativePath = externalRelativePath ?: existing.sourceRelativePath,
+                        sourceSize = if (sourceSize > 0L) sourceSize else existing.sourceSize,
+                    )
+                    store.saveFrame(upgraded)
+                    if (!keepInternalCopy) store.frameFile(upgraded).delete()
+                    return@withContext upgraded to false
+                }
+                return@withContext existing to false
+            }
         }
 
         val cleanExt = ext.lowercase(Locale.US).ifBlank { "dng" }
         val fileName = "original.$cleanExt"
         val dir = store.frameDir(id).apply { mkdirs() }
-        val dest = File(dir, fileName)
-        sourceFile.copyTo(dest, overwrite = true)
+        val shouldStoreInternal = keepInternalCopy || externalSourceUri == null
+        val workFile = if (shouldStoreInternal) {
+            File(dir, fileName).also { sourceFile.copyTo(it, overwrite = true) }
+        } else {
+            sourceFile
+        }
 
         val isRaw = cleanExt in catalog.raw
         var width = 0
@@ -220,7 +374,7 @@ class DarkroomEngine(
         if (isRaw) {
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
-            val handle = NativeEngine.nativeDecodeRaw(dest.absolutePath, 1440, 0, meta, wb)
+            val handle = NativeEngine.nativeDecodeRaw(workFile.absolutePath, workingMaxEdge, 0, meta, wb)
             if (handle == 0L) {
                 dir.deleteRecursively()
                 throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -230,17 +384,19 @@ class DarkroomEngine(
             width = meta[3].toInt()
             height = meta[4].toInt()
             anchor = meta[5]
-            val raster = NativeRaster(handle, w, h)
+            val rawRaster = NativeRaster(handle, w, h)
+            val working = downscaleIfNeeded(rawRaster, workingMaxEdge)
             val validWb = if (wb.all { it.isFinite() }) wb else null
-            saveWorkingToDisk(id, false, raster, width, height, anchor, dest.length(), validWb)
-            raster.close()
+            saveWorkingToDisk(id, false, working, width, height, anchor, sourceSize, validWb)
+            if (working !== rawRaster) working.close()
+            rawRaster.close()
             if (cameraCrop == null) {
-                val framing = NativeEngine.nativeReadRawFraming(dest.absolutePath)
+                val framing = NativeEngine.nativeReadRawFraming(workFile.absolutePath)
                 cameraCrop = Framing.cameraCrop(framing)
             }
         } else if (cleanExt == "tif" || cleanExt == "tiff") {
             val dims = IntArray(2)
-            val handle = NativeEngine.nativeDecodeTiff(dest.absolutePath, dims)
+            val handle = NativeEngine.nativeDecodeTiff(workFile.absolutePath, dims)
             if (handle == 0L) {
                 dir.deleteRecursively()
                 throw IllegalStateException("Unsupported TIFF file.")
@@ -248,12 +404,12 @@ class DarkroomEngine(
             width = dims[0]
             height = dims[1]
             val full = NativeRaster(handle, width, height)
-            val working = downscaleIfNeeded(full, 1440)
-            saveWorkingToDisk(id, false, working, width, height, 0.0, dest.length(), null)
+            val working = downscaleIfNeeded(full, workingMaxEdge)
+            saveWorkingToDisk(id, false, working, width, height, 0.0, sourceSize, null)
             if (working !== full) working.close()
             full.close()
         } else {
-            val bmp = decodeOrientedBitmap(dest, maxEdge = 0)
+            val bmp = decodeOrientedBitmap(workFile, maxEdge = 0)
                 ?: run {
                     dir.deleteRecursively()
                     throw IllegalStateException("Could not decode image.")
@@ -267,8 +423,8 @@ class DarkroomEngine(
                 throw IllegalStateException("Could not prepare image raster.")
             }
             val full = NativeRaster(fullHandle, width, height)
-            val working = downscaleIfNeeded(full, 1440)
-            saveWorkingToDisk(id, false, working, width, height, 0.0, dest.length(), null)
+            val working = downscaleIfNeeded(full, workingMaxEdge)
+            saveWorkingToDisk(id, false, working, width, height, 0.0, sourceSize, null)
             if (working !== full) working.close()
             full.close()
         }
@@ -276,7 +432,7 @@ class DarkroomEngine(
         val cleanName = displayName.ifBlank { "Frame" }
         val resolvedCreatedMs = CameraShotFilename.parse(cleanName)?.createdMs
             ?: createdMsOverride?.takeIf { it > 946_684_800_000L }
-            ?: readExifCreatedMs(dest)
+            ?: readExifCreatedMs(workFile)
             ?: System.currentTimeMillis()
         val frame = Frame(
             id = id,
@@ -287,6 +443,9 @@ class DarkroomEngine(
             anchor = anchor,
             createdMs = resolvedCreatedMs,
             initialCrop = cameraCrop,
+            sourceUri = externalSourceUri?.toString(),
+            sourceRelativePath = externalRelativePath,
+            sourceSize = sourceSize,
         )
         store.saveFrame(frame)
         frame to true
@@ -354,69 +513,83 @@ class DarkroomEngine(
         synchronized(workingCache) {
             workingCache[key]?.let { if (!it.raster.isClosed) return@withContext it }
         }
-        val file = store.frameFile(frame)
-        val sourceSize = file.length()
+        val localFile = store.frameFile(frame)
+        val knownSourceSize = when {
+            frame.sourceSize > 0L -> frame.sourceSize
+            localFile.exists() -> localFile.length()
+            else -> 0L
+        }
 
-        // Try disk cache first
+        // Try disk cache first (no external DNG read required when cached!)
         val disk = workingDiskFile(frame.id, daylightGate)
-        if (disk.exists()) {
+        if (disk.exists() && knownSourceSize > 0L) {
             val meta = DoubleArray(8)
-            val handle = NativeEngine.nativeLoadWorkingRaster(disk.absolutePath, versionHash(), sourceSize, meta)
+            val handle = NativeEngine.nativeLoadWorkingRaster(disk.absolutePath, versionHash(), knownSourceSize, meta)
             if (handle != 0L) {
+                val loaded = NativeRaster(handle, meta[0].toInt(), meta[1].toInt())
+                val compact = downscaleIfNeeded(loaded, workingMaxEdge)
                 val wb = doubleArrayOf(meta[5], meta[6], meta[7])
+                val validWb = if (wb.all { it.isFinite() }) wb else null
+                if (compact !== loaded) {
+                    saveWorkingToDisk(frame.id, daylightGate, compact, meta[2].toInt(), meta[3].toInt(), meta[4], knownSourceSize, validWb)
+                    loaded.close()
+                }
                 val wn = WorkingNegative(
-                    raster = NativeRaster(handle, meta[0].toInt(), meta[1].toInt()),
+                    raster = compact,
                     nativeWidth = meta[2].toInt(),
                     nativeHeight = meta[3].toInt(),
                     anchor = meta[4],
-                    sceneWB = if (wb.all { it.isFinite() }) wb else null,
+                    sceneWB = validWb,
                 )
                 cacheWorking(key, wn)
                 return@withContext wn
             }
         }
 
-        // Decode fresh
+        // Decode fresh from local or external source file
         val ext = frame.extension
-        val wn: WorkingNegative = when {
-            frame.isRaw(catalog) -> {
-                val meta = DoubleArray(6)
-                val wb = DoubleArray(3)
-                val handle = NativeEngine.nativeDecodeRaw(file.absolutePath, 1440, if (daylightGate) 1 else 0, meta, wb)
-                if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
-                val rawRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
-                val working = downscaleIfNeeded(rawRaster, 1440)
-                if (working !== rawRaster) rawRaster.close()
-                WorkingNegative(
-                    raster = working,
-                    nativeWidth = meta[3].toInt(),
-                    nativeHeight = meta[4].toInt(),
-                    anchor = meta[5],
-                    sceneWB = if (wb.all { it.isFinite() }) wb else null,
-                )
+        val (wn, actualSize) = withSourceFile(frame) { file ->
+            val decoded: WorkingNegative = when {
+                frame.isRaw(catalog) -> {
+                    val meta = DoubleArray(6)
+                    val wb = DoubleArray(3)
+                    val handle = NativeEngine.nativeDecodeRaw(file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0, meta, wb)
+                    if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
+                    val rawRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
+                    val working = downscaleIfNeeded(rawRaster, workingMaxEdge)
+                    if (working !== rawRaster) rawRaster.close()
+                    WorkingNegative(
+                        raster = working,
+                        nativeWidth = meta[3].toInt(),
+                        nativeHeight = meta[4].toInt(),
+                        anchor = meta[5],
+                        sceneWB = if (wb.all { it.isFinite() }) wb else null,
+                    )
+                }
+                ext == "tif" || ext == "tiff" -> {
+                    val dims = IntArray(2)
+                    val handle = NativeEngine.nativeDecodeTiff(file.absolutePath, dims)
+                    if (handle == 0L) throw IllegalStateException("Unsupported TIFF.")
+                    val full = NativeRaster(handle, dims[0], dims[1])
+                    val working = downscaleIfNeeded(full, workingMaxEdge)
+                    if (working !== full) full.close()
+                    WorkingNegative(working, dims[0], dims[1], 0.0, null)
+                }
+                else -> {
+                    val bmp = decodeOrientedBitmap(file, maxEdge = workingMaxEdge)
+                        ?: throw IllegalStateException("Could not decode image.")
+                    val h = NativeEngine.nativeCreateRasterFromBitmap(bmp)
+                    val w = bmp.width
+                    val ht = bmp.height
+                    bmp.recycle()
+                    if (h == 0L) throw IllegalStateException("Could not create raster.")
+                    val r = NativeRaster(h, w, ht)
+                    WorkingNegative(r, frame.width, frame.height, 0.0, null)
+                }
             }
-            ext == "tif" || ext == "tiff" -> {
-                val dims = IntArray(2)
-                val handle = NativeEngine.nativeDecodeTiff(file.absolutePath, dims)
-                if (handle == 0L) throw IllegalStateException("Unsupported TIFF.")
-                val full = NativeRaster(handle, dims[0], dims[1])
-                val working = downscaleIfNeeded(full, 1440)
-                if (working !== full) full.close()
-                WorkingNegative(working, dims[0], dims[1], 0.0, null)
-            }
-            else -> {
-                val bmp = decodeOrientedBitmap(file, maxEdge = 1440)
-                    ?: throw IllegalStateException("Could not decode image.")
-                val h = NativeEngine.nativeCreateRasterFromBitmap(bmp)
-                val w = bmp.width
-                val ht = bmp.height
-                bmp.recycle()
-                if (h == 0L) throw IllegalStateException("Could not create raster.")
-                val r = NativeRaster(h, w, ht)
-                WorkingNegative(r, frame.width, frame.height, 0.0, null)
-            }
+            decoded to file.length()
         }
-        saveWorkingToDisk(frame.id, daylightGate, wn.raster, wn.nativeWidth, wn.nativeHeight, wn.anchor, sourceSize, wn.sceneWB)
+        saveWorkingToDisk(frame.id, daylightGate, wn.raster, wn.nativeWidth, wn.nativeHeight, wn.anchor, actualSize, wn.sceneWB)
         cacheWorking(key, wn)
         wn
     }
@@ -742,7 +915,9 @@ class DarkroomEngine(
 
     suspend fun readRawFraming(frame: Frame): List<Double>? = withContext(Dispatchers.IO) {
         if (!frame.isRaw(catalog)) return@withContext null
-        Framing.cameraCrop(NativeEngine.nativeReadRawFraming(store.frameFile(frame).absolutePath))
+        withSourceFile(frame) { sourceFile ->
+            Framing.cameraCrop(NativeEngine.nativeReadRawFraming(sourceFile.absolutePath))
+        }
     }
 
     suspend fun export(
@@ -751,32 +926,32 @@ class DarkroomEngine(
         format: ExportFormat,
         includeSidecar: Boolean,
         customStem: String? = null,
+        preStagedSourceFile: File? = null,
     ): ExportResult = withContext(Dispatchers.IO) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
         val decision = resolveDecision(frame, edit)
         val dg = needsDaylightGate(frame, edit)
-        val sourceFile = store.frameFile(frame)
 
         // Decode at full native resolution
         val nativeRaster: NativeRaster
         var anchor = frame.anchor
         var sceneWB: DoubleArray? = null
 
-        when {
+        fun decodeNative(sourceFile: File): NativeRaster = when {
             frame.isRaw(catalog) -> {
                 val meta = DoubleArray(6)
                 val wb = DoubleArray(3)
                 val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, meta, wb)
                 if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
-                nativeRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
                 anchor = meta[5]
                 if (wb.all { it.isFinite() }) sceneWB = wb
+                NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
             }
             frame.extension == "tif" || frame.extension == "tiff" -> {
                 val dims = IntArray(2)
                 val handle = NativeEngine.nativeDecodeTiff(sourceFile.absolutePath, dims)
                 if (handle == 0L) throw IllegalStateException("Unsupported TIFF.")
-                nativeRaster = NativeRaster(handle, dims[0], dims[1])
+                NativeRaster(handle, dims[0], dims[1])
             }
             else -> {
                 val bmp = decodeOrientedBitmap(sourceFile, maxEdge = 0)
@@ -786,8 +961,14 @@ class DarkroomEngine(
                 val ht = bmp.height
                 bmp.recycle()
                 if (h == 0L) throw IllegalStateException("Could not prepare raster.")
-                nativeRaster = NativeRaster(h, w, ht)
+                NativeRaster(h, w, ht)
             }
+        }
+
+        nativeRaster = if (preStagedSourceFile != null && preStagedSourceFile.exists()) {
+            decodeNative(preStagedSourceFile)
+        } else {
+            withSourceFile(frame) { decodeNative(it) }
         }
 
         val stem = (customStem ?: "${frame.name} - ${edit.stockName(catalog)}").replace("/", "-")
