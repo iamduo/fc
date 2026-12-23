@@ -1,6 +1,7 @@
 package studio.filmcomputer.android.core
 
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -178,6 +179,32 @@ enum class CameraAspect(val label: String, val w: Int, val h: Int) {
     SIXTEEN_NINE("16:9", 16, 9);
 
     val ratio: Double get() = w.toDouble() / h.toDouble()
+}
+
+data class ParsedCameraShot(
+    val createdMs: Long,
+    val aspect: CameraAspect?,
+    val stockId: String,
+)
+
+object CameraShotFilename {
+    private val pattern = Regex("""^FC_(\d{8})_(\d{6})_(\d+)x(\d+)_([a-z0-9_]+)$""")
+
+    fun parse(stem: String): ParsedCameraShot? {
+        val m = pattern.matchEntire(stem) ?: return null
+        val ts = "${m.groupValues[1]}_${m.groupValues[2]}"
+        val date = runCatching {
+            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).apply { isLenient = false }.parse(ts)
+        }.getOrNull() ?: return null
+        val w = m.groupValues[3].toIntOrNull()
+        val h = m.groupValues[4].toIntOrNull()
+        val aspect = if (w != null && h != null) CameraAspect.entries.firstOrNull { it.w == w && it.h == h } else null
+        return ParsedCameraShot(
+            createdMs = date.time,
+            aspect = aspect,
+            stockId = m.groupValues[5],
+        )
+    }
 }
 
 enum class CaptureCombo(

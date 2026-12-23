@@ -1,6 +1,8 @@
 package studio.filmcomputer.android.ui
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -122,6 +124,40 @@ fun LibraryScreen(vm: AppViewModel) {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         if (uri != null) vm.linkBackupFolder(uri)
+    }
+
+    val docsFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) vm.linkDocumentsBackupFolder(uri)
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            vm.restoreFromExternalStorage()
+        } else {
+            // Fall back to SAF folder picker if media permission was declined
+            backupFolderPicker.launch(vm.editBackup.initialPickerUri())
+        }
+    }
+
+    fun triggerRestorePhotos() {
+        if (vm.linkedFolderPath != null || vm.hasMediaReadPermission()) {
+            vm.restoreFromExternalStorage()
+        } else {
+            val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            mediaPermissionLauncher.launch(perm)
+        }
+    }
+
+    LaunchedEffect(vm.isReady) {
+        if (vm.isReady) vm.refreshExternalRecoveryState(autoRestoreIfEmpty = true)
     }
 
     val rolledIds = remember(vm.index) { vm.index.rolls.flatMap { it.frames }.toSet() }
@@ -307,9 +343,67 @@ fun LibraryScreen(vm: AppViewModel) {
             }
         }
 
+        if (vm.importProgress == null && vm.frames.isNotEmpty() && vm.recoverableExternalCount > 0 && !vm.dismissedRecoveryBanner) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FcColors.PanelElevated)
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "${vm.recoverableExternalCount} photo(s) in Pictures/Film Computer not in Library",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = FcColors.Silver,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { triggerRestorePhotos() },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Marker)
+                }
+                IconButton(onClick = { vm.dismissRecoveryBanner() }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = FcColors.SilverDim, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        if (vm.importProgress == null && vm.frames.isNotEmpty() && vm.needsDocumentsSidecarRecovery) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FcColors.PanelElevated)
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Saved .film.json edits may be in Documents/Film Computer/",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = FcColors.Silver,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { docsFolderPicker.launch(vm.editBackup.initialDocumentsPickerUri()) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Recover edits", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Marker)
+                }
+                IconButton(onClick = { vm.dismissDocumentsSidecarRecovery() }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = FcColors.SilverDim, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
         if (vm.frames.isEmpty() && vm.index.rolls.isEmpty()) {
             EmptyLibraryState(
+                recoverableCount = vm.recoverableExternalCount,
                 onShoot = { vm.openCamera() },
+                onRestore = { triggerRestorePhotos() },
                 onImportFiles = { filePicker.launch(arrayOf("*/*")) },
                 onImportPhotos = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             )
@@ -493,6 +587,8 @@ fun LibraryScreen(vm: AppViewModel) {
         BackupSettingsDialog(
             vm = vm,
             onLinkFolder = { backupFolderPicker.launch(vm.editBackup.initialPickerUri()) },
+            onRestorePhotos = { triggerRestorePhotos() },
+            onRecoverDocsEdits = { docsFolderPicker.launch(vm.editBackup.initialDocumentsPickerUri()) },
             onDismiss = { showBackupDialog = false },
         )
     }
@@ -700,7 +796,13 @@ private fun FrameTile(
 }
 
 @Composable
-private fun EmptyLibraryState(onShoot: () -> Unit, onImportFiles: () -> Unit, onImportPhotos: () -> Unit) {
+private fun EmptyLibraryState(
+    recoverableCount: Int,
+    onShoot: () -> Unit,
+    onRestore: () -> Unit,
+    onImportFiles: () -> Unit,
+    onImportPhotos: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -734,6 +836,27 @@ private fun EmptyLibraryState(onShoot: () -> Unit, onImportFiles: () -> Unit, on
             DarkroomShutterIcon(size = 17.dp)
             Spacer(Modifier.width(10.dp))
             Text("Open Spectral Camera", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = FcColors.Ink)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .background(FcColors.PanelElevated)
+                .border(0.8.dp, FcColors.Marker.copy(alpha = 0.7f))
+                .clickable(onClick = onRestore)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(Icons.Default.CloudDone, contentDescription = null, tint = FcColors.Marker, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (recoverableCount > 0) "Restore $recoverableCount previous photo(s)" else "Restore from Film Computer folder",
+                color = FcColors.Ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -788,9 +911,12 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
 private fun BackupSettingsDialog(
     vm: AppViewModel,
     onLinkFolder: () -> Unit,
+    onRestorePhotos: () -> Unit,
+    onRecoverDocsEdits: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val linked = vm.linkedFolderPath
+    val linkedDocs = vm.linkedDocsPath
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = FcColors.Panel,
@@ -840,15 +966,15 @@ private fun BackupSettingsDialog(
                     )
                 }
 
-                if (linked != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { vm.restoreFromLinkedFolder(); onDismiss() },
-                            shape = RoundedCornerShape(3.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Restore", fontSize = 11.sp, color = FcColors.Ink)
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onDismiss(); onRestorePhotos() },
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Restore photos", fontSize = 11.sp, color = FcColors.Ink)
+                    }
+                    if (linked != null) {
                         OutlinedButton(
                             onClick = { vm.unlinkBackupFolder() },
                             shape = RoundedCornerShape(3.dp),
@@ -857,6 +983,23 @@ private fun BackupSettingsDialog(
                             Text("Unlink", fontSize = 11.sp, color = FcColors.Silver)
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        if (linkedDocs != null) vm.recoverSidecarsFromBackup()
+                        else onRecoverDocsEdits()
+                    },
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (linkedDocs != null) "Re-apply .film.json edits ($linkedDocs)"
+                        else "Recover .film.json edits from Documents/Film Computer/",
+                        fontSize = 11.sp,
+                        color = FcColors.Ink,
+                    )
                 }
 
                 OutlinedButton(

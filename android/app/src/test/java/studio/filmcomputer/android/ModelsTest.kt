@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import studio.filmcomputer.android.core.CameraAspect
+import studio.filmcomputer.android.core.CameraShotFilename
 import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.Catalog
 import studio.filmcomputer.android.core.Control
@@ -182,5 +183,27 @@ class ModelsTest {
             Edit(index = fpIdx, paper = null).model(fp, catalog),
             Edit(index = fpIdx, paper = "kodak_2383").model(fp, catalog),
         )
+    }
+
+    @Test
+    fun cameraShotFilenameParsesTimestampAspectAndStock() {
+        val ekt = CameraShotFilename.parse("FC_20261222_121344_4x3_ektachrome100")
+        assertNotNull(ekt)
+        assertEquals(CameraAspect.FOUR_THREE, ekt!!.aspect)
+        assertEquals("ektachrome100", ekt.stockId)
+
+        val xpan = CameraShotFilename.parse("FC_20261219_131301_65x24_vision3_250d")
+        assertNotNull(xpan)
+        assertEquals(CameraAspect.XPAN_65_24, xpan!!.aspect)
+        assertEquals("vision3_250d", xpan.stockId)
+        assertTrue("Later capture should have larger timestamp", ekt.createdMs > xpan.createdMs)
+
+        val cs = CameraShotFilename.parse("FC_20261221_002043_3x2_cinestill800t")
+        assertNotNull(cs)
+        assertEquals(CameraAspect.THREE_TWO, cs!!.aspect)
+        assertEquals("cinestill800t", cs.stockId)
+
+        assertNull(CameraShotFilename.parse("IMG_20261222_121344"))
+        assertNull(CameraShotFilename.parse("FC_notadate_4x3_ektachrome100"))
     }
 }

@@ -1,5 +1,6 @@
 package studio.filmcomputer.android.core
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -23,6 +24,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
@@ -57,6 +59,13 @@ data class StockLabVariation(
     val value: Double,
     val bitmap: Bitmap?,
     val profile: StockProfile?,
+)
+
+data class GalleryMediaEntry(
+    val uri: Uri,
+    val displayName: String,
+    val relativePath: String,
+    val dateTakenMs: Long?,
 )
 
 class DarkroomEngine(
@@ -157,7 +166,7 @@ class DarkroomEngine(
         }
     }
 
-    suspend fun importUri(uri: Uri): Pair<Frame, Boolean> = withContext(Dispatchers.IO) {
+    suspend fun importUri(uri: Uri, createdMsOverride: Long? = null): Pair<Frame, Boolean> = withContext(Dispatchers.IO) {
         val cr = context.contentResolver
         var displayName = "photo"
         var ext = "jpg"
@@ -176,7 +185,7 @@ class DarkroomEngine(
             cr.openInputStream(uri)?.use { input ->
                 FileOutputStream(tmp).use { output -> input.copyTo(output, 256 * 1024) }
             } ?: throw IllegalStateException("Could not open selected file.")
-            importLocalFile(tmp, displayName, ext, initialCropOverride = null)
+            importLocalFile(tmp, displayName, ext, initialCropOverride = null, createdMsOverride = createdMsOverride)
         } finally {
             tmp.delete()
         }
@@ -187,6 +196,7 @@ class DarkroomEngine(
         displayName: String,
         ext: String,
         initialCropOverride: List<Double>? = null,
+        createdMsOverride: Long? = null,
     ): Pair<Frame, Boolean> = withContext(Dispatchers.IO) {
         val id = store.sha256File(sourceFile)
         val existingMeta = File(store.frameDir(id), "frame.json")
@@ -263,18 +273,36 @@ class DarkroomEngine(
             full.close()
         }
 
+        val cleanName = displayName.ifBlank { "Frame" }
+        val resolvedCreatedMs = CameraShotFilename.parse(cleanName)?.createdMs
+            ?: createdMsOverride?.takeIf { it > 946_684_800_000L }
+            ?: readExifCreatedMs(dest)
+            ?: System.currentTimeMillis()
         val frame = Frame(
             id = id,
-            name = displayName.ifBlank { "Frame" },
+            name = cleanName,
             file = fileName,
             width = width,
             height = height,
             anchor = anchor,
-            createdMs = System.currentTimeMillis(),
+            createdMs = resolvedCreatedMs,
             initialCrop = cameraCrop,
         )
         store.saveFrame(frame)
         frame to true
+    }
+
+    private fun readExifCreatedMs(file: File): Long? {
+        return runCatching {
+            val exif = ExifInterface(file.absolutePath)
+            val raw = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+                ?: return@runCatching null
+            val parsed = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
+                isLenient = false
+            }.parse(raw)?.time ?: return@runCatching null
+            parsed.takeIf { it > 946_684_800_000L }
+        }.getOrNull()
     }
 
     private fun downscaleIfNeeded(src: NativeRaster, maxEdge: Int): NativeRaster {
@@ -1015,8 +1043,9 @@ class DarkroomEngine(
         val names = mutableSetOf<String>()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return names
         val cr = context.contentResolver
-        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-        val args = arrayOf("$relativeSubdir%")
+        val trimmed = relativeSubdir.trimEnd('/')
+        val selection = "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ?) AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        val args = arrayOf("$trimmed/", trimmed)
         runCatching {
             cr.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -1031,6 +1060,62 @@ class DarkroomEngine(
             }
         }
         return names
+    }
+
+    fun listGalleryMedia(relativeSubdirs: List<String>): List<GalleryMediaEntry> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || relativeSubdirs.isEmpty()) return emptyList()
+        val cr = context.contentResolver
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val pathArgs = relativeSubdirs.flatMap { dir ->
+            val t = dir.trimEnd('/')
+            listOf("$t/", t)
+        }.distinct()
+        val placeholders = pathArgs.joinToString(",") { "?" }
+        val trashClause = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0"
+        } else ""
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} IN ($placeholders) AND ${MediaStore.MediaColumns.IS_PENDING} = 0$trashClause"
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.Images.Media.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+        )
+        val out = mutableListOf<GalleryMediaEntry>()
+        val seen = mutableSetOf<String>()
+        runCatching {
+            cr.query(
+                collection,
+                projection,
+                selection,
+                pathArgs.toTypedArray(),
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val name = c.getString(1) ?: continue
+                    val rel = c.getString(2) ?: ""
+                    if (name.startsWith(".") || name.endsWith(".json", ignoreCase = true)) continue
+                    val key = "${rel.trimEnd('/')}/$name".lowercase(Locale.US)
+                    if (!seen.add(key)) continue
+                    val taken = if (!c.isNull(3)) c.getLong(3) else 0L
+                    val modified = if (!c.isNull(4)) c.getLong(4) * 1000L else 0L
+                    val dateMs = when {
+                        taken > 946_684_800_000L -> taken
+                        modified > 946_684_800_000L -> modified
+                        else -> null
+                    }
+                    out += GalleryMediaEntry(
+                        uri = ContentUris.withAppendedId(collection, id),
+                        displayName = name,
+                        relativePath = rel,
+                        dateTakenMs = dateMs,
+                    )
+                }
+            }
+        }
+        return out
     }
 
     fun saveToGallery(file: File, mimeType: String, relativeSubdir: String = "DCIM/Film Computer"): Uri? {

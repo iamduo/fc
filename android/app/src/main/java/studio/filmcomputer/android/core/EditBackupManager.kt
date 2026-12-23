@@ -11,6 +11,12 @@ import android.provider.MediaStore
 import android.util.Log
 import java.io.File
 import java.io.FileInputStream
+import java.util.Locale
+
+data class RestorableMediaEntry(
+    val uri: Uri,
+    val displayName: String,
+)
 
 /**
  * Keeps portable `.film.json` edit sidecars and library metadata (`index.json`, `virtual_stocks.json`)
@@ -26,21 +32,30 @@ class EditBackupManager(private val context: Context) {
     private val tag = "EditBackupManager"
     private val prefs = context.getSharedPreferences("fc_prefs", Context.MODE_PRIVATE)
     private val keyLinkedTree = "fc_linked_tree_uri"
+    private val keyLinkedDocsTree = "fc_linked_docs_tree_uri"
 
-    fun linkedTreeUri(): Uri? {
-        val raw = prefs.getString(keyLinkedTree, null) ?: return null
+    fun linkedTreeUri(): Uri? = readPersistedTreeUri(keyLinkedTree)
+
+    fun linkedDocsTreeUri(): Uri? = readPersistedTreeUri(keyLinkedDocsTree)
+
+    private fun readPersistedTreeUri(key: String): Uri? {
+        val raw = prefs.getString(key, null) ?: return null
         val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
         val persisted = context.contentResolver.persistedUriPermissions
         val hasAccess = persisted.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
         if (!hasAccess) {
-            prefs.edit().remove(keyLinkedTree).apply()
+            prefs.edit().remove(key).apply()
             return null
         }
         return uri
     }
 
-    fun linkedFolderDisplayName(): String? {
-        val uri = linkedTreeUri() ?: return null
+    fun linkedFolderDisplayName(): String? = treeDisplayName(linkedTreeUri())
+
+    fun linkedDocsDisplayName(): String? = treeDisplayName(linkedDocsTreeUri())
+
+    private fun treeDisplayName(uri: Uri?): String? {
+        if (uri == null) return null
         val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return uri.lastPathSegment
         return docId.removePrefix("primary:").ifBlank { docId }
     }
@@ -51,11 +66,21 @@ class EditBackupManager(private val context: Context) {
             "primary:${FilmStoragePaths.ROOT}",
         )
 
-    fun linkTree(uri: Uri): Boolean {
+    fun initialDocumentsPickerUri(): Uri =
+        DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:${FilmStoragePaths.DOCS_ROOT}",
+        )
+
+    fun linkTree(uri: Uri): Boolean = persistTreeUri(keyLinkedTree, uri)
+
+    fun linkDocumentsTree(uri: Uri): Boolean = persistTreeUri(keyLinkedDocsTree, uri)
+
+    private fun persistTreeUri(key: String, uri: Uri): Boolean {
         return runCatching {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             context.contentResolver.takePersistableUriPermission(uri, flags)
-            prefs.edit().putString(keyLinkedTree, uri.toString()).apply()
+            prefs.edit().putString(key, uri.toString()).apply()
             true
         }.getOrElse {
             Log.w(tag, "Failed to persist SAF tree URI $uri", it)
@@ -63,9 +88,13 @@ class EditBackupManager(private val context: Context) {
         }
     }
 
-    fun unlinkTree() {
-        val prev = prefs.getString(keyLinkedTree, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        prefs.edit().remove(keyLinkedTree).apply()
+    fun unlinkTree() = releaseTreeUri(keyLinkedTree)
+
+    fun unlinkDocumentsTree() = releaseTreeUri(keyLinkedDocsTree)
+
+    private fun releaseTreeUri(key: String) {
+        val prev = prefs.getString(key, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        prefs.edit().remove(key).apply()
         if (prev != null) {
             runCatching {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -80,21 +109,63 @@ class EditBackupManager(private val context: Context) {
     fun sidecarSubdirsFor(frame: Frame): List<String> =
         if (isCameraShot(frame)) listOf("Camera", "RAW") else listOf("Roll")
 
+    private fun adjustedWriteSubdirs(treeUri: Uri, canonical: List<String>): List<String> {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return canonical
+        val lower = docId.lowercase(Locale.US).trimEnd('/')
+        return when (canonical) {
+            listOf("Camera", "RAW") -> when {
+                lower.endsWith("/camera/raw") -> emptyList()
+                lower.endsWith("/camera") -> listOf("RAW")
+                else -> canonical
+            }
+            listOf("Roll") -> if (lower.endsWith("/roll")) emptyList() else canonical
+            listOf("Library") -> if (lower.endsWith("/library")) emptyList() else canonical
+            listOf("Exports") -> if (lower.endsWith("/exports")) emptyList() else canonical
+            else -> canonical
+        }
+    }
+
+    private fun candidateReadSubdirs(preferCameraRaw: Boolean): List<List<String>> = if (preferCameraRaw) {
+        listOf(listOf("Camera", "RAW"), listOf("RAW"), listOf("Roll"), emptyList())
+    } else {
+        listOf(listOf("Roll"), listOf("Camera", "RAW"), listOf("RAW"), emptyList())
+    }
+
     fun writeFrameSidecar(frame: Frame, recipeJson: String): Boolean {
         val fileName = "${frame.name}.film.json"
+        val canonical = sidecarSubdirsFor(frame)
         val tree = linkedTreeUri()
         if (tree != null) {
-            if (writeTextInTree(tree, sidecarSubdirsFor(frame), fileName, recipeJson)) return true
+            if (writeTextInTree(tree, adjustedWriteSubdirs(tree, canonical), fileName, recipeJson)) return true
+        }
+        val docsTree = linkedDocsTreeUri()
+        if (docsTree != null) {
+            if (writeTextInTree(docsTree, adjustedWriteSubdirs(docsTree, canonical), fileName, recipeJson)) return true
         }
         val docsPath = if (isCameraShot(frame)) FilmStoragePaths.DOCS_CAMERA_RAW else FilmStoragePaths.DOCS_ROLL
         return writeTextToDocuments(docsPath, fileName, recipeJson)
     }
 
+    fun writeFrameSidecarToLinkedMediaTree(frame: Frame, recipeJson: String): Boolean {
+        val tree = linkedTreeUri() ?: return false
+        val fileName = "${frame.name}.film.json"
+        val subdirs = adjustedWriteSubdirs(tree, sidecarSubdirsFor(frame))
+        return writeTextInTree(tree, subdirs, fileName, recipeJson)
+    }
+
     fun writeLibraryMetadata(indexJson: String, virtualStocksJson: String): Boolean {
         val tree = linkedTreeUri()
         if (tree != null) {
-            val a = writeTextInTree(tree, listOf("Library"), "index.json", indexJson)
-            val b = writeTextInTree(tree, listOf("Library"), "virtual_stocks.json", virtualStocksJson)
+            val sub = adjustedWriteSubdirs(tree, listOf("Library"))
+            val a = writeTextInTree(tree, sub, "index.json", indexJson)
+            val b = writeTextInTree(tree, sub, "virtual_stocks.json", virtualStocksJson)
+            if (a && b) return true
+        }
+        val docsTree = linkedDocsTreeUri()
+        if (docsTree != null) {
+            val sub = adjustedWriteSubdirs(docsTree, listOf("Library"))
+            val a = writeTextInTree(docsTree, sub, "index.json", indexJson)
+            val b = writeTextInTree(docsTree, sub, "virtual_stocks.json", virtualStocksJson)
             if (a && b) return true
         }
         val a = writeTextToDocuments(FilmStoragePaths.DOCS_LIBRARY, "index.json", indexJson)
@@ -105,8 +176,13 @@ class EditBackupManager(private val context: Context) {
     /** Writes an optional export `.film.json` sidecar and returns the user-facing destination path. */
     fun writeExportSidecar(fileName: String, recipeJson: String): String {
         val tree = linkedTreeUri()
-        if (tree != null && writeTextInTree(tree, listOf("Exports"), fileName, recipeJson)) {
+        if (tree != null && writeTextInTree(tree, adjustedWriteSubdirs(tree, listOf("Exports")), fileName, recipeJson)) {
             val root = linkedFolderDisplayName() ?: FilmStoragePaths.ROOT
+            return "$root/Exports"
+        }
+        val docsTree = linkedDocsTreeUri()
+        if (docsTree != null && writeTextInTree(docsTree, adjustedWriteSubdirs(docsTree, listOf("Exports")), fileName, recipeJson)) {
+            val root = linkedDocsDisplayName() ?: FilmStoragePaths.DOCS_ROOT
             return "$root/Exports"
         }
         writeTextToDocuments(FilmStoragePaths.DOCS_EXPORTS, fileName, recipeJson)
@@ -116,7 +192,7 @@ class EditBackupManager(private val context: Context) {
     /** Copies a source media file into the linked SAF folder if not already present there. */
     fun ensureMediaInLinkedTree(frame: Frame, sourceFile: File, mimeType: String): Boolean {
         val tree = linkedTreeUri() ?: return false
-        val subdirs = sidecarSubdirsFor(frame)
+        val subdirs = adjustedWriteSubdirs(tree, sidecarSubdirsFor(frame))
         val fileName = "${frame.name}.${frame.extension}"
         return runCatching {
             val dirUri = resolveSubdir(tree, subdirs, createMissing = true) ?: return false
@@ -133,16 +209,11 @@ class EditBackupManager(private val context: Context) {
         }
     }
 
-    /** Looks for a matching `<stem>.film.json` sidecar in the linked folder or `Documents/Film Computer/`. */
+    /** Looks for a matching `<stem>.film.json` sidecar in linked SAF folders or `Documents/Film Computer/`. */
     fun findSidecarJson(stem: String, preferCameraRaw: Boolean): String? {
         val fileName = "$stem.film.json"
-        val subdirsOrder = if (preferCameraRaw) {
-            listOf(listOf("Camera", "RAW"), listOf("Roll"))
-        } else {
-            listOf(listOf("Roll"), listOf("Camera", "RAW"))
-        }
-        val tree = linkedTreeUri()
-        if (tree != null) {
+        val subdirsOrder = candidateReadSubdirs(preferCameraRaw)
+        for (tree in listOfNotNull(linkedTreeUri(), linkedDocsTreeUri())) {
             for (sub in subdirsOrder) {
                 readTextInTree(tree, sub, fileName)?.let { return it }
             }
@@ -159,25 +230,39 @@ class EditBackupManager(private val context: Context) {
     }
 
     fun readLibraryMetadata(): Pair<String?, String?> {
-        val tree = linkedTreeUri()
-        if (tree != null) {
-            val idx = readTextInTree(tree, listOf("Library"), "index.json")
-            val vs = readTextInTree(tree, listOf("Library"), "virtual_stocks.json")
-            if (idx != null || vs != null) return idx to vs
+        for (tree in listOfNotNull(linkedTreeUri(), linkedDocsTreeUri())) {
+            for (sub in listOf(listOf("Library"), emptyList())) {
+                val idx = readTextInTree(tree, sub, "index.json")
+                val vs = readTextInTree(tree, sub, "virtual_stocks.json")
+                if (idx != null || vs != null) return idx to vs
+            }
         }
         val idx = readTextFromDocuments(FilmStoragePaths.DOCS_LIBRARY, "index.json")
         val vs = readTextFromDocuments(FilmStoragePaths.DOCS_LIBRARY, "virtual_stocks.json")
         return idx to vs
     }
 
-    /** Lists restorable image/RAW URIs in `<linked>/Camera/RAW` and `<linked>/Roll`. */
-    fun listRestorableMediaUris(): List<Uri> {
+    /** Lists restorable image/RAW entries in `<linked>/Camera/RAW` and `<linked>/Roll` (with direct-folder fallback). */
+    fun listRestorableMediaEntries(): List<RestorableMediaEntry> {
         val tree = linkedTreeUri() ?: return emptyList()
-        val out = mutableListOf<Uri>()
-        out += listMediaInTree(tree, listOf("Camera", "RAW"))
-        out += listMediaInTree(tree, listOf("Roll"))
+        val out = mutableListOf<RestorableMediaEntry>()
+        val seen = mutableSetOf<String>()
+        fun addAll(entries: List<RestorableMediaEntry>) {
+            for (e in entries) {
+                if (seen.add(e.displayName.lowercase(Locale.US))) out += e
+            }
+        }
+        addAll(listMediaInTree(tree, listOf("Camera", "RAW")))
+        addAll(listMediaInTree(tree, listOf("Roll")))
+        if (out.isEmpty()) {
+            addAll(listMediaInTree(tree, listOf("RAW")))
+            addAll(listMediaInTree(tree, emptyList()))
+        }
         return out
     }
+
+    /** Lists restorable image/RAW URIs in `<linked>/Camera/RAW` and `<linked>/Roll`. */
+    fun listRestorableMediaUris(): List<Uri> = listRestorableMediaEntries().map { it.uri }
 
     // ---- SAF (DocumentsContract) helpers ----
 
@@ -253,7 +338,7 @@ class EditBackupManager(private val context: Context) {
         }.getOrNull()
     }
 
-    private fun listMediaInTree(treeUri: Uri, subdirs: List<String>): List<Uri> {
+    private fun listMediaInTree(treeUri: Uri, subdirs: List<String>): List<RestorableMediaEntry> {
         val dirUri = resolveSubdir(treeUri, subdirs, createMissing = false) ?: return emptyList()
         val parentDocId = DocumentsContract.getDocumentId(dirUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
@@ -262,7 +347,7 @@ class EditBackupManager(private val context: Context) {
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
-        val result = mutableListOf<Uri>()
+        val result = mutableListOf<RestorableMediaEntry>()
         runCatching {
             context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
@@ -271,7 +356,10 @@ class EditBackupManager(private val context: Context) {
                     val mime = c.getString(2) ?: ""
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
                     if (name.startsWith(".") || name.endsWith(".json", ignoreCase = true)) continue
-                    result += DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    result += RestorableMediaEntry(
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
+                        displayName = name,
+                    )
                 }
             }
         }

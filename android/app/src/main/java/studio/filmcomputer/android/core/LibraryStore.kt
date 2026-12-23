@@ -19,6 +19,7 @@ class LibraryStore(context: Context) {
     fun frameFile(frame: Frame): File = File(frameDir(frame.id), frame.file)
     fun editFile(id: String): File = File(editsDir, "$id.json")
     private fun legacyEditFile(id: String): File = File(frameDir(id), "edit.json")
+    fun hasEdit(id: String): Boolean = editFile(id).exists() || legacyEditFile(id).exists()
 
     fun readIndexJsonText(): String = if (indexFile.exists()) indexFile.readText() else "{\"picks\":[],\"rolls\":[]}"
     fun readVirtualStocksJsonText(): String = if (virtualFile.exists()) virtualFile.readText() else "[]"
