@@ -2,6 +2,88 @@ import Foundation
 import AppKit
 
 @main struct BridgeChecks {
+    @MainActor static func checkSlideViews() throws {
+        let fresh = Edit(material: "reversal")
+        precondition(!fresh.assist && fresh.effectiveSlideView == "lightbox")
+        var edit = Edit()
+        edit.manual["film_ev"] = 0.31
+        edit.locks = ["film_ev"]
+        for (stock, _) in slideStocks {
+            edit.setStock(stock)
+            precondition(edit.json["slide_view"] as? String == "lightbox" && !edit.assist)
+        }
+        edit.slide_view = "lab_scan"
+        edit.assist = true
+        edit.setStock("negative")
+        precondition(edit.assist && edit.json["slide_view"] == nil && edit.json["inactiveAssist"] == nil)
+        edit.assist = false
+        edit = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
+        edit.setStock("ektachrome100")
+        precondition(edit.assist && edit.effectiveSlideView == "lab_scan")
+        precondition(edit.manual["film_ev"] == 0.31 && edit.locks == ["film_ev"])
+        var old = edit.json
+        old.removeValue(forKey: "slide_view")
+        var legacy = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: old))
+        precondition(legacy.assist && legacy.effectiveSlideView == "lab_scan" && legacy.manual == edit.manual)
+        legacy.setStock("negative")
+        legacy.setStock("provia100f")
+        precondition(legacy.assist && legacy.effectiveSlideView == "lab_scan")
+        edit.setStock("negative")
+        precondition(!edit.assist)
+
+        let studio = Studio()
+        let ids = studio.library.add([URL(fileURLWithPath: "/synthetic-1.raf"), URL(fileURLWithPath: "/synthetic-2.raf")], framing: [:])
+        studio.createRoll(ids, stockID: "ektachrome100", fresh: true)
+        for id in ids { precondition(studio.library.frames[id]?.edit == fresh) }
+        legacy.setStock("ektachrome100")
+        studio.library.frames[ids[0]]?.edit = legacy
+        studio.library.frames[ids[0]]?.individual = true
+        studio.library.frames[ids[0]]?.decision = Data("{}".utf8)
+        studio.relink([ids[0]], to: studio.library.index.rolls[0])
+        precondition(studio.library.frames[ids[0]]?.decision != nil)
+        studio.setDefault("velvia100", roll: studio.library.index.rolls[0])
+        precondition(studio.library.frames[ids[0]]?.edit.assist == true)
+        precondition(studio.library.frames[ids[0]]?.edit.effectiveSlideView == "lab_scan")
+        precondition(studio.library.frames[ids[1]]?.edit.assist == false)
+        precondition(studio.library.frames[ids[1]]?.edit.effectiveSlideView == "lightbox")
+        let catalog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        studio.library.frames[ids[0]]?.edit.slide_view = nil
+        try JSONEncoder().encode(studio.library).write(to: catalog)
+        let restored = Studio(libraryURL: catalog)
+        let reopened = restored.library.frames[ids[0]]!.edit
+        precondition(reopened.effectiveSlideView == "lab_scan" && reopened.assist)
+        precondition(reopened.locks == legacy.locks && reopened.manual == legacy.manual)
+        precondition(restored.library.frames[ids[1]]?.edit.effectiveSlideView == "lightbox")
+    }
+
+    static func checkSlideReplay(_ engine: PipeEngine, file: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("scan.jpg")
+        var settings = Edit(material: "reversal", assist: true)
+        settings.slide_view = "lab_scan"
+        settings.manual["film_ev"] = 0.31
+        settings.locks = ["film_ev"]
+        _ = try engine.call(["source":file, "mode":"export", "settings":settings.json, "target":target.path])
+        let (old, scan) = try engine.call(["source":file, "mode":"load", "settings":Edit().json,
+                                           "recipe":target.path + ".film.json", "edge":320, "linear_surface":true])
+        let wire = old["settings"] as! Object
+        precondition(wire["slide_view"] == nil)
+        var loaded = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject:wire))
+        precondition(loaded.assist && loaded.effectiveSlideView == "lab_scan")
+        precondition(loaded.locks == settings.locks && loaded.manual == settings.manual)
+        let frozen = old["frozen"] as! Object
+        for view in ["lightbox", "lab_scan"] {
+            loaded.slide_view = view
+            let (current, image) = try engine.call(["source":file, "mode":"current", "settings":loaded.json,
+                                                    "frozen":frozen, "edge":320, "linear_surface":true])
+            precondition((old["resolved"] as? [String:Double]) == (current["resolved"] as? [String:Double]))
+            precondition((scan == image) == (view == "lab_scan"))
+        }
+    }
+
     @MainActor static func checkInspection(_ single:Presentation) {
         let studio=Studio()
         studio.originalSize=CGSize(width:11656,height:8742)
@@ -63,8 +145,10 @@ import AppKit
 
     @MainActor
     static func main() throws {
+        try checkSlideViews()
         let engine=PipeEngine()
         let file=CommandLine.arguments[1]
+        try checkSlideReplay(engine, file: file)
         var edit=Edit()
         edit.subject=[0.39,0.18,0.19,0.24]
         edit.manual["warmth"]=0.11
@@ -86,6 +170,7 @@ import AppKit
         let candidates=brackets["strips"] as! [[String:Double]]
         precondition(candidates.count==3 && visible.count==3 && candidates.contains{$0["delta"]==0})
         edit.material="reversal"
+        precondition(!edit.assist && edit.effectiveSlideView == "lightbox")
         let (s,roll)=try engine.call(["source":file,"settings":edit.json,"mode":"compare"])
         let sol=s["resolved"] as! [String:Double]
         precondition(roll.count==4 && sol["print_ev"]==0 && sol["warmth"]==0.11)

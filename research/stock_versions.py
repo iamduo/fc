@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 from filmcomputer import emulsions, fast, material
-from filmcomputer.types import STOCKS
+from filmcomputer.types import SLIDES, STOCKS
 from filmcomputer.versions import history
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -38,6 +38,28 @@ def active_entry(stock, entries):
     raise ValueError(f'{stock} renderer differs from every registered revision')
 
 
+def lightbox_entry(stock, entries):
+    if stock not in SLIDES.values():
+        return None
+    # The verifier also runs with older, archived filmcomputer packages.
+    if not Path(material.__file__).with_name('slide_view.py').exists():
+        return None
+    from filmcomputer import slide_view
+    renderer=slide_view.fingerprint(stock)
+    record=next((r for r in entries if r['reference_sha256']==renderer), None)
+    if not record or record['accelerated_sha256']!=slide_view.fingerprint(stock, accelerated=True):
+        raise ValueError(f'{stock} Lightbox renderer differs from its registered revision')
+    return record
+
+
+def installed_revisions():
+    for stock,entries in history().items():
+        yield active_entry(stock,entries)
+        lightbox=lightbox_entry(stock,entries)
+        if lightbox:
+            yield lightbox
+
+
 def check():
     """Validate the installed profiles and both implementations against the register."""
     if set(history())!=STOCKS:
@@ -60,6 +82,9 @@ def check():
             raise ValueError(f'{stock} uses different profile data from {active["revision"]}')
         if active['accelerated_sha256']!=default_renderer(stock)[1]:
             raise ValueError(f'{stock} renderer differs from {active["revision"]}')
+        lightbox=lightbox_entry(stock,entries)
+        if lightbox and lightbox['profiles']!=active['profiles']:
+            raise ValueError(f'{stock} Lightbox uses different profile data from {active["revision"]}')
         if not emulsions.is_custom(stock):
             original = next((r for r in entries if r['reference_sha256'] == material.fingerprint(stock)), None)
             if not original or original['profiles'] != active['profiles'] or original['accelerated_sha256'] != fast.fingerprint(stock):
@@ -113,7 +138,7 @@ def snapshot():
         info=dict(commit=commit,python=sys.version,
                   packages={n:version(n) for n in ('colour-science','numpy','scipy','rawpy','Pillow',
                                                    'OpenImageIO','tifffile')},
-                  revisions=[active_entry(k,v)['revision'] for k,v in history().items()],
+                  revisions=[item['revision'] for item in installed_revisions()],
                   files={str(p.relative_to(folder)):sha256(p.read_bytes()).hexdigest()
                          for p in sorted(folder.rglob('*')) if p.is_file()})
         (folder/'snapshot.json').write_text(json.dumps(info,indent=2)+'\n')
@@ -129,8 +154,7 @@ def main():
         print('Private snapshot saved in',snapshot())
     else:
         check()
-        for stock,records in history().items():
-            item=active_entry(stock,records)
+        for item in installed_revisions():
             print(item['revision'],item['reference_sha256'][:12],item['accelerated_sha256'][:12])
 
 

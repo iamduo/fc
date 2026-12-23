@@ -6,6 +6,8 @@ extern "C" {
 // one serial rendering queue because the printer lamp cache is mutable.
 void *pad_stock(const char *file);
 void *pad_stock_mode(const char *file, int oneLight);
+// Per-render XYZ projection. NULL restores the original Lab Scan matrix.
+void pad_slide_view(void *stock, const float *lightbox);
 void *pad_stock_timed(const char *file, const double *sceneWB);
 void *pad_stock_timed_from(void *baseStock, const double *sceneWB);
 // RGB records × eight Stock Lab controls, then interlayer interaction.

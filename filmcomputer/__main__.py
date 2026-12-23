@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from .types import Controls,FAMILIES,NEGATIVES,SLIDES,INSTANTS,FIELDS,INTENTS
 from .photo import load,RAWS
+from . import slide_view
 from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
 
 def main():
@@ -13,6 +14,8 @@ def main():
     parser.add_argument('--material',choices=FAMILIES,default='negative')
     parser.add_argument('--negative-stock',choices=tuple(NEGATIVES),default='portra400')
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
+    parser.add_argument('--slide-view',choices=slide_view.VIEWS,
+                        help='Reversal viewing white (default lightbox, lab_scan for clear film)')
     parser.add_argument('--instant-stock',choices=tuple(INSTANTS),default='fp100c')
     from .filters import CODES
     from .papers import CODES as PAPER_CODES
@@ -22,7 +25,11 @@ def main():
     parser.add_argument('--paper',choices=PAPER_CODES,default=None,help='Output paper or scanner for color negatives (default: stock native)')
     parser.add_argument('--intent',choices=INTENTS,default='auto')
     parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
-    parser.add_argument('--manual',action='store_true',help='Use only manual adjustments')
+    assistance=parser.add_mutually_exclusive_group()
+    assistance.add_argument('--manual',dest='assist',action='store_false',default=None,
+                            help='Use only manual adjustments after input metering')
+    assistance.add_argument('--assist',action='store_true',default=None,
+                            help='Enable Lab Tech (off by default on new reversal edits)')
     parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
     parser.add_argument('--film-ev',type=float,default=0.)
@@ -46,6 +53,8 @@ def main():
         accelerated=args.accelerated
         if args.replay:
             if args.compare: parser.error('Replay takes a single destination')
+            if args.slide_view or args.assist is not None:
+                parser.error('Replay uses the saved view and Lab Tech decision')
             data=json.loads(args.replay.read_text())
             recipe=Recipe.parse(data)
             accelerated=data.get('export',{}).get('accelerated',False)
@@ -57,7 +66,7 @@ def main():
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
             jobs=[(args.output,recipe)]
         else:
-            if args.material!='reversal' and args.slide_stock!='ektachrome100':
+            if args.material!='reversal' and (args.slide_stock!='ektachrome100' or args.slide_view):
                 parser.error('Use --material reversal for slide stocks')
             if args.material=='neutral' and args.filter:
                 parser.error('Select a film stock for lens filters')
@@ -77,11 +86,14 @@ def main():
             working,photo=load(args.source,with_native=True,one_light=args.one_light,daylight_gate=dg) if edge==0 else (load(args.source,one_light=args.one_light,daylight_gate=dg),None)
             if photo is None:photo=working
             desk=Darkroom(working)
-            settings=Settings(args.material,not args.manual,args.intent,tuple(args.subject) if args.subject else None,
+            slide=args.material=='reversal'
+            assist=args.assist if args.assist is not None else not slide
+            settings=Settings(args.material,assist,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
                 args.slide_stock,args.negative_stock,args.instant_stock,args.filter=='81C',stock_grain=args.stock_grain,
-                lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper)
+                lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper,
+                slide_view=args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN))
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

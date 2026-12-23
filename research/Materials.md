@@ -2,7 +2,7 @@
 
 ## What a setting does
 
-The renderer starts with an existing photograph in linear Rec.2020. One independent meter reading sets the input anchor. Every material maps a neutral 18% exposure at that anchor to linear sRGB 0.18 under its nominal light. The same exposure shift moves a scene to a different part of the selected characteristic curves.
+The renderer starts with an existing photograph in linear Rec.2020. One independent meter reading sets the input anchor. The slide profiles retain the original calibration that maps a neutral 18% exposure to linear sRGB 0.18 in Lab Scan. Lightbox uses that same exposure and lets film density lower the displayed gray. The same exposure shift moves a scene to a different part of the selected characteristic curves.
 
 | Material | Exposure and finish | Intended use |
 |---|---|---|
@@ -12,6 +12,21 @@ The renderer starts with an existing photograph in linear Rec.2020. One independ
 | Original | Authored spectral sensitivities, dye curves and absorption bands → direct positive viewing | Explore cooler shadows, warm highlights and a broad shoulder without a physical-stock target |
 
 Positive paper EV increases exposure on the paper, darkening the finished negative print. Paper has no effect on the other materials. Two independent color controls have first-order calibration in stops at gray. On the negative they alter the enlarger spectrum. On the positives they shift the relative layer exposure. A print can recover middle gray after changing negative exposure while retaining a different toe, shoulder and crossover.
+
+### Viewing a developed slide
+
+The [viewer](../filmcomputer/slide_view.py) keeps the existing layer offsets, sensitivities, dye curves, spatial effects and Lab Tech decision. It integrates the transmitted spectrum in 81 bands from 380 to 780 nm. **Lightbox** adapts to D50 before multiplying the observer weights by the base transmission. **Lab Scan** adapts to D50 through the clear base. Both apply the image dyes and the same display gamut mapping. Lab Scan represents a white balance convention and models no particular lab or scanner.
+
+| Stock | Clear base transmission under D50 | Lightbox display Y for 18% input | Lab Scan display Y for 18% input |
+|---|---:|---:|---:|
+| Ektachrome 100 | 78.89% | 14.20% | 18.00% |
+| Provia 100F | 81.24% | 14.62% | 18.00% |
+| Velvia 100 | 74.31% | 13.38% | 18.00% |
+| Kodachrome 64 | 67.08% | 12.06% | 18.00% |
+
+The clear patch has zero image dye. Transmission uses CIE 1931 luminance relative to the bare lamp. The two display columns use linear sRGB luminance relative to display white. These are model checks. Absolute lamp brightness, viewer adaptation, paper and physical film samples remain outside this comparison.
+
+Accelerated previews and iPad use a three-by-three projection from the same linear XYZ lookup before gamut mapping. [Tests](../tests/test_slide_view.py) compare the projection to the spectral weights at every wavelength and check replay, filters, grain, crops and Stock Lab. Recipes with `slide_view` set to `lightbox` identify the new viewer and renderer hash. An omitted key keeps the old Lab Scan hash. The earlier tables below use the original clear-film white.
 
 ### Revision 1 · 15 December 2026
 

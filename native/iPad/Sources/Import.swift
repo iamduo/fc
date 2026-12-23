@@ -92,8 +92,9 @@ private struct PickedPhoto: Transferable {
                     // file. A cache miss is harmless and must not fail import.
                     if files.count > 1 || target != nil || name != nil {
                         var edit = s.edit
-                        if let target, fresh.contains(s.id) { edit.index = target.stockIndex }
-                        else if let plannedStock, fresh.contains(s.id) { edit.index = plannedStock }
+                        if let stock = target?.stockIndex ?? plannedStock, fresh.contains(s.id) {
+                            edit.selectStock(stock)
+                        }
                         _ = try? await ContactCache.shared.image(frame, edit: edit)
                     }
                 } catch { errors.append(error.localizedDescription) }

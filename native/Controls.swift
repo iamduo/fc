@@ -180,6 +180,7 @@ struct FilmControl: View {
                     m.edit.lens = nil
                     m.edit.one_light = nil
                     m.edit.paper = nil
+                    if m.edit.material == "reversal" { m.edit.slide_view = "lightbox" }
                     m.edit.stock_grain = nil
                     m.changed()
                 }
@@ -223,6 +224,12 @@ struct FilmControl: View {
                         }
                     }.labelsHidden().pickerStyle(.segmented).frame(height: 26)
                         .help("Output stage for color negatives: Portra Endura, Fujifilm Crystal Archive Type II, Kodak 2383 theatrical print, or ISO 5-3 Status M lab scan.")
+                } else if m.edit.material == "reversal" {
+                    HStack {
+                        Text("Slide view")
+                        Spacer()
+                        SlideViewPicker(selection: m.slideViewSelection).frame(width: 230)
+                    }
                 }
                 Picker("Film format", selection: effect(\.gate_mm)) {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }

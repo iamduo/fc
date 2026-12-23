@@ -7,7 +7,9 @@ from unittest.mock import patch
 import numpy as np
 from filmcomputer import emulsions, photo
 from filmcomputer.darkroom import Recipe
-from filmcomputer.types import STOCKS
+from filmcomputer.types import SLIDES, STOCKS
+from filmcomputer.versions import history
+from research import stock_versions
 from research import visual_log as log
 
 
@@ -20,6 +22,39 @@ class VisualLogTests(unittest.TestCase):
         self.source = self.base / 'input.png'
         photo.write_image(self.source, np.random.default_rng(31).uniform(.03,.7,(62,74,3)).astype('f'))
         log.pin(self.root, self.source, [('Center', 14, 8, 36, 28)])
+
+    def test_lightbox_changes_only_the_slide_views_and_keeps_lab_scan_replay(self):
+        log.record(self.root, 'Lab Scan', 'Clear film is white')
+        log.record(self.root, 'Lightbox', 'D50 lamp is white', slide_view='lightbox')
+        _, (base, trial) = log.catalog(self.root, verify=True)
+        for stock, item in trial['stocks'].items():
+            previous = base['stocks'][stock]
+            slide = stock in SLIDES.values()
+            for name in item['views'].values():
+                self.assertEqual(base['files'][name] != trial['files'][name], slide)
+            if not slide:
+                self.assertEqual(item, previous)
+                continue
+            self.assertTrue(previous['revision'].endswith('-v2'))
+            self.assertTrue(item['revision'].endswith('-v3-lightbox'))
+            self.assertEqual(item['profiles'], previous['profiles'])
+            for mode, data in item['recipes'].items():
+                old = previous['recipes'][mode]
+                self.assertNotIn('slide_view', old['settings'])
+                self.assertEqual(Recipe.parse(old).settings.slide_view, 'lab_scan')
+                self.assertEqual(data['settings'], dict(old['settings'], slide_view='lightbox'))
+                self.assertEqual(Recipe.parse(data).model, item['register']['reference_sha256'])
+
+    def test_lightbox_requires_matching_profile_and_both_renderers(self):
+        records = history()['reversal']
+        entry = stock_versions.lightbox_entry('reversal', records)
+        for key in ('reference_sha256', 'accelerated_sha256', 'profiles'):
+            changed = dict(entry, **{key: {} if key == 'profiles' else 'f' * 64})
+            revisions = [changed if r == entry else r for r in records]
+            with self.subTest(key=key), patch.object(stock_versions, 'history',
+                                                    return_value=dict(history(), reversal=revisions)):
+                with self.assertRaisesRegex(ValueError, 'Lightbox'):
+                    stock_versions.check()
 
     def test_stock_grain_experiment(self):
         log.record(self.root, 'Baseline', 'v1')

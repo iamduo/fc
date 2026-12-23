@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,emulsions,halation,optics,material,papers,spectra
+from . import balance,emulsions,halation,optics,material,papers,slide_view,spectra
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish,stock=None):
@@ -63,7 +63,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     scene_wb=balance.canonical_wb(recipe.scene_wb) if (not one_light and balance.uses_lab_timing(film)) else None
     paper_code=cfg.active_paper
     custom_lamp=one_light or scene_wb is not None or bool(paper_code)
-    if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter):
+    if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter and not cfg.lightbox):
         return balance.forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     pitch=f.gate_mm*1000/max(h,w)
     optic=emulsions.optic(film)
@@ -88,6 +88,8 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     else:
         exposure=emulsions.table(film,0,cfg.filtered)
         process=base_proc
+    if cfg.lightbox:
+        process=slide_view.for_view(process,cfg.slide_view)
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
     if not spatial:

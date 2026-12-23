@@ -14,6 +14,8 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**Slide view** is available in **Film finish** and **Stock Lab** on Mac and iPad. New reversal edits start in **Lightbox** with input metering on and Lab Tech off. Existing slide edits and recipes without a view keep **Lab Scan** and their saved assistance. Both views share the same film, manual adjustments and metering decision through inspection and export. The Mac reference, Metal, iPad CPU and simulator checks cover all four stocks. The Release build installed on the paired iPad. The device was locked, so launch and physical gestures remain unverified. The Android interface retains its existing viewing behavior.
+
 Both editors share [Spectral filters](native/SpectralFilters.swift) across all film stocks (off by default). On both Mac and iPad, open the film name on the deck to access **Film stock** and **Film finish** together (side by side in landscape on iPad matching Mac, tabbed `Film stock` / `Film finish` in portrait or stacked widths). Both use the same compensated Wratten transmission tables normalized to each stock's reference white (D55 for daylight stocks, 3200 K for CineStill 800T), including for Stock Lab. Legacy Reversal `81C` recipes retain their original renderer identity. The data sheet icon in the filter header opens the shared interactive [Filter data sheet](native/FilterDataSheet.swift) (spectral transmittance/density curve with wavelength scrubbing and stock sensitivity overlay, rotatable 3D optical path with live color-temperature beam, and 400–700 nm tabular reference with provenance) on Mac, Field and iPad without altering the mounted filter unless **Mount** is clicked. Tap, drag, exchange and removal were exercised in iPad Simulator. Physical iPad gestures remain unverified.
 
 **Lab balance (`Balanced` | `One-light`)** sits inside **Film finish** on both Mac and iPad (and via `--one-light` on the CLI). For daylight stocks, **Balanced** (default) preserves camera as-shot white balance, leaving all existing edits and frozen stock hashes unchanged. For **CineStill 800T** on RAWs, **Balanced** decodes on the fixed daylight gate (`use_camera_wb = False`, `use_auto_wb = False`) and applies per-frame **Lab Timing (40%)** after development using the RAW's `daylight_wb / camera_wb` Rec.2020 ratio (`scene_wb`, removing 40% of the scene shift and leaving 60% of the tungsten shift, fluorescent tint and crossover intact); on non-RAW JPEGs/HEICs/PNGs/TIFFs without `daylight_wb` metadata it falls back to a 4050 K enlarger balance (the perceptual mired midpoint between 3200 K and D55). **One-light** (RAW only; disabled on non-RAWs with a *"Requires RAW"* note) uses fixed daylight white balance decode across all stocks and switches CineStill 800T's enlarger to strict 3200 K (`0%` timing). Active `One-light` and mounted lens filters appear in the stock subtitle on the deck and are saved in `.film.json` recipes (`one_light` omitted when false; `scene_wb` recorded only on lab-timed RAW recipes).
@@ -48,7 +50,7 @@ The [26 MP reference print](results/sample/Portrait.png) and [its recipe](result
 
 ## Try one photograph
 
-1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films grouped by family. **Negative** holds Portra 400, CineStill 800T, Pro 400H, Ektar 100, Vision3 250D and Aerocolor 125, each defaulting to its stock-native output (`Endura`, `Crystal Archive`, `Kodak 2383`, or `Lab Scan M`). **Reversal** slide stocks use a D50 lightbox. **Instant** holds Fujifilm FP-100C peel-apart positive prints. **Original 01** is an authored positive material. **Neutral** gives you an independent display baseline.
+1. Click the stock name at lower left. Use **Frame** and **Detail** to compare films grouped by family. **Negative** holds Portra 400, CineStill 800T, Pro 400H, Ektar 100, Vision3 250D and Aerocolor 125, each defaulting to its stock-native output (`Endura`, `Crystal Archive`, `Kodak 2383`, or `Lab Scan M`). **Reversal** offers Lightbox and Lab Scan for slides. **Instant** holds Fujifilm FP-100C peel-apart positive prints. **Original 01** is an authored positive material. **Neutral** gives you an independent display baseline.
 2. In **Develop**, click or drag on the photograph to move the white brackets. The visual scale shows five working previews of that area. Moving the brackets leaves Lab Tech’s subject and the exported framing unchanged.
 3. Choose **Exposure**, **Paper**, **Warmth** or **Tint**. The five linked crops always show fine steps around the current window (`0.50 EV` for exposure and paper, `0.10` for warmth, `0.05` for tint). The orange marker follows the edit and the window stays steady while moving within interior stops. Selecting an outer edge crop applies it and shifts the window by one step to reveal more range until the limit. Hover over a crop to preview it on the whole photograph. Move away to return, or click to apply. Positive paper EV darkens a print. Paper is available on negatives.
 4. Drag the fine ruler for a continuous adjustment, or use the flanking chevrons to step by one fine increment. Click or drag the full-range rail beneath the ruler to scrub anywhere across the full range (`±3 EV`, `±2 EV`, `±0.60` or `±0.45`) and recenter the five fine crops on release. Left and right arrows move exposure by 0.10 EV or color by 0.01. Shift with either arrow moves 0.01. Click a number to enter an offset, zero it or pin the total across film changes. Undo (⌘Z) and redo (⇧⌘Z) follow edits to the open photograph.
@@ -81,9 +83,13 @@ Click the stock name to change the format, grain, halation and diffusion. **Film
 
 The film picker offers Kodak Ektachrome 100, Fujifilm Provia 100F, Fujifilm Velvia 100 and Kodak Kodachrome 64. The four research profiles have separate color and density data. The default rendering shares grain, halation and diffusion settings across the slides.
 
+**Lightbox** takes the uncovered D50 lamp as white. Even clear film absorbs some light, so the base contributes its density and tint. **Lab Scan** uses clear film as white, preserving the original rendering. Switching between them leaves exposure and development alone. Turn on **Lab Tech** to request an additional adjustment. The editor remembers that switch separately for reversal and other materials.
+
+For a paper enlargement, use the preferred view as the starting file and proof it for the intended printer, paper and lighting. Both views simulate transmitted light. Neither predicts the reflected light from a print. See the [viewing model and checks](research/Materials.md#viewing-a-developed-slide).
+
 **New Mac, iPad and CLI edits use [pixel-area grain](research/Stock-texture.md#revision-2-default) automatically.** All six films keep their earlier grain strengths. The sampling correction accounts for the film area covered by each pixel. A native crop repeats the same grain as the full render. A smaller preview matches the amount of texture, though individual specks can move.
 
-**Stock grain · Experimental** appears beside Grain on both platforms when a slide is selected. It applies a separate strength estimate for that slide. Leave the switch off for the standard rendering. Use Grain 0.70 and inspect a smooth area at 1:1 to compare. The CLI equivalent is `--stock-grain`. Earlier recipes retain their original sampling and calibration, including the combined experiment. The separate iPad renderer still uses revision 1.
+**Stock grain · Experimental** appears beside Grain on both platforms when a slide is selected. It applies a separate strength estimate for that slide. Leave the switch off for the standard rendering. Use Grain 0.70 and inspect a smooth area at 1:1 to compare. The CLI equivalent is `--stock-grain`. Earlier recipes retain their original sampling and calibration, including the combined experiment.
 
 ### Spectral filters
 
@@ -147,6 +153,8 @@ source env.sh
 
 **Compare sampling** opens a 56 mm crop of revision 2 alongside the previous accepted rendering. **Compare stock grain** compares an experimental run with the accepted version that preceded it. To isolate the four slide strength adjustments, load revision 2 and the stock grain experiment at the same gate and Grain setting. The full frame has effects off. A standard log capture now uses revision 2. Add `--stock-grain` to capture the calibration experiment.
 
+Use `--slide-view lightbox` with `research.visual_log record` to evaluate the four slides against bare D50. The recorder keeps Lab Scan when the flag is omitted for historical comparisons.
+
 **Earlier slider trial.** The [Priority 2 study](research/Stock-texture.md) records a second set of crop recipes for the four slides. Choose **Compare grain** in the run history for the standard and trial settings. Both settings use the same registered renderer. Change the crop or film gate to check another part of the frame. The full frame keeps effects disabled.
 
 **Experiment history.** Add `--experiment` to label an unreleased capture. Add `--isolate` to record native crops of grain, diffusion and halation one at a time alongside every standard proof. In **Run history**, choose **Inspect effects** to compare a plain crop with grain alone. Both sides have a separate effect selector at 56 and 90 mm. The test uses the same seed and the existing control values.
@@ -194,8 +202,9 @@ Run these from the project folder, substituting your own photo. Use `./film --he
 ./film photo.raf aero.tif --material negative --negative-stock aerocolor125
 ./film photo.raf instant.tif --material instant
 ./film photo.raf copy.tif --replay print.tif.film.json
-./film photo.raf slide.png --material reversal --manual --film-ev -0.25
-./film photo.raf slide.png --material reversal --slide-stock ektachrome100 --filter 81C --gate 90
+./film photo.raf slide.png --material reversal --slide-view lightbox --film-ev -0.25
+./film photo.raf scan.png --material reversal --slide-view lab_scan --film-ev -0.25
+./film photo.raf assisted.png --material reversal --slide-stock ektachrome100 --assist --filter 81C --gate 90
 ./film photo.raf portrait.png --intent portrait --subject 0.36 0.12 0.22 0.24 --lock warmth
 ./film photo.raf study --compare --edge 1440
 ```

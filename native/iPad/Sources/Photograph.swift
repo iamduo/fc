@@ -197,7 +197,7 @@ extension Session {
         var value = custom ?? live
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
             value.virtual = nil
-            value.index = index
+            value.selectStock(index)
             value.paper = nil
             value.frozen = nil
         }

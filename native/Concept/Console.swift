@@ -20,8 +20,10 @@ struct StockBay: View {
                     } else {
                         let filter = m.edit.lens
                         let gate = m.edit.one_light == true ? " · One-light" : ""
-                        let output = m.edit.outputBadge.map { " · " + $0 } ?? ""
-                        Text("\(stock.process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
+                        let slide = m.edit.material == "reversal"
+                        let process = slide ? (m.edit.outputBadge ?? stock.process) : stock.process
+                        let output = slide ? "" : m.edit.outputBadge.map { " · " + $0 } ?? ""
+                        Text("\(process) · \(Int(m.edit.finish.gate_mm)) mm" + (filter.map { " · " + $0.rawValue } ?? "") + gate + output)
                             .font(.system(size: 12)).foregroundStyle(Field.secondary)
                             .lineLimit(1).minimumScaleFactor(0.84)
                     }
@@ -90,6 +92,12 @@ struct StockBay: View {
                             }
                         }.labelsHidden().pickerStyle(.segmented)
                             .help("Output stage for color negatives: Portra Endura, Fujifilm Crystal Archive Type II, Kodak 2383 theatrical print, or ISO 5-3 Status M lab scan.")
+                    } else if m.edit.material == "reversal" {
+                        HStack {
+                            Text("Slide view").font(.system(size: 12, weight: .medium))
+                            Spacer()
+                            SlideViewPicker(selection: m.slideViewSelection).frame(width: 220)
+                        }
                     }
                     SpectralFilters(
                         mounted: Binding(get: { m.edit.lens }, set: {

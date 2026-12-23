@@ -347,6 +347,17 @@ private func framed(_ image: CGImage, _ edit: Edit) throws -> CGImage {
 
 private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int, height: Int,
                             sourceEdge: Int = 0) throws -> ([Double], Int32) {
+    // Each serial render queue owns its films. Always set the final projection,
+    // including on a cache hit after switching back to Lab Scan. Metering uses
+    // the unchanged spectral observer and never reads this display matrix.
+    if stock.slide {
+        if edit.lightbox {
+            guard let matrix = stock.lightbox?.matrix, matrix.count == 9 else { throw Failure("Missing lightbox calibration.") }
+            pad_slide_view(process.pointer, matrix)
+        } else {
+            pad_slide_view(process.pointer, nil)
+        }
+    }
     let finish = edit.finish
     let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
     var grain = finish.grain

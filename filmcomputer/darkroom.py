@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, emulsions, material, filters, papers
+from . import balance, emulsions, material, filters, papers, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -82,6 +82,13 @@ class Settings:
     lens_filter: str | None=None
     one_light: bool=False
     paper: str | None=None
+    # An omitted view always means the original clear-film white. New
+    # editors and the CLI explicitly select Lightbox for fresh slides.
+    slide_view: str=slide_view.LAB_SCAN
+
+    @property
+    def lightbox(self):
+        return self.material == 'reversal' and self.slide_view == slide_view.LIGHTBOX
 
     @property
     def active_filter(self):
@@ -105,14 +112,16 @@ class Settings:
         return self.one_light and balance.has_one_light_enlarger(self.stock)
 
     def renderer_for(self, scene_wb=None):
-        base = filters.model(self.base_renderer, self.extra_filter)
-        base = balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
-        return papers.model(base, self.stock, self.active_paper)
+        return self._output_model(self.base_renderer, scene_wb)
 
     def implementation_for(self, scene_wb=None):
-        base = filters.model(self.base_implementation, self.extra_filter)
+        return self._output_model(self.base_implementation, scene_wb)
+
+    def _output_model(self, base, scene_wb):
+        base = filters.model(base, self.extra_filter)
         base = balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
-        return papers.model(base, self.stock, self.active_paper)
+        base = papers.model(base, self.stock, self.active_paper)
+        return slide_view.model(base, self.slide_view) if self.lightbox else base
 
     @property
     def use_area_grain(self):
@@ -161,6 +170,9 @@ class Settings:
     def revision(self, model, scene_wb=None):
         if self.virtual:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
+        if self.lightbox:
+            # Lens and grain variants retain distinct exact renderer hashes.
+            return stock_revision(self.stock, slide_view.fingerprint(self.stock))
         timed = not self.one_light and balance.uses_lab_timing(self.stock) and scene_wb is not None
         return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed or self.active_paper) else model)
 
@@ -184,6 +196,7 @@ class Settings:
         _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
                'Unknown or conflicting lens filter')
         _check(self.paper is None or self.paper in papers.CODES, 'Unknown print paper')
+        _check(self.slide_view in slide_view.VIEWS, 'Unknown slide view')
         if self.virtual is not None:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
                    'The virtual stock belongs to a different film.')
@@ -232,6 +245,7 @@ class Recipe:
 
     def as_dict(self):
         settings=asdict(self.settings)
+        if not self.settings.lightbox:settings.pop('slide_view')
         if self.settings.lens_filter is None:settings.pop('lens_filter')
         if not self.settings.one_light:settings.pop('one_light')
         if self.settings.paper is None or self.settings.active_paper is None:settings.pop('paper')
@@ -282,10 +296,11 @@ class Recipe:
         _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
         timed = self.scene_wb is not None and not self.settings.one_light and balance.uses_lab_timing(self.settings.stock)
-        if (self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper) and accelerated:
+        custom = self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper or self.settings.lightbox
+        if custom and accelerated:
             from . import preview
             return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
-        if self.settings.virtual or self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper:
+        if self.settings.virtual or custom:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if emulsions.is_custom(self.settings.stock):

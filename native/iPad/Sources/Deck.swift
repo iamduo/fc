@@ -63,7 +63,8 @@ struct Deck: View {
     private var stockDetail: String {
         let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
-        let output = session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
+        let output = session.stock.slide ? "  " + session.edit.slideViewName
+            : session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
         if let roll = library.editorRoll {
             return (roll.follows(session) ? "Following roll" : "This frame only") + lens + gate + output
         }
@@ -276,6 +277,7 @@ private struct FilmPanel: View {
     private var hasActiveFinish: Bool {
         session.edit.finish != Finish() || session.edit.lens != nil || session.edit.oneLight == true
             || session.stock.overridePaper(session.edit.paper) != nil || session.edit.stockGrain == true
+            || (session.stock.slide && !session.edit.lightbox)
     }
 
     var body: some View {
@@ -472,8 +474,7 @@ struct StockList: View {
                         if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
                             Button(film.name) {
                                 session.update {
-                                    if $0.index != index { $0.paper = nil }
-                                    $0.index = index
+                                    $0.selectStock(index)
                                     $0.virtual = film
                                 }
                                 dismiss()

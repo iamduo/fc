@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, emulsions, filters, grain_preview, optics, papers, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, emulsions, filters, grain_preview, optics, papers, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 
@@ -33,6 +33,8 @@ def compare(lib):
     lib.pad_stock.restype = P
     lib.pad_stock_mode.argtypes = [S, I]
     lib.pad_stock_mode.restype = P
+    lib.pad_slide_view.argtypes = [P, P]
+    lib.pad_slide_view.restype = None
     lib.pad_stock_timed.argtypes = [S, P]
     lib.pad_stock_timed.restype = P
     lib.pad_draft_from.argtypes = [P, S, P, P]
@@ -47,6 +49,9 @@ def compare(lib):
     rng = np.random.default_rng(391)
     rgb = rng.lognormal(-2, 1.4, (95, 171, 3)).astype("f")
     rgb[:8] = 0
+    catalog = json.loads((DATA / 'catalog.json').read_text())
+    assert catalog['slideViewModel'] == slide_view.implementation()
+    entries = {stock['id']: stock for stock in catalog['stocks']}
     for key in sorted(STOCKS):
         code = "ektachrome100" if key == "reversal" else key
         film = lib.pad_stock(bytes(DATA / (code + ".fcp")))
@@ -121,6 +126,25 @@ def compare(lib):
                                                   137, index, actual.ctypes.data)
                             np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
                     print(key, "lens filters OK", flush=True)
+                    if key in SLIDES.values():
+                        lightbox = entries[code]['lightbox']
+                        matrix = np.array(lightbox['matrix'], 'f')
+                        assert matrix.shape == (9,)
+                        for target, variant, idx in [(film, None, 0), (draft, stock_lab.VirtualStock.draft(key, changes), 2)]:
+                            for view in (slide_view.LIGHTBOX, slide_view.LAB_SCAN):
+                                lib.pad_slide_view(target, matrix.ctypes.data if view == slide_view.LIGHTBOX else None)
+                                s = _settings_for(key, code, slide_view=view, virtual=variant, manual=cfg,
+                                                  lens_filter=filters.CODES[idx-1] if idx else None,
+                                                  finish=settings.finish, area_grain=True)
+                                if idx == 0 and s.lightbox:
+                                    assert lightbox['revision'] == s.revision(s.renderer)
+                                    check_lab(lib, target, key)
+                                job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                                ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+                                assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
+                                                      137, idx, actual.ctypes.data)
+                                np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
+                                print(key, view, "draft" if variant else "film", np.max(abs(ref-actual)), flush=True)
                     if balance.has_one_light_enlarger(key):
                         ol_film = lib.pad_stock_mode(bytes(DATA / (code + ".fcp")), 1)
                         assert ol_film

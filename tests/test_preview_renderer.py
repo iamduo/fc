@@ -21,6 +21,7 @@ def cases():
     yield Settings(material='negative', assist=False)
     yield Settings(material='original', assist=False)
     for stock in SLIDES:
+        yield Settings(material='reversal', slide_stock=stock, slide_view='lightbox', assist=False)
         for filtered in (False, True):
             yield Settings(material='reversal', slide_stock=stock, filter_81c=filtered, assist=False)
 
@@ -60,6 +61,8 @@ class RendererChecks(TestCase):
         first = cache.entry
         self.assertFalse(first[2].flags.writeable)
         check(replace(base, manual=Controls(.35)))
+        self.assertIs(cache.entry, first)
+        check(replace(base, slide_view='lightbox'))
         self.assertIs(cache.entry, first)
         for cfg in (replace(base, filter_81c=True), replace(base, finish=Finish(gate_mm=90)),
                     replace(base, finish=Finish(halation=.1)), replace(base, finish=Finish(diffusion=.2)),
@@ -176,6 +179,8 @@ class RendererChecks(TestCase):
             Settings('reversal', False, manual=Controls(-.2, 0., -.04, .06),
                      finish=Finish(1.1, .9, 1.1, 24., 17), area_grain=False),
             Settings('reversal', False, slide_stock='velvia100',
+                     finish=Finish(1., 1., 1., 36., 7)),
+            Settings('reversal', False, slide_stock='velvia100', slide_view='lightbox',
                      finish=Finish(1., 1., 1., 36., 7)),
         ):
             recipe = room.resolve(cfg)

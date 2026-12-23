@@ -190,13 +190,18 @@ class Workspace:
             if recipe.source!=photo.digest or recipe.anchor!=photo.anchor:
                 raise ValueError('Open the photo that belongs to this recipe first.')
             if mode!='load' and recipe.settings != cfg:
-                # Metering precedes glass. Keep a replayed decision intact on lens changes.
-                if replace(recipe.settings, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter) != cfg:
+                # Both the compensated lens and the observer leave the saved
+                # metering decision intact. Reject changes to any other field.
+                if replace(recipe.settings, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter,
+                           slide_view=cfg.slide_view) != cfg:
                     raise ValueError('Settings differ from the saved decision.')
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
             cfg=recipe.settings
-        elif self.last is not None and self.last.settings==cfg and not request.get('resolve'):
+        elif (self.last is not None and not request.get('resolve') and
+              replace(self.last.settings,slide_view=cfg.slide_view)==cfg):
             recipe=self.last
+            if recipe.settings != cfg:
+                recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
         if mode not in ('scale','lab','films'):
@@ -207,7 +212,9 @@ class Workspace:
                    decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict())
         if request.get('uncropped') and photo.info['latitude']=='raw':
             reply['camera_metadata']=camera_metadata(photo.path)
-        if mode=='load':
+        # The editor can keep this exact decision across a viewer switch
+        # even if another photo or contact sheet has since displaced last.
+        if mode=='load' or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare')):
             reply['frozen']=state
         def emit(frames):
             paths=[]

@@ -280,6 +280,79 @@ import XCTest
         XCTAssertEqual(proofs.count, LensFilter.allCases.count)
     }
 
+    func testSlideViewing() async throws {
+        let frame = try await fixture()
+        let session = Session(frame)
+        let oldTransform = "8bbfc4aaa5e48cdd6af01ffc831416d3627dc4cdca0d4f10465324277fea4e5b"
+        XCTAssertTrue(Catalog.shared.compatible.contains(oldTransform))
+        let cpu = Darkroom(backend: .cpu)
+        for index in frame.stocks.indices where frame.stocks[index].slide {
+            let stock = frame.stocks[index]
+            session.useStock(index, individual: false)
+            XCTAssertTrue(session.edit.lightbox)
+            XCTAssertFalse(session.edit.assisted)
+            let fresh = Recipe(frame, edit: session.edit, decision: Decision())
+            XCTAssertEqual(fresh.stock_revision, stock.id + "-v3-lightbox")
+            XCTAssertEqual(fresh.settings.slide_view, "lightbox")
+            let roundTrip = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(fresh))
+            XCTAssertTrue(try roundTrip.replay(on: frame).lightbox)
+            let light = try await cpu.develop(frame, session.edit)
+            let scan = Edit(index: index, assisted: false)
+            let old = Recipe(frame, edit: scan, decision: Decision())
+            XCTAssertNil(old.settings.slide_view)
+            XCTAssertEqual(old.renderer_sha256, stock.areaModel)
+            XCTAssertEqual(old.stock_revision, stock.areaRevision)
+            XCTAssertNotEqual(fresh.renderer_sha256, old.renderer_sha256)
+            let restored = try old.replay(on: frame)
+            XCTAssertEqual(restored.effectiveSlideView, "lab_scan")
+            let normalized = try await cpu.develop(frame, restored)
+            XCTAssertGreaterThan(meanAbsDiff(light, normalized), 100)
+            let draft = VirtualStock(name: "Prior", parent: stock.parent, revision: stock.revision,
+                                     renderer: stock.model, transform: oldTransform, changes: ["r.dye": 5])
+            XCTAssertTrue(draft.valid(for: stock))
+        }
+        var old = Edit(index: 1, assisted: true)
+        old.frozen = Decision(delta: ["film_ev": 0.25], status: "apply")
+        old.manual[.exposure] = 0.5
+        let saved = Session(frame, savedData: try JSONEncoder().encode(old))
+        XCTAssertEqual(saved.edit.effectiveSlideView, "lab_scan")
+        let meter = saved.meterKey
+        saved.update { $0.slideView = "lightbox" }
+        XCTAssertEqual(saved.meterKey, meter)
+        XCTAssertEqual(saved.edit.frozen, old.frozen)
+        XCTAssertEqual(saved.edit.manual, old.manual)
+        XCTAssertTrue(saved.edit.assisted)
+        saved.undo()
+        XCTAssertEqual(saved.edit, old)
+        saved.useStock(0, individual: false)
+        saved.update { $0.assisted = false }
+        saved.useStock(2, individual: false)
+        XCTAssertTrue(saved.edit.assisted)
+        XCTAssertEqual(saved.edit.effectiveSlideView, "lab_scan")
+        saved.useStock(0, individual: false)
+        XCTAssertFalse(saved.edit.assisted)
+    }
+
+    func testSlideStockLab() async throws {
+        let session = Session(try await fixture())
+        session.useStock(1, individual: false)
+        let host = LabHost(session)
+        let job = LabRequest(key: "r.dye", changes: ["r.dye": -5], slideView: "lab_scan")
+        let proof = try await host.stockLabFrames(job, previous: nil)
+        XCTAssertTrue(session.edit.lightbox)
+        try host.applyVariation(proof.frozen, name: "Slide test", save: false)
+        XCTAssertFalse(session.edit.lightbox)
+        let draft = try XCTUnwrap(session.edit.virtual)
+        let decision = session.edit.frozen
+        LabHost(session).applySlideView("lightbox")
+        XCTAssertEqual(session.edit.virtual, draft)
+        XCTAssertEqual(session.edit.frozen, decision)
+        let recipe = Recipe(session.frame, edit: session.edit, decision: try XCTUnwrap(decision))
+        let replay = try recipe.replay(on: session.frame)
+        XCTAssertEqual(replay.virtual, draft)
+        XCTAssertTrue(replay.lightbox)
+    }
+
     func testMetalParity() async throws {
         let frame = try await fixture()
         // Force each backend so silent fallback cannot pass this test.
@@ -306,6 +379,10 @@ import XCTest
                 variants.append(trial)
             }
             if stock.slide {
+                var light = variants[0]
+                light.slideView = "lightbox"
+                variants.append(light)
+                trial.slideView = "lightbox"
                 for lens in LensFilter.allCases {
                     trial.lens = lens
                     variants.append(trial)
@@ -348,10 +425,11 @@ import XCTest
             CGRect(x: 0.31, y: 0.27, width: 0.34, height: 0.38),
             CGRect(x: 0.65, y: 0.60, width: 0.35, height: 0.40)
         ]
-        let stockIndices = [0, frame.stocks.firstIndex(where: { $0.slide }) ?? 1]
-        for index in stockIndices {
+        let slide = try XCTUnwrap(frame.stocks.firstIndex(where: { $0.slide }))
+        for (index, lightbox) in [(0, false), (slide, true), (slide, false)] {
             let stock = frame.stocks[index]
             var base = Edit(index: index, assisted: false)
+            if lightbox { base.slideView = "lightbox" }
             base.manual = [.exposure: 0.25, .paper: -0.08, .warmth: 0.05, .tint: -0.03]
             base.finish = Finish(grain: 1.2, halation: 1.1, diffusion: 1.0, gate_mm: 36, seed: 42)
             var cropped = base
@@ -675,6 +753,7 @@ import XCTest
         let same = try await room.resolve(frame, off)
         XCTAssertEqual(same, decision)
         for type in Format.allCases {
+            edit.slideView = type == .png ? "lightbox" : nil
             let urls = try await room.export(frame, edit, format: type, sidecar: true)
             defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
             let src = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
@@ -683,6 +762,7 @@ import XCTest
             XCTAssertEqual(image.height, frame.height)
             XCTAssertEqual(image.bitsPerComponent, type == .jpeg ? 8 : 16)
             let replay = try await room.readRecipe(urls[1], for: frame)
+            XCTAssertEqual(replay.effectiveSlideView, edit.effectiveSlideView)
             XCTAssertEqual(replay.frozen, decision)
             XCTAssertTrue(replay.filter)
             XCTAssertEqual(replay.pins, edit.pins)
@@ -793,6 +873,8 @@ import XCTest
         let roll = try XCTUnwrap(library.sheet)
         XCTAssertEqual(roll.stockIndex, 1)
         XCTAssertEqual(s[0].edit.index, 1)
+        XCTAssertTrue(s[0].edit.lightbox)
+        XCTAssertFalse(s[0].edit.assisted)
         XCTAssertEqual(s[1].edit.index, 1)
         XCTAssertTrue(roll.follows(s[0]) && roll.follows(s[1]))
         XCTAssertEqual(s[2].edit.index, 0)

@@ -244,6 +244,19 @@
         "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "ektachrome100-v3-lightbox",
+      "name": "Ektachrome E100",
+      "date": "2026-12-24",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains the base density and tint. Lab Scan keeps the previous clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 luminance transmission of the clear base is 78.89%. With assistance and effects off, an 18% neutral input gives 14.20% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "fd116a91dbe4ceaae9846d0308c99e3b6166aa9417c8edca42a757c817ca45a4",
+      "accelerated_sha256": "ed032ad865e10e2e9a4a9eabe7620776a172f2d0aa264599e46b746ec32a8d7d",
+      "profiles": {
+        "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
+      },
+      "uncertainty": "The profile and viewing model have no independent validation against a physical transparency."
     }
   ],
   "provia100f": [
@@ -284,6 +297,19 @@
         "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "provia100f-v3-lightbox",
+      "name": "Provia 100F",
+      "date": "2026-12-24",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains the base density and tint. Lab Scan keeps the previous clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 luminance transmission of the clear base is 81.24%. With assistance and effects off, an 18% neutral input gives 14.62% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "a453e36dc8d92aad6c439c13e9f7a740d7058cbfeff9125d8680f455d2621591",
+      "accelerated_sha256": "7ba73eb3884e7e08dea7c4a8a62e894ecbf2e2db71c0c02c54c8afab99bc80c0",
+      "profiles": {
+        "fujifilm_provia_100f": "f061f7aa55e3fefe1c89ee2edb8555a2d44fe8167d02f663c787067d131137b6"
+      },
+      "uncertainty": "The profile and viewing model have no independent validation against a physical transparency."
     }
   ],
   "velvia100": [
@@ -324,6 +350,19 @@
         "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "velvia100-v3-lightbox",
+      "name": "Velvia 100",
+      "date": "2026-12-24",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains the base density and tint. Lab Scan keeps the previous clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 luminance transmission of the clear base is 74.31%. With assistance and effects off, an 18% neutral input gives 13.38% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "d9f72ddcad2cef9398eac240c54dde333e419b017cac7eaac8a1fad57b934d3c",
+      "accelerated_sha256": "9eb4935193231d6997d3bdba45144393854af53cbe72ff5226c0e780ea42edce",
+      "profiles": {
+        "fujifilm_velvia_100": "af696fa9662e0483cb9428d2939675044f2016fc3fad760b50a20a0a586fc04b"
+      },
+      "uncertainty": "The profile and viewing model have no independent validation against a physical transparency."
     }
   ],
   "kodachrome64": [
@@ -364,6 +403,19 @@
         "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "kodachrome64-v3-lightbox",
+      "name": "Kodachrome 64",
+      "date": "2026-12-24",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains the base density and tint. Lab Scan keeps the previous clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 luminance transmission of the clear base is 67.08%. With assistance and effects off, an 18% neutral input gives 12.06% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "fba6a3e18588a06f5b01caa1b6f3d12f09e588d4b29adc65950e680651df8521",
+      "accelerated_sha256": "27957269353ac8d7e64f2d0df48d913e6e69d849bbd7ea3d624fed59fa2454fc",
+      "profiles": {
+        "kodak_kodachrome_64": "f88ede487219cf75090ed6663af6923c595707b3c48819f2ccf27122130e921d"
+      },
+      "uncertainty": "The historic process and base transmission have no independent validation against an original transparency."
     }
   ],
   "original": [

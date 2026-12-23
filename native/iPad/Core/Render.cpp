@@ -24,6 +24,10 @@ extern "C" void *pad_stock_mode(const char *path, int oneLight) {
 extern "C" void *pad_stock(const char *path) {
     return pad_stock_mode(path, 0);
 }
+extern "C" void pad_slide_view(void *stock, const float *lightbox) {
+    auto &m = *static_cast<pad::Material *>(stock);
+    if (m.slide) std::copy_n(lightbox ? lightbox : m.slideScan, 9, m.matrix);
+}
 extern "C" void pad_close(void *p) { delete static_cast<pad::Material*>(p); }
 
 namespace pad {

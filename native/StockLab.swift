@@ -23,6 +23,7 @@ struct StockAxis: Codable {
 struct LabRequest: Equatable {
     let key: String
     var changes: [String:Double]
+    var slideView: String?
 }
 
 struct LabProof {
@@ -85,6 +86,7 @@ struct LabProof {
     @Published var proof: LabProof?
     @Published var error = ""
     @Published var changes: [String:Double]
+    @Published var slideView: String?
     @Published var past = [LabRequest]()
     @Published var future = [LabRequest]()
     @Published var drag: LabRequest?
@@ -99,7 +101,14 @@ struct LabProof {
         let suffix = group[min(parameter,group.count-1)]
         return tab == 3 ? suffix : ["r.","g.","b."][record]+suffix
     }
-    var request: LabRequest { LabRequest(key: key,changes: changes) }
+    var request: LabRequest { LabRequest(key: key,changes: changes,slideView: slideView) }
+    var modified: Bool { initial != changes || slideView != nil }
+    func chooseView(_ override: String?) {
+        guard override != slideView else { return }
+        recordStep(request)
+        hover = nil
+        slideView = override
+    }
     var axis: StockAxis? { proof?.data.axes[key] }
     var current: Double { changes[key,default: 0] }
     var ready: Bool { proof?.request == request && drag == nil && error.isEmpty }
@@ -140,6 +149,7 @@ struct LabProof {
             parameter = Self.keys[group].firstIndex(of: suffix) ?? 0
         }
         changes = item.changes
+        slideView = item.slideView
         hover = nil
     }
     func refresh(_ m: LabHost, _ job: LabRequest) async {
@@ -150,14 +160,16 @@ struct LabProof {
             if proof != nil { try await Task.sleep(for: .milliseconds(145)) }
             try Task.checkCancellation()
             guard job == request else { return }
+            let previous = proof?.request.slideView == job.slideView ? proof : nil
             #if os(iOS)
-            let next = try await m.stockLabFrames(job, previous: proof)
+            let next = try await m.stockLabFrames(job, previous: previous)
             guard !Task.isCancelled, request == job, m.inStockLab else { return }
             proof = next
             #else
-            let (reply,frames) = try await m.stockLabFrames(axis: job.key, changes: job.changes, includeSource: proof?.source == nil)
+            let (reply,frames) = try await m.stockLabFrames(axis: job.key, changes: job.changes,
+                                                           slideView: job.slideView, includeSource: previous == nil)
             guard !Task.isCancelled, request == job, m.inStockLab else { return }
-            proof = try LabProof(request: job,reply: reply,frames: frames,source: proof?.source)
+            proof = try LabProof(request: job,reply: reply,frames: frames,source: previous?.source)
             #endif
         } catch {
             if !Task.isCancelled && request == job { self.error = error.localizedDescription }
@@ -200,6 +212,10 @@ struct StockLab: View {
 
     private func apply(_ save: Bool) {
         guard lab.ready, let proof = lab.proof else { return }
+        if !save, lab.changes == lab.initial, let view = lab.slideView {
+            m.applySlideView(view)
+            return
+        }
         do {
             let label = save ? name : (m.edit.stockName.hasSuffix(" · Draft") ? m.edit.stockName : String(m.edit.stockName.prefix(34))+" · Draft")
             try m.applyVariation(proof.frozen, name: label, save: save)
@@ -239,8 +255,8 @@ struct StockLab: View {
                 Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
                     .padding(.horizontal,14).padding(.vertical,6).background(accent,in: RoundedRectangle(cornerRadius: 6))
             }
-                .opacity(lab.ready && lab.initial != lab.changes ? 1 : 0.45)
-                .disabled(!lab.ready || lab.initial == lab.changes)
+                .opacity(lab.ready && lab.modified ? 1 : 0.45)
+                .disabled(!lab.ready || !lab.modified)
         }.padding(.leading,titleInset).padding(.trailing,24).frame(height: 54)
             .font(.system(size: 14)).buttonStyle(.plain)
     }
@@ -645,6 +661,19 @@ struct StockLab: View {
         }
     }
 
+    private var isSlide: Bool {
+        #if os(iOS)
+        m.edit.parentStock.slide
+        #else
+        m.edit.material == "reversal"
+        #endif
+    }
+
+    private var slideSelection: Binding<String> {
+        Binding(get: { lab.slideView ?? m.edit.effectiveSlideView },
+                set: { lab.chooseView($0 == m.edit.effectiveSlideView ? nil : $0) })
+    }
+
     var body: some View {
         let request = lab.request
         GeometryReader { box in
@@ -657,6 +686,10 @@ struct StockLab: View {
                     HStack {
                         Text(m.name).lineLimit(1).truncationMode(.middle)
                         Spacer()
+                        if isSlide {
+                            Text("Slide view")
+                            SlideViewPicker(selection: slideSelection).frame(width: 184)
+                        }
                         if !saveProblem.isEmpty && !showName {
                             Text(saveProblem).foregroundStyle(accent)
                             Button("Dismiss") { saveProblem = "" }
@@ -666,9 +699,9 @@ struct StockLab: View {
                         } else if !lab.ready {
                             Text("Updating preview…")
                         } else {
-                            Text("Working preview · " + m.edit.stockLabCaption)
+                            Text(isSlide ? "Working preview" : "Working preview · " + m.edit.stockLabCaption)
                         }
-                    }.font(.caption).foregroundStyle(silver).padding(.horizontal,22).frame(height: 22)
+                    }.font(.caption).foregroundStyle(silver).padding(.horizontal,22).frame(height: isSlide ? 40 : 22)
                     Divider()
                     deck(layout,proof: p,axis: axis)
                 } else {

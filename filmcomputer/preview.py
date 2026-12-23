@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, emulsions, fast, halation, material, optics, papers, spectra
+from . import balance, emulsions, fast, halation, material, optics, papers, slide_view, spectra
 from .types import MATERIALS
 
 
@@ -82,6 +82,8 @@ def prepare(recipe):
                 light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias), one_light, scene_wb, paper_code)
             else:
                 view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None)
+    if getattr(cfg, 'lightbox', False):
+        matrix = fast._f(slide_view.matrix(p))
     if cfg.extra_filter:
         exposure = fast._quad(balance.exposure(name, p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
@@ -279,6 +281,8 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         proc = replace(balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code), film=vp.film, strength=vp.strength) if custom_lamp else vp
     else:
         proc = balance.process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+    if cfg.lightbox:
+        proc = slide_view.for_view(proc, cfg.slide_view)
     ctl = recipe.final
     bias = np.array([ctl.warmth, ctl.tint])
     ln10 = math.log(10.)
@@ -294,7 +298,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         spectral[81:162, :3] = proc.view
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key, film_key, _, paper_key, view_key = tables.keys
-    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code)
+    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code, cfg.lightbox)
     exact_tables = replace(tables, light=spectral, keys=(exp_key, film_key, exact_lamp_key, paper_key, view_key))
     checkpoint()
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)

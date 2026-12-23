@@ -88,7 +88,7 @@ struct Material {
         return index ? filtered.at(index-1) : table;
     }
     vector<float> filmCurve,paperCurve;
-    float finv[3],pinv[3],matrix[9];
+    float finv[3],pinv[3],matrix[9],slideScan[9]{};
     Bias cached{};
 
     streamoff draftOffset = 0;
@@ -122,6 +122,7 @@ struct Material {
         r.read(filmCurve,3*16385); r.read(finv);
         r.read(paperCurve,3*16385); r.read(pinv);
         r.read(display,grid*grid*grid); r.read(matrix);
+        if (slide) copy_n(matrix, 9, slideScan);
         int count=r.integer();
         if (count<1 || count>64) throw runtime_error("Lens catalog");
         filtered.resize(count);

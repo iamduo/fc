@@ -35,7 +35,7 @@ extension Edit {
     var parentStock: Stock { Catalog.shared.stocks[index] }
     var stockName: String { virtual?.name ?? parentStock.name }
     var material: String { parentStock.paper ? "negative" : (parentStock.instant ? "instant" : parentStock.parent) }
-    var stockLabCaption: String { parentStock.stockLabCaption(paper) }
+    var stockLabCaption: String { parentStock.slide ? slideViewName : parentStock.stockLabCaption(paper) }
     var assist: Bool { assisted }
     private var useStockGrain: Bool { stockGrain == true && virtual == nil }
     func areaScale(_ stock: Stock) -> Double {
@@ -61,6 +61,10 @@ extension Edit {
             digest = SHA256.hash(data: Data((digest + pm + activePaper).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
+        if lightbox {
+            digest = SHA256.hash(data: Data((digest + Catalog.shared.slideViewModel + "lightbox").utf8))
+                .map { String(format: "%02x", $0) }.joined()
+        }
         return digest
     }
     private func baseModel(_ stock: Stock) -> String {
@@ -74,6 +78,7 @@ extension Edit {
     }
     func revision(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
         if let virtual { return virtual.revision + "-virtual-" + model(stock, sceneWB: sceneWB).prefix(12) }
+        if lightbox, let view = stock.lightbox { return view.revision }
         if useStockGrain { return stock.grainRevision ?? stock.revision }
         return areaGrain == true ? stock.areaRevision ?? stock.revision : stock.revision
     }
@@ -104,6 +109,7 @@ extension Edit {
         let center = max(4 - Int((a.hi-x)/gap + 1e-8), min(2, Int((x-a.lo)/gap + 1e-8)))
         let frame = session.frame
         var base = edit
+        if stock.slide, let view = job.slideView { base.slideView = view }
         base.frozen = try await Darkroom.shared.resolve(frame, base)
         var original: LabImage
         var baseline: StockProfile
@@ -133,6 +139,11 @@ extension Edit {
         }
         let data = LabProof.DataSet(axes: axes, profiles: profiles, baseline: baseline, values: values)
         return try LabProof(job: job, data: data, source: original, frames: images, edit: selected)
+    }
+
+    func applySlideView(_ view: String) {
+        session.update { $0.slideView = view }
+        inStockLab = false
     }
 
     func applyVariation(_ frozen: Object, name: String, save: Bool) throws {

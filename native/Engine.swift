@@ -11,7 +11,23 @@ struct Edit: Codable, Equatable {
         var grain = 1.0, halation = 1.0, diffusion = 1.0, gate_mm = 36.0
         var seed = 137
     }
-    var material = "negative", assist = true, intent = "auto"
+    var material = "negative" {
+        didSet {
+            let slide = material == "reversal"
+            guard slide != (oldValue == "reversal") else { return }
+            // Each family remembers its own Lab Tech switch, including through roll changes.
+            let prior = assist
+            assist = inactiveAssist ?? !slide
+            // Omit defaults so a freshly opened edit round-trips via the worker.
+            inactiveAssist = prior == (oldValue != "reversal") ? nil : prior
+            if slide_view == nil { slide_view = slide ? "lightbox" : "lab_scan" }
+        }
+    }
+    var assist = true, intent = "auto"
+    var inactiveAssist: Bool?
+    var slide_view: String?
+    // Only an existing reversal edit can decode without a viewing choice.
+    var effectiveSlideView: String { slide_view ?? (material == "reversal" ? "lab_scan" : "lightbox") }
     var slide_stock = "ektachrome100"
     var negative_stock: String?
     var negativeStock: String { negative_stock ?? "portra400" }
@@ -39,6 +55,19 @@ struct Edit: Codable, Equatable {
     var finish_scale: Int? = 1
     var virtual: VirtualStock?
 
+    init(material: String = "negative", assist: Bool? = nil, intent: String = "auto",
+         slide_stock: String = "ektachrome100", negative_stock: String? = nil,
+         instant_stock: String? = nil, virtual: VirtualStock? = nil) {
+        self.material = material
+        self.assist = assist ?? (material != "reversal")
+        self.intent = intent
+        self.slide_view = material == "reversal" ? "lightbox" : nil
+        self.slide_stock = slide_stock
+        self.negative_stock = negative_stock
+        self.instant_stock = instant_stock
+        self.virtual = virtual
+    }
+
     mutating func migrateLegacyFinish() {
         guard finish_scale == nil else { return }
         if material == "negative" && negativeStock == "cinestill800t" {
@@ -60,6 +89,7 @@ struct Edit: Codable, Equatable {
         return paper ?? defaultPaper
     }
     var outputBadge: String? {
+        if material == "reversal" { return effectiveSlideView == "lightbox" ? "Lightbox" : "Lab Scan" }
         guard material == "negative", let p = paper, p != defaultPaper else { return nil }
         switch p {
         case "endura": return "Endura"
@@ -78,7 +108,7 @@ struct Edit: Codable, Equatable {
             case "lab_scan_m": return "ISO 5-3 Status M scan"
             default: return "Portra Endura paper"
             }
-        case "reversal": return "D50 lightbox"
+        case "reversal": return effectiveSlideView == "lightbox" ? "D50 Lightbox" : "Lab Scan"
         case "instant": return "Instant peel-apart print"
         case "original": return "Direct positive"
         default: return "sRGB baseline"
@@ -94,6 +124,7 @@ struct Edit: Codable, Equatable {
             default: return "Endura print"
             }
         case "instant": return "Instant print"
+        case "reversal": return outputCaption
         default: return "D50 lightbox"
         }
     }
@@ -115,6 +146,8 @@ struct Edit: Codable, Equatable {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
         settings["wide_tiff"] = wide_tiff ?? false
         settings.removeValue(forKey: "finish_scale")
+        settings.removeValue(forKey: "inactiveAssist")
+        settings["slide_view"] = material == "reversal" ? effectiveSlideView : nil
         return settings
     }
 }
@@ -410,7 +443,7 @@ struct Inspection {
             frame.edit.setStock(stock)
             frame.individual = individual
             guard previous.edit != frame.edit || previous.individual != individual else { continue }
-            frame.decision = nil
+            if previous.edit != frame.edit { frame.decision = nil }
             if id == currentID {
                 past.append(active)
                 future.removeAll()
@@ -479,6 +512,9 @@ struct Inspection {
     }
     func undo(_ redo: Bool = false) {
         guard !exporting, !inStockLab, let target = redo ? future.popLast() : past.popLast() else { return }
+        var previous = active.edit
+        let viewerChanged = previous.material == "reversal" && previous.effectiveSlideView != target.edit.effectiveSlideView
+        previous.slide_view = target.edit.slide_view
         if redo { past.append(active) } else { future.append(active) }
         active = target
         storeActive()
@@ -488,12 +524,14 @@ struct Inspection {
         fileSaved = nil
         picking = false
         mode = "current"
-        update(extra: ["resolve": true])
+        update(extra: ["resolve": !viewerChanged || previous != target.edit])
     }
 
-    func stockLabFrames(axis: String, changes: [String: Double], includeSource: Bool) async throws -> (Object, [NSImage]) {
+    func stockLabFrames(axis: String, changes: [String: Double], slideView: String?, includeSource: Bool) async throws -> (Object, [NSImage]) {
         guard let url = source, inStockLab else { throw Problem("Open Stock Lab first.") }
-        var request: Object = ["source": url.path, "linear_surface": true, "settings": edit.json,
+        var draft = edit
+        if let slideView { draft.slide_view = slideView }
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
                                "mode": "lab", "axis": axis, "changes": changes, "include_source": includeSource]
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
@@ -504,6 +542,8 @@ struct Inspection {
         guard inStockLab, let settings = frozen["settings"] as? Object else { throw Problem("Preview this stock first.") }
         var revised = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: settings))
         revised.finish_scale = 1
+        revised.inactiveAssist = edit.inactiveAssist
+        if revised.material != "reversal" { revised.slide_view = edit.slide_view }
         guard var stock = revised.virtual else { throw Problem("Missing variation.") }
         stock.name = name.components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }.joined(separator: " ")
@@ -574,11 +614,12 @@ struct Inspection {
     // the main image while background work uses the same decoded photograph.
     func filmFrames() async throws -> [NSImage] {
         guard let source else { throw Problem("Open a photograph first.") }
-        let stocks = selectableStocks.map { id, _ -> [String:String] in
+        let stocks = selectableStocks.map { id, _ -> Object in
             var candidate = edit
             candidate.setStock(id)
             return ["material": candidate.material, "slide_stock": candidate.slide_stock,
-                    "negative_stock": candidate.negativeStock, "instant_stock": candidate.instantStock]
+                    "negative_stock": candidate.negativeStock, "instant_stock": candidate.instantStock,
+                    "assist": candidate.assist, "slide_view": candidate.material == "reversal" ? candidate.effectiveSlideView : "lab_scan"]
         }
         var req: Object = ["source": source.path, "linear_surface": true, "settings": edit.json,
                            "mode": "films", "stocks": stocks]
@@ -819,7 +860,8 @@ struct Inspection {
     func changed(slow:Bool=false){
         var previous = active.edit
         previous.lens = edit.lens
-        remember(frozen: previous == edit ? active.frozen : nil)
+        previous.slide_view = edit.slide_view
+        if edit != active.edit { remember(frozen: previous == edit ? active.frozen : nil) }
         fileSaved=nil
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
         if mode=="unassisted" && edit.assist {mode="current"}
@@ -828,6 +870,17 @@ struct Inspection {
         } else {
             update(delay: slow ? 0 : 0.01)
         }
+    }
+    func applySlideView(_ view: String) {
+        guard edit.material == "reversal", edit.effectiveSlideView != view else { return }
+        inStockLab = false
+        edit.slide_view = view
+        remember(frozen: active.frozen)
+        fileSaved = nil
+        update()
+    }
+    var slideViewSelection: Binding<String> {
+        Binding(get: { self.edit.effectiveSlideView }, set: { self.applySlideView($0) })
     }
     func select(_ key:String) { edit.virtual=nil;edit.material=key;changed() }
     func lock(_ key:String){
@@ -921,6 +974,11 @@ struct Inspection {
                     self.edit=loaded
                     self.remember(frozen: reply["frozen"] as? Object)
                     self.session += 1; self.fileSaved = nil; self.picking = false
+                } else if self.edit.material == "reversal", self.edit == self.active.edit,
+                          let resolved = reply["frozen"] as? Object {
+                    // A contact sheet can evict the worker's last result. Keep the
+                    // accepted decision in this snapshot without making an edit.
+                    self.active.frozen = resolved
                 }
                 if let p=reply["photo"] as? Object,let w=p["native_width"] as? Int,let h=p["native_height"] as? Int,w>0,h>0 {
                     self.originalSize=CGSize(width:w,height:h)

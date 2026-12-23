@@ -208,9 +208,12 @@ def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=No
                        profiles=profiles, register=entry)
 
 
-def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None, stock_grain=False, legacy=False):
+def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None, stock_grain=False,
+           legacy=False, slide_view='lab_scan'):
     if not label.strip() or not note.strip():
         raise ValueError('Supply a label and a change note')
+    if slide_view not in ('lab_scan', 'lightbox'):
+        raise ValueError('Unknown slide view')
     plan, previous = catalog(root)
     anchor = root / 'anchor'
     source = plan['source']
@@ -240,6 +243,8 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
         for params in materials():
+            if params['material'] == 'reversal' and slide_view == 'lightbox':
+                params['slide_view'] = slide_view
             stock, item = capture(folder, room, native, plan, params,
                                   isolate=isolate, grain_trial=grain_trial, stock_grain=stock_grain, legacy=legacy)
             run['stocks'][stock] = item
@@ -264,6 +269,8 @@ def main():
     add.add_argument('--note', required=True)
     add.add_argument('--experiment', action='store_true', help='Label an unreleased comparison')
     add.add_argument('--stock-grain', action='store_true', help='Compare experimental stock grain at the pinned settings')
+    add.add_argument('--slide-view', choices=('lab_scan', 'lightbox'), default='lab_scan',
+                     help='Choose the white reference for the four slides (default: lab_scan)')
     add.add_argument('--isolate', action='store_true', help='Include separate effect crops as an experiment')
     sweep = commands.add_parser('attach-sweep', help='Archive pinned exposure pairs on a previous run')
     sweep.add_argument('run_id')
@@ -274,7 +281,7 @@ def main():
         pin(PRIVATE, args.file, args.crop)
     elif args.command == 'record':
         print(record(PRIVATE, args.label, args.note, experiment=args.experiment, isolate=args.isolate,
-                     stock_grain=args.stock_grain))
+                     stock_grain=args.stock_grain, slide_view=args.slide_view))
     elif args.command == 'attach-sweep':
         print(attach_sweep(PRIVATE, args.run_id, args.study))
     else:

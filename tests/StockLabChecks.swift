@@ -99,6 +99,49 @@ import AppKit
         studio.useStock(saved)
         try wait("reopening stock") { studio.settled }
         precondition(studio.edit.virtual == saved)
+
+        studio.edit.setStock("ektachrome100")
+        studio.edit.manual["film_ev"] = -0.24
+        studio.edit.locks = ["film_ev"]
+        studio.changed()
+        try wait("slide") { studio.settled }
+        let originalSlide = studio.edit, slideBalance = studio.values
+        precondition(!originalSlide.assist && originalSlide.effectiveSlideView == "lightbox")
+        studio.inStockLab = true
+        let draft = LabSession([:])
+        window.contentView = NSHostingView(rootView: StockLab(m: studio, titleInset: 22, session: draft))
+        func waitForSlide() throws {
+            try wait("slide draft") { draft.ready || !draft.error.isEmpty }
+            if !draft.error.isEmpty { throw Problem(draft.error) }
+            precondition(studio.edit == originalSlide && studio.values == slideBalance)
+        }
+        try waitForSlide()
+        let lightbox = draft.proof!.source
+        draft.chooseView("lab_scan")
+        try waitForSlide()
+        precondition(draft.proof!.source !== lightbox && draft.modified)
+        draft.undo()
+        try waitForSlide()
+        precondition(!draft.modified && draft.slideView == nil)
+        draft.undo(true)
+        draft.set(5)
+        try waitForSlide()
+        let slideDraft = draft.proof!.frozen
+        window.contentView = nil
+        try studio.applyVariation(slideDraft, name: "Reversal draft", save: false)
+        try wait("slide variation") { studio.settled }
+        precondition(studio.edit.virtual != nil && studio.edit.effectiveSlideView == "lab_scan")
+        precondition(studio.values == slideBalance && studio.edit.manual == originalSlide.manual)
+        studio.applySlideView("lightbox")
+        try wait("slide viewer") { studio.settled }
+        precondition(studio.edit.virtual != nil && studio.edit.effectiveSlideView == "lightbox")
+        precondition(studio.values == slideBalance && studio.edit.manual == originalSlide.manual)
+        studio.undo()
+        try wait("restore scanner") { studio.settled }
+        precondition(studio.edit.effectiveSlideView == "lab_scan" && studio.edit.virtual != nil)
+        studio.undo()
+        try wait("restore slide") { studio.settled }
+        precondition(studio.edit == originalSlide && studio.values == slideBalance)
         print("Stock Lab passed")
     }
 }

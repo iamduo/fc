@@ -188,7 +188,10 @@ extension FilmRoll {
 
     func reset(_ s: Session) {
         let stock = owner(s)?.stockIndex ?? 0
-        s.update { $0 = Edit(index: stock) }
+        s.update {
+            $0 = Edit()
+            $0.selectStock(stock)
+        }
     }
 
     func removeLocalCopy(_ s: Session) {
@@ -237,9 +240,8 @@ extension FilmRoll {
 extension Session {
     func useStock(_ index: Int, individual: Bool) {
         update {
-            if $0.index != index { $0.paper = nil }
+            $0.selectStock(index)
             $0.virtual = nil
-            $0.index = index
             $0.individualStock = individual ? true : nil
         }
     }

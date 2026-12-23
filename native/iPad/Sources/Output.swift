@@ -10,6 +10,7 @@ struct FinishPanel: View {
     private var isDefault: Bool {
         value == Finish() && session.edit.lens == nil && session.edit.oneLight != true
             && session.stock.overridePaper(session.edit.paper) == nil && session.edit.stockGrain != true
+            && (!session.stock.slide || session.edit.lightbox)
     }
 
     var body: some View {
@@ -22,7 +23,10 @@ struct FinishPanel: View {
 
     private var resetButton: some View {
         Button("Reset") {
-            session.update { $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.paper = nil; $0.stockGrain = nil }
+            session.update {
+                $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.paper = nil; $0.stockGrain = nil
+                if $0.parentStock.slide { $0.slideView = "lightbox" }
+            }
         }
         .frame(minHeight: 44).foregroundStyle(Color.marker)
         .disabled(isDefault)
@@ -76,7 +80,14 @@ struct FinishPanel: View {
                     }
                     .opacity(session.frame.raw ? 1 : 0.45)
                 }
-                if session.stock.paper {
+                if session.stock.slide {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Slide view")
+                        SlideViewPicker(selection: Binding(get: { session.edit.effectiveSlideView }, set: { view in
+                            session.update { $0.slideView = view }
+                        }))
+                    }
+                } else if session.stock.paper {
                     let activePaper = session.stock.effectivePaper(session.edit.paper)
                     let defaultPaper = session.stock.defaultPaper ?? "endura"
                     let options = [

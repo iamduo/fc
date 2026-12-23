@@ -83,7 +83,12 @@ enum Control: String, Codable, CaseIterable, Identifiable {
 }
 
 struct Stock: Decodable, Identifiable {
+    struct Lightbox: Decodable {
+        let matrix: [Float]
+        let revision: String
+    }
     let id, name, family, model, fast, revision: String
+    let lightbox: Lightbox?
     let defaultPaper: String?
     let axes: [String: StockAxis]?
     let baseline: StockProfile?
@@ -140,6 +145,7 @@ struct Catalog: Decodable {
     let compatible: [String]
     let lenses: [LensFilter]
     let lensModel: String
+    let slideViewModel: String
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -236,6 +242,10 @@ struct Edit: Codable, Hashable {
     var finishScale: Int? = 1
     var oneLight: Bool?
     var paper: String?
+    // A saved slide without a viewer uses the original base-normalized output.
+    // Each family remembers its own Lab Tech setting on a stock change.
+    var slideView: String?
+    var otherFamilyAssist: Bool?
     var stockGrain: Bool?
     var virtual: VirtualStock?
     var frozen: Decision?
@@ -245,6 +255,23 @@ struct Edit: Codable, Hashable {
     var assisted = true
     var manual: [Control: Double] = [:]
     var pins: Set<Control> = []
+
+    var effectiveSlideView: String { slideView ?? "lab_scan" }
+    var lightbox: Bool { parentStock.slide && effectiveSlideView == "lightbox" }
+    var slideViewName: String { lightbox ? "Lightbox" : "Lab Scan" }
+
+    mutating func selectStock(_ next: Int) {
+        guard next != index else { return }
+        let slide = Catalog.shared.stocks[next].slide
+        if parentStock.slide != slide {
+            let previous = assisted
+            assisted = otherFamilyAssist ?? !slide
+            otherFamilyAssist = previous
+            if slideView == nil { slideView = slide ? "lightbox" : "lab_scan" }
+        }
+        paper = nil
+        index = next
+    }
 
     func offset(_ c: Control) -> Double { manual[c, default: 0] }
     func contribution(_ c: Control, _ stock: Stock) -> Double {

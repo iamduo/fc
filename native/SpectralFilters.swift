@@ -1,5 +1,17 @@
 import SwiftUI
 
+struct SlideViewPicker: View {
+    @Binding var selection: String
+
+    var body: some View {
+        Picker("Slide view", selection: $selection) {
+            Text("Lightbox").tag("lightbox")
+            Text("Lab Scan").tag("lab_scan")
+        }.labelsHidden().pickerStyle(.segmented)
+            .help("Lightbox shows the slide against D50 light. Lab Scan balances the clear film base to white. Both show the same developed film.")
+    }
+}
+
 extension LensFilter {
     // D55 through uncompensated glass, adapted to sRGB. See test_slide_glass.
     var finish: (name: String, stops: String, rgb: Int) {
