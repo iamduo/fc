@@ -19,10 +19,11 @@ Requires Android Studio / SDK (`compileSdk 36`, `build-tools`, `cmake 4.1.2`, `n
 From the repository root:
 
 ```bash
+bash android/build.sh          # matches installed variant on connected device (or debug)
 bash android/build.sh debug    # or: release
 ```
 
-`build.sh` runs `android/prepare.sh` (reusing `.work/ipad/LibRaw-0.22.2` and `.work/ipad/Materials`), compiles the APK (`arm64-v8a` and `x86_64`), and installs it automatically via `adb install -r` when a device is connected. Set `FC_ANDROID_INSTALL=0` to skip installation.
+`build.sh` runs `android/prepare.sh` (reusing `.work/ipad/LibRaw-0.22.2` and `.work/ipad/Materials`), compiles the APK (`arm64-v8a` and `x86_64`), and installs it automatically via `adb install -r` when a device is connected. To prevent accidental `debug` ↔ `release` switches that break in-place upgrades and wipe app-private data, `build.sh` automatically matches the installed variant when called with no argument and blocks mismatched explicit variants unless `FC_ANDROID_INSTALL=0` or `FC_ANDROID_ALLOW_VARIANT_SWITCH=1` is set.
 
 Unit tests:
 
