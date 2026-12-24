@@ -30,7 +30,9 @@ The capture of the numerical intermediates left the three reference renders bit-
 
 ## 35 mm
 
-Open [strip.html](strip.html) for the second cut. Drag the strip to turn it, or use the timeline to stop on a detail. In Spectrum, choose Sky, Paint or Sea. In Emulsion, select a color to isolate its record. In Dyes, slide the layers together to form the negative. Select an exposure in Enlarger and drag the comparison slider in Print.
+Open [strip.html](strip.html) for a steady view. The camera holds each shot until you drag to turn it. Autoplay uses a short dissolve between shots. Choosing a stage or scrubbing the timeline skips the dissolve. With reduced motion enabled, the tour starts paused and skips dissolves during playback.
+
+Use the timeline to stop on a detail. In Spectrum, choose Sky, Paint or Sea. In Emulsion, select a color to isolate its record. In Dyes, slide the layers together to form the negative. Select an exposure in Enlarger and drag the comparison slider in Print.
 
 Each spectrum comes from a 9 × 9 pixel patch in the original scene. The centers are (1213, 92) for sky, (863, 706) for paint and (215, 552) for sea. [Film Computer](../../filmcomputer/spectra.py) reconstructed the spectra with prior 0 under D55. Each bar represents the patch mean at one of 81 wavelengths from 380 to 780 nm in 5 nm steps. Each curve is scaled to its own peak, so compare shape and peak wavelength only. The color of each bar and the paths of the rays are illustrative.
 

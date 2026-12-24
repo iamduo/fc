@@ -2,7 +2,6 @@
 // a curved spine, and project the same vertices for glints and sampled light.
 const makeRibbon = (node, maps) => {
   const W=1680, H=1512, ratio=H/W, gate=[48,228,1584,1056];
-  const tau=Math.PI*2;
   const clamp = n=>Math.min(1,Math.max(0,n));
   const ink=['#76acff','#65e5ae','#ff6252','#ffe95f','#ff62a0','#57d8ff'];
   const stock=['B','G','R','Y','M','C'];
@@ -202,13 +201,12 @@ const makeRibbon = (node, maps) => {
 
   // Integrate unit tangents to preserve film length as it bows. All coordinates
   // below, including the light sources, rotate with the virtual camera.
-  function camera({x,y,size,pitch,roll,bend,yaw,time}) {
+  function camera({x,y,size,pitch,roll,bend,yaw}) {
     const ca=Math.cos(pitch),sa=Math.sin(pitch),cb=Math.cos(roll),sb=Math.sin(roll);
     const count=columns*3,curve=new Float32Array((count*2+1)*3);
-    const phase=Math.sin(time*tau/20);
     function tangent(u) {
       const curl=.52+.48*clamp((Math.abs(u)-.24)*2.2);
-      return yaw+bend*curl*(.86*Math.sin(u*3.8+.7+phase*.64)-.45*Math.sin(phase*.64+.7)-.30*u);
+      return yaw+bend*curl*(.86*Math.sin(u*3.8+.7)-.45*Math.sin(.7)-.30*u);
     }
     curve[count*3+2]=tangent(0);
     for(const sign of [-1,1]) for(let j=1;j<=count;j++){
@@ -233,14 +231,14 @@ const makeRibbon = (node, maps) => {
         const u=j/columns, s=id+u-.5;
         const fade=paper ? 1 : 1-.95*clamp((Math.abs(s)-.45)*1.47);
         for(let k=0;k<2;k++){
-          const [px,py,w,normal]=point(s,(k-.5)*(paper ? .787 : 1),z,scale,offset);
+          const [px,py,w,normal]=point(s,(k-.5)*(paper ? .746 : 1),z,scale,offset);
           const p=(2*j+k)*stride;
-          const glint=normal+.34*s-.36-.34*phase+.09*k;
+          const glint=normal+.34*s-.36+.09*k;
           vertices[p]=gl ? 2*px/width-1 : px;
           vertices[p+1]=gl ? 2*py/height-1 : py;
           vertices[p+2]=w; vertices[p+3]=u; vertices[p+4]=k;
           vertices[p+5]=fade*light;
-          vertices[p+6]=paper?0:Math.exp(-32*(s+.55+.19*phase)**2)*.15;
+          vertices[p+6]=paper?0:Math.exp(-32*(s+.55)**2)*.15;
           vertices[p+7]=paper?0:(.17*Math.exp(-glint*glint*62)+.09*Math.exp(-glint*glint*1100))*bend;
         }
       }

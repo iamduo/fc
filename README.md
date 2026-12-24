@@ -44,7 +44,7 @@ Earlier saved edits and recipes without the `wide_tiff` setting use each platfor
 
 Mac adds automatic bracketing, background full-size refinement and reference proof commands. Both Mac and iPad export JPEG using the compiled C++ renderer (with Stock Lab variations on Mac keeping the reference path); Mac also offers Fast PNG, Fast TIFF, and Reference PNG/TIFF exports. iPad uses a memory-bounded working image, requests native detail on zoom and offers the system share sheet. Both export panels let you omit the recipe. Include it to replay an edit on another device. Check both apps when changing either one. Run the Swift checks below, the [iPad checks](native/iPad/README.md) and the cross-platform renderer comparison after rebuilding the material bundle.
 
-Both [light path tours](experiments/light-path/) run separately from the native editors. All six stages of each tour were checked in a desktop browser and in WebKit on an 11-inch iPad Pro simulator. The latest Release editor installed on the paired iPad. The device was locked at launch, so launch and browser gestures on physical hardware remain unverified for this delivery.
+Both [light path tours](experiments/light-path/) run separately from the native editors. All six stages of each tour were checked in a desktop browser and in WebKit on an 11-inch iPad Pro simulator. The 35 mm frame and enlarger remained stationary during autoplay on both platforms. The Release editor installed and launched on the paired iPad. Browser gestures on physical iPad hardware remain unverified.
 
 [Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)
 

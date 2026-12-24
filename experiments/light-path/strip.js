@@ -13,6 +13,8 @@ const samples = [
   const back=studio.getContext('2d'), front=glass.getContext('2d');
   const nav=[...$('nav').children], controls=[null,'points','records','spacing','bracket','wipe'];
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const still=document.createElement('canvas');
+  const snapshot=still.getContext('2d');
   const clamp=n=>Math.min(1,Math.max(0,n));
   const mix=(a,b,t)=>a+(b-a)*t;
   const smooth=t=>.5-.5*Math.cos(Math.PI*clamp(t));
@@ -22,7 +24,7 @@ const samples = [
   let width,height,top,bottom,dpr,ribbon;
   let time=0,chapter=-1,playing=!reduced.matches,rate=1,previous=0,request=0;
   let drag,orbit=0,elevation=0,ev=0,inspect=false,record=-1,patch=0;
-  const motes=Array.from({length:240},()=>[random(),random(),random(),random()]);
+  const rays=Array.from({length:60},()=>[random(),random(),random()]);
   const grain=document.createElement('canvas');
   grain.width=grain.height=180;
   const gc=grain.getContext('2d'), noise=gc.createImageData(180,180);
@@ -47,6 +49,7 @@ const samples = [
       c.getContext('2d').setTransform(s,0,0,s,0,0);
     }
     ribbon.resize(width,height,dpr);
+    clearDissolve();
     refresh();
   }
 
@@ -70,7 +73,7 @@ const samples = [
     c.closePath();c.globalAlpha=clamp(power);c.fillStyle=col;c.fill();
   }
   function atmosphere(warm){
-    const x=width*(.36+.14*Math.sin(tau*time/30)),y=.47*height;
+    const x=width*.42,y=.43*height;
     const span=Math.min(width,height);
     back.globalCompositeOperation='source-over';
     back.globalAlpha=1;
@@ -80,24 +83,16 @@ const samples = [
     glow(back,x,y,width*.67,height*.77,'#ff9645',.31*warm);
     glow(back,x,height*.42,span*.50,span*.47,'#ffd48a',.54*warm);
     glow(back,width*.8,height*.5,span*.48,span*.44,'#ff5e19',.29*warm);
-    for(const [u,v,k,s] of motes){
-      const h=(v+.032*Math.cos(tau*(u+time/30)))*height;
-      const a=(u+.026*Math.sin(tau*(time/60+s)))*width;
-      const f=clamp(1-Math.hypot((a-x)/width,(h-y)/height)*1.5);
-      back.fillStyle='#ffedcf';
-      back.globalAlpha=(.1+f*.46)*(.64+.35*Math.cos(tau*(time/10+u)));
-      back.beginPath();back.arc(a,h,.26+k*k*1.15,0,tau);back.fill();
-    }
   }
 
-  // Long highlights travel along the curved edge as it turns past the light.
+  // The highlights stay fixed to the film as the viewer turns it.
   function rim(camera,depth,span,opacity,size,offset=0,color='#ffd39b',exposed=true){
     if(opacity<.01)return;
     const c=front;
     c.save(); c.globalCompositeOperation='lighter';
     for(const side of exposed?[-1,1]:[1]){
       const v=side*.50;
-      const hot=.33*Math.sin(time*tau/10+side*.45);
+      const hot=.18*side;
       const steps=Math.ceil(110*span);
       let p=camera.point(-span,v,depth,size,offset);
       for(let i=1;i<=steps;i++){
@@ -114,7 +109,7 @@ const samples = [
     c.restore();
   }
 
-  // One ray and one measured height for each spectral sample.
+  // One ray and one reconstructed value for each spectral sample.
   const hues=[264,242,211,178,125,81,54,35,17,7,2,0];
   const colors=Array.from({length:81},(_,i)=>{
     const p=i/8,j=Math.floor(p);
@@ -123,7 +118,7 @@ const samples = [
   function spectrum(camera,yBase,area,opacity,t){
     if(opacity<.001)return;
     const i=patch, sample=samples[i], prev=samples[(i+2)%3];
-    const fade=inspect||t<2.7||t>8.1?1:smooth((t%2.7)/.4);
+    const fade=inspect||i===0 ? 1 : smooth((t-i*2.7)/.4);
     const [x,y]=camera.point((sample.x-.5)*.943,(sample.y-.5)*.70);
     const w=Math.min(width*.83,area*1.47);
     const c=front;
@@ -154,64 +149,99 @@ const samples = [
     c.restore();
   }
 
-  function enlarger(cam,z,size,py,ps,opacity){
-    if(opacity<.001)return;
+  function enlarger(cam,z,size,py){
     const c=front;
     c.save();c.globalCompositeOperation='lighter';
     const beam=(u,v,strength)=>{
       const a=cam.point(u,.32,z,size), b=cam.point(v,.32,z,size);
-      const d=cam.point(u,.31,0,ps,py),e=cam.point(v,.31,0,ps,py);
+      const d=cam.point(u,.31,0,1,py),e=cam.point(v,.31,0,1,py);
       const tint=c.createLinearGradient(a[0],a[1],d[0],d[1]);
       tint.addColorStop(0,'#ffc66a11');tint.addColorStop(.25,'#ffd594');
       tint.addColorStop(.64,'#ffca74bb');tint.addColorStop(1,'#ffc27700');
-      fill(c,[a,b,e,d],tint,strength*opacity);
+      fill(c,[a,b,e,d],tint,strength);
     };
     beam(-.47,.47,.25);
-    for(const [r,k,f] of motes.slice(0,70)){
+    for(const [r,k,f] of rays){
       const u=(r-.5)*.87;
-      beam(u,u+.025*k,.13*f*(.78+.2*Math.sin(time*tau/3+12*k)));
+      beam(u,u+.025*k,.096*f);
     }
     const [x,y]=cam.point(-.22,.38,z,size);
-    glow(c,x,y,180,87,'#ffb056',opacity*.5);
-    glow(c,x,y,54,28,'#ffe0aa',opacity*.65);
+    glow(c,x,y,180,87,'#ffb056',.5);
+    glow(c,x,y,54,28,'#ffe0aa',.65);
     c.restore();
   }
 
+  // Project the negative carrier and the easel in their respective planes.
+  function mount(cam,z,scale,offset,paper) {
+    const pt=(u,v)=>cam.point(u,v,z,scale,offset);
+    const h=paper ? .418 : .58;
+    const w=paper ? .54 : .62;
+    const corners=[pt(-w,-h),pt(w,-h),pt(w,h),pt(-w,h)];
+    const drop=paper?6:4;
+    const edge=corners.map(([x,y])=>[x,y+drop]);
+    back.save();
+    back.globalCompositeOperation='source-over';
+    back.shadowColor='#000b';
+    back.shadowBlur=paper?26:12;
+    back.shadowOffsetY=paper?15:4;
+    fill(back,edge,'#0c0c0c',1);
+    back.shadowColor='transparent';
+    const metal=back.createLinearGradient(...corners[0].slice(0,2),...corners[2].slice(0,2));
+    metal.addColorStop(0,'#252526');
+    metal.addColorStop(.36,'#575451');
+    metal.addColorStop(.65,'#32302e');
+    metal.addColorStop(1,'#191918');
+    fill(back,corners,metal,1);
+    for(let i=0;i<4;i++)line(back,corners[i],corners[(i+1)%4],'#ffe0bc',i===0 ? .55 : .28);
+    line(back,edge[2],edge[3],'#ffe0bc',.25);
+    for(const side of [-1,1]){
+      // Registration marks on the easel and two retaining rails on the carrier.
+      if(paper){
+        for(let i=-20;i<=20;i++){
+          line(back,pt(i/40,side*.407),pt(i/40,side*(i%5 ? .397 : .389)),'#d4cebb',.71);
+        }
+      }else{
+        line(back,pt(side*.569,-.48),pt(side*.569,.48),'#121315',1,4);
+        line(back,pt(side*.562,-.48),pt(side*.562,.48),'#c8b9a3',.56);
+        for(const end of [-1,1]){
+          const [x,y]=pt(side*.569,end*.4);
+          back.beginPath();back.ellipse(x,y,3.8,2.55,0,0,tau);
+          back.fillStyle='#ada699';back.fill();
+          line(back,[x-2,y+1],[x+2,y-1],'#111',.9);
+        }
+      }
+    }
+    back.restore();
+  }
+
+  // Each shot has a fixed lens position. Emulsion and Dyes share a composition
+  // so a given record stays registered with the dye it produces.
   const shots=[
     // pitch, roll, curvature, width relative to the stage, vertical offset
-    [.48,-.14,.72,1.04,0],
-    [.36,-.07,.41,.58,-.255],
-    [1.04,-.19,.28,.86,0],
-    [.98,-.13,.23,.89,0],
-    [1.02,-.12,.032,.99,0],
-    [.07,-.025,.005,1.24,0]
+    [.38,-.062,.51,1.045,0],
+    [.26,-.04,.29,.58,-.255],
+    [1.01,-.105,.22,.89,0],
+    [1.01,-.105,.22,.89,0],
+    [.92,0,0,.95,-.012],
+    [0,0,0,1.34,0]
   ];
   function render(){
-    const t=time%10;
-    const phase=Math.floor(time/10);
-    const next=(phase+1)%6;
-    const move=smooth((t-8.15)/1.85);
-    const weight=i=>(i===phase?1-move:i===next?move:0);
-    const [angle,roll,bend,scale,dy]=shots[phase].map((v,i)=>mix(v,shots[next][i],move));
-    const [frame,light,records,dyes,projection,paper]=shots.map((_,i)=>weight(i));
-    const reserve=52*(1-frame);
-    const area=height-top-bottom-reserve;
+    const [angle,roll,bend,scale,dy]=shots[chapter];
+    const area=height-top-bottom-(chapter===0?0:52);
     const center=top+area/2;
-    const separation=phase===3?Number($('#separate').value)/100:1;
-    const pitch=Math.min(1.31,Math.max(-.09,angle-.42*dyes*(1-separation)+elevation+.063*Math.sin(time*tau/10)));
-    const spin=roll+.056*Math.cos(tau*time/20)+orbit;
-    const maxWidth=width*(.92-.18*Math.abs(Math.sin(spin)));
+    const pitch=Math.min(1.31,Math.max(-.09,angle+elevation));
+    const spin=roll+orbit;
+    const widthLimit=chapter===4 ? .8 : .92;
+    const maxWidth=width*(widthLimit-.18*Math.abs(Math.sin(spin)));
     const size=Math.min(area*scale,maxWidth)/(1+Math.abs(orbit)*.55);
-    const cam=ribbon.camera({x:width/2,y:center+area*dy,size,pitch,roll:spin,bend,
-      yaw:orbit*.4+.16*Math.sin(tau*time/20)*(1-.8*projection),time});
+    const cam=ribbon.camera({x:width/2,y:center+area*dy,size,pitch,roll:spin,bend,yaw:orbit*.4});
     front.clearRect(0,0,width,height);
     ribbon.clear();
-    atmosphere(1+.55*projection-.52*light-.55*paper);
+    atmosphere([1,.48,.77,.77,.53,.28][chapter]);
     const span=Math.min(2,Math.ceil(width/(size*2)));
     const strip=(name,params,extent)=>{
       for(let i=-span;i<=span;i++){
         const edge=i!==0;
-        if(edge && extent<.001)continue;
         const opacity=edge?params.alpha*extent:params.alpha;
         if(opacity<.001)continue;
         let image=name;
@@ -220,54 +250,68 @@ const samples = [
       }
     };
 
-    // The paper receives the projected image, then pivots to face the viewer.
-    if(projection+paper>0){
-      const a=projection+paper;
-      const zPaper=projection*.256*size;
-      cam.sheet('print'+ev,{alpha:a,offset:zPaper,paper:true});
-      const coverage=phase===5?Number($('#compare').value)/100:1;
-      if(coverage<1) {
+    if(chapter===5){
+      cam.sheet('print'+ev,{paper:true});
+      const coverage=Number($('#compare').value)/100;
+      if(coverage<1){
         const extent=.031+.938*(1-coverage);
-        cam.sheet('before',{alpha:paper,paper:true,offset:zPaper,extent});
-        if(coverage>.005) {
+        cam.sheet('before',{paper:true,extent});
+        if(coverage>.005){
           const bound=extent-.5;
-          line(front,cam.point(bound,-.372,0,1,zPaper),cam.point(bound,.372,0,1,zPaper),'white',paper,2);
+          line(front,cam.point(bound,-.347),cam.point(bound,.347),'white',1,2);
         }
       }
+      return;
     }
-    const developed=dyes*(1-smooth(separation*2.55));
-    const negative=projection+developed;
-    if(negative>0){
-      const z=projection*.318;
-      const s=1-.42*projection;
-      strip('negative'+(phase===4||phase===3&&move>0?ev:0),{z,scale:s,alpha:negative},developed);
-      rim(cam,z,.5+developed,negative,s);
-      enlarger(cam,z,s,.256*size,1,projection);
+    if(chapter===4){
+      const z=.337, scale=.58, offset=.238*size;
+      mount(cam,0,1,offset,true);
+      mount(cam,z,scale,0,false);
+      cam.sheet('print'+ev,{paper:true,offset});
+      cam.sheet('negative'+ev,{z,scale});
+      rim(cam,z,.5,.72,scale);
+      enlarger(cam,z,scale,offset);
+      return;
     }
-    const layers=records+dyes-developed;
-    if(layers>.001){
-      for(let j=2;j>=0;j--){
-        const focus=record<0?1:j===record?1:.09;
-        const z=(1-j)*(.302*records+.305*separation*dyes);
-        const a=layers*focus;
-        strip('BGR'[j],{z,alpha:a*records},.77);
-        strip('YMC'[j],{z,alpha:a*dyes},.77);
-        rim(cam,z,1.5,a,1,0,(dyes>.5?['#ffef7a','#ff85c4','#75e4ff']:['#6d99ff','#6bffc5','#ff7552'])[j],j===0||record===j);
+    if(chapter===2||chapter===3){
+      const dyes=chapter===3;
+      const separation=dyes?Number($('#separate').value)/100:1;
+      const layers=smooth(separation*2.55);
+      if(layers<1){
+        strip('negative0',{alpha:1-layers},1);
+        rim(cam,0,1.5,1-layers,1);
       }
-    }
-    if(frame+light>.001){
-      strip('coast',{alpha:frame+light},1-light*.74);
-      rim(cam,0,1.5,frame+.55*light,1);
-      spectrum(cam,center+area*.425,area,light,phase===1?t:0);
+      const colors=dyes?['#ffef7a','#ff85c4','#75e4ff']:['#6d99ff','#6bffc5','#ff7552'];
+      for(let j=2;j>=0;j--){
+        const z=(1-j)*.302*separation;
+        const alpha=layers*(record<0||j===record?1:.09);
+        strip((dyes?'YMC':'BGR')[j],{z,alpha},.77);
+        rim(cam,z,1.5,alpha,1,0,colors[j],j===0||record===j);
+      }
+    }else{
+      strip('coast',{alpha:1},chapter===0?1:.26);
+      rim(cam,0,1.5,chapter===0?1:.55,1);
+      if(chapter===1)spectrum(cam,center+area*.425,area,1,time%10);
     }
     // A dark gate keeps reflected light off the neighboring frames.
-    front.globalAlpha=(1-paper)*(1-projection);
     const vignette=front.createLinearGradient(0,0,width,0);
     const side=Math.max(.03,(1-size/width)*.48);
     for(const [u,alpha] of [[0,'b0'],[side,'00'],[1-side,'00'],[1,'b0']])
       vignette.addColorStop(u,'#08090a'+alpha);
     front.fillStyle=vignette;front.fillRect(0,0,width,height);
-    front.globalAlpha=1;
+  }
+
+  // Take a single still immediately after drawing the outgoing WebGL frame.
+  // Manual seeks and reduced motion always cut directly to the selected view.
+  function clearDissolve(){
+    if(still.width)still.width=still.height=0;
+  }
+  function capture(){
+    render();
+    still.width=glass.width;still.height=glass.height;
+    for(const layer of [studio,$('#stock'),glass]){
+      snapshot.drawImage(layer,0,0,still.width,still.height);
+    }
   }
 
   function pressed(group,index){
@@ -279,7 +323,10 @@ const samples = [
   function update(){
     const index=Math.floor(time/10), t=time%10;
     if(index!==chapter){
+      if(playing && chapter>=0 && !reduced.matches && t<.6)capture();
+      else clearDissolve();
       chapter=index;
+      dirty=true;
       inspect=false; record=-1;
       nav.forEach((el,j)=>{
         el.style.setProperty('--played',j<index?1:0);
@@ -298,9 +345,9 @@ const samples = [
       pressed('bracket',ev+1);
     }
     if(!inspect) {
-      patch=chapter===1?Math.min(2,Math.floor(t/2.7)):0;
-      $('#separate').value=Math.round(100*(1-smooth((t-1.1)/5.4)));
-      $('#compare').value=Math.round(100*(1-smooth((t-1)/2.4)*(1-smooth((t-4)/3))));
+      if(chapter===1)patch=Math.min(2,Math.floor(t/2.7));
+      if(chapter===3)$('#separate').value=Math.round(100*(1-smooth((t-1.1)/5.4)));
+      if(chapter===5)$('#compare').value=Math.round(100*(1-smooth((t-1)/2.4)*(1-smooth((t-4)/3))));
     }
     if(chapter===1) pressed('points',patch);
     nav[chapter].style.setProperty('--played',t/10);
@@ -309,16 +356,32 @@ const samples = [
     if($('time').textContent!==stamp)$('time').textContent=stamp;
   }
 
-  function refresh(){
+  // During a hold only the transport advances. A gesture, resize or
+  // chapter change invalidates the image even when playback is paused.
+  let dirty=true;
+  function refresh(redraw=true){
+    if(redraw)dirty=true;
     if(!request) request=requestAnimationFrame(tick);
   }
   function tick(now){
     request=0;
     if(!ribbon||document.hidden)return;
     if(playing&&!drag&&previous)time=(time+(now-previous)*rate/1000)%60;
-    previous=now; update();render();
+    previous=now;
+    update();
+    if(dirty || still.width || chapter===1 || chapter===3 || chapter===5)render();
+    dirty=false;
+    if(still.width){
+      const t=time%10;
+      if(t>=.6 || !playing || drag)clearDissolve();
+      else{
+        front.globalAlpha=1-smooth(t/.6);
+        front.drawImage(still,0,0,width,height);
+        front.globalAlpha=1;
+      }
+    }
     sound.update(time,playing&&!drag);
-    if(playing&&!drag)refresh();
+    if(playing&&!drag)refresh(false);
   }
   function toggle(value){
     playing=value;
@@ -336,8 +399,6 @@ const samples = [
   }
   function pause(){
     toggle(false);
-    // Keep the selected material fully visible during a manual inspection.
-    time=Math.min(time,chapter*10+8.1);
     inspect=true;
   }
   nav.forEach((el,i)=>el.onclick=()=>seek(i*10));
