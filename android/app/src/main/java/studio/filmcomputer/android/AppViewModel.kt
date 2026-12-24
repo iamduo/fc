@@ -1166,7 +1166,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshCameraShaderLuts() {
         viewModelScope.launch {
             if (!isReady) return@launch
-            cameraShaderLuts = runCatching { engine.extractShaderLuts(cameraEdit) }.getOrNull()
+            cameraShaderLuts = runCatching { engine.extractShaderLuts(cameraEdit) }
+                .onFailure { Log.e("AppViewModel", "Failed to extract camera shader LUTs", it) }
+                .getOrNull()
         }
     }
 

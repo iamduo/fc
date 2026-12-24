@@ -91,11 +91,7 @@ class SpectralGlRenderer(
     private var currentPinv = floatArrayOf(1f, 1f, 1f)
     private var currentMatrix = floatArrayOf(1f,0f,0f, 0f,1f,0f, 0f,0f,1f)
     private var currentNeutralGain = floatArrayOf(1f, 1f, 1f)
-    private var currentScreen = floatArrayOf(
-        1.660491f, -0.587641f, -0.072850f,
-        -0.124550f, 1.132900f, -0.008349f,
-        -0.018151f, -0.100579f, 1.118730f,
-    )
+    private var currentScreen = DEFAULT_REC_TO_SCREEN.copyOf()
     private var currentOpticRms = 0f
     private var currentOpticCorr = 0.35f
     private var currentOpticGrainUm = 8f
@@ -550,6 +546,15 @@ class SpectralGlRenderer(
 
     companion object {
         private const val CURVE_SAMPLES = 2049
+
+        // Column-packed REC_TO_SCREEN matching spectra.py:
+        // REC_TO_SCREEN = (inv(SRGB_TO_XYZ) @ RGB_TO_XYZ).T
+        // Used by displayMap(): rgb = x*mat[0..2] + y*mat[3..5] + z*mat[6..8]
+        internal val DEFAULT_REC_TO_SCREEN = floatArrayOf(
+            1.660491f, -0.124550f, -0.018151f,
+            -0.587641f, 1.132900f, -0.100579f,
+            -0.072850f, -0.008349f, 1.118730f,
+        )
 
         private val VERTEX_SHADER = """
             #version 300 es

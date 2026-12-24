@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import studio.filmcomputer.android.camera.SpectralGlRenderer
 import studio.filmcomputer.android.camera.ViewfinderCalibration
 import kotlin.math.abs
 import kotlin.math.pow
@@ -248,5 +249,18 @@ class ViewfinderCalibrationTest {
             val recovered = inv[base + idx] + (inv[base + idx + 1] - inv[base + idx]) * frac
             assertTrue("Channel $c recovered $recovered instead of 0.18", abs(recovered - 0.18) < 0.004)
         }
+    }
+
+    @Test
+    fun defaultDisplayScreenMatrixPreservesNeutralWhite() {
+        val m = SpectralGlRenderer.DEFAULT_REC_TO_SCREEN
+        // Must match displayMap() column-packed convention:
+        // rgb = x * m[0..2] + y * m[3..5] + z * m[6..8]
+        val r = m[0] + m[3] + m[6]
+        val g = m[1] + m[4] + m[7]
+        val b = m[2] + m[5] + m[8]
+        assertEquals(1.0f, r, 1e-4f)
+        assertEquals(1.0f, g, 1e-4f)
+        assertEquals(1.0f, b, 1e-4f)
     }
 }

@@ -93,11 +93,34 @@ class SpectralCameraController(
                 val w = cal.ispWhiteRgb?.let {
                     String.format(java.util.Locale.US, "[%.3f,%.3f,%.3f]", it[0], it[1], it[2])
                 } ?: "n/a"
+                val nPt = result.get(android.hardware.camera2.CaptureResult.SENSOR_NEUTRAL_COLOR_POINT)?.let {
+                    String.format(java.util.Locale.US, "[%.3f,%.3f,%.3f]", it[0].toFloat(), it[1].toFloat(), it[2].toFloat())
+                } ?: "n/a"
+                val gObj = result.get(android.hardware.camera2.CaptureResult.COLOR_CORRECTION_GAINS)?.let {
+                    String.format(java.util.Locale.US, "[%.3f,%.3f,%.3f]", it.red, 0.5f * (it.greenEven + it.greenOdd), it.blue)
+                } ?: "n/a"
+                val k = cal.camWbRec2020
+                val kStr = String.format(
+                    java.util.Locale.US,
+                    "[%.2f,%.2f,%.2f; %.2f,%.2f,%.2f; %.2f,%.2f,%.2f]",
+                    k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8],
+                )
+                val inv = cal.invTonemap
+                val invStr = if (inv != null) {
+                    val m = ViewfinderCalibration.INV_TONEMAP_SAMPLES / 2
+                    String.format(
+                        java.util.Locale.US,
+                        "mid=[%.3f,%.3f,%.3f]",
+                        inv[m],
+                        inv[ViewfinderCalibration.INV_TONEMAP_SAMPLES + m],
+                        inv[2 * ViewfinderCalibration.INV_TONEMAP_SAMPLES + m],
+                    )
+                } else "srgb"
                 val tm = result.get(android.hardware.camera2.CaptureResult.TONEMAP_MODE)
                 Log.i(
                     tag,
                     "Live VF cal: lens=${activeLens?.zoomLabel} fullIsp=${cal.usedFullIspCalibration} " +
-                        "ispWhite=$w tonemapMode=$tm invTonemap=${cal.invTonemap != null}",
+                        "n=$nPt g=$gObj ispWhite=$w K=$kStr tm=$tm $invStr",
                 )
             }
         }
