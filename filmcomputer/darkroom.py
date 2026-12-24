@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, emulsions, material, filters, papers, slide_view
+from . import balance, catalog, material, filters, papers, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -105,11 +105,11 @@ class Settings:
 
     @property
     def active_paper(self):
-        return papers.override(self.stock, self.paper) if self.material == 'negative' else None
+        return catalog.override_paper(self.stock, self.paper) if self.material == 'negative' else None
 
     @property
     def use_one_light(self):
-        return self.one_light and balance.has_one_light_enlarger(self.stock)
+        return self.one_light and catalog.has_one_light_enlarger(self.stock)
 
     def renderer_for(self, scene_wb=None):
         return self._output_model(self.base_renderer, scene_wb)
@@ -119,17 +119,17 @@ class Settings:
 
     def _output_model(self, base, scene_wb):
         base = filters.model(base, self.extra_filter)
-        base = balance.model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
-        base = papers.model(base, self.stock, self.active_paper)
+        base = catalog.balance_model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
+        base = catalog.paper_model(base, self.stock, self.active_paper)
         return slide_view.model(base, self.slide_view) if self.lightbox else base
 
     @property
     def use_area_grain(self):
-        return (self.area_grain or self.use_stock_grain or emulsions.is_custom(self.stock)) and self.stock!='neutral'
+        return (self.area_grain or self.use_stock_grain or catalog.is_custom(self.stock)) and self.stock!='neutral'
 
     @property
     def use_stock_grain(self):
-        return self.stock_grain and self.stock!='neutral' and self.virtual is None and not emulsions.is_custom(self.stock)
+        return self.stock_grain and self.stock!='neutral' and self.virtual is None and not catalog.is_custom(self.stock)
 
     @property
     def grain_renderer(self):
@@ -142,8 +142,8 @@ class Settings:
 
     @property
     def base_implementation(self):
-        if emulsions.is_custom(self.stock):
-            return emulsions.fingerprint(self.stock, accelerated=True)
+        if catalog.is_custom(self.stock):
+            return catalog.fingerprint(self.stock, accelerated=True)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock, accelerated=True)
         from . import fast
@@ -159,10 +159,10 @@ class Settings:
             if not self.use_area_grain:
                 return self.virtual.fingerprint
             import hashlib
-            grain_id = emulsions.fingerprint(self.stock) if emulsions.is_custom(self.stock) else self.grain_renderer.fingerprint(self.stock)
+            grain_id = catalog.fingerprint(self.stock) if catalog.is_custom(self.stock) else self.grain_renderer.fingerprint(self.stock)
             return hashlib.sha256((self.virtual.fingerprint+grain_id).encode()).hexdigest()
-        if emulsions.is_custom(self.stock):
-            return emulsions.fingerprint(self.stock)
+        if catalog.is_custom(self.stock):
+            return catalog.fingerprint(self.stock)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
@@ -172,8 +172,8 @@ class Settings:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
         if self.lightbox:
             # Lens and grain variants retain distinct exact renderer hashes.
-            return stock_revision(self.stock, slide_view.fingerprint(self.stock))
-        timed = not self.one_light and balance.uses_lab_timing(self.stock) and scene_wb is not None
+            return stock_revision(self.stock, catalog.slide_view_fingerprint(self.stock))
+        timed = not self.one_light and catalog.uses_lab_timing(self.stock) and scene_wb is not None
         return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed or self.active_paper) else model)
 
     @property
@@ -295,7 +295,7 @@ class Recipe:
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        timed = self.scene_wb is not None and not self.settings.one_light and balance.uses_lab_timing(self.settings.stock)
+        timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
         custom = self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper or self.settings.lightbox
         if custom and accelerated:
             from . import preview
@@ -303,9 +303,9 @@ class Recipe:
         if self.settings.virtual or custom:
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
-        if emulsions.is_custom(self.settings.stock):
+        if catalog.is_custom(self.settings.stock):
             if accelerated:
-                return emulsions.accelerated(rgb, self)
+                return catalog.accelerated(rgb, self)
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if self.settings.use_area_grain and self.settings.finish.grain:
@@ -338,7 +338,7 @@ class Darkroom:
             raise ValueError('One-light mode requires a RAW photograph')
         name=settings.stock
         wb=None
-        if (not settings.one_light and balance.uses_lab_timing(name)
+        if (not settings.one_light and catalog.uses_lab_timing(name)
                 and self.photo.info.get('latitude')=='raw'
                 and self.photo.info.get('daylight_gate')
                 and self.photo.info.get('scene_wb') is not None):

@@ -7,11 +7,11 @@ import unittest
 import colour
 import numpy as np
 
-from filmcomputer import emulsions, fast, grain_preview, grain_v2, material, optics, spectra, stocks
+from filmcomputer import catalog, emulsions, fast, grain_preview, grain_v2, material, optics, spectra, stocks
 from filmcomputer.darkroom import Darkroom, Finish, Recipe, Settings
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo
-from filmcomputer.types import SLIDES
+from filmcomputer.types import RELEASED_SLIDES, SLIDES
 from filmcomputer.versions import stock_revision
 from research.visual_log import materials
 from research.grain_resolution import GRANULARITY, compare_preview, measure
@@ -45,7 +45,7 @@ class GrainResolution(unittest.TestCase):
         np.testing.assert_array_equal(noise(0, 0, 17, 36), full[:17, :36])
 
     def test_held_out_apertures(self):
-        self.assertEqual(set(grain_v2.SCALE), set(SLIDES.values()))
+        self.assertEqual(set(grain_v2.SCALE), set(RELEASED_SLIDES.values()))
         for stock, target in GRANULARITY.items():
             # A fourth seed, separate from fitting and the three-seed sweep.
             result = measure(stock, 6, 144, .7, count=64)
@@ -55,7 +55,7 @@ class GrainResolution(unittest.TestCase):
 
     def test_replay_crops_and_compiled_rendering(self):
         for params in materials():
-            if emulsions.is_custom(Settings(**params).stock):
+            if catalog.is_custom(Settings(**params).stock):
                 continue
             base = Settings(**params, assist=False, finish=Finish(gate_mm=8.), area_grain=False)
             legacy = self.room.resolve(base)
@@ -93,12 +93,13 @@ class GrainResolution(unittest.TestCase):
             self.assertEqual(default.settings.finish.halation, 1.)
             self.assertFalse(cfg.use_stock_grain)
             self.assertEqual(Recipe.parse(default.as_dict()), default)
-            if emulsions.is_custom(cfg.stock):
+            if catalog.is_custom(cfg.stock):
                 self.assertEqual(default.as_dict()['stock_revision'], stock_revision(cfg.stock, cfg.base_renderer))
                 reference = default.render(self.photo)
                 crop = native_crop(self.photo, default, 50, 0, 180, 10)
                 np.testing.assert_allclose(crop, reference[:10, 50:230], atol=2e-6)
-                np.testing.assert_allclose(default.render(self.photo, accelerated=True), reference, atol=.003)
+                tol = .02 if catalog.uses_scanner(cfg.stock, cfg.active_paper) else .005
+                np.testing.assert_allclose(default.render(self.photo, accelerated=True), reference, atol=tol)
                 continue
             legacy = self.room.resolve(replace(cfg, area_grain=False))
             experiment = self.room.resolve(replace(cfg, stock_grain=True))

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from filmcomputer import emulsions, photo
+from filmcomputer import catalog, emulsions, photo
 from filmcomputer.darkroom import Recipe
 from filmcomputer.types import SLIDES, STOCKS
 from filmcomputer.versions import history
@@ -35,8 +35,10 @@ class VisualLogTests(unittest.TestCase):
             if not slide:
                 self.assertEqual(item, previous)
                 continue
-            self.assertTrue(previous['revision'].endswith('-v2'))
-            self.assertTrue(item['revision'].endswith('-v3-lightbox'))
+            expected_base = '-v1' if catalog.is_custom(stock) else '-v2'
+            expected_box = '-v2-lightbox' if catalog.is_custom(stock) else '-v3-lightbox'
+            self.assertTrue(previous['revision'].endswith(expected_base), (stock, previous['revision']))
+            self.assertTrue(item['revision'].endswith(expected_box), (stock, item['revision']))
             self.assertEqual(item['profiles'], previous['profiles'])
             for mode, data in item['recipes'].items():
                 old = previous['recipes'][mode]
@@ -67,7 +69,7 @@ class VisualLogTests(unittest.TestCase):
                 previous = Recipe.parse(original['stocks'][stock]['recipes'][mode])
                 self.assertEqual(recipe.settings.finish, previous.settings.finish)
                 self.assertEqual(recipe.settings.use_stock_grain,
-                                 stock != 'neutral' and not emulsions.is_custom(stock))
+                                 stock != 'neutral' and not catalog.is_custom(stock))
             for key, file in item['views'].items():
                 self.assertEqual(original['files'][file] == trial['files'][file],
                                  stock not in ('reversal', 'provia100f', 'velvia100', 'kodachrome64') or key in ('frame', '0-plain'))

@@ -14,7 +14,7 @@ from filmcomputer import derivatives, fast, material, metal, optics, preview, sp
 from filmcomputer.darkroom import Darkroom, Finish, PLAIN, Recipe, Settings, export, freeze
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import load, write_image
-from filmcomputer.types import Controls, MATERIALS, SLIDES
+from filmcomputer.types import Controls, MATERIALS, RELEASED_SLIDES
 from filmcomputer.versions import history, stock_revision
 from filmcomputer.worker import Workspace
 
@@ -47,7 +47,7 @@ class CineStill800TTests(unittest.TestCase):
         self.assertIn('cinestill800t-v3', revs)
         self.assertIn('cinestill800t-v4', revs)
         self.assertEqual(revs[-1], 'cinestill800t-v5')
-        for stock in (*MATERIALS, *SLIDES.values()):
+        for stock in (*MATERIALS, *RELEASED_SLIDES.values()):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
             self.assertEqual(fast.fingerprint(stock), v1['accelerated_sha256'], stock)

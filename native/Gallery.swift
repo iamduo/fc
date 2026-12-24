@@ -134,8 +134,12 @@ struct Gallery: View {
     @ViewBuilder func actions(_ ids: [String]) -> some View {
         Button(Set(ids).isSubset(of: index.picks) ? "Unpick" : "Pick") { m.pickFrames(ids); done() }
         Menu("Set film") {
-            ForEach(selectableStocks, id: \.0) { stock in
-                Button(stock.1) { m.setFilm(stock.0, ids: ids); done() }
+            ForEach(stockGroups, id: \.0) { group in
+                Section(group.0) {
+                    ForEach(group.1, id: \.0) { stock in
+                        Button(stock.1) { m.setFilm(stock.0, ids: ids); done() }
+                    }
+                }
             }
             if let roll {
                 Divider()
@@ -174,8 +178,12 @@ struct Gallery: View {
                 let rollStockName = selectableStocks.first { $0.0 == roll.stockID }?.1 ?? "Roll stock"
                 let overrides = roll.frames.filter { m.library.frames[$0]?.follows(roll) == false }
                 Menu {
-                    ForEach(selectableStocks, id: \.0) { stock in
-                        Button(stock.1) { m.setDefault(stock.0, roll: roll) }
+                    ForEach(stockGroups, id: \.0) { group in
+                        Section(group.0) {
+                            ForEach(group.1, id: \.0) { stock in
+                                Button(stock.1) { m.setDefault(stock.0, roll: roll) }
+                            }
+                        }
                     }
                     if !overrides.isEmpty {
                         Divider()
@@ -538,25 +546,32 @@ private struct MacNewRollSheet: View {
                         SmallCap("Name")
                         MacRollNameField(text: $name, focused: $focused, onSubmit: create)
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 10) {
                         SmallCap("Roll stock")
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
-                            ForEach(selectableStocks, id: \.0) { stock in
-                                let active = stock.0 == stockID
-                                Button { stockID = stock.0 } label: {
-                                    HStack(spacing: 7) {
-                                        Rectangle().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
-                                        Text(stock.1).font(.system(size: 12, weight: active ? .semibold : .regular))
-                                            .foregroundStyle(active ? .white : silver).lineLimit(1)
-                                        Spacer(minLength: 0)
+                        ForEach(stockGroups, id: \.0) { group in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(group.0.uppercased())
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(silver)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+                                    ForEach(group.1, id: \.0) { stock in
+                                        let active = stock.0 == stockID
+                                        Button { stockID = stock.0 } label: {
+                                            HStack(spacing: 7) {
+                                                Rectangle().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
+                                                Text(stock.1).font(.system(size: 12, weight: active ? .semibold : .regular))
+                                                    .foregroundStyle(active ? .white : silver).lineLimit(1)
+                                                Spacer(minLength: 0)
+                                            }
+                                            .padding(.horizontal, 10).frame(height: 32)
+                                            .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
+                                                        in: RoundedRectangle(cornerRadius: 6))
+                                            .overlay(RoundedRectangle(cornerRadius: 6)
+                                                .strokeBorder(active ? accent : hairline, lineWidth: active ? 1.25 : 0.5))
+                                            .contentShape(Rectangle())
+                                        }.buttonStyle(.plain)
                                     }
-                                    .padding(.horizontal, 10).frame(height: 32)
-                                    .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
-                                                in: RoundedRectangle(cornerRadius: 6))
-                                    .overlay(RoundedRectangle(cornerRadius: 6)
-                                        .strokeBorder(active ? accent : hairline, lineWidth: active ? 1.25 : 0.5))
-                                    .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                                }
                             }
                         }
                         Text("New imports inherit this stock. Existing singles keep their current look.")

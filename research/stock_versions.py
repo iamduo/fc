@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from filmcomputer import emulsions, fast, material
+from filmcomputer import catalog, fast, material
 from filmcomputer.types import SLIDES, STOCKS
 from filmcomputer.versions import history
 
@@ -19,8 +19,8 @@ ARCHIVE=ROOT/'.stock-archive'
 
 
 def default_renderer(stock):
-    if emulsions.is_custom(stock):
-        return emulsions.fingerprint(stock), emulsions.fingerprint(stock, accelerated=True)
+    if catalog.is_custom(stock):
+        return catalog.fingerprint(stock), catalog.fingerprint(stock, accelerated=True)
     # Snapshot verification also runs against earlier packages on sys.path.
     if stock != 'neutral' and Path(material.__file__).with_name('grain_sampling.py').exists():
         from filmcomputer import grain_sampling
@@ -44,10 +44,9 @@ def lightbox_entry(stock, entries):
     # The verifier also runs with older, archived filmcomputer packages.
     if not Path(material.__file__).with_name('slide_view.py').exists():
         return None
-    from filmcomputer import slide_view
-    renderer=slide_view.fingerprint(stock)
+    renderer=catalog.slide_view_fingerprint(stock)
     record=next((r for r in entries if r['reference_sha256']==renderer), None)
-    if not record or record['accelerated_sha256']!=slide_view.fingerprint(stock, accelerated=True):
+    if not record or record['accelerated_sha256']!=catalog.slide_view_fingerprint(stock, accelerated=True):
         raise ValueError(f'{stock} Lightbox renderer differs from its registered revision')
     return record
 
@@ -77,7 +76,7 @@ def check():
             revisions.add(label)
             hashes.add(record['reference_sha256'])
         active=active_entry(stock,entries)
-        paths=emulsions.profile_paths(stock)
+        paths=catalog.profile_paths(stock)
         if active['profiles']!={n:sha256(p.read_bytes()).hexdigest() for n,p in paths.items()}:
             raise ValueError(f'{stock} uses different profile data from {active["revision"]}')
         if active['accelerated_sha256']!=default_renderer(stock)[1]:
@@ -85,7 +84,7 @@ def check():
         lightbox=lightbox_entry(stock,entries)
         if lightbox and lightbox['profiles']!=active['profiles']:
             raise ValueError(f'{stock} Lightbox uses different profile data from {active["revision"]}')
-        if not emulsions.is_custom(stock):
+        if not catalog.is_custom(stock):
             original = next((r for r in entries if r['reference_sha256'] == material.fingerprint(stock)), None)
             if not original or original['profiles'] != active['profiles'] or original['accelerated_sha256'] != fast.fingerprint(stock):
                 raise ValueError(f'{stock} renderer differs from {active["revision"]}')

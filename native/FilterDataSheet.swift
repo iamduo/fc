@@ -103,12 +103,17 @@ private enum ReferenceStock: String, CaseIterable, Identifiable {
 
     static func from(stockID: String?) -> ReferenceStock {
         guard let id = stockID?.lowercased() else { return .ektachrome100 }
-        if id.contains("800") || id.contains("cinestill") { return .cinestill800t }
-        if id.contains("portra") || id == "negative" || id.contains("pro400h")
-            || id.contains("ektar") || id.contains("vision3") || id.contains("aerocolor") {
-            return .portra400
-        }
-        return .ektachrome100
+        let tungstenIDs: Set<String> = [
+            "cinestill800t", "vision3_200t", "vision3_500t",
+            "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247"
+        ]
+        if tungstenIDs.contains(id) || id.contains("cinestill") { return .cinestill800t }
+        let positiveIDs: Set<String> = [
+            "ektachrome100", "provia100f", "velvia100", "velvia50",
+            "kodachrome64", "reversal", "original", "fp100c", "instant", "neutral"
+        ]
+        if positiveIDs.contains(id) { return .ektachrome100 }
+        return .portra400
     }
 
     // Normalized 400..700 nm (10 nm step) R, G, B spectral sensitivities from filmcomputer/stocks.py.

@@ -18,7 +18,7 @@
       "name": "Portra 400 with Portra Endura",
       "date": "2026-12-16",
       "change": "Opt-in pixel-area covariance for grain. Keep revision 1 dye noise strength.",
-      "evidence": "Sampling check only. No new film-specific measurement. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "evidence": "Sampling check only. No new film-specific measurement. Compared 2 \u00b5m and 6 \u00b5m sampling in research/grain_resolution.py.",
       "reference_sha256": "7f58da64014307323cd715255db7101462e32c808e94885c3332b31bf94c75bf",
       "accelerated_sha256": "08569e8094197566d9b07fb96d05facdb44fe3adf32c80b9164d211fd95c4437",
       "profiles": {
@@ -224,7 +224,7 @@
       "name": "Ektachrome E100",
       "date": "2026-12-16",
       "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.16147 at the same Grain setting.",
-      "evidence": "Fit to published 48 µm RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "evidence": "Fit to published 48 \u00b5m RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 \u00b5m and 6 \u00b5m sampling in research/grain_resolution.py.",
       "reference_sha256": "af4fd2a7d7e712557b89ca9ebd64dbc4623c6d825f8f64942c368cf4ba658326",
       "accelerated_sha256": "26fe328f014c2cf29a6c0d7913d4785206e51148b5b0205209f464bf5f9cb698",
       "profiles": {
@@ -277,7 +277,7 @@
       "name": "Provia 100F",
       "date": "2026-12-16",
       "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.10270 at the same Grain setting.",
-      "evidence": "Fit to published 48 µm RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "evidence": "Fit to published 48 \u00b5m RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 \u00b5m and 6 \u00b5m sampling in research/grain_resolution.py.",
       "reference_sha256": "76f48754d0652fd2bbce5da940a8fdbbdbaaa7f0be666a0cf61cf597f5b4b7a8",
       "accelerated_sha256": "fdd04f5eb84a915336995d59fb9d5691c5508f1d19234b4474b4f451bbd81fa0",
       "profiles": {
@@ -330,7 +330,7 @@
       "name": "Velvia 100",
       "date": "2026-12-16",
       "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.33603 at the same Grain setting.",
-      "evidence": "Fit to published 48 µm RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "evidence": "Fit to published 48 \u00b5m RMS granularity 8 at Grain 1 using a D50 visual-density proxy. Compared 2 \u00b5m and 6 \u00b5m sampling in research/grain_resolution.py.",
       "reference_sha256": "d5832874f13375002ae722498d7dcf0f7ede58203a03f179f5a7a25aa96e2189",
       "accelerated_sha256": "fb0196351805dcdc556e729b6a680c684511e35ac373a02680ae1e6913eb2164",
       "profiles": {
@@ -383,7 +383,7 @@
       "name": "Kodachrome 64",
       "date": "2026-12-16",
       "change": "Opt-in pixel-area covariance for grain. Scale dye noise by 1.69589 at the same Grain setting.",
-      "evidence": "Fit to published 48 µm RMS granularity 10 at Grain 1 using a D50 visual-density proxy. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "evidence": "Fit to published 48 \u00b5m RMS granularity 10 at Grain 1 using a D50 visual-density proxy. Compared 2 \u00b5m and 6 \u00b5m sampling in research/grain_resolution.py.",
       "reference_sha256": "80104cf4fbc684f9b164278ae87e70f9bfe1c74711e61eb2902fa31a129ccfd3",
       "accelerated_sha256": "c5fdd2ff0c253706a29d6046f249edc7ae3bf04191cac6689dffbb2e4e0e4861",
       "profiles": {
@@ -434,7 +434,7 @@
       "name": "Original 01",
       "date": "2026-12-16",
       "change": "Opt-in pixel-area covariance for grain. Keep revision 1 dye noise strength.",
-      "evidence": "Sampling check only. No new film-specific measurement. Compared 2 µm and 6 µm sampling in research/grain_resolution.py.",
+      "evidence": "Sampling check only. No new film-specific measurement. Compared 2 \u00b5m and 6 \u00b5m sampling in research/grain_resolution.py.",
       "reference_sha256": "915716970a04abe9cd7c06137e3856d96395ec4571d5ee801eb57e539ce5aa67",
       "accelerated_sha256": "af017ccd46238dda102dcf0b9823178a0d815a402be32d100e91ac058f18b43a",
       "profiles": {},
@@ -462,6 +462,359 @@
       "reference_sha256": "e76ac7a0ecd93fcfe1733b8cf3a766633177babe35652cda63b6255053b9974c",
       "accelerated_sha256": "39512040b571e846d7cad7e94ad90bed561db547fdcc99b0162ead601e2a4baf",
       "profiles": {}
+    }
+  ],
+  "gold200": [
+    {
+      "revision": "gold200-v1",
+      "name": "Kodak Gold 200 with Portra Endura",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Gold 200 with Portra Endura under Under Review (D55 daylight emulsion, stock-native Portra Endura default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_gold_200 and kodak_portra_endura spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0328). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.015-0.017). Grain scaled to RMS/PGI 4.4 vs Portra 400 3.7.",
+      "reference_sha256": "f9ee1dc1f282ce9744cfa4ce20d27cc6fdf9486d0b3ba332db61a06653daf0ae",
+      "accelerated_sha256": "793abb1f9d66507c21f5ccc46e8025e20c6222bb37ee68ed3b41c42db679e0e3",
+      "profiles": {
+        "kodak_gold_200": "aa8a0c1c7851fface3752f968cdf6c6d74a26fc9756a4460d3155d2382506b7c",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "MTF shares Kodak C-41 reference digitization from spectral_film_lut; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "portra160": [
+    {
+      "revision": "portra160-v1",
+      "name": "Kodak Portra 160 with Portra Endura",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Portra 160 with Portra Endura under Under Review (D55 daylight emulsion, stock-native Portra Endura default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_portra_160 and kodak_portra_endura spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0207). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.015-0.017). Grain scaled to RMS/PGI 2.8 vs Portra 400 3.7.",
+      "reference_sha256": "a92b6ae0dbfbd9bf77e5ce89eab755c4cc7a4958c79ca5961ed18c1c57b47ea0",
+      "accelerated_sha256": "75f2fb1002a5a6c4c6357de253367d8a0dd8d75e19b73d5c49625775fa98c1e9",
+      "profiles": {
+        "kodak_portra_160": "1bc9b65a6940f3a4381e8d14d0ac43594aff9495051992ce4d7408e761549992",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "portra800": [
+    {
+      "revision": "portra800-v1",
+      "name": "Kodak Portra 800 with Portra Endura",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Portra 800 with Portra Endura under Under Review (D55 daylight emulsion, stock-native Portra Endura default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_portra_800 and kodak_portra_endura spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0324). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.013-0.018). Grain scaled to RMS/PGI 4.8 vs Portra 400 3.7.",
+      "reference_sha256": "d3f112f2ad404dbcd369f6cb3d71d1494d26f91c9dba22c0527a318123224e7f",
+      "accelerated_sha256": "9869381560af4c867b95aff3bf3d3366eeee51bc5565d7b3f56d242311845eb9",
+      "profiles": {
+        "kodak_portra_800": "5b0c6e861c6273a2ecdf552525e80738037918e650a0dc206e095acfd02f8b43",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "ultramax400": [
+    {
+      "revision": "ultramax400-v1",
+      "name": "Kodak Ultramax 400 with Portra Endura",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Ultramax 400 with Portra Endura under Under Review (D55 daylight emulsion, stock-native Portra Endura default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_ultramax_400 and kodak_portra_endura spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0330). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.015-0.017). Grain scaled to RMS/PGI 4.6 vs Portra 400 3.7.",
+      "reference_sha256": "bca8ca127d75ff5efbdf66303fde801d1a9284ccd8cd58b73bbe2b936c726ab1",
+      "accelerated_sha256": "5d8dc4033f44a041df5330e0afa970ca3b1de03a907f3ea5d0fe791c0ff7f081",
+      "profiles": {
+        "kodak_ultramax_400": "248b78bdcc4fdbe864e30f193f900059ecd98cbdb276c88ad8f6f5b520137901",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "MTF shares Kodak C-41 reference digitization from spectral_film_lut; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "superia400": [
+    {
+      "revision": "superia400-v1",
+      "name": "Fujifilm Superia X-Tra 400 with Crystal Archive II",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Superia X-Tra 400 with Crystal Archive II under Under Review (D55 daylight emulsion, stock-native Crystal Archive II default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm fujifilm_xtra_400 and fujifilm_crystal_archive_typeii spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0170). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.021). Grain scaled to RMS/PGI 4 vs Portra 400 3.7.",
+      "reference_sha256": "8b5069393c195ee5f628eeab5b55f48f6f7cb9ec494bb9b199aed9d60d7a769a",
+      "accelerated_sha256": "536d282d047c1eeef68d6ad1eafeafa36c40937c594012cdeaad497bc7d77c4d",
+      "profiles": {
+        "fujifilm_xtra_400": "5f2a3642c7c8db5e750d7366c34b47d24b89ad78d2abe41da4b5282fd4286e58",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "fujic200": [
+    {
+      "revision": "fujic200-v1",
+      "name": "Fujifilm C200 with Crystal Archive II",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm C200 with Crystal Archive II under Under Review (D55 daylight emulsion, stock-native Crystal Archive II default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm fujifilm_c200 and fujifilm_crystal_archive_typeii spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0231). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.018). Grain scaled to RMS/PGI 4 vs Portra 400 3.7.",
+      "reference_sha256": "e4672bebf54ee9b7246aee3a3c9f476c0c105ac4aebe842b875a978a98e1bbac",
+      "accelerated_sha256": "fdec71ecf88f7c6e8ebae56a08c76b02538a0789412f910c2eb0fe3b7823df88",
+      "profiles": {
+        "fujifilm_c200": "30db07d88090aadc62e03d18c2c51f67a20a1673390c69f99933b7ed5406d2c8",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "vision3_50d": [
+    {
+      "revision": "vision3-50d-v1",
+      "name": "Kodak Vision3 50D with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Vision3 50D with Kodak 2383 under Under Review (D55 daylight emulsion, stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_vision3_50d and kodak_2383 spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0295). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.012-0.015). Grain scaled to published midscale RMS curve 0.54x 5219.",
+      "reference_sha256": "419d44a842a1c16c8257779289d7684a1fe09bcf16684d217d3a4a4231d91b02",
+      "accelerated_sha256": "fb582ea092fa7f47a496adc39bf457635f37dc2aff7d33f68a2cab95ac6fd3b6",
+      "profiles": {
+        "kodak_vision3_50d": "fd426abc9de911682080db222020978dee4e8df7ca939bfcd5c9d0f6df249fa1",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "vision3_200t": [
+    {
+      "revision": "vision3-200t-v1",
+      "name": "Kodak Vision3 200T with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Vision3 200T with Kodak 2383 under Under Review (3200 K tungsten emulsion (40% RAW Lab Timing, 4050 K non-RAW fallback, strict 3200 K One-light), stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_vision3_200t and kodak_2383 spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0275). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.006-0.016). Grain scaled to published midscale RMS curve 0.81x 5219.",
+      "reference_sha256": "40d6785bd781c9b0aded85e0a8f13a0b96ddb45839183f1f3b98f46ec0540a49",
+      "accelerated_sha256": "15581df4e5df1af9bf80ca1fea01c3e11d480a2fed7a13112ab3f9a9c976f6d4",
+      "profiles": {
+        "kodak_vision3_200t": "4a28f049fd6bad67be98efdb058b413c6b3c022e2932b357b346d902c4c393c8",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "vision3_500t": [
+    {
+      "revision": "vision3-500t-v1",
+      "name": "Kodak Vision3 500T with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Vision3 500T with Kodak 2383 under Under Review (3200 K tungsten emulsion (40% RAW Lab Timing, 4050 K non-RAW fallback, strict 3200 K One-light), stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Spektrafilm kodak_vision3_500t and kodak_2383 spectral profiles, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0312). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.003-0.023). Grain scaled to 5219 baseline (matching cinestill800t emulsion).",
+      "reference_sha256": "d5c2e81bcbe2e803b6db276a0008f2022f729cb643571388ae7be6719387326b",
+      "accelerated_sha256": "ddce509e70d5ca7ec62f68b4aba496521558d8b981bb1665499822400b8151b3",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "velvia50": [
+    {
+      "revision": "velvia50-v1",
+      "name": "Fujifilm Velvia 50",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Velvia 50 under Under Review as a datasheet-driven E-6 daylight reversal slide viewed directly under D50 with MTF-fitted optics and pixel-area grain.",
+      "evidence": "Published datasheet spectral sensitivities, 3-channel dye spectra, Status A clear-film D-min [0.1334, 0.1543, 0.1551] base spectrum and 41-knot Status A characteristic curves (inversion RMSE 0.00010 D) balanced to 0.18 neutral gray under D50. Emulsion spread and inhibition fitted to published MTF (RMSE 0.009). Grain scaled to published RMS 9 vs E100/Velvia 100 RMS 8.",
+      "reference_sha256": "c0f725244e5eb377510a91310cd686311c9dc135e676efca83b953a1324ce8f0",
+      "accelerated_sha256": "48b6ef8d41c90c29e87abbcb039c0ad48f6053f5bf8050f86e7daa661ef50b70",
+      "profiles": {
+        "fuji_velvia_50": "5300d253158658c1537f846966a041164f902dd960b0f670308a731f286aa0e9"
+      },
+      "uncertainty": "Grain size/correlation, backing return and DIR strength (0.28) remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "velvia50-v2-lightbox",
+      "name": "Fujifilm Velvia 50",
+      "status": "under_review",
+      "date": "2026-12-24",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Velvia 50 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 luminance transmission of the Status A D-min clear base is 71.65%. With assistance and effects off, an 18% neutral input gives 12.89% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "2f7dfa769a377b00c88f2c7fdcc2457316b254dff9dedaca044876f3c72c602a",
+      "accelerated_sha256": "1ab44fbe5dd721cc660c85371c4e3d57a7a779decae5570ca6e9d0539c9249b4",
+      "profiles": {
+        "fuji_velvia_50": "5300d253158658c1537f846966a041164f902dd960b0f670308a731f286aa0e9"
+      },
+      "uncertainty": "Clear-base spectrum reconstructed from published Status A D-min through the dye basis; profile and viewing model have no independent validation against a physical transparency. Under Review."
+    }
+  ],
+  "natura1600": [
+    {
+      "revision": "natura1600-v1",
+      "name": "Fujifilm Natura 1600 with Crystal Archive II",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Natura 1600 with Crystal Archive II under Under Review (D55 daylight emulsion, stock-native Crystal Archive II default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00000 D) paired with fujifilm_crystal_archive_typeii, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0240). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.019). Grain scaled to RMS/PGI 7 vs Portra 400 3.7.",
+      "reference_sha256": "6accfb6e7fe474e96cb8830f2f836d0d2196253b180ceacaf712fdd238f23d43",
+      "accelerated_sha256": "b9f034d16f026579aa827b9eddc0b8721c1ca51c56c834eb71e47adaaa3a567a",
+      "profiles": {
+        "fuji_natura_1600": "dc1444c7cee3f6e374115cde65e582947d20b6b890c2c5a7b5d23e08a60aa5a3",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "reala100": [
+    {
+      "revision": "reala100-v1",
+      "name": "Fujifilm Superia Reala 100 with Crystal Archive II",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Superia Reala 100 with Crystal Archive II under Under Review (D55 daylight emulsion, stock-native Crystal Archive II default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00001 D) paired with fujifilm_crystal_archive_typeii, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0224). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.022). Grain scaled to RMS/PGI 4 vs Portra 400 3.7.",
+      "reference_sha256": "be964e678bb3c92648162c5b32d25a7a730ff689d040d9e244962bc1866de73c",
+      "accelerated_sha256": "30df252ef078b302eb8fdddb00b1c706f20d1448a1e4623e6b157e76c0f7de6f",
+      "profiles": {
+        "fuji_superia_reala": "78f1a977f8684fe177075ac8fe55555a9af4cb8998f8c079e7c4b05e4a61374b",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "pro160s": [
+    {
+      "revision": "pro160s-v1",
+      "name": "Fujifilm Pro 160S with Crystal Archive II",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Pro 160S with Crystal Archive II under Under Review (D55 daylight emulsion, stock-native Crystal Archive II default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00002 D) paired with fujifilm_crystal_archive_typeii, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0164). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.025). Grain scaled to RMS/PGI 3 vs Portra 400 3.7.",
+      "reference_sha256": "825fdcd0505021a1787750ee87d5e270b508dcae7d4927942b839991a3ec2bc0",
+      "accelerated_sha256": "ecd3d7993bfcb98abf0b17aa15bbeaca4ddc1aebd43bf17d6faa518769db92cd",
+      "profiles": {
+        "fuji_pro_160s": "84f4d720dd2d1baf1497a93324705e358b89acc4ae8354262c16b6c00a95b39c",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "pro160c": [
+    {
+      "revision": "pro160c-v1",
+      "name": "Fujifilm Pro 160C with Crystal Archive II",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Pro 160C with Crystal Archive II under Under Review (D55 daylight emulsion, stock-native Crystal Archive II default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00000 D) paired with fujifilm_crystal_archive_typeii, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0169). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.023). Grain scaled to RMS/PGI 3 vs Portra 400 3.7.",
+      "reference_sha256": "766ef20d5ffb32f894e69126abcb38b60e8031d425d3e56583a222565a74b2a3",
+      "accelerated_sha256": "87ab44e1795bffca2123f25e0b1b812af163b413b2f06b41b8abd95b203cdd85",
+      "profiles": {
+        "fuji_pro_160c": "d7a195a6199698eb34a8954e11ae892f91b61f4e64956bf4cf8d36c73280be28",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "eterna500": [
+    {
+      "revision": "eterna500-v1",
+      "name": "Fujifilm Eterna 500T with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Eterna 500T with Kodak 2383 under Under Review (3200 K tungsten emulsion (40% RAW Lab Timing, 4050 K non-RAW fallback, strict 3200 K One-light), stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00001 D) paired with kodak_2383, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0189). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.005). Grain scaled to RMS/PGI 3.5 vs Portra 400 3.7.",
+      "reference_sha256": "e46f49a6d17a4e21737ee610fa7ea8f4a178bb1407221901b95eded442e2e504",
+      "accelerated_sha256": "3c91b5d3e33af56c91e00b634e67a787e8bc4b567cd6c4f44317f4343465fbcf",
+      "profiles": {
+        "fuji_eterna_500": "12cdc14e10366ac94e0526673681259f12c1662ff7b89b1904152a7f44282f35",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; 40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "eterna_vivid500": [
+    {
+      "revision": "eterna-vivid500-v1",
+      "name": "Fujifilm Eterna Vivid 500 with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Fujifilm Eterna Vivid 500 with Kodak 2383 under Under Review (3200 K tungsten emulsion (40% RAW Lab Timing, 4050 K non-RAW fallback, strict 3200 K One-light), stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00001 D) paired with kodak_2383, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0189). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.003). Grain scaled to RMS/PGI 3.5 vs Portra 400 3.7.",
+      "reference_sha256": "e48dd6834e208eb7903b8d67efc13d181fb43789d4d062695309e4f048964b17",
+      "accelerated_sha256": "577894826f5d14eeeda9975492c6e019927df1d959b3b2671b261a04fc1542e2",
+      "profiles": {
+        "fuji_eterna_500_vivid": "8a488c247a2014a96008d9ed738dc0404762b80fb06164d7f6fb5dfeb188ac9d",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; 40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "agfa_vista100": [
+    {
+      "revision": "agfa-vista100-v1",
+      "name": "Agfa Vista 100 with Portra Endura",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Agfa Vista 100 with Portra Endura under Under Review (D55 daylight emulsion, stock-native Portra Endura default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00004 D) paired with kodak_portra_endura, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0217). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.013). Grain scaled to RMS/PGI 4 vs Portra 400 3.7.",
+      "reference_sha256": "b32c743f8b1d677784c5b0a1c07edd12b46766aec827b97f23c253b8d2aa5f56",
+      "accelerated_sha256": "3c77583a089a049d655d411759c21966ecc956e82966bcede8c3a75292f5a5eb",
+      "profiles": {
+        "agfa_vista_100": "e9551ffc298718a1a6918fbea9b6a139dfa77e1d81da01b7223ca03a175d2351",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "vericolor3": [
+    {
+      "revision": "vericolor3-v1",
+      "name": "Kodak Vericolor III with Portra Endura",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Vericolor III with Portra Endura under Under Review (D55 daylight emulsion, stock-native Portra Endura default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00000 D) paired with kodak_portra_endura, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0281). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.011). Grain scaled to RMS/PGI 3.9 vs Portra 400 3.7.",
+      "reference_sha256": "f1f0a1ef7c06db5a136e43ff0244497bb2fd7ac9e540d897b92949758b474755",
+      "accelerated_sha256": "260002e34e743e4ad8c41b282e78c89f874b04b6b118ea6c3285ebe8c3f4be93",
+      "profiles": {
+        "kodak_vericolor_iii": "52c352c0232c9ff7bc6cc1455eedc6bc40d23d056bc4f037e7376ced82dacb91",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "exr_100t": [
+    {
+      "revision": "exr-100t-v1",
+      "name": "Kodak EXR 100T 5248 with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak EXR 100T 5248 with Kodak 2383 under Under Review (3200 K tungsten emulsion (40% RAW Lab Timing, 4050 K non-RAW fallback, strict 3200 K One-light), stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00004 D) paired with kodak_2383, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0224). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.007-0.019). Grain scaled to published midscale RMS curve 0.75x 5219.",
+      "reference_sha256": "bdca0c24a9901f21bcf47eed48b85040f42db4bfbbf2f95cfb23d7fc94d5ca07",
+      "accelerated_sha256": "1500ed474eeeb0f9432ef455a20830680a097768498b3805b10c5a6abaf10936",
+      "profiles": {
+        "kodak_exr_5248": "29e53bf248b3efad8898d9cc3d4b3d85b956b75f5108d0e7c966cef9b71987bf",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "eastman_5247": [
+    {
+      "revision": "eastman-5247-v1",
+      "name": "Kodak Eastman 5247 II with Kodak 2383",
+      "status": "under_review",
+      "date": "2026-12-23",
+      "change": "Add Kodak Eastman 5247 II with Kodak 2383 under Under Review (3200 K tungsten emulsion (40% RAW Lab Timing, 4050 K non-RAW fallback, strict 3200 K One-light), stock-native Kodak 2383 default output, MTF-fitted optics and pixel-area grain).",
+      "evidence": "Published datasheet sensitivities, spectral dye/base densities and 31-knot Status M curves (inversion RMSE 0.00013 D) paired with kodak_2383, balanced to 0.18 gray (Lab Scan M ColorChecker M_sens RMSE 0.0438). Emulsion spread and adjacency fitted to datasheet MTF (RMSE 0.023). Grain scaled to RMS/PGI 5 vs Portra 400 3.7.",
+      "reference_sha256": "8bf8824f44aa139338ff8843cde0328a0f16a15db6dd71e782ff36ecc9323c1f",
+      "accelerated_sha256": "9d96489a1197690eb34ecec4bca2be3c8c2f32a81720ee90805566301dae6f67",
+      "profiles": {
+        "kodak_5247_II": "92ba4c15a36296ee77e7dbb2c387ebde5d596ff11e824a30b703e17e68bfb04a",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
     }
   ]
 }

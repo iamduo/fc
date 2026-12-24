@@ -9,16 +9,16 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, emulsions, filters, grain_preview, optics, papers, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, catalog, filters, grain_preview, optics, papers, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 
 def _settings_for(key, code, **kw):
     if key in SLIDES.values():
         return darkroom.Settings(material='reversal', slide_stock=code, **kw)
-    if emulsions.is_negative(key):
+    if catalog.is_negative(key):
         return darkroom.Settings(material='negative', negative_stock='portra400' if key == 'negative' else code, **kw)
-    if emulsions.is_instant(key):
+    if catalog.is_instant(key):
         return darkroom.Settings(material='instant', instant_stock=code, **kw)
     return darkroom.Settings(material=key, **kw)
 
@@ -49,28 +49,28 @@ def compare(lib):
     rng = np.random.default_rng(391)
     rgb = rng.lognormal(-2, 1.4, (95, 171, 3)).astype("f")
     rgb[:8] = 0
-    catalog = json.loads((DATA / 'catalog.json').read_text())
-    assert catalog['slideViewModel'] == slide_view.implementation()
-    entries = {stock['id']: stock for stock in catalog['stocks']}
+    cat = json.loads((DATA / 'catalog.json').read_text())
+    assert cat['slideViewModel'] == slide_view.implementation()
+    entries = {stock['id']: stock for stock in cat['stocks']}
     for key in sorted(STOCKS):
         code = "ektachrome100" if key == "reversal" else key
         film = lib.pad_stock(bytes(DATA / (code + ".fcp")))
         assert film
         try:
             for physical in (False, True):
-                is_neg = emulsions.is_negative(key)
+                is_neg = catalog.is_negative(key)
                 cfg = Controls(.3, -.14 if is_neg else 0, .12, -.05)
                 effects = (1.,.75,1.1,36.) if physical else (0.,0.,0.,56.)
                 filt = physical and key in SLIDES.values()
-                area = 1. if emulsions.is_custom(key) else 0.
+                area = 1. if catalog.is_custom(key) else 0.
                 xs = np.array((*cfg.vector(), *effects, area), "d")
                 actual = np.empty_like(rgb)
                 assert lib.pad_render(film, rgb.ctypes.data, 171, 95, xs.ctypes.data,
                                       137, filt, actual.ctypes.data)
-                if emulsions.is_custom(key):
-                    s = _settings_for(key, code, finish=darkroom.Finish(*effects, 137), manual=cfg)
+                if catalog.is_custom(key):
+                    s = _settings_for(key, code, filter_81c=filt, finish=darkroom.Finish(*effects, 137), manual=cfg)
                     job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
-                    ref = emulsions.accelerated(rgb, job)
+                    ref = catalog.accelerated(rgb, job)
                 else:
                     ref = fast.render(rgb,key,cfg,seed=137,grain=effects[0],halation=effects[1],
                                       diffusion=effects[2],gate_mm=effects[3],filter_81c=filt)
@@ -79,7 +79,7 @@ def compare(lib):
             if key != 'neutral':
                 for edge, gate in [(11656, 16.), (6000, 36.), (5760, 120.)]:
                     gain = lib.pad_preview_gain(film, gate, edge, 1440)
-                    expected = grain_preview._gain(emulsions.optic(key).grain_um, gate, edge, 1440)
+                    expected = grain_preview._gain(catalog.optic(key).grain_um, gate, edge, 1440)
                     np.testing.assert_allclose(gain, expected, atol=1e-6, rtol=0)
                 # Exercise every kind of Stock Lab transform against the Mac
                 # editor, including the filtered slide path and printing paper.
@@ -90,7 +90,7 @@ def compare(lib):
                 draft = lib.pad_draft(bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
                 assert draft
                 try:
-                    cases = [(True,False,False), (True,True,False)] if emulsions.is_custom(key) else [
+                    cases = [(True,False,False), (True,True,False)] if catalog.is_custom(key) else [
                         (True,False,False), (True,False,True), (True,True,False), (False,True,False)]
                     for area, custom, experiment in cases:
                         variation = None if not custom else stock_lab.VirtualStock.draft(key, changes)
@@ -145,7 +145,7 @@ def compare(lib):
                                                       137, idx, actual.ctypes.data)
                                 np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
                                 print(key, view, "draft" if variant else "film", np.max(abs(ref-actual)), flush=True)
-                    if balance.has_one_light_enlarger(key):
+                    if catalog.has_one_light_enlarger(key):
                         ol_film = lib.pad_stock_mode(bytes(DATA / (code + ".fcp")), 1)
                         assert ol_film
                         ol_draft = lib.pad_draft_from(ol_film, bytes(DATA / (code + ".fcp")), values.ctypes.data, profile.ctypes.data)
@@ -171,7 +171,7 @@ def compare(lib):
                         finally:
                             lib.pad_close(ol_draft)
                             lib.pad_close(ol_film)
-                    if balance.uses_lab_timing(key):
+                    if catalog.uses_lab_timing(key):
                         for wb in ([1.22, 0.96, 0.47], [0.99, 1.01, 0.92]):
                             wb_arr = np.array(wb, 'd')
                             t_film = lib.pad_stock_timed(bytes(DATA / (code + ".fcp")), wb_arr.ctypes.data)
@@ -202,9 +202,9 @@ def compare(lib):
                                 lib.pad_close(t_film)
                 finally:
                     lib.pad_close(draft)
-                if emulsions.is_negative(key):
+                if catalog.is_negative(key):
                     neg_stock = code if key != 'negative' else 'portra400'
-                    for pcode in papers.alt_codes(key):
+                    for pcode in catalog.alt_codes(key):
                         p_path = bytes(DATA / f"{code}-{pcode}.fcp")
                         p_film = lib.pad_stock(p_path)
                         assert p_film, f"missing {p_path!r}"
@@ -226,7 +226,7 @@ def compare(lib):
                                 assert lib.pad_render(target, rgb.ctypes.data, 171, 95, xs.ctypes.data,
                                                       137, f_idx, actual.ctypes.data)
                                 np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
-                            if balance.has_one_light_enlarger(key):
+                            if catalog.has_one_light_enlarger(key):
                                 p_ol = lib.pad_stock_mode(p_path, 1)
                                 assert p_ol
                                 try:
@@ -243,7 +243,7 @@ def compare(lib):
                                         np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
                                 finally:
                                     lib.pad_close(p_ol)
-                            if balance.uses_lab_timing(key):
+                            if catalog.uses_lab_timing(key):
                                 wb = [1.22, 0.96, 0.47]
                                 wb_arr = np.array(wb, 'd')
                                 p_timed = lib.pad_stock_timed(p_path, wb_arr.ctypes.data)

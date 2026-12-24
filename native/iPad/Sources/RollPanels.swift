@@ -11,7 +11,13 @@ private var panelSurface: Color { Color(white: 0.09) }
 private func orderedStocks() -> [Stock] {
     let stocks = Catalog.shared.stocks
     let nonNeutral = stocks.filter { $0.id != "neutral" }.sorted { a, b in
-        let rank: (Stock) -> Int = { $0.paper ? 0 : ($0.slide ? 1 : 2) }
+        let rank: (Stock) -> Int = { s in
+            if s.isUnderReview { return 4 }
+            if s.paper { return 0 }
+            if s.slide { return 1 }
+            if s.instant { return 2 }
+            return 3
+        }
         let ra = rank(a), rb = rank(b)
         return ra != rb ? ra < rb : (stocks.firstIndex { $0.id == a.id } ?? 0) < (stocks.firstIndex { $0.id == b.id } ?? 0)
     }
@@ -320,7 +326,7 @@ struct GroupPanel: View {
                             SectionCaption("Roll stock")
                             Spacer()
                             if let chosen = stocks.first(where: { $0.id == stockID }) {
-                                Text(chosen.family)
+                                Text(chosen.isUnderReview ? "\(chosen.family) · Under review" : chosen.family)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(Color.silver)
                             }

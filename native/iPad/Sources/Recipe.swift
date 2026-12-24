@@ -150,9 +150,14 @@ extension Darkroom {
         let data = try Data(contentsOf: url)
         let recipe = try JSONDecoder().decode(Recipe.self, from: data)
         let s = recipe.settings
-        let is800T = s.material == "negative" && s.negative_stock == "cinestill800t"
+        let stockId: String
+        if s.material == "reversal" { stockId = s.slide_stock }
+        else if s.material == "negative", let neg = s.negative_stock, neg != "portra400" { stockId = neg }
+        else if s.material == "instant" { stockId = s.instant_stock ?? "fp100c" }
+        else { stockId = s.material }
+        let isTungsten = frame.stocks.first(where: { $0.id == stockId })?.usesLabTiming == true
         let ol = s.one_light == true
-        let dg = ol || (frame.raw && (is800T || recipe.scene_wb != nil))
+        let dg = ol || (frame.raw && (isTungsten || recipe.scene_wb != nil))
         let (anchor, _) = try await workingMeta(frame, daylightGate: dg, oneLight: ol, wideTIFF: s.wide_tiff ?? false)
         return try recipe.replay(on: frame, anchor: anchor)
     }

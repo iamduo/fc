@@ -129,12 +129,14 @@ struct Stock: Identifiable, Equatable {
     let index: String
     let shell: Color
     let stripe: Color
+    var underReview: Bool = false
     var material: String {
         switch id {
-        case "negative", "cinestill800t", "pro400h", "ektar100", "vision3_250d", "aerocolor125": return "negative"
+        case "negative": return "negative"
         case "fp100c": return "instant"
         case "original", "neutral": return id
-        default: return "reversal"
+        default:
+            return negativeStocks.contains(where: { $0.0 == id }) ? "negative" : "reversal"
         }
     }
     var process: String {
@@ -159,8 +161,31 @@ struct Stock: Identifiable, Equatable {
         Stock(id: "kodachrome64", name: "Kodachrome 64", index: "64", shell: .init(red: 1, green: 0.52, blue: 0.26), stripe: .yellow),
         Stock(id: "fp100c", name: "FP-100C", index: "100C", shell: .init(red: 0.93, green: 0.92, blue: 0.88), stripe: .init(red: 0.12, green: 0.48, blue: 0.28)),
         Stock(id: "original", name: "Original 01", index: "01", shell: Field.gray(239), stripe: Field.orange),
-        Stock(id: "neutral", name: "Neutral", index: "—", shell: Field.silver, stripe: .white)
+        Stock(id: "neutral", name: "Neutral", index: "—", shell: Field.silver, stripe: .white),
+        // Under Review
+        Stock(id: "gold200", name: "Gold 200", index: "200", shell: .init(red: 1, green: 0.82, blue: 0.16), stripe: .init(red: 0.84, green: 0.18, blue: 0.12), underReview: true),
+        Stock(id: "portra160", name: "Portra 160", index: "160", shell: .init(red: 0.98, green: 0.86, blue: 0.56), stripe: .init(red: 0.78, green: 0.42, blue: 0.18), underReview: true),
+        Stock(id: "portra800", name: "Portra 800", index: "800", shell: .init(red: 0.94, green: 0.66, blue: 0.18), stripe: .init(red: 0.58, green: 0.18, blue: 0.12), underReview: true),
+        Stock(id: "ultramax400", name: "Ultramax 400", index: "400", shell: .init(red: 1, green: 0.78, blue: 0.14), stripe: .init(red: 0.12, green: 0.34, blue: 0.78), underReview: true),
+        Stock(id: "superia400", name: "Superia X-Tra 400", index: "400", shell: .init(red: 0.24, green: 0.72, blue: 0.44), stripe: .init(red: 0.88, green: 0.18, blue: 0.22), underReview: true),
+        Stock(id: "fujic200", name: "Fujifilm C200", index: "200", shell: .init(red: 0.38, green: 0.78, blue: 0.52), stripe: .init(red: 0.08, green: 0.44, blue: 0.24), underReview: true),
+        Stock(id: "vision3_50d", name: "Vision3 50D", index: "50D", shell: .init(red: 0.96, green: 0.86, blue: 0.48), stripe: .init(red: 0.18, green: 0.30, blue: 0.42), underReview: true),
+        Stock(id: "vision3_200t", name: "Vision3 200T", index: "200T", shell: .init(red: 0.46, green: 0.66, blue: 0.82), stripe: .init(red: 0.82, green: 0.52, blue: 0.16), underReview: true),
+        Stock(id: "vision3_500t", name: "Vision3 500T", index: "500T", shell: .init(red: 0.30, green: 0.48, blue: 0.70), stripe: .init(red: 0.78, green: 0.20, blue: 0.18), underReview: true),
+        Stock(id: "velvia50", name: "Velvia 50", index: "50", shell: .init(red: 0.96, green: 0.44, blue: 0.56), stripe: .init(red: 0.44, green: 0.16, blue: 0.62), underReview: true),
+        Stock(id: "natura1600", name: "Natura 1600", index: "1600", shell: .init(red: 0.95, green: 0.78, blue: 0.68), stripe: .init(red: 0.18, green: 0.48, blue: 0.36), underReview: true),
+        Stock(id: "reala100", name: "Superia Reala", index: "100", shell: .init(red: 0.52, green: 0.82, blue: 0.72), stripe: .init(red: 0.08, green: 0.38, blue: 0.44), underReview: true),
+        Stock(id: "pro160s", name: "Pro 160S", index: "160S", shell: .init(red: 0.82, green: 0.91, blue: 0.85), stripe: .init(red: 0.16, green: 0.54, blue: 0.38), underReview: true),
+        Stock(id: "pro160c", name: "Pro 160C", index: "160C", shell: .init(red: 0.76, green: 0.88, blue: 0.94), stripe: .init(red: 0.14, green: 0.38, blue: 0.66), underReview: true),
+        Stock(id: "eterna500", name: "Eterna 500T", index: "500T", shell: .init(red: 0.44, green: 0.64, blue: 0.64), stripe: .init(red: 0.84, green: 0.66, blue: 0.24), underReview: true),
+        Stock(id: "eterna_vivid500", name: "Eterna Vivid 500", index: "500V", shell: .init(red: 0.42, green: 0.58, blue: 0.80), stripe: .init(red: 0.82, green: 0.26, blue: 0.48), underReview: true),
+        Stock(id: "agfa_vista100", name: "Agfa Vista 100", index: "100", shell: .init(red: 0.94, green: 0.34, blue: 0.24), stripe: .init(red: 0.96, green: 0.88, blue: 0.74), underReview: true),
+        Stock(id: "vericolor3", name: "Vericolor III", index: "160", shell: .init(red: 0.94, green: 0.88, blue: 0.72), stripe: .init(red: 0.74, green: 0.48, blue: 0.14), underReview: true),
+        Stock(id: "exr_100t", name: "EXR 100T 5248", index: "100T", shell: .init(red: 0.80, green: 0.64, blue: 0.42), stripe: .init(red: 0.16, green: 0.42, blue: 0.50), underReview: true),
+        Stock(id: "eastman_5247", name: "Eastman 5247 II", index: "100T", shell: .init(red: 0.78, green: 0.70, blue: 0.56), stripe: .init(red: 0.28, green: 0.34, blue: 0.44), underReview: true),
     ]
+    static var released: [Stock] { all.filter { !$0.underReview } }
+    static var underReviewList: [Stock] { all.filter { $0.underReview } }
     static func active(_ edit: Edit) -> Stock {
         let id = edit.stockID
         return all.first { $0.id == id } ?? all[0]

@@ -132,6 +132,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             } else {
                 append(stock.family)
                 append("  /  ${edit.finish.gateMm.toInt()} mm")
+                if (edit.virtual == null && stock.underReview) append("  Review")
             }
             edit.lens?.let { append("  ${it.code}") }
             if (edit.oneLight) append("  1L")

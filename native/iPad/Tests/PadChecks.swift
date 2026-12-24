@@ -292,7 +292,8 @@ import XCTest
             XCTAssertTrue(session.edit.lightbox)
             XCTAssertFalse(session.edit.assisted)
             let fresh = Recipe(frame, edit: session.edit, decision: Decision())
-            XCTAssertEqual(fresh.stock_revision, stock.id + "-v3-lightbox")
+            let expectedLightbox = stock.isUnderReview ? stock.id + "-v2-lightbox" : stock.id + "-v3-lightbox"
+            XCTAssertEqual(fresh.stock_revision, expectedLightbox)
             XCTAssertEqual(fresh.settings.slide_view, "lightbox")
             let roundTrip = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(fresh))
             XCTAssertTrue(try roundTrip.replay(on: frame).lightbox)
@@ -603,7 +604,7 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 13)
+        XCTAssertEqual(frame.stocks.count, 33)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
@@ -614,7 +615,44 @@ import XCTest
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 13)
+        XCTAssertEqual(results.count, 33)
+    }
+
+    func testUnderReviewStocks() async throws {
+        let frame = try await fixture()
+        let review = frame.stocks.filter(\.isUnderReview)
+        XCTAssertEqual(review.count, 20)
+        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview }.count, 13)
+        let tungsten = Set(["vision3_200t", "vision3_500t", "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247"])
+        for stock in review {
+            XCTAssertEqual(stock.usesLabTiming, tungsten.contains(stock.id), stock.id)
+            XCTAssertEqual(stock.hasOneLightEnlarger, tungsten.contains(stock.id), stock.id)
+            if stock.id == "velvia50" {
+                XCTAssertTrue(stock.slide)
+                XCTAssertFalse(stock.paper)
+            } else {
+                XCTAssertTrue(stock.paper, stock.id)
+                XCTAssertNotNil(stock.defaultPaper, stock.id)
+            }
+        }
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+        for id in ["gold200", "superia400", "vision3_500t", "velvia50", "eastman_5247"] {
+            let idx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == id })
+            let stock = frame.stocks[idx]
+            var edit = Edit(index: idx, assisted: true)
+            edit.manual = [.exposure: 0.15, .warmth: 0.04]
+            if stock.paper { edit.paper = stock.defaultPaper == "endura" ? "kodak_2383" : "endura" }
+            let decision = try await cpu.resolve(frame, edit)
+            let recipe = Recipe(frame, edit: edit, decision: decision)
+            let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+            let replayed = try decoded.replay(on: frame)
+            XCTAssertEqual(replayed.index, idx)
+            XCTAssertEqual(replayed.paper, edit.paper)
+            let imgCpu = try await cpu.develop(frame, replayed)
+            let imgGpu = try await gpu.develop(frame, replayed)
+            XCTAssertLessThan(meanAbsDiff(imgCpu, imgGpu), 3.0, id)
+        }
     }
 
     func testReferenceRAW() async throws {

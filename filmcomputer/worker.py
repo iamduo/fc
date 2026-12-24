@@ -17,7 +17,7 @@ from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
 from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
-from . import balance, preview as renderer
+from . import catalog, preview as renderer
 from .strips import exposure_choices, scale_choices, warning
 from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
@@ -172,7 +172,7 @@ class Workspace:
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         if cfg.one_light and not is_raw:
             raise ValueError('One-light mode requires a RAW photograph')
-        daylight_gate=balance.needs_daylight_gate(cfg.stock,cfg.one_light,is_raw)
+        daylight_gate=catalog.needs_daylight_gate(cfg.stock,cfg.one_light,is_raw)
         if (mode=='load' or 'frozen' in request) and recipe.scene_wb is not None:
             daylight_gate=True
         room=self._open(request['source'],cfg.wide_tiff,with_native=not request.get('contact'),daylight_gate=daylight_gate)
@@ -298,7 +298,7 @@ class Workspace:
             for stock in request['stocks']:
                 checkpoint()
                 candidate=replace(cfg, **{'paper': None, **stock}, virtual=None)
-                need_dg=balance.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
+                need_dg=catalog.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
                 cand_room=room if need_dg==daylight_gate else self._open(request['source'],cfg.wide_tiff,with_native=False,daylight_gate=need_dg)
                 cand_photo=cand_room.photo
                 result=recipe if (candidate==cfg and cand_room is room) else cand_room.resolve(candidate)

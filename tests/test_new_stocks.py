@@ -12,7 +12,7 @@ import numpy as np
 from filmcomputer import darkroom, derivatives, emulsions, fast, material, metal, papers, preview, stock_lab, stocks
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
-from filmcomputer.types import Controls, FAMILIES, INSTANTS, MATERIALS, NEGATIVES, SLIDES, STOCKS
+from filmcomputer.types import Controls, FAMILIES, INSTANTS, MATERIALS, NEGATIVES, RELEASED_SLIDES, SLIDES, STOCKS
 from filmcomputer.versions import history, stock_revision
 from filmcomputer.worker import Workspace
 
@@ -51,7 +51,7 @@ class NewStocksTests(unittest.TestCase):
         self.assertIn('instant', FAMILIES)
         self.assertEqual(INSTANTS, {'fp100c': 'fp100c'})
         reg = history()
-        existing = (*MATERIALS, *SLIDES.values(), 'cinestill800t')
+        existing = (*MATERIALS, *RELEASED_SLIDES.values(), 'cinestill800t')
         for stock in existing:
             self.assertIn(stock, STOCKS)
             rec = reg[stock][-1]

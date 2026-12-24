@@ -61,15 +61,16 @@ struct Deck: View {
     }
 
     private var stockDetail: String {
+        let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
         let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
         let output = session.stock.slide ? "  " + session.edit.slideViewName
             : session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
         if let roll = library.editorRoll {
-            return (roll.follows(session) ? "Following roll" : "This frame only") + lens + gate + output
+            return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output
         }
         if session.stock.id == "neutral" { return "sRGB" + gate }
-        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + lens + gate + output
+        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output
     }
 
     var stock: some View {
@@ -485,10 +486,11 @@ struct StockList: View {
                 let wide = session.aspect >= 1.55
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
                 let sections: [(String, [Int])] = [
-                    ("Negative", stocks.indices.filter { stocks[$0].paper }),
-                    ("Reversal", stocks.indices.filter { stocks[$0].slide }),
-                    ("Instant", stocks.indices.filter { stocks[$0].instant }),
+                    ("Negative", stocks.indices.filter { stocks[$0].paper && !stocks[$0].isUnderReview }),
+                    ("Reversal", stocks.indices.filter { stocks[$0].slide && !stocks[$0].isUnderReview }),
+                    ("Instant", stocks.indices.filter { stocks[$0].instant && !stocks[$0].isUnderReview }),
                     ("Original", stocks.indices.filter { stocks[$0].id == "original" }),
+                    ("Under Review", stocks.indices.filter { stocks[$0].isUnderReview }),
                 ].filter { !$0.1.isEmpty }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {

@@ -78,11 +78,19 @@ struct Edit: Codable, Equatable {
     var defaultPaper: String? {
         guard material == "negative" else { return nil }
         switch negativeStock {
-        case "pro400h": return "crystal_archive"
-        case "vision3_250d": return "kodak_2383"
-        case "aerocolor125": return "lab_scan_m"
-        default: return "endura"
+        case "pro400h", "superia400", "fujic200", "natura1600", "reala100", "pro160s", "pro160c":
+            return "crystal_archive"
+        case "vision3_250d", "vision3_50d", "vision3_200t", "vision3_500t",
+             "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247":
+            return "kodak_2383"
+        case "aerocolor125":
+            return "lab_scan_m"
+        default:
+            return "endura"
         }
+    }
+    var isUnderReview: Bool {
+        virtual == nil && underReviewStocks.contains(stockID)
     }
     var effectivePaper: String? {
         guard material == "negative" else { return nil }
@@ -181,14 +189,31 @@ let labDirectory: URL = {
     return root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local")
 }()
 let films = [("neutral","Neutral"),("negative","Color negative"),("reversal","Reversal"),("instant","Instant"),("original","Original")]
-let negativeStocks = [("portra400","Portra 400"),("cinestill800t","CineStill 800T"),
-                      ("pro400h","Pro 400H"),("ektar100","Ektar 100"),
-                      ("vision3_250d","Vision3 250D"),("aerocolor125","Aerocolor 125")]
+let negativeStocks = [
+    ("portra400","Portra 400"),("cinestill800t","CineStill 800T"),
+    ("pro400h","Pro 400H"),("ektar100","Ektar 100"),
+    ("vision3_250d","Vision3 250D"),("aerocolor125","Aerocolor 125"),
+    ("gold200","Gold 200"),("portra160","Portra 160"),("portra800","Portra 800"),
+    ("ultramax400","Ultramax 400"),("superia400","Superia X-Tra 400"),("fujic200","Fujifilm C200"),
+    ("vision3_50d","Vision3 50D"),("vision3_200t","Vision3 200T"),("vision3_500t","Vision3 500T"),
+    ("natura1600","Natura 1600"),("reala100","Superia Reala"),
+    ("pro160s","Pro 160S"),("pro160c","Pro 160C"),
+    ("eterna500","Eterna 500T"),("eterna_vivid500","Eterna Vivid 500"),
+    ("agfa_vista100","Agfa Vista 100"),("vericolor3","Vericolor III"),
+    ("exr_100t","EXR 100T 5248"),("eastman_5247","Eastman 5247 II")
+]
 let instantStocks = [("fp100c","FP-100C")]
 let outputOptions = [("endura","Endura"),("crystal_archive","Crystal Archive"),
                      ("kodak_2383","Kodak 2383"),("lab_scan_m","Lab Scan M")]
 let slideStocks = [("ektachrome100","Kodak Ektachrome 100"),("provia100f","Fujifilm Provia 100F"),
-                   ("velvia100","Fujifilm Velvia 100"),("kodachrome64","Kodak Kodachrome 64")]
+                   ("velvia100","Fujifilm Velvia 100"),("kodachrome64","Kodak Kodachrome 64"),
+                   ("velvia50","Fujifilm Velvia 50")]
+let underReviewStocks: Set<String> = [
+    "gold200", "portra160", "portra800", "ultramax400", "superia400", "fujic200",
+    "vision3_50d", "vision3_200t", "vision3_500t", "velvia50",
+    "natura1600", "reala100", "pro160s", "pro160c", "eterna500", "eterna_vivid500",
+    "agfa_vista100", "vericolor3", "exr_100t", "eastman_5247"
+]
 let intents = [("auto","Read the scene"),("portrait","Portrait"),("low-key","Low key"),("high-key","High key"),("silhouette","Silhouette"),("preserve","Preserve as metered")]
 
 /// Offer a comparison when the final metering samples still have deep subject

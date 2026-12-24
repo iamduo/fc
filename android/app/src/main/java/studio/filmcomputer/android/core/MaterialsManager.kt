@@ -131,6 +131,8 @@ class MaterialsManager(private val context: Context) {
             fast = o.getString("fast"),
             revision = o.getString("revision"),
             defaultPaper = o.optNullableString("defaultPaper"),
+            underReview = o.optBoolean("underReview", false),
+            tungsten = o.optBoolean("tungsten", false),
             axes = axes,
             baseline = baseline,
             areaModel = o.optNullableString("areaModel"),

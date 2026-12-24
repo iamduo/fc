@@ -90,6 +90,8 @@ struct Stock: Decodable, Identifiable {
     let id, name, family, model, fast, revision: String
     let lightbox: Lightbox?
     let defaultPaper: String?
+    let underReview: Bool?
+    let tungsten: Bool?
     let axes: [String: StockAxis]?
     let baseline: StockProfile?
     let areaModel, areaRevision: String?
@@ -97,11 +99,12 @@ struct Stock: Decodable, Identifiable {
     let grainScale: Double?
     var parent: String { id == "ektachrome100" ? "reversal" : id }
     var decision: Decision?
+    var isUnderReview: Bool { underReview == true }
     var paper: Bool { family == "Negative" }
     var slide: Bool { family == "Reversal" }
     var instant: Bool { family == "Instant" }
-    var hasOneLightEnlarger: Bool { id == "cinestill800t" }
-    var usesLabTiming: Bool { id == "cinestill800t" }
+    var hasOneLightEnlarger: Bool { tungsten == true || id == "cinestill800t" }
+    var usesLabTiming: Bool { tungsten == true || id == "cinestill800t" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }

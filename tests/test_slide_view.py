@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from filmcomputer import material, preview, slide_view, spectra, stock_lab
+from filmcomputer import catalog, material, preview, slide_view, spectra, stock_lab
 from filmcomputer.darkroom import Darkroom, PLAIN, Recipe, Settings
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import load, write_image
@@ -34,7 +34,7 @@ class SlideViewing(unittest.TestCase):
         y = lamp * cmf[:, 1]
         for key, stock in SLIDES.items():
             with self.subTest(stock=key):
-                scan = material._process(stock)
+                scan = catalog.process(stock)
                 box = slide_view.for_view(scan, 'lightbox')
                 self.assertIs(slide_view.for_view(scan, 'lab_scan'), scan)
                 for attr in ('film', 'offsets', 'correction', 'strength'):
@@ -66,7 +66,8 @@ class SlideViewing(unittest.TestCase):
                     self.assertEqual(Recipe.parse(scan.as_dict()), scan)
                     self.assertEqual(Recipe.parse(box.as_dict()), box)
                     if not edit.virtual:
-                        self.assertTrue(box.as_dict()['stock_revision'].endswith('-v3-lightbox'))
+                        expected_rev = '-v2-lightbox' if catalog.is_custom(cfg.stock) else '-v3-lightbox'
+                        self.assertTrue(box.as_dict()['stock_revision'].endswith(expected_rev))
                     a, b = preview.prepare(scan), preview.prepare(box)
                     for field in ('exposure', 'film', 'shift', 'inverse', 'view'):
                         np.testing.assert_array_equal(getattr(a, field), getattr(b, field))
