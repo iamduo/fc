@@ -66,11 +66,42 @@ class SpectralCameraController(
     private var rawReader: ImageReader? = null
     private var jpegReader: ImageReader? = null
     private var characteristics: CameraCharacteristics? = null
+    private var sensorCalibration: SensorDngCalibration? = null
+    private var supportsPresetSrgbTonemap: Boolean = false
     private var activeLens: CameraLensInfo? = null
     private var activeRawOption: RawSizeOption? = null
     private var aeCompIndex: Int = 0
     @Volatile
     private var deviceRotationDegrees: Int = 0
+    @Volatile
+    private var frameCalibrationListener: ((FrameColorCalibration) -> Unit)? = null
+    private var lastCalLogNs: Long = 0L
+
+    private val previewCaptureCallback = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(
+            session: CameraCaptureSession,
+            request: CaptureRequest,
+            result: TotalCaptureResult,
+        ) {
+            val listener = frameCalibrationListener ?: return
+            val cal = ViewfinderCalibration.fromCaptureResult(sensorCalibration, result)
+            listener(cal)
+
+            val now = System.nanoTime()
+            if (lastCalLogNs == 0L || now - lastCalLogNs > 5_000_000_000L) {
+                lastCalLogNs = now
+                val w = cal.ispWhiteRgb?.let {
+                    String.format(java.util.Locale.US, "[%.3f,%.3f,%.3f]", it[0], it[1], it[2])
+                } ?: "n/a"
+                val tm = result.get(android.hardware.camera2.CaptureResult.TONEMAP_MODE)
+                Log.i(
+                    tag,
+                    "Live VF cal: lens=${activeLens?.zoomLabel} fullIsp=${cal.usedFullIspCalibration} " +
+                        "ispWhite=$w tonemapMode=$tm invTonemap=${cal.invTonemap != null}",
+                )
+            }
+        }
+    }
 
     private val pendingImages = ConcurrentHashMap<Long, Image>()
     private val pendingResults = ConcurrentHashMap<Long, TotalCaptureResult>()
@@ -106,6 +137,10 @@ class SpectralCameraController(
 
     fun setDeviceRotation(degrees: Int) {
         deviceRotationDegrees = degrees
+    }
+
+    fun setFrameCalibrationListener(listener: ((FrameColorCalibration) -> Unit)?) {
+        frameCalibrationListener = listener
     }
 
     fun pause() {
@@ -176,6 +211,10 @@ class SpectralCameraController(
         characteristics = runCatching {
             cameraManager.getCameraCharacteristics(lens.physicalCameraId ?: lens.openCameraId)
         }.getOrNull()
+        sensorCalibration = characteristics?.let { ViewfinderCalibration.fromCharacteristics(it) }
+        val availTonemaps = characteristics?.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES) ?: IntArray(0)
+        supportsPresetSrgbTonemap = CameraMetadata.TONEMAP_MODE_PRESET_CURVE in availTonemaps
+        lastCalLogNs = 0L
 
         runCatching {
             cameraManager.openCamera(lens.openCameraId, object : CameraDevice.StateCallback() {
@@ -342,6 +381,26 @@ class SpectralCameraController(
             .onFailure { e -> if (!isPaused.get()) onStatus("Session error: ${e.message}") }
     }
 
+    private fun applyCalibratedPreviewControls(builder: CaptureRequest.Builder) {
+        builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+        builder.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+        builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+        builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
+        builder.set(CaptureRequest.CONTROL_SCENE_MODE, CameraMetadata.CONTROL_SCENE_MODE_DISABLED)
+        builder.set(CaptureRequest.CONTROL_EFFECT_MODE, CameraMetadata.CONTROL_EFFECT_MODE_OFF)
+        builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
+        builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_HIGH_QUALITY)
+        if (supportsPresetSrgbTonemap) {
+            builder.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_PRESET_CURVE)
+            builder.set(CaptureRequest.TONEMAP_PRESET_CURVE, CameraMetadata.TONEMAP_PRESET_CURVE_SRGB)
+        } else {
+            builder.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_HIGH_QUALITY)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT)
+        }
+    }
+
     private fun startRepeatingPreviewLocked() {
         val cam = cameraDevice ?: return
         val session = captureSession ?: return
@@ -350,15 +409,9 @@ class SpectralCameraController(
         runCatching {
             val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(pSurf)
-                set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-                set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-                set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    set(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT)
-                }
+                applyCalibratedPreviewControls(this)
             }
-            session.setRepeatingRequest(req.build(), null, handler)
+            session.setRepeatingRequest(req.build(), previewCaptureCallback, handler)
         }
     }
 
@@ -394,11 +447,11 @@ class SpectralCameraController(
             runCatching {
                 val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                     addTarget(pSurf)
+                    applyCalibratedPreviewControls(this)
                     set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(rect))
                     set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(rect))
                     set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
                     set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
-                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
                 }
                 session.capture(req.build(), null, handler)
             }
@@ -427,9 +480,11 @@ class SpectralCameraController(
                     val jpegOrient = (sensorOrient + deviceRotationDegrees + 360) % 360
                     val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                         addTarget(fallbackJpeg.surface)
+                        set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                         set(CaptureRequest.CONTROL_CAPTURE_INTENT, CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
                         set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                         set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+                        set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
                         set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
                         set(CaptureRequest.JPEG_ORIENTATION, jpegOrient)
                         set(CaptureRequest.JPEG_QUALITY, 98.toByte())
@@ -455,9 +510,11 @@ class SpectralCameraController(
             runCatching {
                 val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                     addTarget(activeRawReader.surface)
+                    set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                     set(CaptureRequest.CONTROL_CAPTURE_INTENT, CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
                     set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+                    set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
                     set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         val mode = if (rawOpt?.isMaxResolutionMode == true) {

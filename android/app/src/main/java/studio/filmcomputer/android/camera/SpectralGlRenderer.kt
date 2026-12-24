@@ -40,7 +40,20 @@ class SpectralGlRenderer(
     private var printerTexId = 0
     private var paperCurveTexId = 0
     private var viewTexId = 0
+    private var invTonemapTexId = 0
     private var programId = 0
+
+    // Live Camera2 -> LibRaw per-frame color & tonemap calibration ring buffer (timestamp-matched)
+    private val calLock = Any()
+    private val calRing = arrayOfNulls<FrameColorCalibration>(16)
+    private var calWriteIdx = 0
+    private var latestCal: FrameColorCalibration? = null
+    private var activeCamToRec = ViewfinderCalibration.DEFAULT_SRGB_TO_REC2020.copyOf()
+    private var hasInitializedCamToRec = false
+    private var activeInvTonemap: FloatArray? = null
+    private var useInvTonemap = false
+    @Volatile
+    private var daylightGateEnabled = false
 
     @Volatile
     private var wipeStartNs = 0L
@@ -135,14 +148,59 @@ class SpectralGlRenderer(
         onRequestRender()
     }
 
+    fun setDaylightGate(enabled: Boolean) {
+        if (daylightGateEnabled != enabled) {
+            daylightGateEnabled = enabled
+            synchronized(calLock) {
+                hasInitializedCamToRec = false
+            }
+            onRequestRender()
+        }
+    }
+
+    fun resetCalibration() {
+        synchronized(calLock) {
+            calRing.fill(null)
+            calWriteIdx = 0
+            latestCal = null
+            System.arraycopy(ViewfinderCalibration.DEFAULT_SRGB_TO_REC2020, 0, activeCamToRec, 0, 9)
+            hasInitializedCamToRec = false
+            activeInvTonemap = null
+            useInvTonemap = false
+        }
+        onRequestRender()
+    }
+
+    fun submitFrameCalibration(cal: FrameColorCalibration) {
+        synchronized(calLock) {
+            calRing[calWriteIdx] = cal
+            calWriteIdx = (calWriteIdx + 1) % calRing.size
+            latestCal = cal
+        }
+    }
+
+    private fun resolveCalibrationForFrame(frameTimestampNs: Long): Pair<FrameColorCalibration?, Boolean> {
+        synchronized(calLock) {
+            if (frameTimestampNs != 0L) {
+                for (i in calRing.indices) {
+                    val entry = calRing[i]
+                    if (entry != null && entry.timestampNs == frameTimestampNs) {
+                        return entry to true
+                    }
+                }
+            }
+            return latestCal to false
+        }
+    }
+
     fun getSurfaceTexture(): SurfaceTexture? = surfaceTexture
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         programId = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
 
-        val tex = IntArray(7)
-        GLES30.glGenTextures(7, tex, 0)
+        val tex = IntArray(8)
+        GLES30.glGenTextures(8, tex, 0)
         oesTexId = tex[0]
         tableTexId = tex[1]
         filmCurveTexId = tex[2]
@@ -150,6 +208,7 @@ class SpectralGlRenderer(
         paperCurveTexId = tex[4]
         viewTexId = tex[5]
         prevTableTexId = tex[6]
+        invTonemapTexId = tex[7]
 
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTexId)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
@@ -161,8 +220,13 @@ class SpectralGlRenderer(
         uploadDummy2D(prevTableTexId, 2, 2, GLES30.GL_RGBA32F, GLES30.GL_RGBA, FloatArray(16))
         uploadDummy2D(filmCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
         uploadDummy2D(paperCurveTexId, 2, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(6))
+        uploadDummy2D(invTonemapTexId, ViewfinderCalibration.INV_TONEMAP_SAMPLES, 3, GLES30.GL_R32F, GLES30.GL_RED, FloatArray(ViewfinderCalibration.INV_TONEMAP_SAMPLES * 3))
         uploadDummy3D(printerTexId, 2, 2, 2, FloatArray(32))
         uploadDummy3D(viewTexId, 2, 2, 2, FloatArray(32))
+        // Force fresh texture uploads after EGL context creation/recreation
+        lastUploadedTable = null
+        activeInvTonemap = null
+        useInvTonemap = false
 
         val st = SurfaceTexture(oesTexId)
         st.setOnFrameAvailableListener {
@@ -192,6 +256,39 @@ class SpectralGlRenderer(
             pendingLuts.get()?.let { uploadLuts(it) }
         }
         if (programId == 0) return
+
+        // Update live per-frame Camera2 -> LibRaw Rec.2020 calibration matrix + inverse tonemap
+        val (frameCal, exactTsMatch) = resolveCalibrationForFrame(st.timestamp)
+        if (frameCal != null) {
+            val targetMat = if (daylightGateEnabled) frameCal.daylightRec2020 else frameCal.camWbRec2020
+            if (exactTsMatch || !hasInitializedCamToRec) {
+                System.arraycopy(targetMat, 0, activeCamToRec, 0, 9)
+                hasInitializedCamToRec = true
+            } else {
+                val alpha = 0.28f
+                for (i in 0..8) {
+                    activeCamToRec[i] += (targetMat[i] - activeCamToRec[i]) * alpha
+                }
+            }
+            val nextInv = frameCal.invTonemap
+            if (nextInv == null) {
+                useInvTonemap = false
+                activeInvTonemap = null
+            } else {
+                useInvTonemap = true
+                if (tonemapChanged(activeInvTonemap, nextInv)) {
+                    uploadDummy2D(
+                        invTonemapTexId,
+                        ViewfinderCalibration.INV_TONEMAP_SAMPLES,
+                        3,
+                        GLES30.GL_R32F,
+                        GLES30.GL_RED,
+                        nextInv,
+                    )
+                    activeInvTonemap = nextInv
+                }
+            }
+        }
 
         val isRotated = (sensorOrientation % 180) != 0
         val dispW = if (isRotated) previewHeight.toFloat() else previewWidth.toFloat()
@@ -225,6 +322,11 @@ class SpectralGlRenderer(
         GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uMatrix"), 9, currentMatrix, 0)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uNeutralGain"), 1, currentNeutralGain, 0)
         GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uScreen"), 9, currentScreen, 0)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(programId, "uCamToRecR"), activeCamToRec[0], activeCamToRec[1], activeCamToRec[2])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(programId, "uCamToRecG"), activeCamToRec[3], activeCamToRec[4], activeCamToRec[5])
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(programId, "uCamToRecB"), activeCamToRec[6], activeCamToRec[7], activeCamToRec[8])
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uDaylightGate"), if (daylightGateEnabled) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uUseInvTonemap"), if (useInvTonemap) 1 else 0)
 
         // Live optical grain + halation uniforms (scaled to the physical gate and calibrated stock optics)
         val fxOn = liveFxEnabled && !currentNeutral
@@ -295,6 +397,10 @@ class SpectralGlRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, viewTexId)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uView"), 5)
 
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE7)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, invTonemapTexId)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uInvTonemap"), 7)
+
         val aPos = GLES30.glGetAttribLocation(programId, "aPos")
         val aUv = GLES30.glGetAttribLocation(programId, "aUv")
         GLES30.glEnableVertexAttribArray(aPos)
@@ -356,6 +462,17 @@ class SpectralGlRenderer(
             val g = luts.grid
             if (it.size >= g * g * g * 4) uploadDummy3D(viewTexId, g, g, g, it)
         }
+    }
+
+    private fun tonemapChanged(prev: FloatArray?, next: FloatArray): Boolean {
+        if (prev == null || prev.size != next.size) return true
+        // Sample sparsely across all 3 channels to avoid needless GL uploads when curve is stable
+        var i = 0
+        while (i < next.size) {
+            if (kotlin.math.abs(prev[i] - next[i]) > 0.002f) return true
+            i += 8
+        }
+        return false
     }
 
     private fun downsampleCurve(src: FloatArray): FloatArray {
@@ -466,6 +583,7 @@ class SpectralGlRenderer(
             uniform sampler3D uPrinter;
             uniform sampler2D uPaperCurve;
             uniform sampler3D uView;
+            uniform sampler2D uInvTonemap;
 
             uniform int uNeutral;
             uniform int uPaper;
@@ -478,6 +596,11 @@ class SpectralGlRenderer(
             uniform float uMatrix[9];
             uniform vec3 uNeutralGain;
             uniform float uScreen[9];
+            uniform vec3 uCamToRecR;
+            uniform vec3 uCamToRecG;
+            uniform vec3 uCamToRecB;
+            uniform int uDaylightGate;
+            uniform int uUseInvTonemap;
 
             uniform float uGrainAmt;
             uniform float uGrainScale;
@@ -490,26 +613,59 @@ class SpectralGlRenderer(
             uniform vec3 uWipeTint;
 
             vec3 srgbToLin(vec3 c) {
+                c = clamp(c, 0.0, 1.0);
                 bvec3 lo = lessThanEqual(c, vec3(0.04045));
-                return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lo);
+                return mix(pow(max((c + 0.055) / 1.055, vec3(1e-7)), vec3(2.4)), c / 12.92, lo);
             }
 
             vec3 linToSrgb(vec3 c) {
                 c = clamp(c, 0.0, 1.0);
                 bvec3 lo = lessThanEqual(c, vec3(0.0031308));
-                return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lo);
+                return mix(1.055 * pow(max(c, vec3(1e-7)), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lo);
+            }
+
+            float sampleInvTonemap(float y, int c) {
+                float q = clamp(y, 0.0, 1.0) * ${ViewfinderCalibration.INV_TONEMAP_SAMPLES - 1}.0;
+                int i = min(int(q), ${ViewfinderCalibration.INV_TONEMAP_SAMPLES - 2});
+                float f = q - float(i);
+                float v0 = texelFetch(uInvTonemap, ivec2(i, c), 0).r;
+                float v1 = texelFetch(uInvTonemap, ivec2(i + 1, c), 0).r;
+                return v0 + (v1 - v0) * f;
+            }
+
+            vec3 linearizeCam(vec3 cam) {
+                if (uUseInvTonemap != 0) {
+                    return vec3(
+                        sampleInvTonemap(cam.r, 0),
+                        sampleInvTonemap(cam.g, 1),
+                        sampleInvTonemap(cam.b, 2)
+                    );
+                }
+                return srgbToLin(cam);
             }
 
             vec3 camToRec2020(vec2 uv) {
-                // Camera2 preview is already tone-mapped sRGB from the ISP; keep it strictly linear
-                // without pad_sdr's inverse highlight expansion so 0 EV doesn't blow out highlights.
-                vec3 cam = texture(uCamera, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
-                vec3 lin = srgbToLin(cam);
-                return vec3(
-                    0.6274039 * lin.r + 0.3292830 * lin.g + 0.0433131 * lin.b,
-                    0.0690973 * lin.r + 0.9195404 * lin.g + 0.0113623 * lin.b,
-                    0.0163914 * lin.r + 0.0880133 * lin.g + 0.8955953 * lin.b
-                );
+                // Linearize using exact sRGB OETF (when TONEMAP_PRESET_CURVE_SRGB is active)
+                // or inverted ISP TonemapCurve, then map directly into LibRaw's Rec.2020 space
+                // via the per-frame calibrated matrix (canceling ISP AWB/CCM drift and applying
+                // daylight-gate decoding for CineStill 800T / One-light).
+                vec3 cam = clamp(texture(uCamera, clamp(uv, vec2(0.001), vec2(0.999))).rgb, 0.0, 1.0);
+                vec3 lin = linearizeCam(cam);
+                vec3 rec = max(vec3(
+                    dot(uCamToRecR, lin),
+                    dot(uCamToRecG, lin),
+                    dot(uCamToRecB, lin)
+                ), vec3(0.0));
+                // Match LibRaw HighlightMode.Blend for hard-clipped white in 8-bit preview
+                // so clipped specular highlights do not tint under camera-WB correction.
+                if (uDaylightGate == 0) {
+                    float satMin = min(cam.r, min(cam.g, cam.b));
+                    if (satMin > 0.96) {
+                        float y = dot(rec, vec3(0.262700212, 0.6779980715, 0.0593017165));
+                        rec = mix(rec, vec3(y), smoothstep(0.96, 1.0, satMin));
+                    }
+                }
+                return rec;
             }
 
             // Fast 4-channel hash for density-space film grain

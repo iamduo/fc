@@ -213,6 +213,10 @@ fun CameraScreen(vm: AppViewModel) {
         )
     }
 
+    LaunchedEffect(controller, renderer) {
+        controller.setFrameCalibrationListener { cal -> renderer.submitFrameCalibration(cal) }
+    }
+
     // Lifecycle observer: cleanly close Camera2 on ON_PAUSE (prevents ERROR_CAMERA_DISABLED = 3)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -256,6 +260,17 @@ fun CameraScreen(vm: AppViewModel) {
     LaunchedEffect(vm.cameraShaderLuts) { renderer.setLuts(vm.cameraShaderLuts) }
     LaunchedEffect(vm.cameraLiveFx, vm.cameraEdit.finish) {
         renderer.setLiveEffects(vm.cameraLiveFx, vm.cameraEdit.finish)
+    }
+
+    val activeStockForCal = catalog.stocks.getOrElse(vm.cameraEdit.index) { catalog.stocks.first() }
+    val viewfinderDaylightGate = (selectedRawOpt != null) &&
+        (vm.cameraEdit.oneLight || activeStockForCal.usesLabTiming)
+    LaunchedEffect(viewfinderDaylightGate) {
+        renderer.setDaylightGate(viewfinderDaylightGate)
+    }
+
+    LaunchedEffect(activeLens?.openCameraId, activeLens?.physicalCameraId) {
+        renderer.resetCalibration()
     }
 
     LaunchedEffect(surfaceReady, isResumed, activeLens, selectedRawOpt, hasPermission) {
