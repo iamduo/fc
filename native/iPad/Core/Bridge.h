@@ -6,13 +6,16 @@ extern "C" {
 // one serial rendering queue because the printer lamp cache is mutable.
 void *pad_stock(const char *file);
 void *pad_stock_mode(const char *file, int oneLight);
+void *pad_stock_paper(const char *file, const char *paper, int oneLight);
 // Per-render XYZ projection. NULL restores the original Lab Scan matrix.
 void pad_slide_view(void *stock, const float *lightbox);
 void *pad_stock_timed(const char *file, const double *sceneWB);
+void *pad_stock_timed_paper(const char *file, const char *paper, const double *sceneWB);
 void *pad_stock_timed_from(void *baseStock, const double *sceneWB);
 // RGB records × eight Stock Lab controls, then interlayer interaction.
 // Profile = three 81-band sensitivities, three dyes and three 97-point curves.
 void *pad_draft(const char *file, const double *changes, double *profile);
+void *pad_draft_paper(const char *file, const char *paper, const double *changes, double *profile);
 void *pad_draft_from(void *baseStock, const char *file, const double *changes, double *profile);
 void pad_close(void *stock);
 void *pad_scene_create(const float *rgb, int w, int h, const double *boxes, int count);

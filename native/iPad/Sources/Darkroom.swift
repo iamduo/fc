@@ -255,7 +255,7 @@ private final class Film {
     let profile: StockProfile?
     init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil) throws {
         let pcode = stock.overridePaper(paper)
-        let url = Catalog.folder.appendingPathComponent((pcode.map { "\(stock.id)-\($0)" } ?? stock.id) + ".fcp")
+        let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
@@ -276,11 +276,11 @@ private final class Film {
         }
         profile = stock.baseline
         if !oneLight && stock.usesLabTiming, let wb = sceneWB, wb.count == 3 {
-            let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) } ?? pad_stock_timed(url.path, wb)
+            let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) } ?? pad_stock_timed_paper(url.path, pcode, wb)
             guard let p = loaded else { throw Failure("Could not load \(stock.name).") }
             pointer = p
         } else {
-            guard let p = pad_stock_mode(url.path, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
+            guard let p = pad_stock_paper(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
             pointer = p
         }
     }

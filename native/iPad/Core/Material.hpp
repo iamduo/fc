@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <memory>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -174,9 +176,26 @@ struct Material {
         });
     }
 
-    explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr) {
+    static void buildCurve(const Layer &layer, vector<float> &curve, double maxOut[3], float invOut[3]) {
+        curve.resize(3 * 16385);
+        double mx[3] = {-1e300, -1e300, -1e300};
+        for (int i = 0; i <= 16384; i++) {
+            double x = -3.0 + 7.0 * i / 16384.0;
+            V d = layer.develop({x, x, x});
+            for (int c = 0; c < 3; c++) {
+                curve[c * 16385 + i] = float(d[c]);
+                mx[c] = max(mx[c], d[c]);
+            }
+        }
+        for (int c = 0; c < 3; c++) {
+            maxOut[c] = mx[c];
+            invOut[c] = float(1.0 / mx[c]);
+        }
+    }
+
+    explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr, const char *paperCode = nullptr) {
         Reader r(path);
-        if (r.integer()!=0x46435009) throw runtime_error("Material schema");
+        if (r.integer()!=0x4643500A) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
@@ -184,27 +203,76 @@ struct Material {
         r.read(offsets); r.read(strength); r.read(correction); r.read(view);
         film.load(r);
         if (paper) {
-            support.load(r);
-            r.read(lamp); r.read(filters);
-            hasOneLight = r.integer();
-            if (hasOneLight) {
-                r.read(oneLightLamp); r.read(oneLightFilters);
-                r.read(lightBase); r.read(basis); r.read(greyPaper);
-                r.read(timingFraction); r.read(biasMat);
-                if (oneLight) {
-                    lamp = oneLightLamp;
-                    copy_n(oneLightFilters, 81, filters);
+            int outCount = r.integer();
+            if (outCount < 1 || outCount > 16) throw runtime_error("Material outputs");
+            bool matched = false;
+            bool wantDefault = !paperCode || !paperCode[0];
+            for (int k = 0; k < outCount; k++) {
+                int nameLen = r.integer();
+                if (nameLen < 1 || nameLen > 64) throw runtime_error("Material output code");
+                string code(nameLen, '\0');
+                r.input.read(code.data(), nameLen);
+                int oGrid = r.integer();
+                if (oGrid != 49 && oGrid != 81) throw runtime_error("Material output grid");
+                Bias oCorr[3];
+                Spectrum oView, oLamp, oOlLamp{}, oLightBase{}, oBasis{};
+                Bias oFilters[81], oOlFilters[81]{}, oBiasMat[3]{};
+                V oGrey{};
+                double oTiming = 0.;
+                Layer oSupport;
+                r.read(oCorr); r.read(oView);
+                oSupport.load(r);
+                r.read(oLamp); r.read(oFilters);
+                int oHasOL = r.integer();
+                if (oHasOL) {
+                    r.read(oOlLamp); r.read(oOlFilters);
+                    r.read(oLightBase); r.read(oBasis); r.read(oGrey);
+                    r.read(oTiming); r.read(oBiasMat);
+                }
+                int oIsScanner = r.integer();
+                double oUnmix[3][3]{}, oMatrix[3][3]{}, oStrength = 0., oKHill = 1.;
+                if (oIsScanner) {
+                    r.read(oUnmix); r.read(oMatrix); r.read(oStrength); r.read(oKHill);
+                }
+                if ((wantDefault && k == 0) || (!wantDefault && code == paperCode)) {
+                    grid = oGrid;
+                    copy_n(oCorr, 3, correction);
+                    view = oView;
+                    support = std::move(oSupport);
+                    lamp = oLamp;
+                    copy_n(oFilters, 81, filters);
+                    hasOneLight = oHasOL;
+                    if (oHasOL) {
+                        oneLightLamp = oOlLamp;
+                        copy_n(oOlFilters, 81, oneLightFilters);
+                        lightBase = oLightBase;
+                        basis = oBasis;
+                        greyPaper = oGrey;
+                        timingFraction = oTiming;
+                        copy_n(oBiasMat, 3, biasMat);
+                        if (oneLight) {
+                            lamp = oneLightLamp;
+                            copy_n(oneLightFilters, 81, filters);
+                        }
+                    }
+                    isScanner = oIsScanner;
+                    if (oIsScanner) {
+                        memcpy(scanUnmix, oUnmix, sizeof(scanUnmix));
+                        memcpy(scanMatrix, oMatrix, sizeof(scanMatrix));
+                        scanStrength = oStrength;
+                        scanKHill = oKHill;
+                    }
+                    matched = true;
                 }
             }
+            if (!matched) throw runtime_error("Unknown paper output");
         }
         for (auto &s:spectral) r.read(s,tableSize);
         r.read(optic);
         r.read(table,tableSize);
-        r.read(filmCurve,3*16385); r.read(finv);
-        r.read(paperCurve,3*16385); r.read(pinv);
         r.read(matrix);
         if (slide) copy_n(matrix, 9, slideScan);
-        r.read(fmax); r.read(pmax); r.read(srgbToXyz);
+        r.read(srgbToXyz);
         int count=r.integer();
         if (count<1 || count>64) throw runtime_error("Lens catalog");
         filtered.resize(count);
@@ -223,12 +291,16 @@ struct Material {
                 r.read(halPlate[k], tableSize);
             }
         }
-        isScanner = r.integer();
-        if (isScanner) {
-            r.read(scanUnmix); r.read(scanMatrix); r.read(scanStrength); r.read(scanKHill);
-        }
         draftOffset = r.input.tellg();
-        if (paper) buildTransmission();
+        buildCurve(film, filmCurve, fmax, finv);
+        if (paper) {
+            buildCurve(support, paperCurve, pmax, pinv);
+            buildTransmission();
+        } else {
+            paperCurve = filmCurve;
+            copy_n(fmax, 3, pmax);
+            copy_n(finv, 3, pinv);
+        }
         buildDisplay(grid, display);
         if (grid != 81) buildDisplay(81, fine);
         if (!oneLight && sceneWB && hasOneLight) applyLabTiming(sceneWB);

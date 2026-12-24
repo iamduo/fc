@@ -56,10 +56,6 @@ android {
         buildConfig = true
     }
 
-    androidResources {
-        noCompress += listOf("fcp")
-    }
-
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")

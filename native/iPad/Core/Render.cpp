@@ -7,8 +7,11 @@
 #include <numeric>
 #include "Draft.hpp"
 
+extern "C" void *pad_stock_timed_paper(const char *path, const char *paper, const double *sceneWB) {
+    try { return new pad::Material(path, 0, sceneWB, paper); } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_timed(const char *path, const double *sceneWB) {
-    try { return new pad::Material(path, 0, sceneWB); } catch (...) { return nullptr; }
+    return pad_stock_timed_paper(path, nullptr, sceneWB);
 }
 extern "C" void *pad_stock_timed_from(void *baseStock, const double *sceneWB) {
     try {
@@ -18,8 +21,11 @@ extern "C" void *pad_stock_timed_from(void *baseStock, const double *sceneWB) {
         return m.release();
     } catch (...) { return nullptr; }
 }
+extern "C" void *pad_stock_paper(const char *path, const char *paper, int oneLight) {
+    try { return new pad::Material(path, oneLight, nullptr, paper); } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_mode(const char *path, int oneLight) {
-    try { return new pad::Material(path, oneLight); } catch (...) { return nullptr; }
+    return pad_stock_paper(path, nullptr, oneLight);
 }
 extern "C" void *pad_stock(const char *path) {
     return pad_stock_mode(path, 0);

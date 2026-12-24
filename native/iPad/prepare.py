@@ -51,10 +51,29 @@ STOCKS = {
 }
 
 
-def pack(path, key, paper_code=None):
-    # Compact wire format (0x46435009) consumed by Material.hpp: spectral matrices
-    # and curves stay in native precision while 3D transmission/display LUTs are
-    # built on load in C++ (~10 ms) to keep the 33-stock bundle compact (~160 MB).
+def pack_shared(path):
+    # Global spectral reconstruction mesh, CIE D65 white and lens filter curves
+    # shared by every stock during Stock Lab draft rebuilds (0x46435331).
+    with path.open("wb") as f:
+        def write(*arrays, dtype="<f8"):
+            for a in arrays:
+                np.asarray(a, dtype=dtype).tofile(f)
+
+        i, j, _, basis = spectra.reconstruction(0)
+        mesh = np.zeros((38, 38, 81))
+        mesh[i, j] = basis
+        write(0x46435331, dtype="<i4")
+        write(mesh, spectra._cie()[1])
+        write(len(filters.CODES), dtype="<i4")
+        for code in filters.CODES:
+            write(filters.transmission(code))
+
+
+def pack(path, key):
+    # Compact deduplicated wire format (0x4643500A) consumed by Material.hpp:
+    # one file per stock embedding all negative output overrides (~12 KB), while
+    # 1D film/paper curves and 3D transmission/display LUTs build on load in C++
+    # and the shared reconstruction mesh lives once in shared.fcp (~13 MB total).
     with path.open("wb") as f:
         def write(*arrays, dtype="<f8"):
             for a in arrays:
@@ -66,51 +85,64 @@ def pack(path, key, paper_code=None):
 
         slide = key in SLIDES.values()
         paper_flag = catalog.is_negative(key)
-        uses_scan = catalog.uses_scanner(key, paper_code)
-        grid = 81 if (key not in MATERIALS or uses_scan) else 49
-        write(0x46435009, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        uses_scan0 = catalog.uses_scanner(key, None)
+        grid = 81 if (key not in MATERIALS or uses_scan0) else 49
+        write(0x4643500A, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
             return
-        p = catalog.paper_process(key, paper_code) if paper_code else catalog.process(key)
-        fcurve, fmax = fast._curves(p.film)
-        pcurve, pmax = fast._curves(p.paper) if p.paper else (fcurve, fmax)
+        p0 = catalog.process(key)
         table = fast._quad(catalog.table(key, 0))
-        inv = fast._f(1. / fmax)
-        pinv = fast._f(1. / pmax)
         matrix = fast._f(np.linalg.inv(spectra.SRGB_TO_XYZ).T)
 
-        write(p.offsets, p.strength, p.correction, p.view)
-        layer(p.film)
-        if p.paper:
-            layer(p.paper)
-            write(p.lamp, p.filters)
-            has_ol = int(catalog.has_one_light_enlarger(key))
-            write(has_ol, dtype="<i4")
-            if has_ol:
-                ol = catalog.balance_process(key, one_light=True, paper=paper_code)
-                source = stocks._planck(3200.)
-                basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
-                basis /= basis.sum(axis=1, keepdims=True)
-                light_base = (source * 10. ** (-p.film.base))[:, None] * p.paper.sensitivity
-                if uses_scan:
-                    grey = np.zeros(3)
-                else:
-                    def see(x):
-                        return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
-                    grey = material._solve(lambda x: see(x) - material._MID)
-                write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
+        write(p0.offsets, p0.strength, p0.correction, p0.view)
+        layer(p0.film)
+        if paper_flag:
+            outputs = [catalog.default_paper(key), *catalog.alt_codes(key)]
+            write(len(outputs), dtype="<i4")
+            for idx, pcode in enumerate(outputs):
+                override = None if idx == 0 else pcode
+                p = p0 if idx == 0 else catalog.paper_process(key, pcode)
+                uses_scan = catalog.uses_scanner(key, override)
+                out_grid = 81 if (key not in MATERIALS or uses_scan) else 49
+                code_bytes = pcode.encode("ascii")
+                write(len(code_bytes), dtype="<i4")
+                f.write(code_bytes)
+                write(out_grid, dtype="<i4")
+                write(p.correction, p.view)
+                layer(p.paper)
+                write(p.lamp, p.filters)
+                has_ol = int(catalog.has_one_light_enlarger(key))
+                write(has_ol, dtype="<i4")
+                if has_ol:
+                    ol = catalog.balance_process(key, one_light=True, paper=override)
+                    source = stocks._planck(3200.)
+                    basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
+                    basis /= basis.sum(axis=1, keepdims=True)
+                    light_base = (source * 10. ** (-p.film.base))[:, None] * p.paper.sensitivity
+                    if uses_scan:
+                        grey = np.zeros(3)
+                    else:
+                        def see(x):
+                            return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
+                        grey = material._solve(lambda x: see(x) - material._MID)
+                    write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
+                is_scan = int(uses_scan)
+                write(is_scan, dtype="<i4")
+                if is_scan:
+                    spec = catalog.scan_spec(key, "lab_scan_m")
+                    write(spec.unmix, spec.matrix, spec.strength, spec.k_hill)
         for spectrum in range(3):
             write(catalog.table(key, spectrum))
         o = catalog.optic(key)
         write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
               o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
-        write(table, fcurve, inv, pcurve, pinv, matrix, dtype="<f4")
-        write(fmax, pmax, spectra.SRGB_TO_XYZ)
+        write(table, matrix, dtype="<f4")
+        write(spectra.SRGB_TO_XYZ)
         write(len(filters.CODES), dtype="<i4")
         for code in filters.CODES:
-            write(fast._quad(catalog.balance_exposure(key, p.film.sensitivity, code)), dtype="<f4")
+            write(fast._quad(catalog.balance_exposure(key, p0.film.sensitivity, code)), dtype="<f4")
         has_sh = int(halation.has_spectral(key))
         write(has_sh, dtype="<i4")
         if has_sh:
@@ -125,21 +157,9 @@ def pack(path, key, paper_code=None):
                 htf, hpf = halation.exposure_tables(key, None, code)
                 write(fast._quad(htf), fast._quad(hpf), dtype="<f4")
 
-        is_scan = int(uses_scan)
-        write(is_scan, dtype="<i4")
-        if is_scan:
-            spec = catalog.scan_spec(key, "lab_scan_m")
-            write(spec.unmix, spec.matrix, spec.strength, spec.k_hill)
-
-        # The draft editor derives new tables from the original spectral
-        # coordinates, never from displayed colors or the fitted preview LUT.
-        write(p.film.sensitivity.T, p.film.base, p.view @ spectra.SRGB_TO_XYZ.T)
-        i, j, _, basis = spectra.reconstruction(0)
-        mesh = np.zeros((38, 38, 81))
-        mesh[i, j] = basis
-        write(mesh, spectra._cie()[1], catalog.reference_white(key))
-        for code in filters.CODES:
-            write(filters.transmission(code))
+        # Stock-specific draft spectral data; the shared reconstruction mesh
+        # and lens transmission curves live once in shared.fcp.
+        write(p0.film.sensitivity.T, p0.film.base, catalog.reference_white(key))
 
 
 def main():
@@ -189,10 +209,8 @@ def main():
                     )
             stocks_out.append(stocks_list_entry)
             pack(folder / (code + ".fcp"), key)
-            if catalog.is_negative(key):
-                for pcode in catalog.alt_codes(key):
-                    pack(folder / f"{code}-{pcode}.fcp", key, pcode)
             print(name, stocks_out[-1]["revision"], flush=True)
+        pack_shared(folder / "shared.fcp")
         for i, path in enumerate(args.photos):
             file = f"example-{i}{path.suffix.lower()}"
             shutil.copyfile(path, folder / file)
@@ -210,7 +228,7 @@ def main():
             shutil.copyfile(root / "LibRaw-0.22.2" / file, folder / ("LibRaw-" + file + ".txt"))
         dest = root / "Materials"
         if dest.exists():
-            expected = {"catalog.json", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
+            expected = {"catalog.json", "shared.fcp", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
             expected.update(code + ".fcp" for code in STOCKS)
             for code in STOCKS:
                 if catalog.is_negative(SLIDES.get(code, code)):

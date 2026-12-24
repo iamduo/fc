@@ -46,8 +46,8 @@ object NativeEngine {
         System.loadLibrary("filmcomputer_jni")
     }
 
-    external fun nativeLoadStock(path: String, oneLight: Int): Long
-    external fun nativeLoadStockTimed(path: String, sceneWB: DoubleArray): Long
+    external fun nativeLoadStock(path: String, paper: String?, oneLight: Int): Long
+    external fun nativeLoadStockTimed(path: String, paper: String?, sceneWB: DoubleArray): Long
     external fun nativeLoadStockTimedFrom(basePtr: Long, sceneWB: DoubleArray): Long
     external fun nativeCreateDraftFrom(
         basePtr: Long,

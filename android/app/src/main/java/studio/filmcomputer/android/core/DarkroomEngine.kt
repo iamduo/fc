@@ -221,8 +221,8 @@ class DarkroomEngine(
         val ol = oneLight && stock.hasOneLightEnlarger
         val key = StockKey(stock.id, validPaper, ol)
         baseStocks[key]?.let { return it }
-        val file = materials.stockFile(stock, validPaper)
-        val ptr = NativeEngine.nativeLoadStock(file.absolutePath, if (ol) 1 else 0)
+        val file = materials.stockFile(stock)
+        val ptr = NativeEngine.nativeLoadStock(file.absolutePath, validPaper, if (ol) 1 else 0)
         if (ptr == 0L) throw IllegalStateException("Could not load stock ${stock.name} (${file.name}).")
         baseStocks[key] = ptr
         // Evict oldest if too many base stocks loaded

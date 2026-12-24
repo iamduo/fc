@@ -77,18 +77,24 @@ constexpr uint64_t WORKING_MAGIC = 0x4643574E30303032ULL;
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_studio_filmcomputer_android_core_NativeEngine_##name
 
-JNI_FN(jlong, nativeLoadStock)(JNIEnv *env, jobject, jstring path, jint oneLight) {
+JNI_FN(jlong, nativeLoadStock)(JNIEnv *env, jobject, jstring path, jstring paper, jint oneLight) {
     auto p = jstr(env, path);
-    return reinterpret_cast<jlong>(pad_stock_mode(p.c_str(), oneLight));
+    auto paperStr = paper ? jstr(env, paper) : std::string();
+    return reinterpret_cast<jlong>(
+        pad_stock_paper(p.c_str(), paperStr.empty() ? nullptr : paperStr.c_str(), oneLight)
+    );
 }
 
-JNI_FN(jlong, nativeLoadStockTimed)(JNIEnv *env, jobject, jstring path, jdoubleArray sceneWB) {
+JNI_FN(jlong, nativeLoadStockTimed)(JNIEnv *env, jobject, jstring path, jstring paper, jdoubleArray sceneWB) {
     auto p = jstr(env, path);
+    auto paperStr = paper ? jstr(env, paper) : std::string();
     jdouble wb[3] = {1.0, 1.0, 1.0};
     if (sceneWB && env->GetArrayLength(sceneWB) >= 3) {
         env->GetDoubleArrayRegion(sceneWB, 0, 3, wb);
     }
-    return reinterpret_cast<jlong>(pad_stock_timed(p.c_str(), wb));
+    return reinterpret_cast<jlong>(
+        pad_stock_timed_paper(p.c_str(), paperStr.empty() ? nullptr : paperStr.c_str(), wb)
+    );
 }
 
 JNI_FN(jlong, nativeLoadStockTimedFrom)(JNIEnv *env, jobject, jlong basePtr, jdoubleArray sceneWB) {

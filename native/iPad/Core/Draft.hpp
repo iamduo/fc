@@ -23,10 +23,21 @@ static void customize(Material &m,const char *path,const double *changes,double 
     reader.input.seekg(m.draftOffset);
     Band sensitivity[3],base,white,normWhite;
     vector<Band> filters;
-    Spectrum observer;
+    Spectrum observer{};
+    for (int j=0;j<81;j++)
+        for (int c=0;c<3;c++)
+            observer[j][c]=m.view[j][0]*m.srgbToXyz[c][0]+m.view[j][1]*m.srgbToXyz[c][1]+m.view[j][2]*m.srgbToXyz[c][2];
+    reader.read(sensitivity); reader.read(base); reader.read(normWhite);
+    string pstr(path);
+    size_t slash=pstr.find_last_of("/\\");
+    string sharedPath=(slash==string::npos?string("shared.fcp"):pstr.substr(0,slash+1)+"shared.fcp");
+    Reader shared(sharedPath.c_str());
+    if (shared.integer()!=0x46435331) throw runtime_error("Shared material schema");
     vector<Band> mesh;
-    reader.read(sensitivity); reader.read(base); reader.read(observer);
-    reader.read(mesh,tableSize); reader.read(white); reader.read(normWhite); reader.read(filters,m.filtered.size());
+    shared.read(mesh,tableSize); shared.read(white);
+    int filterCount=shared.integer();
+    if (size_t(filterCount)!=m.filtered.size()) throw runtime_error("Shared lens catalog");
+    shared.read(filters,filterCount);
     auto &film=m.film;
     m.strength+=changes[24];
     const double lo=film.x.front(), hi=film.x.back();
@@ -143,12 +154,16 @@ static void customize(Material &m,const char *path,const double *changes,double 
 }
 }
 
-extern "C" void *pad_draft(const char *path,const double *changes,double *profile) {
+extern "C" void *pad_draft_paper(const char *path,const char *paper,const double *changes,double *profile) {
     try {
-        auto m=std::make_unique<pad::Material>(path);
+        auto m=std::make_unique<pad::Material>(path,0,nullptr,paper);
         pad::customize(*m,path,changes,profile);
         return m.release();
     } catch (...) { return nullptr; }
+}
+
+extern "C" void *pad_draft(const char *path,const double *changes,double *profile) {
+    return pad_draft_paper(path,nullptr,changes,profile);
 }
 
 extern "C" void *pad_draft_from(void *baseStock,const char *path,const double *changes,double *profile) {

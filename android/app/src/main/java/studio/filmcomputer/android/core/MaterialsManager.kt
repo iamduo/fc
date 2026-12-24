@@ -16,10 +16,8 @@ class MaterialsManager(private val context: Context) {
     var catalog: Catalog? = null
         private set
 
-    fun stockFile(stock: Stock, paperCode: String?): File {
-        val validPaper = catalog?.let { stock.overridePaper(paperCode, it) }
-        val name = if (validPaper != null) "${stock.id}-$validPaper.fcp" else "${stock.id}.fcp"
-        return File(materialsDir, name)
+    fun stockFile(stock: Stock, paperCode: String? = null): File {
+        return File(materialsDir, "${stock.id}.fcp")
     }
 
     fun readAssetText(name: String): String =
@@ -36,6 +34,7 @@ class MaterialsManager(private val context: Context) {
         val upToDate = stampFile.exists() && stampFile.readText().trim() == assetCatalogHash
 
         val assetFiles = context.assets.list("Materials") ?: emptyArray()
+        val expectedNames = assetFiles.toSet()
         for (name in assetFiles) {
             val dest = File(materialsDir, name)
             if (upToDate && dest.exists() && dest.length() > 0) continue
@@ -51,7 +50,15 @@ class MaterialsManager(private val context: Context) {
                 tmp.delete()
             }
         }
-        if (!upToDate) stampFile.writeText(assetCatalogHash)
+        if (!upToDate) {
+            // Prune obsolete .fcp files (e.g. legacy per-paper sidecars) to reclaim storage.
+            materialsDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".fcp") && f.name !in expectedNames) {
+                    f.delete()
+                }
+            }
+            stampFile.writeText(assetCatalogHash)
+        }
 
         val parsed = parseCatalog(String(assetCatalogBytes, Charsets.UTF_8))
         catalog = parsed

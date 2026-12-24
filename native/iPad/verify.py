@@ -33,10 +33,14 @@ def compare(lib):
     lib.pad_stock.restype = P
     lib.pad_stock_mode.argtypes = [S, I]
     lib.pad_stock_mode.restype = P
+    lib.pad_stock_paper.argtypes = [S, S, I]
+    lib.pad_stock_paper.restype = P
     lib.pad_slide_view.argtypes = [P, P]
     lib.pad_slide_view.restype = None
     lib.pad_stock_timed.argtypes = [S, P]
     lib.pad_stock_timed.restype = P
+    lib.pad_stock_timed_paper.argtypes = [S, S, P]
+    lib.pad_stock_timed_paper.restype = P
     lib.pad_draft_from.argtypes = [P, S, P, P]
     lib.pad_draft_from.restype = P
     lib.pad_preview_gain.argtypes = [P, c.c_double, I, I]
@@ -45,6 +49,8 @@ def compare(lib):
     lib.pad_render.argtypes = [P, P, I, I, P, c.c_uint32, I, P]
     lib.pad_draft.argtypes = [S, P, P]
     lib.pad_draft.restype = P
+    lib.pad_draft_paper.argtypes = [S, S, P, P]
+    lib.pad_draft_paper.restype = P
     lib.pad_meter.argtypes = [P,P,I,I,S,I,P,P,I,I,P,P,I]
     rng = np.random.default_rng(391)
     rgb = rng.lognormal(-2, 1.4, (95, 171, 3)).astype("f")
@@ -204,11 +210,12 @@ def compare(lib):
                     lib.pad_close(draft)
                 if catalog.is_negative(key):
                     neg_stock = code if key != 'negative' else 'portra400'
+                    s_path = bytes(DATA / f"{code}.fcp")
                     for pcode in catalog.alt_codes(key):
-                        p_path = bytes(DATA / f"{code}-{pcode}.fcp")
-                        p_film = lib.pad_stock(p_path)
-                        assert p_film, f"missing {p_path!r}"
-                        p_draft = lib.pad_draft(p_path, values.ctypes.data, profile.ctypes.data)
+                        p_bytes = pcode.encode("ascii")
+                        p_film = lib.pad_stock_paper(s_path, p_bytes, 0)
+                        assert p_film, f"missing {code} paper={pcode}"
+                        p_draft = lib.pad_draft_paper(s_path, p_bytes, values.ctypes.data, profile.ctypes.data)
                         assert p_draft
                         try:
                             for target, variation, f_idx, f_code in [
@@ -227,7 +234,7 @@ def compare(lib):
                                                       137, f_idx, actual.ctypes.data)
                                 np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0)
                             if catalog.has_one_light_enlarger(key):
-                                p_ol = lib.pad_stock_mode(p_path, 1)
+                                p_ol = lib.pad_stock_paper(s_path, p_bytes, 1)
                                 assert p_ol
                                 try:
                                     for f_idx, f_code in [(0, None), (3, '85B')]:
@@ -246,7 +253,7 @@ def compare(lib):
                             if catalog.uses_lab_timing(key):
                                 wb = [1.22, 0.96, 0.47]
                                 wb_arr = np.array(wb, 'd')
-                                p_timed = lib.pad_stock_timed(p_path, wb_arr.ctypes.data)
+                                p_timed = lib.pad_stock_timed_paper(s_path, p_bytes, wb_arr.ctypes.data)
                                 assert p_timed
                                 try:
                                     s = darkroom.Settings(
