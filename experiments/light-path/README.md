@@ -4,6 +4,30 @@ Open [index.html](index.html) in a current browser. Keep this directory together
 
 Drag the film to turn it. Choose a chapter or scrub the timeline. Space toggles playback and the arrow keys step between chapters when a slider is not focused. Sound is optional. With reduced motion enabled, press Play to start.
 
+## Inside a silver halide crystal
+
+[Open the 36-second film](../../output/Film-Computer-Halide.html). Tap to pause or resume. Drag to turn the crystal or focus it and use the arrow keys. The magnifier switches between the grain and its lattice. While paused, it jumps straight to the final silver cluster. Escape resets the camera. Reduced motion starts paused.
+
+Try **640 nm** on the blue layer, then switch to the red layer and press Play. The spectrum strip holds your chosen wavelength across all three layers. **Auto** restores the three example wavelengths of 450, 540 and 640 nm.
+
+Build the offline viewer in Bash from the repository root with the [Film Computer environment and profiles](../../README.md#installation-boundary).
+
+```bash
+source env.sh
+"$PY" experiments/light-path/halide.py
+open output/Film-Computer-Halide.html
+```
+
+The slider samples Film Computer’s Portra 400 sensitivity curves every 5 nm from 380 to 780 nm. The percentage compares the selected layer’s response to its own peak at equal incident power. The curves overlap. They describe a whole record and cannot predict the fate of an individual photon. Below 1% the film shows a weak response and omits the cluster for clarity. This display choice has no effect on the renderer. The profile credits and license in [Spectral film](#spectral-film) apply here too.
+
+The close-up illustrates one route to a latent image. In the blue layer, [silver bromide can absorb blue light directly](https://www.kodak.com/content/products-brochures/Film/Motion-Picture-Color-Theory-Workbook.pdf#page=47). The green and red shots show a [sensitizing dye transferring an electron](https://www.degruyterbrill.com/document/doi/10.1351/pac200173030455/html) into the grain. In the lattice, the cool spheres represent silver ions and the amber ones bromide ions. A trapped electron and a silver ion form a silver atom. Repeated exposures can build a [latent silver cluster](https://www.tandfonline.com/doi/abs/10.1080/00018738800101399). The four atoms, distances, timing and colors are illustrative. Film Computer models the spectral response at the layer level.
+
+The interactive camera casts rays through a six-sided tabular grain against an original Blender Cycles rendering of crystals in gelatin. To inspect the facets, ions and silver cluster as separate objects, build the optional [3D cutaway](../../output/Film-Computer-Halide.glb) with Blender.
+
+```bash
+blender -b --factory-startup -P experiments/light-path/crystal_model.py -- output/Film-Computer-Halide.glb
+```
+
 ## Through the emulsion
 
 [Open the built film](../../output/Film-Computer-Cinema.html) for a silent 32-second loop. Drag horizontally to turn the film or upward to look down through the perforations. Tap to pause or resume. The arrow keys turn the focused model. Escape restores the shot. Reduced motion starts paused and skips moving light sweeps.
