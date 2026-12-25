@@ -1,4 +1,4 @@
-"""Export an R3, R4 or R5 master to Film Computer Slide 1 at its original calibration.
+"""Export an R3 through R6 master to Film Computer Slide 1 at its original calibration.
 
 The reference has 401 bands with an additional wavelength-dependent grain
 correction. A Slide 1 pixel only has three dyes and 81 bands. Fit effective
@@ -16,9 +16,9 @@ from scipy.sparse import csr_matrix
 
 from filmcomputer import photo
 from research import e100_spatial as spatial
-from research.e100 import emulsion, grain, optics, r3, r4, r5, spectral as spec
+from research.e100 import emulsion, grain, optics, r3, r4, r5, r6, spectral as spec
 
-MODELS = {m.REVISION: m for m in (r3, r4, r5)}
+MODELS = {m.REVISION: m for m in (r3, r4, r5, r6)}
 
 
 def renderer(settings):
@@ -28,9 +28,9 @@ def renderer(settings):
     return MODELS[revision]
 
 
-@lru_cache(maxsize=1)
-def data():
-    slide = optics.slide()
+@lru_cache(maxsize=2)
+def data(kodak=False):
+    slide = r6.slide() if kodak else optics.slide()
     base, dyes = slide.fixed[::5], slide.basis[:, ::5]
     # Replace the one-nanometer Simpson weights with the five-nanometer rule.
     # Include the fixed density only in the viewing weights and spectral header.
@@ -45,7 +45,7 @@ def data():
 
 
 def header(settings, width, height):
-    base, dyes, _, _, views = data()
+    base, dyes, _, _, views = data(renderer(settings) is r6)
     applied = {k: settings[k] for k in ("gate_mm", "diffusion", "halation", "grain", "seed")}
     applied.update(film_ev=settings["ev"], warmth=0, tint=0, filter=None)
     if (not 8 <= applied["gate_mm"] <= 200 or not -3 <= applied["film_ev"] <= 3
@@ -65,9 +65,9 @@ def header(settings, width, height):
     return line + b"\n"
 
 
-def fit_dyes(guess, target):
+def fit_dyes(guess, target, *, kodak=False):
     """Newton solve for 81-band D50 XYZ. Round only the accepted final triple."""
-    _, dyes, _, moments, _ = data()
+    _, dyes, _, moments, _ = data(kodak)
     q = guess.copy()
     for _ in range(20):
         values = np.exp(q @ (-grain.LN10 * dyes)) @ moments
@@ -112,12 +112,15 @@ def encode(master, settings, native, small):
     horizontal, vertical = area(w, pw), area(h, ph)
     reduced = np.zeros((ph, pw*6))
     pitch = spatial.pitch_um(max(h, w), settings["gate_mm"])
-    base, dyes, xyz, moments, _ = data()
-    if renderer(settings) is r5:
-        field, transmit = emulsion.fields, emulsion.transmit
+    model = renderer(settings)
+    kodak = model is r6
+    base, dyes, xyz, moments, _ = data(kodak)
+    if model in (r5, r6):
+        field, transmit = emulsion.fields, r6.transmit if kodak else emulsion.transmit
 
         def initial(a, z):
-            return a + settings["grain"] * emulsion.amplitude(a) * z
+            scale = r6.grain_scale(pitch) if kodak else 1.
+            return a + settings["grain"] * scale * emulsion.amplitude(a) * z
     else:
         field, transmit = grain.fields, r3.transmit
         scale = r3.gain() * settings["grain"]
@@ -137,7 +140,7 @@ def encode(master, settings, native, small):
             a, z = source[block], fields[block]
             t = transmit(a, pitch, z, settings["grain"])
             match = t @ xyz
-            packed = fit_dyes(initial(a, z), match)
+            packed = fit_dyes(initial(a, z), match, kodak=kodak)
             native.write(packed.tobytes())
             points[block, :3] = match
             points[block, 3:] = packed
@@ -154,7 +157,7 @@ def encode(master, settings, native, small):
     reduced = reduced.reshape(-1, 6)
     for start in range(0, len(reduced), 4096):
         block = reduced[start:start+4096]
-        packed = fit_dyes(block[:, 3:], block[:, :3])
+        packed = fit_dyes(block[:, 3:], block[:, :3], kodak=kodak)
         small.write(packed.tobytes())
         rgb = np.exp(packed @ (-grain.LN10*dyes)) @ moments[:, :3]
         peak_small = max(peak_small, float(abs(rgb-block[:, :3]).max()))

@@ -13,7 +13,7 @@ from filmcomputer import photo
 def verify(spec, base):
     report = json.loads(base.with_suffix(".exchange.json").read_text())
     original = json.loads(base.with_suffix(".json").read_text())
-    revision = {f"ektachrome100-independent-r{i}": str(i) for i in (3, 4, 5)}[original["revision"]]
+    revision = {f"ektachrome100-independent-r{i}": str(i) for i in (3, 4, 5, 6)}[original["revision"]]
     controls = [base, base.parent/"scan"/base.name.replace("-camera", "-project")]
     for suffix in (".fcslide", "-reader.fcslide"):
         path = base.parent / (base.name + suffix)

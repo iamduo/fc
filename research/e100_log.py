@@ -84,8 +84,10 @@ def compare(root, prior, folder, candidate, key_name="reversal"):
     return dict(run=prior["id"], revision=original["revision"], views=results)
 
 
-def record(root, note, precision=False, measured=False, daylight=False, emulsion=False):
-    if emulsion:
+def record(root, note, precision=False, measured=False, daylight=False, emulsion=False, separate=False):
+    if separate:
+        from research.e100 import r6 as e100
+    elif emulsion:
         from research.e100 import r5 as e100
     elif daylight:
         from research.e100 import r4 as e100
@@ -160,6 +162,7 @@ if __name__ == "__main__":
     revisions.add_argument("--measured", action="store_true", help="Record independent R3")
     revisions.add_argument("--daylight", action="store_true", help="Record independent R4")
     revisions.add_argument("--emulsion", action="store_true", help="Record independent R5")
+    revisions.add_argument("--separate", action="store_true", help="Record independent R6")
     args = parser.parse_args()
     print("Verified private run", record(log.PRIVATE, args.note, args.precision, args.measured,
-                                         args.daylight, args.emulsion))
+                                         args.daylight, args.emulsion, args.separate))
