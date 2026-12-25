@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>Ektachrome E100 · Film Computer</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f1f1ed;--quiet:#b1b2b4;--edge:#363739;--cyan:#9fd9de}
+body{margin:0;background:#17181a;color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+main{max-width:2220px;margin:auto;padding:0 clamp(12px,2vw,36px)}
+header,nav,footer,.row,.choices,.captions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,nav,footer,.captions{justify-content:space-between}
+header{padding:16px 0;border-bottom:1px solid var(--edge)}
+h1{margin:0;font-size:20px;line-height:1.2;letter-spacing:-.035em;font-weight:560}
+h1 span{color:var(--quiet);font-weight:400;margin-right:10px}
+small,.letter,#size{font:12px/1.4 ui-monospace,monospace;letter-spacing:.025em}
+small,#size,p{color:var(--quiet)}
+nav{padding:12px 0}
+.choices{padding:3px;background:#0f1011;border-radius:8px;gap:1px}
+button{font:inherit;font-size:13px;border:0;color:var(--quiet);padding:7px 12px;cursor:pointer;border-radius:5px;background:none}
+button:hover{color:var(--ink);background:#262729}
+button[aria-pressed=true]{color:#fff;background:#393b3e}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+#stage{position:relative;display:grid;place-items:center;overflow:hidden;background:#0b0b0c;height:max(300px,calc(100vh - 235px));height:max(300px,calc(100svh - 235px))}
+#plate,.layer{position:relative;overflow:hidden}
+#plate{isolation:isolate;--wipe:50%;user-select:none;-webkit-user-select:none}
+.layer{position:absolute;inset:0}
+.layer img{display:block;position:absolute;width:var(--w);height:var(--h);top:var(--y);left:var(--x);pointer-events:none}
+#b{clip-path:inset(0 0 0 var(--wipe))}
+#plate.pair #a{right:calc(50% + 3px)}
+#plate.pair #b{left:calc(50% + 3px);clip-path:none}
+#plate.pair #rule,#plate.pair #wipe{display:none}
+#plate.pan{touch-action:none;cursor:grab}
+#plate.pan:active{cursor:grabbing}
+#rule{position:absolute;left:var(--wipe);top:0;bottom:0;width:1px;background:white;box-shadow:0 0 3px #0009;pointer-events:none}
+#rule svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 4px #0008)}
+#wipe{opacity:0;position:absolute;inset:0;width:100%;height:100%;margin:0;touch-action:pan-y;cursor:ew-resize}
+#wipe::-webkit-slider-thumb{width:1px;-webkit-appearance:none}
+#wipe::-moz-range-thumb{width:1px;border:0}
+#plate:focus-within{outline:2px solid var(--cyan);outline-offset:-2px}
+#status{position:absolute;margin:0;background:#141517dc;padding:8px 12px;border-radius:6px}
+.captions{padding:10px 0;flex-wrap:nowrap;gap:6px}
+.captions div{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 10px}
+.captions div:last-child{justify-content:flex-end;text-align:right}
+.letter{color:var(--quiet)}
+.captions div:last-child .letter{color:var(--cyan)}
+a{color:var(--quiet);font-size:13px;text-underline-offset:3px}
+a:hover{color:white}
+footer{border-top:1px solid var(--edge);padding:10px 0 16px;gap:6px 16px;font-size:13px}
+p{margin:0}
+@media(max-width:970px){
+ header{padding:12px 0}nav{gap:7px}button{padding:7px 9px}
+ #stage{height:max(280px,calc(100svh - 296px))}
+}
+@media(max-width:660px){
+ header small,#size{display:none}
+ header h1{font-size:17px}
+ nav{display:grid;grid-template-columns:auto auto;gap:7px 4px;justify-content:stretch}
+ nav .choices{flex-wrap:nowrap;min-width:0}button{flex:auto;min-width:0;min-height:38px;padding:5px 6px}
+ nav .choices:nth-child(2){grid-row:2;grid-column:1/-1}
+ nav .choices:last-child{grid-column:1/-1}
+ #stage{height:min(58svh,80vw)}#stage.detail{height:max(270px,calc(100svh - 350px))}
+ .captions{font-size:13px}.captions div a{flex-basis:100%}
+}
+@media(pointer:coarse){button{min-height:42px}}
+</style>
+<main>
+ <header>
+  <h1><span>Film Computer</span>Ektachrome E100</h1>
+  <small>LIGHTBOX &nbsp; / &nbsp; D50 &nbsp; · &nbsp; 36 mm</small>
+ </header>
+ <nav aria-label="Proof settings">
+  <div class="choices" role="group" aria-label="Camera" data-choice="camera">
+   <button value="x2d" aria-pressed="true">Hasselblad X2D</button>
+   <button value="q1" aria-pressed="false">Leica Q1</button>
+  </div>
+  <div class="choices" role="group" aria-label="Independent renderer input" data-choice="method">
+   <button value="camera" aria-pressed="true">Camera-specific</button>
+   <button value="shared" aria-pressed="false">Same input</button>
+  </div>
+  <div class="choices" role="group" aria-label="Magnification" data-choice="view">
+   <button value="frame" aria-pressed="true">Full frame</button>
+   <button value="detail" aria-pressed="false">1:1 detail</button>
+  </div>
+  <div class="choices" role="group" aria-label="Layout" data-choice="layout">
+   <button value="wipe" aria-pressed="true">Wipe</button>
+   <button value="pair" aria-pressed="false">Side by side</button>
+  </div>
+ </nav>
+ <div id="stage">
+  <div id="plate">
+   <div class="layer" id="a"></div>
+   <div class="layer" id="b"></div>
+   <div id="rule" aria-hidden="true">
+    <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="white">
+     <circle cx="18" cy="18" r="16" fill="#141517" fill-opacity=".84"/>
+     <path d="M14 14l-4 4 4 4m8-8 4 4-4 4" stroke-width="1.6"/>
+    </svg>
+   </div>
+   <input id="wipe" type="range" min="0" max="100" step=".1" value="50"
+          aria-label="Current renderer on the left, independent E100 on the right">
+  </div>
+  <p id="status" role="status">Loading proofs…</p>
+ </div>
+ <div class="captions">
+  <div><span class="letter">A</span>Current E100<a id="left" download>Download TIFF</a></div>
+  <span id="size"></span>
+  <div><span class="letter">B</span>Independent E100<a id="right" download>Download TIFF</a></div>
+ </div>
+ <footer>
+  <p id="explain" aria-live="polite"></p>
+  <div class="row" id="actions">
+   <small id="hint"></small>
+   <button id="reset">Reset view</button>
+  </div>
+ </footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const state = {camera:'x2d', method:'camera', view:'frame', layout:'wipe'};
+const stage = $('stage'), plate = $('plate'), wipe = $('wipe');
+let version = 0, image = null, x = 0, y = 0, drag = null;
+const clamp = (n, max) => Math.max(-max, Math.min(max, n));
+function split() {
+  plate.style.setProperty('--wipe', wipe.value + '%');
+  wipe.setAttribute('aria-valuetext', Math.round(wipe.value) + '% current renderer');
+}
+function fit() {
+  if (!image) return;
+  const pair = state.layout === 'pair', detail = state.view === 'detail';
+  const gap = pair ? 6 : 0;
+  const available = (stage.clientWidth - gap) / (pair ? 2 : 1);
+  const scale = detail ? 1 / window.devicePixelRatio :
+    Math.min(available / image.naturalWidth, stage.clientHeight / image.naturalHeight);
+  const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+  const ww = Math.min(w, available), hh = Math.min(h, stage.clientHeight);
+  plate.classList.toggle('pair', pair);
+  plate.style.width = (pair ? ww * 2 + gap : ww) + 'px';
+  plate.style.height = hh + 'px';
+  const pan = w > ww + .1 || h > hh + .1;
+  plate.classList.toggle('pan', pan);
+  // An oversized detail stays at native resolution. Move both crops together.
+  x = clamp(x, (w - ww) / 2);
+  y = clamp(y, (h - hh) / 2);
+  const snap = v => detail ? Math.round(v * window.devicePixelRatio) / window.devicePixelRatio : v;
+  plate.style.setProperty('--w', w + 'px');
+  plate.style.setProperty('--h', h + 'px');
+  plate.style.setProperty('--x', snap(x + (ww - w) / 2) + 'px');
+  plate.style.setProperty('--y', snap(y + (hh - h) / 2) + 'px');
+  $('size').textContent = image.naturalWidth + ' × ' + image.naturalHeight + (detail ? ' · 1:1' : '');
+  $('hint').textContent = [pair ? '' : pan ? 'Drag the divider' : 'Drag to compare',
+                           pan ? 'Drag the photo to pan' : ''].filter(Boolean).join(' · ');
+  // Leave the native slider focusable and give oversize crops a separate pan gesture.
+  wipe.style.pointerEvents = pan ? 'none' : 'auto';
+  if (pan) {
+    plate.tabIndex = 0;
+    plate.setAttribute('aria-label', 'Pan the paired crops with the arrow keys');
+  } else {
+    plate.removeAttribute('tabindex');
+    plate.removeAttribute('aria-label');
+  }
+}
+function reset() {
+  x = y = 0;
+  wipe.value = '50';
+  split();
+  fit();
+}
+async function load() {
+  const token = ++version;
+  const detail = state.view === 'detail';
+  const stems = [state.camera + '-current', state.camera + '-' + state.method];
+  image = null;
+  stage.classList.toggle('detail', detail);
+  plate.hidden = true;
+  $('status').hidden = false;
+  $('status').textContent = 'Loading proofs…';
+  $('size').textContent = $('hint').textContent = '';
+  $('explain').textContent = state.method === 'camera'
+    ? 'B uses the camera’s own color channels to estimate how much light each film layer receives.'
+    : 'Both start with the same RGB image so you can isolate the change in film rendering.';
+  $('left').href = stems[0] + '.tif';
+  $('right').href = stems[1] + '.tif';
+  const proofs = stems.map((stem, i) => {
+    const img = new Image();
+    img.alt = (state.camera === 'x2d' ? 'Hasselblad X2D' : 'Leica Q1') +
+      (i ? ' independent E100' : ' current E100') + (detail ? ' detail' : ' full frame');
+    img.src = stem + (detail ? '-detail.png' : '.jpg');
+    return img;
+  });
+  try {
+    await Promise.all(proofs.map(img => img.decode()));
+    if (token !== version) return;
+    if (proofs[0].naturalWidth !== proofs[1].naturalWidth ||
+        proofs[0].naturalHeight !== proofs[1].naturalHeight) throw Error('Proof sizes differ.');
+    image = proofs[0];
+    $('a').replaceChildren(image);
+    $('b').replaceChildren(proofs[1]);
+    $('status').hidden = true;
+    plate.hidden = false;
+    fit();
+  } catch (error) {
+    if (token === version) $('status').textContent = 'Could not open matching proofs. Check the local image files.';
+  }
+}
+for (const group of document.querySelectorAll('[data-choice]')) {
+  group.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    const key = group.dataset.choice;
+    if (!button || state[key] === button.value) return;
+    state[key] = button.value;
+    for (const option of group.querySelectorAll('button'))
+      option.setAttribute('aria-pressed', String(option === button));
+    if (key === 'layout') { reset(); return; }
+    if (key !== 'method') reset();
+    load();
+  });
+}
+wipe.addEventListener('input', split);
+wipe.addEventListener('keydown', event => {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    wipe.value = +wipe.value + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 10 : 1);
+    split();
+  }
+});
+plate.addEventListener('keydown', event => {
+  if (event.target !== plate || !event.key.startsWith('Arrow')) return;
+  event.preventDefault();
+  x += event.key === 'ArrowLeft' ? 32 : event.key === 'ArrowRight' ? -32 : 0;
+  y += event.key === 'ArrowUp' ? 32 : event.key === 'ArrowDown' ? -32 : 0;
+  fit();
+});
+plate.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !plate.classList.contains('pan')) return;
+  const r = plate.getBoundingClientRect();
+  const slider = state.layout === 'wipe' && Math.abs(event.clientX - r.left - wipe.value * r.width / 100) < 24;
+  drag = {left:event.clientX, top:event.clientY, x, y, slider};
+  plate.setPointerCapture(event.pointerId);
+});
+plate.addEventListener('pointermove', event => {
+  if (!drag || !plate.hasPointerCapture(event.pointerId)) return;
+  if (drag.slider) {
+    const r = plate.getBoundingClientRect();
+    wipe.value = 100 * (event.clientX - r.left) / r.width;
+    split();
+  } else {
+    x = drag.x + event.clientX - drag.left;
+    y = drag.y + event.clientY - drag.top;
+    fit();
+  }
+});
+plate.addEventListener('lostpointercapture', () => { drag = null; });
+$('reset').addEventListener('click', reset);
+new ResizeObserver(fit).observe(stage);
+window.addEventListener('resize', fit);
+split();
+load();
+</script>
+</html>

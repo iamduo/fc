@@ -4,7 +4,7 @@
 
 A direct fit from camera readings to film-layer exposures reduced average error for both cameras in this simulation. Portra 400 showed the clearest single-camera gain. E100 on the Q1 barely improved, and it missed by more than a stop on one additional sample. Keep the current renderer and recipes unchanged.
 
-The independent path ends at the three layer exposures. It runs without Spektrafilm profiles, code or lookup tables. The optional controls use the existing installations. The app still needs its existing profiles for development, dye density, viewing and printing. There is no new stock revision or photograph rendering in this experiment.
+This study stops at the three layer exposures. It runs without Spektrafilm profiles, code or lookup tables. The optional controls use the existing installations. The [independent E100 proof](Independent-E100.md) takes those exposures through development and viewing in a separate research renderer. The apps still use their existing profiles.
 
 ## Results
 
@@ -72,4 +72,4 @@ Use `--raw path/to/file` once per camera file. The script checks data hashes and
 
 ## Decision
 
-Keep the direct fit as the single-camera research baseline. Next, compare each camera's predicted gains with a neutral and a color target in a fixed setup, repeat with a new light and reserve a separate scene for evaluation. Preserve the original RAWs privately. Any replacement for the released stock would still need independent development and dye data, recipe compatibility and the project's [validation protocol](Physical-validation.md). Physical photographic validation remains deferred.
+Keep the direct fit as the single-camera research baseline. Compare each camera's predicted gains with a neutral and a color target in a fixed setup, repeat with a new light and reserve a separate scene for evaluation. Preserve the original RAWs privately. Any replacement for the released stock would still need recipe compatibility and the project's [validation protocol](Physical-validation.md). Physical photographic validation remains deferred.

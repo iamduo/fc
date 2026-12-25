@@ -257,6 +257,26 @@
         "kodak_ektachrome_100": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
       },
       "uncertainty": "The profile and viewing model have no independent validation against a physical transparency."
+    },
+    {
+      "revision": "ektachrome100-independent-r1",
+      "name": "Ektachrome E100",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Independent E100 transparency for the research CLI. Kodak E-4000 sensitivity, dye spectra, Status A curves and spatial response. Optional direct X2D and Q1 exposure. No change to app defaults or replay.",
+      "evidence": "Neutral step reconstruction within 0.002 Status A density. Simulated RMS granularity 8.06 and 8.05 at the two native pitches with a 48 micrometre aperture. See research/Independent-E100.md.",
+      "reference_sha256": "665566fe2bb4fbaff17167a50be8bf2070453765d6f7fdfcb45ef3f77265e0cd",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_dyes.csv": "2e3980083a837fda44bd871d7ea9ee9ffd14047233c0d141150fe616a3c2f2ad",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "e100.csv": "bc461625bb9c79f894a080c381a80b33ff15b08cb81c9faeef8795c6084981e0",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98"
+      },
+      "uncertainty": "Predicted camera sensitivities, gray alignment, clear support, dye interactions and monochrome grain are estimates. No physical E100 reference or accelerated implementation."
     }
   ],
   "provia100f": [

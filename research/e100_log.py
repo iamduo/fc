@@ -1,0 +1,142 @@
+"""Append a private E100 experiment using the existing pinned input and crop plan.
+
+Set FC_VISUAL_LOG to the original calibration-private directory in a linked
+worktree. Only the affected stock is rendered. The two views share a run so
+the viewer can compare each against its own historical white reference.
+"""
+import argparse
+from datetime import datetime, timezone
+from pathlib import Path
+import tempfile
+
+import OpenImageIO as oiio
+
+from filmcomputer import photo
+from research import visual_log as log
+from research.slide_character import differences
+
+
+def capture(folder, plan, preview, native, model, view, key):
+    from research import e100_independent as e100
+
+    views, recipes = {}, {}
+
+    def write(name, image):
+        views[name] = f"{key}-{name}.png"
+        photo.write_image(folder / views[name], image)
+
+    height, width = native.rgb.shape[:2]
+    edge = max(height, width)
+    for mode, finish in plan["finishes"].items():
+        # Preserve the actual model settings. E100 uses its own MTF and has no
+        # separate halation pass, unlike the standard texture comparison.
+        options = {k: finish[k] for k in ("grain", "diffusion", "gate_mm", "seed")}
+        recipes[mode] = dict(
+            schema="filmcomputer.e100-experiment.1", source_sha256=preview.digest,
+            anchor_ev=preview.anchor, input_version=photo.INPUT_VERSION,
+            renderer_sha256=model["renderer_sha256"], stock_revision=model["revision"],
+            settings=dict(slide_view=view, ev=0., camera=None, assist=False,
+                          finish=dict(options, halation=0.)))
+        if mode == "plain":
+            write("frame", e100.render(preview.rgb, view=view, **options))
+        pad = e100.margin(edge, finish["gate_mm"]) if finish["diffusion"] or finish["grain"] else 0
+        for n, crop in enumerate(plan["crops"]):
+            x, y, w, h = crop["box"]
+            left, top = max(0, x - pad), max(0, y - pad)
+            right, bottom = min(width, x + w + pad), min(height, y + h + pad)
+            tile = e100.render(native.rgb[top:bottom, left:right], view=view,
+                               full_width=edge, origin=(top, left), **options)
+            write(f"{n}-{mode}", tile[y-top:y-top+h, x-left:x-left+w])
+    label = "Lightbox" if view == "lightbox" else "Lab Scan"
+    return dict(name=f"Independent E100 · {label}", revision=model["revision"],
+                views=views, recipes=recipes, profiles=model["profiles"], register=model)
+
+
+def read_proof(path, stride):
+    image = oiio.ImageInput.open(str(path))
+    if not image:
+        raise OSError(f"Cannot read {path.name}")
+    try:
+        rgb = image.read_image(format=oiio.FLOAT)
+    finally:
+        image.close()
+    return photo.decode_srgb(rgb[::stride, ::stride])
+
+
+def compare(root, prior, folder, candidate):
+    original = prior["stocks"]["reversal"]
+    results = {}
+    for key, filename in candidate["views"].items():
+        old = original["views"][key]
+        if old not in prior["files"]:
+            raise ValueError("Missing historical proof hash")
+        # Sample the saved 16-bit proofs at matching coordinates. The digest
+        # verification in catalog covers the entire files, including skipped rows.
+        stride = 4 if key == "frame" else 2
+        a = read_proof(root / "runs" / prior["id"] / old, stride)
+        b = read_proof(folder / filename, stride)
+        if a.shape != b.shape:
+            raise ValueError("Proof dimensions differ")
+        results[key] = dict(stride=stride, prior_sha256=prior["files"][old], **differences(a, b))
+    print(f"Run {prior['id']} → candidate · frame ΔE00 median {results['frame']['median']:.3f}, "
+          f"p95 {results['frame']['p95']:.3f}", flush=True)
+    return dict(run=prior["id"], revision=original["revision"], views=results)
+
+
+def record(root, note):
+    from research import e100_independent as e100
+
+    if not note.strip():
+        raise ValueError("Describe the candidate and what to examine")
+    plan, runs = log.catalog(root, verify=True)
+    accepted = {"lightbox": [], "lab_scan": []}
+    for run in runs:
+        if run.get("experiment") or "reversal" not in run["stocks"]:
+            continue
+        plain = run["stocks"]["reversal"]["recipes"]["plain"]
+        accepted[plain["settings"].get("slide_view", "lab_scan")].append(run)
+    if not all(accepted.values()):
+        raise ValueError("Need the pinned historical Lab Scan and Lightbox runs")
+
+    anchor = root / "anchor"
+    source = plan["source"]
+    preview, native = photo.load(anchor / source["name"], expected=source["sha256"],
+                                 anchor=source["anchor_ev"], edge=plan["edge"], with_native=True)
+    if (preview.summary() != source or log.pixels(preview) != plan["overview"]
+            or log.pixels(native) != plan["native"]):
+        raise ValueError("Pinned decode changed")
+
+    model = e100.identity()
+    run_id = f"{int(runs[-1]['id']) + 1:06d}"
+    entry = dict(id=run_id, created=datetime.now(timezone.utc).isoformat(),
+                 label=f"Independent E100 · {model['revision']}", experiment=True,
+                 note=note.strip() + " Both views use the pinned RGB input. MTF with no separate halation.",
+                 head=log.git("rev-parse", "HEAD"),
+                 modified=bool(log.git("status", "--porcelain", "--", "filmcomputer", "research")),
+                 plan_sha256=photo.sha256(anchor / "plan.json"), stocks={}, comparisons={})
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        folder = Path(tmp)
+        for view, key in (("lightbox", "reversal"), ("lab_scan", "reversal_lab_scan")):
+            item = capture(folder, plan, preview, native, model, view, key)
+            entry["stocks"][key] = item
+            # The initial Lab Scan run predates Lightbox. Compare like with like.
+            controls = accepted[view]
+            refs = [controls[0], controls[-1]] if len(controls) > 1 else controls
+            entry["comparisons"][view] = [compare(root, r, folder, item) for r in refs]
+        entry["files"] = {p.name: photo.sha256(p) for p in folder.glob("*.png")}
+        log.save(folder / "manifest.json", entry)
+        for p in folder.iterdir():
+            p.chmod(0o400)
+        destination = root / "runs" / run_id
+        if destination.exists():
+            raise FileExistsError("A new run appeared during capture. Retry with the updated history.")
+        folder.rename(destination)
+    log.rebuild(root, verify=True)
+    return run_id
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--note", required=True)
+    args = parser.parse_args()
+    print("Verified private run", record(log.PRIVATE, args.note))
