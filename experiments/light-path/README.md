@@ -4,6 +4,14 @@ Open [index.html](index.html) in a current browser. Keep this directory together
 
 Drag the film to turn it. Choose a chapter or scrub the timeline. Space toggles playback and the arrow keys step between chapters when a slider is not focused. Sound is optional. With reduced motion enabled, press Play to start.
 
+## One Frame
+
+Open [one.html](one.html) for the silent 25-second loop. The scene separates into three exposure records. Watch blue, green and red become yellow, magenta and cyan dye, then come together as the negative. The print and the scene share the same crop so you can compare them on the last wipe.
+
+Tap the picture to pause or resume. Drag horizontally to scrub, or choose one of the five marks to hold a stage. The arrow keys step through the sequence and Space toggles playback. Reduced motion starts paused and skips transitions.
+
+This cut uses the 0 EV images described below. The sheets, spacing and edge markings illustrate how the records correspond to the dyes. Spectrum and enlarger controls are in [35 mm](strip.html).
+
 ## Follow the frame
 
 | Chapter | What to try |

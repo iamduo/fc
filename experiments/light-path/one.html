@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>One Frame · Film Computer</title>
+  <link rel="stylesheet" href="one.css">
+  <script defer src="one.js"></script>
+</head>
+<body>
+  <main id="one-frame" aria-label="Film Computer · One Frame">
+    <div class="stage">
+      <div class="object" aria-hidden="true">
+        <div class="stack"></div>
+        <div class="single print"></div>
+      </div>
+      <button class="surface" type="button" aria-label="Pause" aria-describedby="one-description"></button>
+      <span class="description" id="one-description"></span>
+      <output hidden role="alert"></output>
+    </div>
+    <footer>
+      <span class="caption" aria-live="polite" aria-atomic="true">Scene</span>
+      <nav aria-label="Film stages">
+        <button aria-label="Scene" aria-current="step"></button>
+        <button aria-label="Emulsion"></button>
+        <button aria-label="Dyes"></button>
+        <button aria-label="Negative"></button>
+        <button aria-label="Print"></button>
+      </nav>
+      <button class="play" aria-label="Pause">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path class="pause-icon" d="M5 3h3v14H5zM12 3h3v14h-3z"/>
+          <path class="play-icon" d="M5 2.5 17 10 5 17.5z"/>
+        </svg>
+      </button>
+    </footer>
+  </main>
+</body>
+</html>

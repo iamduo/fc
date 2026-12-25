@@ -1,0 +1,156 @@
+body { margin:0 }
+#one-frame {
+  --ground:#e9e8e4;
+  --ink:#262520;
+  --paper-light:#f7f6f2;
+  --shadow:rgba(43,36,28,.19);
+  color-scheme:light dark;
+  position:relative;
+  container-type:size;
+  height:100vh;
+  height:100dvh;
+  min-height:260px;
+  isolation:isolate;
+  background:radial-gradient(ellipse at 42% 12%,var(--paper-light),var(--ground) 90%);
+  color:var(--ink);
+  overflow:hidden;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-font-smoothing:antialiased;
+  font:500 15px/1.2 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark) {
+  #one-frame {
+    --ground:#151513;
+    --ink:#f7f5ef;
+    --paper-light:#292927;
+    --shadow:rgba(0,0,0,.44);
+  }
+}
+#one-frame button {
+  appearance:none;
+  -webkit-appearance:none;
+  border:0;
+  border-radius:0;
+  background:none;
+  margin:0;
+  padding:0;
+  color:inherit;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+#one-frame button:focus-visible { outline:2px solid currentColor; outline-offset:-2px }
+#one-frame .description {
+  position:absolute;
+  overflow:hidden;
+  width:1px;
+  height:1px;
+  clip-path:inset(50%);
+}
+#one-frame .stage {
+  --foot:clamp(52px,11cqh,100px);
+  position:absolute;
+  inset:max(2cqh,env(safe-area-inset-top)) 0 calc(var(--foot) + env(safe-area-inset-bottom));
+  display:grid;
+  place-items:center;
+}
+#one-frame .surface {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  touch-action:pan-y pinch-zoom;
+  cursor:ew-resize;
+}
+#one-frame .object {
+  width:min(83cqw,83cqh,calc(100cqh - 80px - env(safe-area-inset-bottom) - env(safe-area-inset-top)));
+  aspect-ratio:1/0.915;
+  position:relative;
+  pointer-events:none;
+  container-type:inline-size;
+}
+#one-frame .single, #one-frame .stack, #one-frame .plate, #one-frame canvas {
+  position:absolute;
+  inset:0;
+}
+#one-frame canvas {
+  width:100%;
+  height:100%;
+  display:block;
+}
+#one-frame .print, #one-frame .plate:first-child {
+  filter:drop-shadow(.1cqw .3cqw .26cqw var(--shadow)) drop-shadow(.7cqw 1.9cqw 1.7cqw var(--shadow));
+}
+#one-frame .print { inset:12.03% 0 }
+#one-frame .stack {
+  transform-style:preserve-3d;
+  perspective:460cqw;
+  perspective-origin:50% 45%;
+}
+#one-frame .plate {
+  transform:scale3d(var(--zoom),var(--zoom),var(--zoom)) rotateZ(var(--roll)) rotateX(var(--tilt)) translateZ(var(--depth));
+  filter:drop-shadow(.4cqw 1.1cqw .9cqw var(--shadow));
+}
+#one-frame .plate:last-child { filter:drop-shadow(1.3cqw 3cqw 2cqw var(--shadow)) }
+#one-frame [hidden] { display:none!important }
+#one-frame footer {
+  position:absolute;
+  bottom:calc(clamp(4px,3.4cqh,46px) + env(safe-area-inset-bottom));
+  width:min(88cqw, max(460px,82cqh));
+  left:50%;
+  transform:translateX(-50%);
+  display:grid;
+  grid-template-columns:1fr clamp(220px,43%,285px) 1fr;
+  align-items:center;
+}
+#one-frame .caption { letter-spacing:-.025em; font-size:clamp(14px,1.65cqw,19px) }
+#one-frame nav { display:flex }
+#one-frame nav button {
+  position:relative;
+  height:44px;
+  flex:1;
+}
+#one-frame nav button::before,#one-frame nav button::after {
+  content:"";
+  position:absolute;
+  inset:calc(50% - 1px) 3px auto;
+  height:2px;
+  background:currentColor;
+  opacity:.2;
+}
+#one-frame nav button::after {
+  transform-origin:left;
+  transform:scaleX(var(--amount,0));
+  opacity:1;
+}
+#one-frame nav button[aria-current]::before { opacity:.55 }
+#one-frame .play {
+  width:44px;
+  height:44px;
+  justify-self:end;
+  display:grid;
+  place-items:center;
+  margin-right:-12px;
+}
+#one-frame .play svg { width:19px; height:19px; fill:currentColor }
+#one-frame .play[aria-label="Play"] .pause-icon,
+#one-frame .play[aria-label="Pause"] .play-icon { display:none }
+#one-frame nav, #one-frame .play { transition:opacity .45s }
+#one-frame[data-quiet] footer:not(:focus-within) :is(nav,.play) { opacity:.52 }
+@media (hover:hover) {
+  #one-frame nav button:hover::before { opacity:.6 }
+}
+@container (max-width:549px) {
+  #one-frame footer {
+    width:86cqw;
+    grid-template-columns:1fr 44px;
+    grid-template-rows:44px 44px;
+  }
+  #one-frame .stage { --foot:calc(90px + 3.4cqh) }
+  #one-frame nav { grid-row:2; grid-column:1/-1; margin-inline:-3px }
+  #one-frame .play { margin-right:-10px; height:44px }
+  #one-frame .object { width:min(85cqw,calc(100cqh - 114px - env(safe-area-inset-bottom))) }
+}
+@media (prefers-reduced-motion:reduce) {
+  #one-frame nav,#one-frame .play { transition:none }
+}
