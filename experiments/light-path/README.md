@@ -4,6 +4,30 @@ Open [index.html](index.html) in a current browser. Keep this directory together
 
 Drag the film to turn it. Choose a chapter or scrub the timeline. Space toggles playback and the arrow keys step between chapters when a slider is not focused. Sound is optional. With reduced motion enabled, press Play to start.
 
+## Through the emulsion
+
+[Open the built film](../../output/Film-Computer-Cinema.html) for a silent 32-second loop. Drag horizontally to turn the film or upward to look down through the perforations. Tap to pause or resume. The arrow keys turn the focused model. Escape restores the shot. Reduced motion starts paused and skips moving light sweeps.
+
+Pick a wavelength on the spectrum strip or move the focused slider in 5 nm steps. **All** restores the whole spectrum. Tap the thumbnail to sample the sea, car paint or sky. In **Negative**, the readout is the fraction of that wavelength transmitted through all three dyes and the film base.
+
+Build from the repository root in Bash with Node.js and the [Film Computer environment and profiles](../../README.md#installation-boundary).
+
+```bash
+source env.sh
+"$PY" experiments/light-path/cinema.py
+open output/Film-Computer-Cinema.html
+```
+
+The build also produces two portable glTF 2.0 models in `output/`. [Cinema-Portra.glb](../../output/Cinema-Portra.glb) contains the blue, green and red records. [Cinema-Portra-Dyes.glb](../../output/Cinema-Portra-Dyes.glb) contains the developed yellow, magenta and cyan records. Each file has four individually selectable curved solids including the base, with 16 rounded perforations per solid. The generator checks winding, edge pairs, topology and UV bounds. The materials are illustrative. Open either file in a glTF viewer or import it into Blender.
+
+The interactive renderer casts camera rays at curved surfaces directly. The models export one frame at a 38 mm pitch. Both use the same curvature, perforation geometry and record textures. The tour repeats the strip across the field of view and adjusts separation for readability. Layer spacing, thickness, beam colors, brightness and transit speed are exaggerated.
+
+- **Light and Emulsion** use the reconstructed D55 spectrum at each selected source pixel with Film Computer’s prior 0. A sensitivity curve describes what a record captures. The glow shows that record’s contribution and the beam fades schematically. Below 0.1% of the largest contribution in the sample the label reads “Minimal response.”
+- **Negative** multiplies each band of balanced enlarger light by the individual dye factors and the orange base transmission. The percentage comes from that product of transmission factors before display tone mapping. The strongest absorbing dye gives the shot its label.
+- **Print** shows the original 0 EV reference negative and Endura print described below. The probe uses the pointwise model without spatial effects. Moving it changes the light paths at the sampled point and leaves the whole reference photograph intact.
+
+The build checks the compact data for all three samples against the 81-band model used by [Spectral film](#spectral-film). Its profile credits and license apply here as well. The [numerical checks](optics.py) can be rerun with `"$PY" experiments/light-path/optics.py`.
+
 ## Spectral film
 
 Pick a point in the sea. Select **Same RGB** and switch between **A** and **B**. Both spectra match the same input color for the standard observer under D55. Portra has different sensitivities, so the two exposures can yield different prints. Try the paint or the sky.

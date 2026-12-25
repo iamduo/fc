@@ -4,6 +4,8 @@
 
 **Start with the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. This guide covers the working build.
 
+**[Through the emulsion](experiments/light-path/README.md#through-the-emulsion)** follows light through a curved 35 mm frame. Turn the film, isolate a wavelength or inspect the two 3D models of Portra 400 before and after development.
+
 **[Spectral film](experiments/light-path/README.md#spectral-film)** follows a pixel through 81 wavelengths, Portra 400 and an Endura print. Switch between two spectra that give the same input RGB and watch the print change.
 
 **[One Frame](experiments/light-path/one.html)** traces one exposure from scene to print in 25 seconds. Tap to pause or drag across the frame to scrub.
@@ -52,7 +54,7 @@ Earlier saved edits and recipes without the `wide_tiff` setting use each platfor
 
 Mac adds automatic bracketing, background full-size refinement and reference proof commands. Both Mac and iPad export JPEG using the compiled C++ renderer (with Stock Lab variations on Mac keeping the reference path); Mac also offers Fast PNG, Fast TIFF, and Reference PNG/TIFF exports. iPad uses a memory-bounded working image, requests native detail on zoom and offers the system share sheet. Both export panels let you omit the recipe. Include it to replay an edit on another device. Check both apps when changing either one. Run the Swift checks below, the [iPad checks](native/iPad/README.md) and the cross-platform renderer comparison after rebuilding the material bundle.
 
-The [light path tours](experiments/light-path/) run separately from both native editors and leave stocks and recipes unchanged. All five Spectral film stages ran in a desktop browser and WebKit on an 11-inch iPad Pro simulator. The two browsers agreed on both print colors for the sea sample. The Mac and iPad builds passed, as did renderer parity checks across 33 stocks. The Release app installed and launched on the paired iPad. Browser gestures on physical hardware remain unverified.
+The [light path tours](experiments/light-path/) run separately from both native editors and leave stocks and recipes unchanged. Desktop and 11-inch iPad Pro simulator browsers passed all five Spectral film stages and all four Through the emulsion scenes, including camera rotation, sample changes and wavelength selection. Both native builds and renderer parity checks across 33 stocks passed. The Release app installed and launched on the paired iPad. Browser gestures on physical hardware remain unverified.
 
 [Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)
 

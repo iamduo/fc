@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Film Computer · Through the emulsion</title>
+  <style>__STYLE__</style>
+</head>
+<body>
+<main id="fc-emulsion" aria-label="Film Computer · Through the emulsion">
+  <canvas class="screen" aria-hidden="true"></canvas>
+  <button class="surface" type="button" aria-label="Pause film" aria-describedby="fc-shot"></button>
+  <header>
+    <div class="wordmark">
+      <svg viewBox="0 0 32 27" aria-hidden="true" stroke-linecap="round" stroke-width="2.7">
+        <path d="M1 24 14 2" stroke="#9e89ff"/>
+        <path d="M7 24 18 5" stroke="#5ebdff"/>
+        <path d="M13 24 21 10" stroke="#74e7bf"/>
+        <path d="M19 24 24 15" stroke="#ffcf7a"/>
+        <path d="M25 24 27 20" stroke="#ff815d"/>
+      </svg>
+      Film Computer
+    </div>
+    <div class="stock">Portra 400 <span>35 mm</span></div>
+  </header>
+  <button class="reset" type="button" hidden aria-label="Reset camera">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+      <path d="M4 11a8 8 0 1 1 1 5M4 5v6h6"/>
+    </svg>
+  </button>
+  <div class="caption">
+    <div class="light"></div>
+    <div class="title"></div>
+  </div>
+  <button class="sample" type="button" aria-label="Change the sampled point">
+    <span class="thumb" aria-hidden="true"><i></i></span>
+    <span class="place">Sea</span>
+  </button>
+  <footer>
+    <button class="play" type="button" aria-label="Pause">
+      <svg viewBox="0 0 22 22" aria-hidden="true">
+        <path class="pause-mark" d="M5 3h4v16H5zM13 3h4v16h-4z"/>
+        <path class="play-mark" d="M5 2.5 19 11 5 19.5z"/>
+      </svg>
+    </button>
+    <nav aria-label="Scenes">
+      <button type="button" aria-current="step">Light</button>
+      <button type="button">Emulsion</button>
+      <button type="button">Negative</button>
+      <button type="button">Print</button>
+    </nav>
+    <div class="filter">
+      <input type="range" aria-label="Isolate a wavelength" min="380" max="780" step="5" value="535">
+      <button type="button" aria-label="Show all wavelengths">All</button>
+    </div>
+  </footer>
+  <span id="fc-shot" aria-live="polite"></span>
+  <output role="alert" hidden></output>
+</main>
+<script>
+(() => {
+  'use strict';
+  const model = __MODEL__;
+  const sources = __SOURCES__;
+  __GATE__
+  __LIGHT__
+  __PLAY__
+})();
+</script>
+</body>
+</html>
