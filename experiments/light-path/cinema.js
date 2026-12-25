@@ -16,7 +16,7 @@
   const length=cuts[4];
   const sampleBands=[16,32,52];
   const names=['Red','Green','Blue'], dyes=['Yellow','Magenta','Cyan'];
-  let time=.72, running=!reduced.matches, point=0, bandIndex=null, full=false, angle=[0,0];
+  let time=reduced.matches ? 11.7 : .72, running=!reduced.matches, point=0, bandIndex=null, full=false, angle=[0,0];
   let stage=0, last=null, frame=0, gesture=null, lastShot='';
   let geometry, exposureMap, base, light, focused, rays, sceneKey, lightKey, focusKey;
 
@@ -31,7 +31,14 @@
     if(key!==sceneKey) {
       sceneKey=key;
       screen.width=width;screen.height=height;
-      geometry=camera(width,height,stage,angle);
+      let windowY;
+      if(stage===1 && w<=650) {
+        const rect=screen.getBoundingClientRect();
+        const top=$('header').getBoundingClientRect().bottom;
+        const bottom=Math.min($('.caption').getBoundingClientRect().top,sampleButton.getBoundingClientRect().top);
+        windowY=[top+5,bottom-8].map(y=>(y-rect.top)*height/rect.height);
+      }
+      geometry=camera(width,height,stage,angle,windowY);
       exposureMap=stage===1 ? exposurePlate(geometry) : null;
       base=photograph(geometry,textures[negative?1:0],negative,exposureMap);
       if(exposureMap) {
@@ -88,6 +95,7 @@
       heading=max<threshold?'Minimal response':names[response.indexOf(max)]+'-sensitive layer';
       note=nm+' nm';
     }
+    if(stage===1 && k===null)heading='Exposure';
     if(stage===2) {
       heading='Developed dyes';
       if(k!==null) {
@@ -98,8 +106,8 @@
     }
     if(stage===3) {
       const developed=u>.12 || reduced.matches;
-      heading=developed?'Portra Endura':'Color negative';
-      note=developed?'Print · D50':'Portra 400';
+      heading=developed?'Color print':'Color negative';
+      note=developed?'Paper · D50':'Film Computer 400';
     }
     const key=[stage,k,running,point,heading,manual,...angle].join('|');
     if(key===lastShot) return;
@@ -132,9 +140,11 @@
 
   function draw() {
     if(!screen.clientWidth||!screen.clientHeight) return;
-    stage=cuts.findIndex(n=>n>time)-1;
+    const next=cuts.findIndex(n=>n>time)-1;
+    if(running && stage===1 && next!==stage)bandIndex=null;
+    stage=next;
     const u=(time-cuts[stage])/(cuts[stage+1]-cuts[stage]);
-    const scan=stage===1 || stage===2, step=scan?Math.min(2,Math.floor(u*3)):0;
+    const scan=stage===2, step=scan?Math.min(2,Math.floor(u*3)):0;
     const phase=scan?u*3-step:u;
     const k=bandIndex===null && scan && !full ? sampleBands[step] : bandIndex;
     labels(k,u,model.samples[point]);
@@ -159,7 +169,7 @@
     paper=null;
     prepare(stage===2,k,gesture?.moved);
     if(stage===1) {
-      exposureMap.draw(g,step,reduced.matches ? 1 : phase,k,model.samples[point],full||bandIndex!==null);
+      exposureMap.draw(g,reduced.matches ? 1 : u,k,model.samples[point]);
       return;
     }
     const scanLight=k!==null;
@@ -199,14 +209,17 @@
   function playback(on) {
     running=on;
     last=null;
-    if(on) {bandIndex=null;full=false;manual=false;}
+    if(on) {
+      if(time<cuts[1] || time>=cuts[2])bandIndex=null;
+      full=false;manual=false;
+    }
     request();
   }
   function choose(i) {
     const index=(i+4)%4;
     manual=false;
     if(paper)paper.clear();
-    time=cuts[index]+[.72,2.53,0,6.9][index];
+    time=cuts[index]+[.72,7.83,0,6.9][index];
     bandIndex=null;full=false;
     playback(false);
   }
@@ -222,7 +235,7 @@
   buttons.forEach((button,i)=>button.onclick=()=>{
     choose(i);
     if(!reduced.matches && (i===1 || i===3)) {
-      time=cuts[i]+(i===1?.46:1.18);
+      time=cuts[i]+(i===1 ? .18 : 1.18);
       playback(true);
     }
   });
@@ -231,9 +244,13 @@
     if(stage===3) time=0;
     playback(false);
   };
-  all.onclick=()=>{choose(stage===3?0:stage);full=true;};
+  all.onclick=()=>{
+    if(stage===1) {bandIndex=null;request();}
+    else {choose(stage===3?0:stage);full=true;}
+  };
   function filterLight() {
     if(stage===3) time=cuts[2];
+    if(stage===1 && time<cuts[1]+2)time=cuts[1]+8.2;
     full=false;
     bandIndex=(Number(band.value)-380)/5;
     playback(false);

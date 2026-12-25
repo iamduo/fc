@@ -32,7 +32,9 @@ blender -b --factory-startup -P experiments/light-path/crystal_model.py -- outpu
 
 [Open the built film](../../output/Film-Computer-Cinema.html) for a silent 32-second loop. Drag horizontally to turn the film or upward to look down through the perforations. Tap to pause or resume. The arrow keys turn the focused model. Escape restores the shot. Reduced motion starts paused and skips moving light sweeps.
 
-Select **Emulsion** to watch a brush of light cross the sky and sweep back over the car. Blue, green and red exposures accumulate on the same frame. Select **Print** to see the picture appear on paper. Choose **Paint** and drag or use the arrow keys to reveal it by hand. **Clear** gives you fresh paper. **Play** fills in the rest. Escape shows the finished print.
+Select **Emulsion** to watch a band of light cross the sky and sweep back over the car. The blue, green and red layers stay apart as their images form. Compare the car doors across the three layers. To see how one wavelength contributes, select it on the spectrum strip and press **Play**. **All** restores the full beam at the same position. Reduced motion opens on the completed exposure.
+
+Select **Print** to see the picture appear on paper. Choose **Paint** and drag or use the arrow keys to reveal it by hand. **Clear** gives you fresh paper. **Play** fills in the rest. Escape shows the finished print.
 
 Pick a wavelength on the spectrum strip or move the focused slider in 5 nm steps. **All** restores the whole spectrum. Tap the thumbnail to sample the sea, car paint or sky. In **Negative**, the readout is the fraction of that wavelength transmitted through all three dyes and the film base.
 
@@ -46,10 +48,12 @@ open output/Film-Computer-Cinema.html
 
 The build also produces two portable glTF 2.0 models in `output/`. [Cinema-Portra.glb](../../output/Cinema-Portra.glb) contains the blue, green and red records. [Cinema-Portra-Dyes.glb](../../output/Cinema-Portra-Dyes.glb) contains the developed yellow, magenta and cyan records. Each file has four individually selectable curved solids including the base, with 16 rounded perforations per solid. The generator checks winding, edge pairs, topology and UV bounds. The materials are illustrative. Open either file in a glTF viewer or import it into Blender.
 
+The interactive strip and both 3D models carry the **Film Computer 400** edge print. The name is for the tour. The underlying Portra 400 and Endura profiles, original export filenames and existing recipes are unchanged.
+
 The interactive renderer casts camera rays at curved surfaces directly. The models export one frame at a 38 mm pitch. Both use the same curvature, perforation geometry and record textures. The tour repeats the strip across the field of view and adjusts separation for readability. Layer spacing, thickness, beam colors, brightness and transit speed are exaggerated.
 
 - **Light** uses the reconstructed D55 spectrum at each selected source pixel with Film Computer’s prior 0. A sensitivity curve describes what a record captures. The glow shows that record’s contribution and the beam fades schematically. Below 0.1% of the largest contribution in the sample the label reads “Minimal response.”
-- **Emulsion** paints the three full-frame exposure maps from `records.webp` onto the curved surface. The three wavelengths identify representative bands. Each map integrates the whole spectrum. The sequence, colors and strokes make the otherwise latent image visible. Isolating one wavelength weights the displayed records by the square root of their relative contributions at the selected sample. This is a preview of that point’s response across the three layers.
+- **Emulsion** projects 81 bands through the stack. Each surface uses its own full-spectrum exposure map from `records.webp`. The violet and blue rays fade first, followed by green, leaving mostly red at the bottom. The moving light, grain and reveal share coordinates on each sheet, so a turn of the camera preserves the image. The color, absorption along the paths and stroke timing illustrate the otherwise invisible latent image. Selecting a wavelength scales the brightness of each map by the square root of that layer’s relative contribution at the sample point. The full-frame maps stay fixed.
 - **Negative** multiplies each band of balanced enlarger light by the individual dye factors and the orange base transmission. The percentage comes from that product of transmission factors before display tone mapping. The strongest absorbing dye gives the shot its label.
 - **Print** reveals the [0 EV reference](#reference-images-for-the-three-earlier-tours) negative and Endura print. Brush marks change which parts of the print are visible and leave the underlying photograph untouched. The automatic reveal gives shadows a head start. The timing and stroke direction are illustrative.
 

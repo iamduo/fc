@@ -116,7 +116,19 @@ def strip(name, rgb, plane, developed, rng):
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=42)
     line = (255, 228, 187)
-    for x, y, label in [(52, 50, 'KODAK  PORTRA 400'), (1760, 50, '12'),
+    # Supersample the five round-capped strokes of the cinema.html wordmark.
+    mark = Image.new('RGBA', (192, 162))
+    pen = ImageDraw.Draw(mark)
+    strokes = [(1, 14, 2, '#9e89ff'), (7, 18, 5, '#5ebdff'), (13, 21, 10, '#74e7bf'),
+               (19, 24, 15, '#ffcf7a'), (25, 27, 20, '#ff815d')]
+    for start, end, top, color in strokes:
+        points = [(start*6+4, 144), (end*6+4, top*6)]
+        pen.line(points, color, width=16)
+        for x, y in points:
+            pen.ellipse((x-8, y-8, x+8, y+8), color)
+    mark = mark.resize((48, 41), Image.Resampling.LANCZOS)
+    image.paste(mark, (52, 31), mark)
+    for x, y, label in [(111, 50, 'FILM COMPUTER  400'), (1760, 50, '12'),
                         (52, h-50, '12 A'), (278, h-50, name)]:
         draw.text((x, y), label, line, font, anchor='lm')
     draw.polygon([(1890, 32), (1928, 50), (1890, 68)], line)
@@ -130,7 +142,7 @@ def strip(name, rgb, plane, developed, rng):
 def build(source, destination, developed=False):
     pack = bytearray()
     doc = dict(asset={'version': '2.0', 'generator': 'Film Computer'}, scene=0,
-               scenes=[dict(name='Portra 400', nodes=list(range(4)))],
+               scenes=[dict(name='Film Computer 400', nodes=list(range(4)))],
                nodes=[], meshes=[], accessors=[], bufferViews=[], materials=[], textures=[], images=[],
                samplers=[dict(wrapS=33071, wrapT=33071)],
                extensionsUsed=['KHR_materials_clearcoat', 'KHR_materials_transmission'])
