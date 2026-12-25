@@ -42,7 +42,7 @@ class SpectralCameraController(
     private val context: Context,
     private val onStatus: (String) -> Unit,
     private val onCaptureStarted: () -> Unit,
-    private val onCaptured: (File, Boolean, Boolean) -> Unit,
+    private val onCaptured: (File, Boolean) -> Unit,
     private val onCaptureFinished: () -> Unit,
 ) {
     private val tag = "SpectralCameraCtrl"
@@ -71,8 +71,6 @@ class SpectralCameraController(
     private var activeLens: CameraLensInfo? = null
     private var activeRawOption: RawSizeOption? = null
     private var aeCompIndex: Int = 0
-    @Volatile
-    private var deviceRotationDegrees: Int = 0
     @Volatile
     private var frameCalibrationListener: ((FrameColorCalibration) -> Unit)? = null
     private var lastCalLogNs: Long = 0L
@@ -128,7 +126,6 @@ class SpectralCameraController(
 
     private val pendingImages = ConcurrentHashMap<Long, Image>()
     private val pendingResults = ConcurrentHashMap<Long, TotalCaptureResult>()
-    private var pendingCaptureIsLandscape = false
     private var fallbackAttempted = false
     private var retryCount = 0
 
@@ -156,10 +153,6 @@ class SpectralCameraController(
 
     fun setSurfaceTexture(st: SurfaceTexture?) {
         surfaceTexture = st
-    }
-
-    fun setDeviceRotation(degrees: Int) {
-        deviceRotationDegrees = degrees
     }
 
     fun setFrameCalibrationListener(listener: ((FrameColorCalibration) -> Unit)?) {
@@ -357,7 +350,7 @@ class SpectralCameraController(
                     val bytes = ByteArray(buf.remaining())
                     buf.get(bytes)
                     FileOutputStream(tmpFile).use { it.write(bytes) }
-                    onCaptured(tmpFile, false, pendingCaptureIsLandscape)
+                    onCaptured(tmpFile, false)
                 } catch (e: Exception) {
                     Log.e(tag, "JPEG capture write failed", e)
                     tmpFile.delete()
@@ -446,7 +439,7 @@ class SpectralCameraController(
         }
     }
 
-    fun tapToFocus(normX: Float, normY: Float) {
+    fun tapToFocus(sensorX: Float, sensorY: Float) {
         bgHandler?.post {
             val cam = cameraDevice ?: return@post
             val session = captureSession ?: return@post
@@ -455,15 +448,15 @@ class SpectralCameraController(
             val handler = bgHandler ?: return@post
             val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return@post
 
-            val cx = (normY * activeArray.width()).toInt().coerceIn(0, activeArray.width() - 1)
-            val cy = ((1f - normX) * activeArray.height()).toInt().coerceIn(0, activeArray.height() - 1)
-            val halfW = (activeArray.width() * 0.08f).toInt().coerceAtLeast(32)
-            val halfH = (activeArray.height() * 0.08f).toInt().coerceAtLeast(32)
+            val width = activeArray.width()
+            val height = activeArray.height()
+            val regionW = (width * 0.16f).toInt().coerceIn(1, width)
+            val regionH = (height * 0.16f).toInt().coerceIn(1, height)
             val rect = MeteringRectangle(
-                (cx - halfW).coerceAtLeast(0),
-                (cy - halfH).coerceAtLeast(0),
-                (halfW * 2).coerceAtMost(activeArray.width()),
-                (halfH * 2).coerceAtMost(activeArray.height()),
+                activeArray.left + ((sensorX * width).toInt() - regionW / 2).coerceIn(0, width - regionW),
+                activeArray.top + ((sensorY * height).toInt() - regionH / 2).coerceIn(0, height - regionH),
+                regionW,
+                regionH,
                 MeteringRectangle.METERING_WEIGHT_MAX - 1,
             )
 
@@ -481,7 +474,7 @@ class SpectralCameraController(
         }
     }
 
-    fun capture(allowJpegFallback: Boolean = false) {
+    fun capture(rotation: Int, allowJpegFallback: Boolean = false) {
         bgHandler?.post {
             val cam = cameraDevice ?: return@post
             val session = captureSession ?: return@post
@@ -494,13 +487,10 @@ class SpectralCameraController(
             }
 
             val rawOpt = activeRawOption
-            pendingCaptureIsLandscape = (deviceRotationDegrees == 90 || deviceRotationDegrees == 270)
             onCaptureStarted()
 
             if (reader == null && fallbackJpeg != null) {
                 runCatching {
-                    val sensorOrient = activeLens?.sensorOrientation ?: 90
-                    val jpegOrient = (sensorOrient + deviceRotationDegrees + 360) % 360
                     val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                         addTarget(fallbackJpeg.surface)
                         set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
@@ -509,7 +499,7 @@ class SpectralCameraController(
                         set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
                         set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
                         set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, aeCompIndex)
-                        set(CaptureRequest.JPEG_ORIENTATION, jpegOrient)
+                        set(CaptureRequest.JPEG_ORIENTATION, rotation)
                         set(CaptureRequest.JPEG_QUALITY, 98.toByte())
                     }
                     session.capture(req.build(), object : CameraCaptureSession.CaptureCallback() {
@@ -533,6 +523,8 @@ class SpectralCameraController(
             runCatching {
                 val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                     addTarget(activeRawReader.surface)
+                    // The phone may turn before this request's image and result are paired.
+                    setTag(rotation)
                     set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
                     set(CaptureRequest.CONTROL_CAPTURE_INTENT, CameraMetadata.CONTROL_CAPTURE_INTENT_STILL_CAPTURE)
                     set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
@@ -590,9 +582,7 @@ class SpectralCameraController(
         val tmpDir = File(context.cacheDir, "captures").apply { mkdirs() }
         val tmpFile = File(tmpDir, "cap_${System.currentTimeMillis()}_${captureSeq.incrementAndGet()}.dng")
         try {
-            val sensorOrient = activeLens?.sensorOrientation ?: 90
-            val jpegOrient = (sensorOrient + deviceRotationDegrees + 360) % 360
-            val exifOrient = when (jpegOrient) {
+            val exifOrient = when (result.request.tag) {
                 90 -> ExifInterface.ORIENTATION_ROTATE_90
                 180 -> ExifInterface.ORIENTATION_ROTATE_180
                 270 -> ExifInterface.ORIENTATION_ROTATE_270
@@ -604,7 +594,7 @@ class SpectralCameraController(
                     dng.writeImage(out, image)
                 }
             }
-            onCaptured(tmpFile, true, pendingCaptureIsLandscape)
+            onCaptured(tmpFile, true)
         } catch (e: Exception) {
             Log.e(tag, "DngCreator failed", e)
             tmpFile.delete()

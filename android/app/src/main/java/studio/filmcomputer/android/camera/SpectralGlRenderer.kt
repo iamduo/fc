@@ -65,11 +65,7 @@ class SpectralGlRenderer(
     private var viewWidth = 1
     private var viewHeight = 1
     @Volatile
-    private var previewWidth = 1440
-    @Volatile
-    private var previewHeight = 1080
-    @Volatile
-    private var sensorOrientation = 90
+    private var geometry = ViewfinderGeometry(1440, 1080, 90, 0)
 
     @Volatile
     private var liveFxEnabled = true
@@ -137,10 +133,8 @@ class SpectralGlRenderer(
         onRequestRender()
     }
 
-    fun setPreviewGeometry(width: Int, height: Int, orientation: Int) {
-        previewWidth = width.coerceAtLeast(1)
-        previewHeight = height.coerceAtLeast(1)
-        sensorOrientation = orientation
+    internal fun setPreviewGeometry(geometry: ViewfinderGeometry) {
+        this.geometry = geometry
         onRequestRender()
     }
 
@@ -286,26 +280,12 @@ class SpectralGlRenderer(
             }
         }
 
-        val isRotated = (sensorOrientation % 180) != 0
-        val dispW = if (isRotated) previewHeight.toFloat() else previewWidth.toFloat()
-        val dispH = if (isRotated) previewWidth.toFloat() else previewHeight.toFloat()
-        val srcAspect = dispW / dispH
-        val dstAspect = viewWidth.toFloat() / viewHeight.toFloat()
-        val vpW: Int
-        val vpH: Int
-        if (srcAspect > dstAspect) {
-            vpW = viewWidth
-            vpH = (viewWidth / srcAspect).toInt().coerceAtLeast(1)
-        } else {
-            vpH = viewHeight
-            vpW = (viewHeight * srcAspect).toInt().coerceAtLeast(1)
-        }
-        val vpX = (viewWidth - vpW) / 2
-        val vpY = (viewHeight - vpH) / 2
-        GLES30.glViewport(vpX, vpY, vpW, vpH)
+        val preview = geometry
+        val viewport = preview.viewport(viewWidth, viewHeight)
+        GLES30.glViewport(viewport.x, viewHeight - viewport.y - viewport.h, viewport.w, viewport.h)
 
         GLES30.glUseProgram(programId)
-
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uDisplayDegrees"), preview.displayDegrees)
         GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(programId, "uStMatrix"), 1, false, stMatrix, 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uNeutral"), if (currentNeutral) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uPaper"), if (currentPaper) 1 else 0)
@@ -346,7 +326,7 @@ class SpectralGlRenderer(
             )
         } else floatArrayOf(0f, 0f, 0f)
         val halBaseR = 0.014f * (36.0f / finishGateMm.coerceAtLeast(16.0f)).coerceIn(0.30f, 2.0f)
-        val uvAspect = (previewWidth.toFloat() / previewHeight.toFloat()).coerceIn(0.5f, 2.5f)
+        val uvAspect = (preview.width.toFloat() / preview.height.toFloat()).coerceIn(0.5f, 2.5f)
         val halStepX = halBaseR / uvAspect
         val halStepY = halBaseR
 
@@ -561,11 +541,18 @@ class SpectralGlRenderer(
             in vec2 aPos;
             in vec2 aUv;
             uniform mat4 uStMatrix;
+            uniform int uDisplayDegrees;
             out vec2 vUv;
             out vec2 vScreenUv;
             void main() {
                 gl_Position = vec4(aPos, 0.0, 1.0);
-                vUv = (uStMatrix * vec4(aUv, 0.0, 1.0)).xy;
+                // Camera2 already supplies sensor orientation in the SurfaceTexture transform.
+                // Undo the display turn in bottom-left GL coordinates before sampling it.
+                vec2 uv = aUv;
+                if (uDisplayDegrees == 90) uv = vec2(aUv.y, 1.0 - aUv.x);
+                else if (uDisplayDegrees == 180) uv = 1.0 - aUv;
+                else if (uDisplayDegrees == 270) uv = vec2(1.0 - aUv.y, aUv.x);
+                vUv = (uStMatrix * vec4(uv, 0.0, 1.0)).xy;
                 vScreenUv = aUv;
             }
         """.trimIndent()

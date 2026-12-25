@@ -1185,7 +1185,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         labTechEnabled: Boolean,
         shotEv: Float,
         rollId: String?,
-        isLandscapeCapture: Boolean,
     ) {
         cameraDevelopingCount++
         viewModelScope.launch {

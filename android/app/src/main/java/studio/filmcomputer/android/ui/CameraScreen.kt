@@ -8,6 +8,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.opengl.GLSurfaceView
 import android.view.OrientationEventListener
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,12 +21,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,10 +85,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -100,6 +106,7 @@ import studio.filmcomputer.android.camera.CameraCapabilityScanner
 import studio.filmcomputer.android.camera.CameraLensInfo
 import studio.filmcomputer.android.camera.SpectralCameraController
 import studio.filmcomputer.android.camera.SpectralGlRenderer
+import studio.filmcomputer.android.camera.ViewfinderGeometry
 import studio.filmcomputer.android.core.CameraAspect
 import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.DngSaveDestination
@@ -147,6 +154,23 @@ fun CameraScreen(vm: AppViewModel) {
         mutableStateOf(pref ?: activeLens?.defaultRaw)
     }
 
+    val view = LocalView.current
+    var displayDegrees by remember(view) { mutableIntStateOf((view.display?.rotation ?: 0) * 90) }
+    var deviceDegrees by remember { mutableStateOf<Int?>(null) }
+    val geometry = remember(activeLens, displayDegrees) {
+        ViewfinderGeometry(
+            activeLens?.previewSize?.width ?: 1440,
+            activeLens?.previewSize?.height ?: 1080,
+            activeLens?.sensorOrientation ?: 90,
+            displayDegrees,
+        )
+    }
+    val captureRotation = geometry.captureRotation(deviceDegrees)
+    val sideways = captureRotation % 180 != geometry.previewRotation % 180
+    val crop = remember(geometry, vm.cameraAspect, captureRotation) {
+        geometry.mask(vm.cameraAspect, captureRotation)
+    }
+
     var surfaceReady by remember { mutableStateOf(false) }
     var isResumed by remember { mutableStateOf(true) }
     var evSlider by remember { mutableFloatStateOf(0f) }
@@ -154,7 +178,7 @@ fun CameraScreen(vm: AppViewModel) {
     var flashAlphaTarget by remember { mutableFloatStateOf(0f) }
     val flashAlpha by animateFloatAsState(flashAlphaTarget, tween(110), label = "flash")
     val shutterScale by animateFloatAsState(if (isCapturing) 0.90f else 1f, tween(90), label = "shutter")
-    var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var focusPoint by remember(geometry) { mutableStateOf<Offset?>(null) }
     var tiltDegrees by remember { mutableFloatStateOf(0f) }
     var showFilterTray by remember { mutableStateOf(false) }
     var showFinishSheet by remember { mutableStateOf(false) }
@@ -183,7 +207,7 @@ fun CameraScreen(vm: AppViewModel) {
                 isCapturing = true
                 flashAlphaTarget = 0.65f
             },
-            onCaptured = { file, isRaw, isLandscape ->
+            onCaptured = { file, isRaw ->
                 vm.onCameraCaptured(
                     tempFile = file,
                     isRaw = isRaw,
@@ -196,7 +220,6 @@ fun CameraScreen(vm: AppViewModel) {
                     labTechEnabled = vm.cameraLabTech,
                     shotEv = evSlider,
                     rollId = vm.cameraActiveRollId,
-                    isLandscapeCapture = isLandscape,
                 )
             },
             onCaptureFinished = { isCapturing = false },
@@ -273,9 +296,10 @@ fun CameraScreen(vm: AppViewModel) {
         renderer.resetCalibration()
     }
 
+    // Rotating the existing preview must not reopen the camera or drop a pending shot.
+    LaunchedEffect(geometry) { renderer.setPreviewGeometry(geometry) }
     LaunchedEffect(surfaceReady, isResumed, activeLens, selectedRawOpt, hasPermission) {
         if (surfaceReady && isResumed && hasPermission && activeLens != null) {
-            renderer.setPreviewGeometry(activeLens.previewSize.width, activeLens.previewSize.height, activeLens.sensorOrientation)
             controller.resume(activeLens, selectedRawOpt)
         }
     }
@@ -283,16 +307,32 @@ fun CameraScreen(vm: AppViewModel) {
     LaunchedEffect(vm.shutterTrigger) {
         if (vm.shutterTrigger > 0 && hasPermission && isResumed && !isCapturing) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            controller.capture(allowJpegFallback = !vm.cameraCombo.keepRaw)
+            controller.capture(captureRotation, allowJpegFallback = !vm.cameraCombo.keepRaw)
         }
+    }
+
+    // Window size alone misses a 180° turn and rotation lock can keep the display
+    // in portrait while the physical camera is shooting landscape.
+    DisposableEffect(view) {
+        val displays = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayChanged(displayId: Int) {
+                val display = view.display ?: return
+                if (display.displayId == displayId) displayDegrees = display.rotation * 90
+            }
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+        }
+        displays.registerDisplayListener(listener, null)
+        view.display?.let { displayDegrees = it.rotation * 90 }
+        onDispose { displays.unregisterDisplayListener(listener) }
     }
 
     DisposableEffect(Unit) {
         val orientListener = object : OrientationEventListener(context) {
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN) return
-                val snapped = ((orientation + 45) / 90 * 90) % 360
-                controller.setDeviceRotation(snapped)
+                deviceDegrees = ((orientation + 45) / 90 * 90) % 360
             }
         }
         orientListener.enable()
@@ -308,6 +348,7 @@ fun CameraScreen(vm: AppViewModel) {
             .fillMaxSize()
             .background(Color.Black)
             .statusBarsPadding()
+            .displayCutoutPadding()
             .navigationBarsPadding(),
     ) {
         if (!hasPermission) {
@@ -333,7 +374,7 @@ fun CameraScreen(vm: AppViewModel) {
             return
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        CameraLayout(telemetry = {
             // Precision darkroom top telemetry strip (minimal hairlines, zero boxed clutter)
             Row(
                 modifier = Modifier
@@ -349,7 +390,7 @@ fun CameraScreen(vm: AppViewModel) {
 
                 // Telemetry items separated by crisp hairline pipes
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -411,19 +452,18 @@ fun CameraScreen(vm: AppViewModel) {
                 }
             }
             HairlineDivider()
-
+        }, viewfinder = {
             // Live Spectral Optical Viewfinder
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxSize()
                     .background(Color.Black)
-                    .pointerInput(Unit) {
+                    .pointerInput(geometry) {
                         detectTapGestures { pt ->
-                            val nx = (pt.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val ny = (pt.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val bounds = geometry.viewport(size.width, size.height)
+                            val (x, y) = geometry.focusPoint(bounds, pt.x, pt.y) ?: return@detectTapGestures
                             focusPoint = pt
-                            controller.tapToFocus(nx, ny)
+                            controller.tapToFocus(x, y)
                         }
                     },
             ) {
@@ -439,43 +479,12 @@ fun CameraScreen(vm: AppViewModel) {
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                val aspect = vm.cameraAspect
-                val preview = activeLens?.previewSize
-                val isRotated = ((activeLens?.sensorOrientation ?: 90) % 180) != 0
-                val srcAspect = if (preview != null) {
-                    if (isRotated) preview.height.toFloat() / preview.width.toFloat()
-                    else preview.width.toFloat() / preview.height.toFloat()
-                } else 3f / 4f
-
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val dstAspect = size.width / size.height.coerceAtLeast(1f)
-                    val dispW: Float
-                    val dispH: Float
-                    if (srcAspect > dstAspect) {
-                        dispW = size.width
-                        dispH = size.width / srcAspect
-                    } else {
-                        dispH = size.height
-                        dispW = size.height * srcAspect
-                    }
-                    val ox = (size.width - dispW) / 2f
-                    val oy = (size.height - dispH) / 2f
-
-                    val targetRatio = if (aspect == CameraAspect.XPAN_65_24) aspect.ratio.toFloat()
-                    else if (dispW < dispH) (1.0 / aspect.ratio).toFloat()
-                    else aspect.ratio.toFloat()
-
-                    val frameW: Float
-                    val frameH: Float
-                    if (targetRatio > srcAspect) {
-                        frameW = dispW
-                        frameH = dispW / targetRatio
-                    } else {
-                        frameH = dispH
-                        frameW = dispH * targetRatio
-                    }
-                    val fx = ox + (dispW - frameW) / 2f
-                    val fy = oy + (dispH - frameH) / 2f
+                    val bounds = geometry.viewport(size.width.roundToInt(), size.height.roundToInt())
+                    val frameW = bounds.w * crop.w.toFloat()
+                    val frameH = bounds.h * crop.h.toFloat()
+                    val fx = bounds.x + bounds.w * crop.x.toFloat()
+                    val fy = bounds.y + bounds.h * crop.y.toFloat()
 
                     // Deep matte letterbox / pillarbox mask
                     val mask = Path().apply {
@@ -516,7 +525,7 @@ fun CameraScreen(vm: AppViewModel) {
                         val cy = fy + frameH * 0.5f
                         val isLevel = abs(tiltDegrees) <= 1.2f
                         val lvlColor = if (isLevel) FcColors.Marker else Color.White.copy(alpha = 0.42f)
-                        val rad = Math.toRadians((-tiltDegrees).toDouble())
+                        val rad = Math.toRadians((if (sideways) 90.0 else 0.0) - tiltDegrees)
                         val halfLen = 22.dp.toPx()
                         val gap = 6.dp.toPx()
                         val dx = cos(rad).toFloat()
@@ -524,8 +533,12 @@ fun CameraScreen(vm: AppViewModel) {
                         drawLine(lvlColor, Offset(cx - dx * halfLen, cy - dy * halfLen), Offset(cx - dx * gap, cy - dy * gap), if (isLevel) 1.6.dp.toPx() else 1.dp.toPx())
                         drawLine(lvlColor, Offset(cx + dx * gap, cy + dy * gap), Offset(cx + dx * halfLen, cy + dy * halfLen), if (isLevel) 1.6.dp.toPx() else 1.dp.toPx())
                         // Fixed center horizon reference ticks
-                        drawLine(Color.White.copy(0.26f), Offset(cx - halfLen - 5.dp.toPx(), cy), Offset(cx - halfLen - 1.dp.toPx(), cy), 1.dp.toPx())
-                        drawLine(Color.White.copy(0.26f), Offset(cx + halfLen + 1.dp.toPx(), cy), Offset(cx + halfLen + 5.dp.toPx(), cy), 1.dp.toPx())
+                        val axis = if (sideways) Offset(0f, 1f) else Offset(1f, 0f)
+                        val center = Offset(cx, cy)
+                        val outer = axis * (halfLen + 5.dp.toPx())
+                        val inner = axis * (halfLen + 1.dp.toPx())
+                        drawLine(Color.White.copy(0.26f), center - outer, center - inner, 1.dp.toPx())
+                        drawLine(Color.White.copy(0.26f), center + inner, center + outer, 1.dp.toPx())
                     }
 
                     // Focus reticle (corner brackets in Film Computer orange)
@@ -589,6 +602,7 @@ fun CameraScreen(vm: AppViewModel) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -665,19 +679,18 @@ fun CameraScreen(vm: AppViewModel) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
                 }
             }
-
-            // Bottom precision instrument deck
-            HairlineDivider()
+        }, controls = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(FcColors.Surround)
+                    .verticalScroll(rememberScrollState())
                     .padding(top = 8.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
                 // Row 1: Direct 65:24 | 4:3 underline switcher · Filter ring button · Optical lenses
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -893,7 +906,7 @@ fun CameraScreen(vm: AppViewModel) {
                             .clip(CircleShape)
                             .clickable(enabled = !isCapturing) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                controller.capture(allowJpegFallback = !vm.cameraCombo.keepRaw)
+                                controller.capture(captureRotation, allowJpegFallback = !vm.cameraCombo.keepRaw)
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -972,7 +985,7 @@ fun CameraScreen(vm: AppViewModel) {
                     }
                 }
             }
-        }
+        })
     }
 
     if (showFinishSheet) {
@@ -1189,6 +1202,44 @@ fun CameraScreen(vm: AppViewModel) {
             },
             confirmButton = { TextButton(onClick = { showSensorDialog = false }) { Text("Done", color = FcColors.Marker) } },
         )
+    }
+}
+
+// Keep the same GLSurfaceView mounted while moving the controls to the side.
+@Composable
+private fun CameraLayout(
+    telemetry: @Composable () -> Unit,
+    viewfinder: @Composable () -> Unit,
+    controls: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Column { telemetry() }
+            viewfinder()
+            controls()
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { (header, preview, deck), constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        // Two 240 dp columns leave room for the shutter and its two neighbors.
+        val wide = width > height && width >= 480.dp.roundToPx()
+        val panelWidth = if (wide) minOf(width / 2, 380.dp.roundToPx()) else width
+        val top = header.measure(Constraints.fixedWidth(panelWidth))
+        val remaining = (height - top.height).coerceAtLeast(0)
+        val panel = deck.measure(
+            if (wide) Constraints.fixed(panelWidth, remaining)
+            else Constraints.fixedWidth(panelWidth).copy(maxHeight = remaining * 2 / 3),
+        )
+        val image = preview.measure(
+            if (wide) Constraints.fixed(width - panelWidth, height)
+            else Constraints.fixed(width, remaining - panel.height),
+        )
+        layout(width, height) {
+            top.place(width - panelWidth, 0)
+            image.place(0, if (wide) 0 else top.height)
+            panel.place(width - panelWidth, height - panel.height)
+        }
     }
 }
 
