@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Film Computer · Spectral film simulation</title>
+  <style>__STYLE__</style>
+</head>
+<body>
+<main id="fc-spectrum" aria-label="Film Computer spectral simulation">
+  <div class="bench">
+    <header>
+      <svg viewBox="0 0 32 27" aria-hidden="true">
+        <path d="M1 24 14 2" stroke="#9e89ff"/>
+        <path d="M7 24 18 5" stroke="#5ebdff"/>
+        <path d="M13 24 21 10" stroke="#74e7bf"/>
+        <path d="M19 24 24 15" stroke="#ffcf7a"/>
+        <path d="M25 24 27 20" stroke="#ff815d"/>
+      </svg>
+      <span>Spectral film</span>
+      <small>PORTRA 400 <span>→</span> ENDURA</small>
+    </header>
+    <section class="optical" aria-label="Sample and spectral response">
+      <div class="mount">
+        <canvas class="picture" aria-hidden="true"></canvas>
+        <div class="edge" aria-hidden="true"></div>
+      </div>
+      <canvas class="rays" aria-hidden="true"></canvas>
+      <button class="photo" aria-label="Sample the photograph. Use arrow keys to move the probe."></button>
+      <div class="readout">
+        <div class="quantity"></div>
+        <div class="number"></div>
+        <div class="detail"></div>
+        <div class="variants" role="group" aria-label="Two spectra with the same input RGB">
+          <button aria-label="Spectrum A" aria-pressed="true">A</button>
+          <button aria-label="Spectrum B" aria-pressed="false">B</button>
+        </div>
+      </div>
+      <input class="band" type="range" aria-label="Inspect wavelength" min="380" max="780" step="5" value="500">
+      <div class="source-tag"></div>
+      <span class="sr" aria-live="polite"></span>
+    </section>
+    <footer>
+      <button class="play" aria-label="Pause">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path class="pause-mark" d="M5 3h3.3v14H5zM11.7 3H15v14h-3.3z"/>
+          <path class="play-mark" d="M5 2.5 17 10 5 17.5z"/>
+        </svg>
+      </button>
+      <nav aria-label="Simulation stages">
+        <button aria-current="step">Light</button>
+        <button>Emulsion</button>
+        <button>Negative</button>
+        <button>Print</button>
+        <button>Same RGB</button>
+      </nav>
+    </footer>
+    <output hidden role="alert"></output>
+  </div>
+</main>
+<script>
+(() => {
+  const parameters = __PARAMETERS__;
+  const picture = '__PICTURE__';
+  __OPTICS__
+  __DRAW__
+  __TOUR__
+})();
+</script>
+</body>
+</html>

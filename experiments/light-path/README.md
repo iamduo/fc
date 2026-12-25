@@ -4,6 +4,34 @@ Open [index.html](index.html) in a current browser. Keep this directory together
 
 Drag the film to turn it. Choose a chapter or scrub the timeline. Space toggles playback and the arrow keys step between chapters when a slider is not focused. Sound is optional. With reduced motion enabled, press Play to start.
 
+## Spectral film
+
+Pick a point in the sea. Select **Same RGB** and switch between **A** and **B**. Both spectra match the same input color for the standard observer under D55. Portra has different sensitivities, so the two exposures can yield different prints. Try the paint or the sky.
+
+Build from the project root with Node.js and the [Film Computer environment and profiles](../../README.md#installation-boundary). Run these commands in Bash.
+
+```bash
+source env.sh
+"$PY" experiments/light-path/spectral.py
+open output/Film-Computer-Spectrum.html
+```
+
+The build checks both reconstructions against the [spectral](../../filmcomputer/spectra.py) and [material](../../filmcomputer/material.py) reference calculations for 265 colors. It embeds the model and sample scene in one offline file. Generated profile tables and the build stay outside Git.
+
+The 40-second loop follows the selected pixel. Drag on the photo to sample a different pixel or on the plot to hold a wavelength. Both actions pause playback. Use Play to resume. The arrow keys step through the stages, move a focused probe or adjust a focused wavelength. With the photo focused, Enter cycles through sea, paint and sky. Reduced motion starts paused and skips the automatic wavelength scans.
+
+| Stage | What the plot shows |
+| --- | --- |
+| Light | Estimated power at 81 wavelengths from 380 to 780 nm. Tap a bar to see the scene at that 5 nm sample. The band preview uses a smaller raster with illustrative tint and tone mapping. |
+| Emulsion | Dotted curves show each record’s sensitivity relative to its own peak. Solid curves show power times sensitivity, normalized to unfiltered D55 white and plotted on one common scale. The percentage is the strongest record’s share of the response at the selected wavelength. |
+| Negative | The base and developed cyan, magenta and yellow dyes determine transmission. The readout gives the actual percentage transmitted. The negative preview uses D50 with 1.31× display gain. |
+| Print | A balanced 3200 K enlarger exposes Endura through the negative. The plot shows light reflected from the developed print under D50. |
+| Same RGB | The solid spectrum and the print follow the selected reconstruction. The dashed curve shows the other spectrum on the same scale. The A and B swatches show the two print colors at the sampled point. |
+
+The browser computes the 0 EV result directly from the decoded scene, omitting grain, halation and diffusion. RGB alone cannot identify a unique spectrum. A uses Film Computer’s flat prior 0. B uses prior 2, which favors light near 505 and 635 nm. Both are estimates. Plot heights scale to the peak within each view. The prism, ray colors and layer spacing are schematic.
+
+Portra 400 and Portra Endura profile adaptations from [Spektrafilm 0.3.3](https://github.com/andreavolpato/spektrafilm/tree/v0.3.3) © 2026 Andrea Volpato remain under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The generated file includes attribution and adaptation details. CIE 1931 2° observer and daylight data come through [Colour](https://www.colour-science.org/).
+
 ## One Frame
 
 Open [one.html](one.html) for the silent 25-second loop. The scene separates into three exposure records. Watch blue, green and red become yellow, magenta and cyan dye, then come together as the negative. The print and the scene share the same crop so you can compare them on the last wipe.
@@ -25,7 +53,7 @@ This cut uses the 0 EV images described below. The sheets, spacing and edge mark
 
 Changing a stage control pauses playback for inspection. Play resumes the demonstration. The chosen exposure stays available for the print comparison.
 
-## What came from Film Computer
+## Reference images for the three earlier tours
 
 The source is a synthetic 1536 × 1024 coastal scene. The [reference renderer](../../filmcomputer/detail.py) at [26139e5](https://github.com/iamduo/fc/commit/26139e54748ee5ca46f31ed7af79b0d227cca010) ran with Portra 400 and Endura, a 36 mm frame, Lab Tech off, no lens filter, zero paper and color offsets, 1× diffusion, halation and pixel-area grain, and seed 137. The three brackets use −1, 0 and +1 EV of film exposure.
 
