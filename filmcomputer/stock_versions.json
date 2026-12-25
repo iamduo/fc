@@ -114,6 +114,132 @@
       "uncertainty": "Multi-bounce diffuse re-scatter fraction (0.30), specular bounce reflectance (0.12), base lateral attenuation (0.25 OD/mm), and pressure-plate blur (340 um) remain modeled hypotheses alongside v3's unprocessed stack parameters. Single-exposure clipped RAWs still cap bare-emitter intensity unless manually raised with the Halation slider (1.0-1.4). Independent physical photographic validation pending."
     },
     {
+      "revision": "cinestill800t-independent-r1",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Independent Cs41 negative and Endura research print. No change to v5, the stock picker or saved edits. Reconstruct total densities from the published graph, integrate at 1 nm, model angular backing return and develop correlated dye clouds.",
+      "evidence": "60 withheld chart readings at 3200 K and 1/50 s give 0.00070 D RMS. Mean absolute granularity error 3.37% against the 5219 proxy over 36 channel, exposure and pitch cases. See research/Independent-800T.md.",
+      "reference_sha256": "b80913413895d760d84b9c5809e9af59c4f00c067fc9b1c18a1ae1240b3099fb",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "Graph precision is about 0.02 D. Status M and the gray anchor are assumptions. 5219 supplies proxy spectra, MTF and grain. The backing, layer covariance, scan and lab are unmeasured. No matched physical capture."
+    },
+    {
+      "revision": "cinestill800t-independent-r2",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Recalculate 800T grain through the microdensitometer. Integrate spectral transmission, pixel area, overlap of a circular aperture, interlayer covariance and skewed dye formation. Preserve R1, v5 and all saved edits.",
+      "evidence": "Mean absolute RMS granularity error falls from 3.37% to 0.66% with the same 36 channel, exposure and pitch cases. The 3200 K chart reconstruction and the print are unchanged. See research/Independent-800T.md.",
+      "reference_sha256": "10978d016560d69da5a95b0de206e26e3dd5338f388022f452c5d6d94afd91a4",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "The 48 micrometre reader and 5219 density-dependent RMS are proxies. They cannot identify a unique grain pattern, layer covariance or 800T chemistry. No paired physical capture."
+    },
+    {
+      "revision": "cinestill800t-independent-r3",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Model local interimage inhibition in the film layers before R2 granulation. Apply the same response to the printer reference. Study only, with v5 retained in both apps.",
+      "evidence": "Frozen before the eight extra chart pairs. A bounded synthetic fit to 306 analytic surfaces at 3200 K leaves the neutral Cs41 wedge unchanged. On 18 different synthetic chart colors at equal luminance, median print ΔE00 to the scene fell from 10.17 to 5.27. See research/Independent-800T.md.",
+      "reference_sha256": "8fbf9a3470894a7c2a5d50f3b516ac6aa4b179f45158013104998a409cfa5d0c",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "The chart gives no separation exposures. The six couplings approximate color reproduction under one lamp, not measured values for this stock. 5219 remains a proxy for layers, resolving power and granularity. Backing scatter, per-layer covariance, capture and print assumptions remain unverified."
+    },
+    {
+      "revision": "cinestill800t-independent-r4",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Reprint the unchanged R3 negative at 8× through a finite f/8 pupil. Include paper scatter during exposure and a second, nonlinear pass when viewing the print. Keep the ideal R3 projection available.",
+      "evidence": "Engeldrum PICS 2003 paper example. Independent 401-band direct comparison on random dye images bounds the accelerated viewing approximation below 0.000001 RGB in that check. The high spatial frequency share drops in a flat field. See research/Independent-800T.md.",
+      "reference_sha256": "8ac7666aabaea0c2ac3c22c9a288f2684a4076ddcd46d3dd84c1abafb59f5626",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "This print is one optical scenario. The transfer of the actual enlarger and Endura substrate is unknown. The public positive scan is from a different process. The print still has excess chromatic texture and too little luminance variation in the midtone comparison."
+    },
+    {
+      "revision": "cinestill800t-independent-r5",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Use the R3 negative, grain and ideal print with a directional clear-base model. Infer ray slopes from a measured 500T layer depth and Kodak MTF, refract escaping light through an air gap and integrate the separate plate return.",
+      "evidence": "Montméa, Study of Film Texture, Appendix 4 and Kodak H-1-5219. This model returns 10.3% of red-layer exposure at 3200 K while preserving every wavelength on a flat field. No scan coefficients. See research/Independent-800T.md.",
+      "reference_sha256": "461e6dc7f2b8101a603fd72e1bb1918ecf3726555876d5e37d54470c49d89b91",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "Inferring direction from spatial blur is ambiguous. Coating depth, scattering, lens aperture, gap and plate reflectance are proxy assumptions. Real sensor clipping and the positive scan prevent identification of one true 800T halo."
+    },
+    {
+      "revision": "cinestill800t-independent-r6",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Keep R5 directional halation and R3 development. Vary the fine and clustered contributions by local developed dye and film record, with delayed recruitment of fine blue grain. Recalibrate integrated transmission at the actual sample pitch.",
+      "evidence": "Stephenson and Saunders' two example scales, Montméa's observed blue and exposure trends for 500T, and Kodak H-1-5219 diffuse RMS. Mid-gray checks at 3.08 and 6.60 µm within 1% per record. Midtone print chroma-to-lightness RMS falls from 1.84 to 1.16. See research/Independent-800T.md.",
+      "reference_sha256": "a2acadc7523451f1ec34a46cc675202a6f13c44ed2aedbfdd2bfab8024787610",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "The correlation is a stated gray-print assumption. The density transition and sizes are hypotheses. The true 800T variance and covariance are unknown, and positive scans include scanner texture and processing. Keep the prior revisions and released v5."
+    },
+    {
+      "revision": "cinestill800t-independent-r7",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Reprint the unchanged R6 negative with the existing 8× f/8 lens, paper scatter and reflective viewing path from R4. Keep the R6 ideal projection and all earlier entries available.",
+      "evidence": "R6 has excessive fine-scale power compared with the light-box and neutral-step positives. Test the separate contribution of finite projection on the same archived dyes with the PICS 2003 example optical constants. See research/Independent-800T.md.",
+      "reference_sha256": "d8ad8d73f9a6d01c031152f7eef3c57a6814b38401da38291281b9b52ff0a7d0",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "The 8× print is one viewing scenario. Lens, substrate and print size are assumptions. A processed scanner positive does not uniquely constrain paper optics or negative grain. No matched physical capture."
+    },
+    {
       "revision": "cinestill800t-v5",
       "name": "CineStill 800T with Portra Endura",
       "date": "2026-12-18",

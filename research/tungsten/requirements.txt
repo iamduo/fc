@@ -1,0 +1,10 @@
+# CPython 3.13.12
+numpy==2.4.6
+scipy==1.18.1
+colour-science==0.4.7
+Pillow==13.0.0
+rawpy==0.28.0
+OpenImageIO==3.2.2.0
+tifffile==2026.11.26
+# Read the optional 85-series filter chart in prepare.py.
+pdfplumber==0.11.9

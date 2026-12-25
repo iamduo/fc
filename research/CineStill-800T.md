@@ -2,6 +2,8 @@
 
 **Evidence review · 16 December 2026 · No stock or renderer changes**
 
+**Follow-up · 25 December 2026.** The [independent 800T study](Independent-800T.md) implements a separate negative and two projections, with density, halation, grain and paired scan checks. The released stock stays at v5.
+
 We can build an 800T model with a measured basis for the way a neutral subject records as exposure changes. CineStill published three density curves for the actual film. Those curves leave several plausible answers for the color of a neon sign, the width of its red halo and the texture of the wall beside it. No defensible percentage describes the accuracy of the whole photograph.
 
 Use **35 mm, 3200 K tungsten, EI 800, normal C-41** as the first target. [CineStill recommends EI 800 for this process](https://help.cinestillfilm.com/hc/en-us/articles/360028874632-How-do-I-rate-CineStill-800Tungsten). Its [stock guide](https://cinestillfilm.com/blogs/news/cinestill-film-stock-primer) describes tungsten balance and the red glow around bright, focused highlights. The published test below uses CineStill's Cs41 chemistry. Other C-41 labs and current batches may differ.

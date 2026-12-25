@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>800T · Film Computer</title>
+<style>
+:root{color-scheme:dark;--ink:#f2eee7;--soft:#afaead;--bg:#101112;--hair:#313235;--warm:#ff9663;--panel:#1e1f21}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.48 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+header,nav,.bar,.caption,.compare,.cluster,.ends{display:flex;align-items:center;gap:12px}
+header,.bar,.ends,.caption{justify-content:space-between}
+header{height:64px;border-bottom:1px solid var(--hair)}
+main,header{margin:0 auto;width:min(1620px,94vw)}
+main{padding:24px 0 36px}
+small,.mono,.tag,.badge,summary{font:11px/1.5 ui-monospace,'SF Mono',Menlo,monospace;letter-spacing:.06em}
+small,.tag,.badge,summary{text-transform:uppercase}
+.brand{font-weight:650;letter-spacing:-.025em;font-size:17px}
+.mark{display:inline-flex;width:25px;height:21px;transform:skew(-13deg);gap:2px}
+.mark i{width:5px;background:#ffd994}.mark i+i{background:var(--warm)}.mark i:last-child{background:#db5b3b}
+.tag{color:var(--warm);border:1px solid #764630;padding:3px 8px;border-radius:4px}
+small,.muted,.caption,summary{color:var(--soft)}
+h1{font-weight:520;font-size:clamp(24px,2.45vw,36px);letter-spacing:-.042em;margin:0 0 3px;line-height:1.16}
+h2,h3{font-weight:580;font-size:18px;letter-spacing:-.015em;margin:0 0 7px}
+h3{font-size:14px}p{margin:0 0 10px}a{color:var(--warm);text-underline-offset:4px}
+button,select{border:1px solid var(--hair);border-radius:6px;background:var(--panel);padding:8px 12px;color:var(--ink);font:inherit;cursor:pointer;white-space:nowrap}
+button:hover,select:hover{border-color:#aaa}
+button[aria-pressed=true]{color:var(--warm);background:#35241c;border-color:#aa6241}
+:focus-visible{outline:2px solid var(--warm);outline-offset:4px}
+nav{flex-wrap:wrap;gap:7px;overflow-x:auto;padding:5px 0;max-width:100%;scrollbar-width:thin}
+nav button{padding:8px 13px;font-size:13px}
+nav span{opacity:.68;margin-right:8px}
+.bar{flex-wrap:wrap;gap:14px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(275px,23vw,355px);gap:clamp(22px,2vw,40px)}
+.compare{justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}
+.cluster{gap:7px;flex-wrap:wrap}
+.compare button,.compare select{font-size:13px}
+.viewport{position:relative;width:100%;height:clamp(340px,calc(100svh - 324px),930px);background:#08090a;overflow:hidden;isolation:isolate}
+#canvas{position:absolute;user-select:none;-webkit-user-select:none;touch-action:none;cursor:ew-resize}
+#canvas img{width:100%;height:100%;display:block;pointer-events:none;position:absolute;top:0;left:0}
+#canvas.zoom{cursor:grab}
+#divider{position:absolute;inset:0 auto 0 50%;width:1px;background:white;box-shadow:0 0 6px #0009;cursor:ew-resize;touch-action:none;z-index:5}
+#divider:before{content:'';position:absolute;inset:0 -13px}
+#divider:after{content:'‹ ›';font:18px/32px system-ui;white-space:pre;display:grid;place-content:center;position:absolute;left:0;top:50%;transform:translate(-50%,-50%);width:35px;height:35px;background:#151619cf;color:white;border:1px solid #fffc;border-radius:50%}
+.badge{position:absolute;top:15px;left:15px;padding:4px 9px;background:#131315e0;color:#fafaf9;pointer-events:none;border-radius:4px;font-size:10px}
+#tagB{left:auto;right:15px}
+#pending{position:absolute;inset:0;display:grid;place-items:center;color:var(--soft);pointer-events:none;background:#111d;z-index:7}
+.caption{gap:12px;margin-top:11px;font-size:12px;flex-wrap:wrap}
+#pairs{margin-top:14px;flex-wrap:wrap;gap:6px}
+#pairs button{font-size:12px;padding:7px 10px}
+#extra a{display:block;margin:8px 0}
+#locator{position:relative;display:inline-block;margin:0 auto;line-height:0;max-width:100%}
+#map{display:block;max-height:clamp(98px,16vh,158px);max-width:100%;height:auto;width:auto}
+#locate{display:flex;background:#0a0b0c;align-items:center;justify-content:center;margin:10px 0}
+#marker{position:absolute;border:2px solid #ffa16b;background:#ff813c22;box-shadow:0 0 0 1px #231a17bb}
+section{min-width:0}
+aside{min-width:0;font-size:13px}
+aside .cluster button{font-size:12px;flex:1;white-space:normal}
+aside p{color:#c4c2bf}
+.rule{padding-top:15px;margin:16px 0 0;border-top:1px solid var(--hair)}
+#graph{width:100%;display:block;color:var(--soft);font:10px ui-monospace,monospace}
+#graph text{fill:currentColor}
+strong{font-weight:600}
+.chip{display:inline-block;background:#fdbb3b;border-radius:2px;width:9px;height:9px;margin-right:5px}
+.red{background:#ff445e}
+.meter{display:grid;grid-template-columns:105px minmax(0,1fr) 39px;align-items:center;font-size:12px;gap:8px;margin:9px 0}
+.meter b{height:6px;background:#92b6c6;border-radius:1px}
+.meter output{text-align:right;font-variant-numeric:tabular-nums}
+#added{background:var(--warm)}
+#meta{font-size:12px;color:var(--soft)}
+#amount{font-variant-numeric:tabular-nums;color:var(--warm);font-size:19px;font-weight:520}
+#instruction{min-height:37px}
+details{border-top:1px solid var(--hair);margin:22px 0 0;padding-top:15px;font-size:13px;max-width:100%;color:#c8c7c5}
+details p{max-width:82ch}
+summary{cursor:pointer;margin-bottom:10px}
+[hidden]{display:none!important}
+@media(max-width:1020px){main,header{width:94vw}.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:10px 28px}.rule{margin:0}.viewport{height:min(65vw,68svh)}.bar{gap:8px;margin-bottom:12px}aside .rule:last-child{grid-column:1/-1}}
+@media(max-width:670px){header{height:52px}.brand{font-size:15px}header small{display:none}main{padding:15px 0 32px}.viewport{height:66vw;min-height:235px}.tag{font-size:10px}.grid{gap:17px}.badge{top:6px;left:6px;font-size:9px;padding:3px 5px}#tagB{right:6px}.compare{gap:8px}.compare button,.compare select,nav button{padding:8px;font-size:12px}.compare select{max-width:40vw}.bar{gap:5px}aside{grid-template-columns:1fr}aside .rule{margin-top:4px}.caption{gap:5px}#graph{max-height:180px}#map{max-height:165px}#meta{font-size:11px}.mono{font-size:10px}}
+</style>
+</head>
+<body>
+<header><div class="cluster"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="brand">Film Computer</span><span class="tag">800T</span></div><div class="cluster"><small>Independent study &nbsp; / &nbsp; 35 mm</small><a id="film" style="font-size:12px" rel="noopener" target="_blank" hidden>Real film scans ↗</a></div></header>
+<main>
+<div class="bar"><div><h1 id="heading">Halation</h1><div id="meta">Native crops &nbsp; · &nbsp; Film grain off</div></div><nav id="scenes" aria-label="Choose photograph"></nav></div>
+<div class="grid">
+<section aria-label="Photograph comparison">
+<div class="compare"><div class="cluster"><select id="left" aria-label="Left image"></select><button id="swap" aria-label="Swap sides" title="Swap sides">⇄</button><select id="right" aria-label="Right image"></select></div>
+<div class="cluster"><button id="two" aria-pressed="false" title="Place complete images next to one another">Side by side</button><button id="blink" title="Hold to view the left proof">Hold A</button><button id="fit" title="Fit comparison to view">Fit</button><button id="native" title="One source pixel per CSS pixel">1:1</button></div></div>
+<div class="viewport" id="stage">
+<div id="canvas"><img id="a" alt=""><img id="b" alt=""></div>
+<div id="divider" role="slider" aria-label="Comparison position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
+<div id="tagA" class="badge"></div><div id="tagB" class="badge"></div><div id="pending" role="status">Loading proofs…</div>
+</div>
+<div class="caption"><span id="hint">Drag the divider or use the arrow keys.</span><div class="cluster"><a id="openA" target="_blank" rel="noopener">Open A</a><span>·</span><a id="openB" target="_blank" rel="noopener">Open B</a></div></div>
+<div id="pairs" aria-label="Comparison shortcuts" class="cluster" hidden></div>
+</section>
+<aside>
+<div>
+<div class="ends"><h2 id="name"></h2><small id="number"></small></div>
+<div id="locate"><div id="locator"><img id="map" alt="Location of the test window"><div id="marker"></div></div></div>
+<div id="views" class="cluster" aria-label="Image windows"></div>
+</div>
+<div class="rule" id="metrics">
+<small id="measureTitle">Color change from halation</small>
+<svg id="graph" role="img" aria-label="Median CIEDE2000 color change by distance from bright pixels" viewBox="0 0 306 130"></svg>
+<p class="muted" id="distance">Distance from the clipped edge on film, in millimeters. Taller bars mean a larger visible change.</p>
+<div class="ends"><strong>RAW sites near white</strong><span id="amount"></span></div>
+<p class="muted" id="instruction"></p>
+</div>
+<div class="rule" id="grain" hidden>
+<small id="grainTitle">Fine color variation · R6</small>
+<div class="meter"><span id="bar1">Before grain</span><b id="existing"></b><output id="start"></output></div>
+<div class="meter"><span id="bar2">Added by grain</span><b id="added"></b><output id="change"></output></div>
+<p id="barNote" class="muted">The first bar includes edges, detail and noise in the RAW. The second isolates the change from film grain.</p>
+</div>
+<div class="rule"><h3 id="noteTitle">What to look for</h3><p id="note"></p><div id="extra"></div></div>
+</aside>
+</div>
+<details><summary>How to read this study</summary><div id="method"></div></details>
+</main>
+<script>
+"use strict";
+const study=/*DATA*/null;
+const halos=study.type==="halos";
+const $=id=>document.getElementById(id);
+const {samples,modes}=study;
+let side=false,index=0,view=0,position=.5,zoom=false,dx=0,dy=0,drag=null,ticket=0,hold=false;
+const stage=$("stage"),canvas=$("canvas"),A=$("a"),B=$("b");
+if(study.film){$("film").href=study.film;$("film").hidden=false}
+function selectButton(parent,text,active,click,number){
+  const button=document.createElement("button");
+  if(number){const num=document.createElement("span");num.textContent=String(number).padStart(2,"0");num.className="mono";button.append(num)}
+  button.append(document.createTextNode(text));button.setAttribute("aria-pressed",String(active));
+  button.onclick=click;parent.append(button);return button;
+}
+function chart(rings){
+  const width=264,base=102,yMax=Math.max(5,Math.ceil(Math.max(...rings.map(r=>r.median_delta_e))/5)*5);
+  let s="";
+  for(const p of [0,.5,1]){
+    const y=base-84*p;
+    s+='<path d="M28 '+y+'h264" stroke="#373738"/><text x="19" y="'+(y+3)+'" text-anchor="end">'+(p*yMax)+'</text>';
+  }
+  for(const r of rings){
+    const x=28+r.from_um*width/1500,w=(r.to_um-r.from_um)*width/1500;
+    const h=84*r.median_delta_e/yMax;
+    s+='<rect fill="#ee895b" x="'+x+'" y="'+(base-h)+'" width="'+Math.max(1,w-2)+'" height="'+h+'"><title>'+r.from_um+'–'+r.to_um+' µm · ΔE00 '+r.median_delta_e.toFixed(2)+'</title></rect>';
+  }
+  [0,.5,1,1.5].forEach(v=>{s+='<text y="119" x="'+(28+width*v/1.5)+'" text-anchor="middle">'+v.toFixed(1)+'</text>'});
+  $("graph").innerHTML=s;
+}
+function graphText(sample,v){
+  chart(v.rings);
+  $("meta").textContent=sample.camera+" · Native crops · Film grain off";
+  $("amount").textContent=(100*sample.near.sites).toFixed(3)+"%";
+  $("instruction").innerHTML="Across the whole frame. In the RAW ceiling view, <span class='chip'></span>amber marks a partially saturated Bayer block and <span class='chip red'></span>red marks all four sites.";
+  $("measureTitle").textContent="Off → "+study.revision+" return · Median ΔE00";
+  $("method").innerHTML="<p>Both sides start with the same "+sample.megapixels+" MP sensor data, daylight white balance, exposure and printer timing. The film is the independent "+study.revision+" model. Its "+sample.gate+" mm long side gives a sampling pitch of "+sample.pitch.toFixed(2)+" µm per pixel. The small locator shows the source. Both comparison views leave simulated grain off so camera noise remains visible.</p>"+
+    "<p>Return off keeps the exposure local. Return on sends some light through the film base and back into the layers at nearby positions. Light reaching those layers can leave a warm fringe beside a bright edge. A uniform field receives the same total light in either case.</p>"+
+    "<p>RAW ceiling checks the original sensor before white balance and highlight blending. The tolerance is "+sample.tolerance.join(" or ")+" sensor codes below the corresponding channel’s reported white level. The +2 EV stress test gives only fully saturated blocks four times their decoded light with the same color. It cannot recover the missing brightness and is not an upper bound.</p>"+
+    "<p>The chart always compares return off with the "+study.revision+" return. Each bar is the median visible color difference in one distance band outside the near-ceiling mask, measured in CIEDE2000. Blank intervals lack enough usable pixels. The chart measures what this model adds to a digital photo. It cannot verify how much halation the real film would show.</p>";
+}
+function draw(){
+  const w=stage.clientWidth/(side?2:1),h=stage.clientHeight;
+  if(!A.naturalWidth || !w || !h)return;
+  const scale=zoom?1:Math.min(w/A.naturalWidth,h/A.naturalHeight);
+  const cw=A.naturalWidth*scale,ch=A.naturalHeight*scale;
+  const limitX=Math.max(0,(cw-w)/2),limitY=Math.max(0,(ch-h)/2);
+  dx=Math.max(-limitX,Math.min(limitX,dx));dy=Math.max(-limitY,Math.min(limitY,dy));
+  const x=(w-cw)/2+dx,y=(h-ch)/2+dy;
+  Object.assign(canvas.style,{width:cw+"px",height:ch+"px",left:x+"px",top:y+"px"});
+  canvas.classList.toggle("zoom",zoom);
+  const divider=Math.max(0,x)+Math.min(w,cw)*position;
+  $("divider").style.left=divider+"px";
+  $("divider").style.top=Math.max(0,y)+"px";
+  $("divider").style.bottom=Math.max(0,y)+"px";
+  $("divider").setAttribute("aria-valuenow",Math.round(100*position));
+  const both="inset(0 "+Math.max(0,cw+x-w)+"px 0 "+Math.max(0,-x)+"px)";
+  A.style.clipPath=side?both:"none";
+  B.style.transform=side?"translateX("+w+"px)":"none";
+  B.style.clipPath=side?both:"inset(0 0 0 "+Math.max(0,divider-x)+"px)";
+  B.hidden=hold;$("divider").hidden=side||hold;
+  $("two").setAttribute("aria-pressed",String(side));
+  $("tagB").hidden=hold||(!side&&position>.84);$("tagA").hidden=!side&&!hold&&position<.16;
+  $("fit").setAttribute("aria-pressed",String(!zoom));
+  $("native").setAttribute("aria-pressed",String(zoom));
+  $("hint").textContent=side?(zoom?"Drag either photograph to pan both.":"Both frames at the same scale.") : zoom?"Drag the image to pan. Drag the handle to compare.":"Drag the divider, or focus it and use the arrow keys.";
+}
+function chooseZoom(v){zoom=v;dx=dy=0;draw()}
+function slider(evt){
+  const r=canvas.getBoundingClientRect(),s=stage.getBoundingClientRect();
+  const x=Math.max(r.left,s.left);
+  position=Math.max(0,Math.min(1,(evt.clientX-x)/(Math.min(r.right,s.right)-x)));draw();
+}
+stage.addEventListener("pointerdown",e=>{
+  if(!e.isPrimary||e.button!==0||(side&&!zoom))return;
+  const pan=zoom && e.target!==$("divider");
+  drag={pan,x:e.clientX-dx,y:e.clientY-dy,id:e.pointerId};
+  stage.setPointerCapture(e.pointerId);if(!pan)slider(e);
+});
+stage.addEventListener("pointermove",e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(drag.pan){dx=e.clientX-drag.x;dy=e.clientY-drag.y;draw()}else slider(e);
+});
+stage.addEventListener("lostpointercapture",()=>{drag=null});
+$("divider").onkeydown=e=>{
+  const target={ArrowLeft:position-.025,ArrowRight:position+.025,Home:0,End:1}[e.key];
+  if(target!==undefined){e.preventDefault();position=Math.max(0,Math.min(1,target));draw()}
+};
+$("two").onclick=()=>{side=!side;draw()};
+$("fit").onclick=()=>chooseZoom(false);
+$("native").onclick=()=>chooseZoom(true);
+$("blink").onpointerdown=e=>{$("blink").setPointerCapture(e.pointerId);hold=true;draw()};
+$("blink").onlostpointercapture=()=>{hold=false;draw()};
+$("blink").onkeydown=e=>{if(e.key===" "||e.key==="Enter"){hold=true;draw()}};
+$("blink").onkeyup=$("blink").onblur=()=>{hold=false;draw()};
+$("swap").onclick=()=>{
+  const t=$("left").value;$("left").value=$("right").value;$("right").value=t;loadPair();
+};
+function options(selector,images,value){
+  selector.replaceChildren();
+  for(const [key,label] of Object.entries(modes)){
+    if(images[key])selector.add(new Option(label,key));
+  }
+  if(images[value])selector.value=value;
+  selector.onchange=loadPair;
+}
+async function loadPair(){
+  const v=samples[index].views[view],l=$("left").value,r=$("right").value;
+  for(const button of $("pairs").children){
+    button.setAttribute("aria-pressed",String(button.dataset.match===l+" "+r));
+  }
+  const nonce=++ticket;
+  $("pending").hidden=false;$("pending").textContent="Loading proofs…";
+  A.src=v.images[l];B.src=v.images[r];A.alt=modes[l];B.alt=modes[r];
+  $("tagA").textContent=modes[l];$("tagB").textContent=modes[r];
+  $("openA").href=v.full?.[l]||A.src;$("openB").href=v.full?.[r]||B.src;
+  $("openA").textContent=v.full?.[l]?"TIFF A":"Open A";$("openB").textContent=v.full?.[r]?"TIFF B":"Open B";
+  try{
+    await Promise.all([A.decode(),B.decode()]);if(nonce!==ticket)return;
+    if(A.naturalWidth!==B.naturalWidth||A.naturalHeight!==B.naturalHeight)throw Error();
+    $("pending").hidden=true;draw();
+  }catch(e){if(nonce===ticket)$("pending").textContent="The paired files could not be opened at the same size."}
+}
+function choose(scene,windowNumber=0){
+  index=scene;view=windowNumber;zoom=false;dx=dy=0;position=.5;
+  const sample=samples[index],v=sample.views[view];
+  $("name").textContent=sample.name;
+  $("number").textContent=String(index+1).padStart(2,"0")+" / "+String(samples.length).padStart(2,"0");
+  $("note").textContent=sample.note;
+  $("map").src=sample.overview;
+  $("marker").hidden=!v.marker;
+  if(v.marker)["left","top","width","height"].forEach((k,i)=>$("marker").style[k]=v.marker[i]*100+"%");
+  $("views").replaceChildren();
+  sample.views.forEach((item,i)=>selectButton($("views"),item.name,i===view,()=>choose(index,i)));
+  [...$("scenes").children].forEach((n,i)=>n.setAttribute("aria-pressed",String(i===index)));
+  let left=$("left").value,right=$("right").value;
+  if(!v.images[left]||!v.images[right])[left,right]=study.start;
+  options($("left"),v.images,left);
+  options($("right"),v.images,right);
+  if(halos)graphText(sample,v);else frameText(sample,v);
+  document.title=(halos?"Halation":"800T")+" · "+sample.name+" · Film Computer";
+  loadPair();
+}
+function frameText(sample,v){
+  $("heading").textContent="CineStill 800T";$("meta").textContent=sample.meta;
+  $("metrics").hidden=true;$("extra").replaceChildren();
+  if(study.type==="inputs"){
+    $("heading").textContent="800T · Sensor noise";
+    $("grainTitle").textContent="Fine color variation · Grain off";
+    $("bar1").textContent="Untreated RAW";$("bar2").textContent="Less noise";
+    $("barNote").textContent="Both bars include real scene detail. A smaller number can also mean lost texture.";
+  }
+  if(study.type==="prints"){
+    $("grainTitle").textContent="Fine color variation from grain";
+    $("bar1").textContent="R6 · Ideal";$("bar2").textContent="R7 · 8× print";
+    $("barNote").textContent="The same dye clouds seen through two enlargers. Each bar compares one print with its own grain-off version.";
+    $("pairs").hidden=false;$("pairs").replaceChildren();
+    for(const [title,a,b] of [["Released vs 8×","v5","r7"],["Same negative","r6","r7"],["Printer balance","r6","fixed"],["Grain in 8×","soft","r7"],["Effect on detail","dry","soft"],["Earlier halation","r3","r5"],["Grain model","r5","r6"],["Daylight filter","r6","day"]]){
+      if(!v.images[a]||!v.images[b])continue;
+      const button=selectButton($("pairs"),title,false,()=>{
+        $("left").value=a;$("right").value=b;loadPair();
+      });
+      button.dataset.match=a+" "+b;
+    }
+  }
+  $("grain").hidden=!v.grain;
+  if(v.grain){
+    const max=Math.max(v.grain.existing,v.grain.added,.001);
+    for(const [key,out] of [["existing","start"],["added","change"]]){
+      $(key).style.width=100*v.grain[key]/max+"%";$(out).textContent=v.grain[key].toFixed(2);
+    }
+  }
+  if(sample.halo){
+    const a=document.createElement("a");a.textContent="Isolate the halation ↗";a.href=sample.halo;a.target="_blank";a.rel="noopener";$("extra").append(a);
+  }
+  if(sample.sensor){
+    const a=document.createElement("a");a.textContent="Isolate sensor noise ↗";a.href=sample.sensor;a.target="_blank";a.rel="noopener";$("extra").append(a);
+  }
+  if(sample.credit){
+    const a=document.createElement("a");a.textContent=sample.credit;a.href=sample.source;a.target="_blank";a.rel="noopener";
+    $("extra").append(a);
+    const license=document.createElement("a");license.textContent="RAW and local proofs · CC BY-SA 4.0";license.href="https://creativecommons.org/licenses/by-sa/4.0/";license.target="_blank";license.rel="noopener";$("extra").append(license);
+  }
+  $("method").replaceChildren();
+  for(const line of study.method){
+    const p=document.createElement("p");p.textContent=line;$("method").append(p);
+  }
+}
+new ResizeObserver(draw).observe(stage);
+samples.forEach((s,i)=>selectButton($("scenes"),s.name,i===0,()=>choose(i),i+1));
+function navigate(){const k=Number(location.hash.slice(1));choose(Number.isInteger(k)&&k>=1&&k<=samples.length?k-1:0)}
+window.onhashchange=navigate;
+navigate();
+</script>
+</body>
+</html>

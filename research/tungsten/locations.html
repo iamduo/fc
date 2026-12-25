@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>800T · Paired night scans</title>
+<style>
+:root{color-scheme:dark;--text:#f3eee7;--soft:#bbb8b2;--hair:#363739;--accent:#ffa474}
+*{box-sizing:border-box}
+body{margin:0;background:#101112;color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(94%,1680px);margin:auto;padding-bottom:38px}
+header,.bar,label,.picks,.row,figcaption,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.bar,.row,figcaption{justify-content:space-between}
+header{border-bottom:1px solid var(--hair);padding:17px 0;font-size:16px;letter-spacing:-.025em}
+small,summary,th{color:var(--soft);font:11px/1.48 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em}
+h1{letter-spacing:-.038em;font-weight:520;font-size:clamp(25px,3vw,36px);margin:20px 0 4px}
+h2{font-weight:550;font-size:19px;letter-spacing:-.02em;margin:0}
+p{color:var(--soft);margin:0 0 12px;max-width:92ch}
+b{color:var(--accent);font-weight:560} strong{font-weight:550}
+nav{gap:6px;padding:5px 0 22px}
+button,select{color:var(--text);background:#1c1e20;border:1px solid var(--hair);padding:7px 11px;border-radius:6px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--soft)}
+button[aria-pressed=true]{background:#35241c;color:var(--accent);border-color:#975735}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+label{font-size:13px;gap:6px;color:var(--soft)}
+.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 3px}
+figure{margin:0}
+figcaption{margin:0 0 7px;font-variant-numeric:tabular-nums}
+.image{position:relative;background:repeating-linear-gradient(135deg,#262728,#262728 4px,#1a1b1e 4px,#1a1b1e 8px);overflow:hidden;border-radius:4px;cursor:crosshair}
+img{width:100%;height:auto;display:block;aspect-ratio:1200/803}
+i{position:absolute;pointer-events:none;width:1.0833%;height:1.619%;border:1px solid white;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #000b}
+i:after{position:absolute;content:"";inset:-6px;border-radius:50%;border:1px solid #fff8}
+.row{min-height:38px}.row output{color:var(--soft);font-variant-numeric:tabular-nums}
+.bottom{display:grid;gap:4%;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);margin:17px 0;border-top:1px solid var(--hair);padding-top:16px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:right}
+th,td{border-bottom:1px solid #292b2d;padding:6px}th:first-child,td:first-child{text-align:left;padding-left:0}
+.better,a{color:var(--accent)}
+#score{font-size:22px;margin:4px 0;letter-spacing:-.028em;font-weight:500}
+summary{cursor:pointer;margin-bottom:9px}details{border-top:1px solid var(--hair);padding:14px 0 6px}
+footer{font-size:12px;color:var(--soft)}
+@media(max-width:860px){.gallery,.bottom{grid-template-columns:1fr;gap:18px}nav{gap:5px}label,button,select{font-size:12px}th,td{padding:6px 4px}.row{gap:6px;margin-top:10px}header small{font-size:10px}}
+</style>
+<main>
+<header><strong>Film Computer &nbsp; <b>800T</b></strong><small>Private study · CS-413</small></header>
+<h1>How close to the scan?</h1>
+<p>One scene photographed on film and on a digital camera. Compare the real scan with two prints made from the digital exposure. Lower ΔE00 means closer color, including brightness.</p>
+<nav id="scenes" aria-label="Film scenes"></nav>
+<div class="bar"><h2 id="place"></h2><div class="picks">
+<label>Digital frame <select id="shot"></select></label>
+<label>Independent <select id="arm"><option value="r7">R7 · 8× print</option><option value="r6">R6 · Ideal print</option><option value="r3">R3 · Earlier return</option></select></label>
+</div></div>
+<div class="gallery">
+<figure><figcaption><strong>800T scan</strong><small>Reference</small></figcaption><div class="image"><img id="scan" alt="Positive scan from film"><i hidden></i></div></figure>
+<figure><figcaption><strong>Released v5</strong><span id="old"></span></figcaption><div class="image"><img id="v5" alt="Released renderer"><i hidden></i></div></figure>
+<figure><figcaption><strong id="who"></strong><span id="current"></span></figcaption><div class="image"><img id="test" alt="Independent renderer"><i hidden></i></div></figure>
+</div>
+<div class="row"><output id="patch">Point to a photograph to inspect matching patches. Click to hold a reading.</output><button id="reset">Clear reading</button></div>
+<div class="bottom"><div>
+<small>This digital frame · Median ΔE00</small>
+<table><thead><tr><th>Scan area</th><th>Patches</th><th>v5</th><th id="column"></th></tr></thead><tbody id="rows"></tbody></table>
+</div><div><small>Across all eight film scenes</small><div id="score"></div><p id="interval"></p><p id="align"></p></div></div>
+<details><summary>Method and limits</summary>
+<p>We registered the digital frame to the 1200-pixel-wide scan using image features and one perspective transform. Stripes indicate missing overlap. Camera position, changing light and moving subjects can still cause errors.</p>
+<p>Each patch covers 13 × 13 scan pixels. We sample matching areas on a 24-pixel grid and compare their median linear RGB in CIELAB. Dark means L* below 20, middle means 20 to below 70, bright means 70 or above. The score uses the entire overlap. Each scene has equal weight after taking the median over its digital frames.</p>
+<p>Both simulations have grain and automatic assistance off. The lab’s scan settings, print contrast, metering and film exposure can all change the result. This measures agreement with finished scans. The digitally simulated paper and the lab scans have different viewing paths.</p>
+<p>The interval resamples whole scenes in pairs. It reflects uncertainty from a small sample. It cannot account for a different lab or lighting setup.</p>
+</details>
+<footer>Original scans and digital captures from the <a href="https://github.com/cs-413-cinestill/800t-emulation" target="_blank" rel="noopener">CS-413 800T project</a>. Local evaluation only. Keep these files private.</footer>
+</main>
+<script>
+const data=/*DATA*/null;
+const names=["Corner","Pavilion","Arcade","Skyline","Walkway","Roof","Courtyard","Blue hour"];
+const $=id=>document.getElementById(id), fmt=x=>x.toFixed(2);
+const marks=document.querySelectorAll("i");
+let scene=0,points=[],key=6,fixed=false;
+function clear(){
+  fixed=false;marks.forEach(m=>m.hidden=true);
+  $("patch").textContent="Point to a photograph to inspect matching patches. Click to hold a reading.";
+}
+function inspect(e){
+  const rect=e.currentTarget.getBoundingClientRect();
+  const x=1200*(e.clientX-rect.left)/rect.width,y=803*(e.clientY-rect.top)/rect.height;
+  let match=null,dist=300;
+  for(const row of points){
+    const d=(row[0]-x)**2+(row[1]-y)**2;
+    if(d<dist){match=row;dist=d}
+  }
+  if(!match){clear();$("patch").textContent="No matching patch here.";return}
+  marks.forEach(m=>{m.style.left=match[0]/12+"%";m.style.top=match[1]*100/803+"%";m.hidden=false});
+  $("patch").textContent=(fixed?"Held":"Patch")+" · Scan L* "+fmt(match[2])+" · v5 "+fmt(match[3])+" · "+$("arm").value.toUpperCase()+" "+fmt(match[key])+" ΔE00";
+}
+document.querySelectorAll(".image").forEach(pic=>{
+  pic.onpointermove=e=>{if(!fixed&&e.pointerType==="mouse")inspect(e)};
+  pic.onclick=e=>{fixed=!fixed;inspect(e)};
+});
+$("reset").onclick=clear;
+function update(){
+  clear();
+  const id=$("shot").value,arm=$("arm").value,frame=data.by_scan[scene][id],row=frame["24"];
+  const all=data.typical["24"],name=arm.toUpperCase(),suffix=scene+"-"+id+".png";
+  points=data.windows[id];key={r3:4,r6:5,r7:6}[arm];
+  $("place").textContent=names[scene];
+  $("scan").src="scan-"+scene+".png";$("v5").src="v5-"+suffix;$("test").src=arm+"-"+suffix;
+  $("who").textContent="Independent "+name;$("column").textContent=name;
+  $("old").textContent=fmt(row.v5.median)+" ΔE00";
+  $("current").textContent=fmt(row[arm].median)+" ΔE00";
+  $("rows").replaceChildren();
+  ["All patches","Dark","Middle","Bright"].forEach((label,k)=>{
+    const a=k?row.v5.bands[k-1]:row.v5,b=k?row[arm].bands[k-1]:row[arm];
+    const tr=$("rows").insertRow();tr.insertCell().textContent=label;tr.insertCell().textContent=a?a.count:"0";
+    for(const n of [a,b]){
+      const cell=tr.insertCell();cell.textContent=n?fmt(n.median):"—";
+      if(n&&n.median<Math.max(a.median,b.median))cell.className="better";
+    }
+  });
+  const diff=all[arm+"_vs_v5"];
+  $("score").textContent="v5 "+fmt(all.v5.median)+"   ·   "+name+" "+fmt(all[arm].median)+" ΔE00";
+  $("interval").textContent=diff?name+" is closer on "+diff.better+" scenes. The 95% interval for improvement is "+diff.resampled_interval.map(fmt).join(" to ")+" ΔE00. It includes a tie.":"The earlier comparison uses the same scenes and scoring areas.";
+  $("align").textContent="This pair has "+frame.landmarks+" matching features with a median alignment error of "+fmt(frame.median_px)+" pixels. Stripes mark missing overlap.";
+}
+function choose(n){
+  scene=n;
+  [...$("scenes").children].forEach((b,i)=>b.setAttribute("aria-pressed",String(i===scene)));
+  const shots=Object.keys(data.by_scan[n]);$("shot").replaceChildren();
+  shots.forEach((id,k)=>$("shot").add(new Option((k+1)+" of "+shots.length,id)));
+  $("shot").disabled=shots.length===1;update();
+}
+names.forEach((label,i)=>{
+  const b=document.createElement("button");b.textContent=label;b.onclick=()=>choose(i);$("scenes").append(b);
+});
+$("shot").onchange=$("arm").onchange=update;choose(0);
+</script>
+</html>

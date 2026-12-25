@@ -22,6 +22,8 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**[Independent CineStill 800T](research/Independent-800T.md)** is a separate Python study with seven preserved revisions. Both apps and the production CLI continue to use v5 for previews, export and replay. The research archives are separate from app recipes. The Mac rebuild, 33-stock Python and iPad C++ comparisons, and all 29 iPad simulator checks passed, including the reference RAW. The Release build installed on the paired iPad. It was locked for launch, so the physical runtime remains unverified.
+
 **[Slide 1 · E100](spec/)** publishes the Film Computer reference and an independent offline reader. The Mac and iPad apps keep their existing stocks, recipes and file formats. The iPad C++ renderer ran the cross-platform checks on Mac, including both E100 views. The Release app installed and launched on the paired iPad. Hardware pixel comparisons and on-device browser checks remain unverified. The new `.fcslide` exchange belongs to the standalone examples.
 
 **Android camera** now keeps the preview, framing guides and tap-to-focus aligned in both landscape directions. The 65:24 guide follows the physical shot even with display rotation locked. The camera records orientation at shutter time. Mac and iPad editing and recipe behavior are unchanged. Android geometry and shader checks used simulated rotations. Live camera checks and physical iPad installation remain unverified.
