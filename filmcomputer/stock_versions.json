@@ -343,6 +343,31 @@
         "E240220.zip": "4535b861859f78c19e6af410ff9e6fa622dbc4acad6afc0987f923955f5b977a"
       },
       "uncertainty": "A material and sky light can produce identical camera channels. Some blue surface tests regress. The mixing weight, camera spectra and scene lights are estimates. No matched E100 photographs or default change."
+    },
+    {
+      "revision": "ektachrome100-independent-r5",
+      "name": "Ektachrome E100",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Register the R4 daylight exposures to the E-4000 density-one visual neutral at constant D50 luminance. Integrate two physical sizes of correlated dye fluctuation with a density-dependent envelope. Keep released rendering unchanged.",
+      "evidence": "Median matched-lightness gray difference fell from 7.64 to 1.48 CIEDE2000 on 138 in-range K3 grays. Five-seed visual RMS means are within 0.03 of Kodak's 8 at both native pitches. Neighbor correlation in lightness rose from 0.01 to 0.52 against 0.55 in two comparison scans. See research/Independent-E100-R5.md.",
+      "reference_sha256": "867bc70279b2439ba4334a7713c725d73fcb5dbdb3ffa88363dffa2fcb007bbe",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "E180301.zip": "2773921920a893ab880334adc1719d962087c60122bb5f83ce55056fd2bd80cd",
+        "E201020.zip": "40f13bbda9cfe9970f6db5b29c763e507b007f22a8b279854543a6f3938b3cbc",
+        "E240220.zip": "4535b861859f78c19e6af410ff9e6fa622dbc4acad6afc0987f923955f5b977a",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "The registration trades same-dose Status A agreement for daylight gray balance. K3 targets cannot establish scene color. Grain sizes are modeled, the relative shape uses 5294 and the channel estimate includes scanner effects. No matched physical validation."
     }
   ],
   "provia100f": [

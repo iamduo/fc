@@ -1,4 +1,4 @@
-"""Export an R3 or R4 master to Film Computer Slide 1 at its original calibration.
+"""Export an R3, R4 or R5 master to Film Computer Slide 1 at its original calibration.
 
 The reference has 401 bands with an additional wavelength-dependent grain
 correction. A Slide 1 pixel only has three dyes and 81 bands. Fit effective
@@ -16,7 +16,16 @@ from scipy.sparse import csr_matrix
 
 from filmcomputer import photo
 from research import e100_spatial as spatial
-from research.e100 import grain, optics, r3, r4, spectral as spec
+from research.e100 import emulsion, grain, optics, r3, r4, r5, spectral as spec
+
+MODELS = {m.REVISION: m for m in (r3, r4, r5)}
+
+
+def renderer(settings):
+    revision = settings.get("revision", r3.REVISION)
+    if revision not in MODELS:
+        raise ValueError("Unsupported E100 slide revision")
+    return MODELS[revision]
 
 
 @lru_cache(maxsize=1)
@@ -44,7 +53,7 @@ def header(settings, width, height):
             or not all(0 <= applied[key] <= 2 for key in ("diffusion", "halation", "grain"))
             or not 0 < width < 2**32 or not 0 < height < 2**32 or width * height * 12 >= 2**53):
         raise ValueError("Unsupported Slide 1 dimensions or settings")
-    revision = 4 if settings.get("revision") == r4.REVISION else 3
+    revision = int(renderer(settings).REVISION.rsplit("-r", 1)[-1])
     meta = dict(model="fc/slide-1", id="E100-independent", revision=revision,
                 process=dict(id="E-6", revision=1), width=width, height=height,
                 credit=f"Film Computer R{revision}. Kodak E-4000, Wolf Faust K3 targets and CIE data. "
@@ -103,24 +112,32 @@ def encode(master, settings, native, small):
     horizontal, vertical = area(w, pw), area(h, ph)
     reduced = np.zeros((ph, pw*6))
     pitch = spatial.pitch_um(max(h, w), settings["gate_mm"])
-    scale = r3.gain() * settings["grain"]
     base, dyes, xyz, moments, _ = data()
-    # Initial projection of the variance term. The final solve uses actual XYZ.
-    correction = float(spatial._grain_model(pitch)[2]) * scale**2 * (dyes**2 @ np.linalg.pinv(dyes))
+    if renderer(settings) is r5:
+        field, transmit = emulsion.fields, emulsion.transmit
+
+        def initial(a, z):
+            return a + settings["grain"] * emulsion.amplitude(a) * z
+    else:
+        field, transmit = grain.fields, r3.transmit
+        scale = r3.gain() * settings["grain"]
+        correction = float(spatial._grain_model(pitch)[2]) * scale**2 * (dyes**2 @ np.linalg.pinv(dyes))
+
+        def initial(a, z):
+            return a * (1 + scale*z) + (a*a) @ correction
     peak, sum_squared, peak_xyz = 0., 0., 0.
     for y in range(0, h, 48):
         band = master[y:y+48]
         count = len(band)
         source = band.reshape(-1, 3)
-        fields = grain.fields(band.shape, pitch, seed=settings["seed"], origin=(y, 0)).reshape(-1, 3)
+        fields = field(band.shape, pitch, seed=settings["seed"], origin=(y, 0)).reshape(-1, 3)
         points = np.empty((len(source), 6))
         for k in range(0, len(source), 4096):
             block = slice(k, k+4096)
             a, z = source[block], fields[block]
-            t = r3.transmit(a, pitch, z, settings["grain"])
+            t = transmit(a, pitch, z, settings["grain"])
             match = t @ xyz
-            guess = a * (1 + scale*z) + (a*a) @ correction
-            packed = fit_dyes(guess, match)
+            packed = fit_dyes(initial(a, z), match)
             native.write(packed.tobytes())
             points[block, :3] = match
             points[block, 3:] = packed
@@ -150,7 +167,7 @@ def export(path):
         raise ValueError("Provide the archived proof JSON")
     settings = json.loads(path.read_text())
     array = path.with_suffix(".npy")
-    model = r4 if settings.get("revision") == r4.REVISION else r3
+    model = renderer(settings)
     if (any(settings.get(k) != v for k, v in model.identity().items())
             or settings["backlight"] != dict(source="D50")
             or settings.get("master_sha256") != photo.sha256(array)):

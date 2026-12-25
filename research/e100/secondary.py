@@ -1,7 +1,7 @@
-"""Read Kodak 5294/7294 p.3 as a *separate* check on grain vs density.
+"""Read Kodak 5294/7294 p.3 for grain vs density on a related motion picture stock.
 
-This is a related motion picture stock. No values are used by the E100 renderer.
-The diagnostic uses relative trends only, not the scale of the channel readings.
+R2–R4 use this only as a separate diagnostic. R5 uses the pooled relative
+shape. The absolute magnitude still comes exclusively from E100 E-4000.
 """
 import csv
 import hashlib
