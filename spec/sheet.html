@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>E100 · Film Computer stock reference</title>
+<style>
+:root{--paper:#f8f8f4;--ink:#191a1c;--blue:#154ac6;--grey:#606365;--rule:#cbcdc9;--mono:ui-monospace,'SFMono-Regular',Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 'Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:min(1176px,90%);margin:auto;padding-bottom:44px}
+h1,h2,h3,p,figure{margin:0}
+a,button{color:inherit;font:inherit;cursor:pointer}
+button{background:none;padding:0;border:none;touch-action:manipulation}
+button:disabled{opacity:.55;cursor:default}
+a{text-underline-offset:3px}
+button:hover:not(:disabled),a:hover{color:var(--blue)}
+:focus-visible{outline:3px solid #4d8bff;outline-offset:4px}
+[hidden]{display:none!important}
+.mono,code,output{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.mono{font-size:11px;letter-spacing:.07em;text-transform:uppercase}
+.flex,header,.line,footer,summary{display:flex;align-items:center;gap:12px}
+header,footer,.line,summary{justify-content:space-between}
+header{height:76px;border-bottom:1px solid var(--ink)}
+.brand{font-size:19px;font-weight:650;letter-spacing:-.055em;gap:9px}
+.mark{height:27px;width:27px;fill:var(--blue)}
+.series{border-left:1px solid var(--rule);padding-left:18px;margin-left:8px;color:var(--grey)}
+nav{font-size:14px;font-weight:500}
+nav a{text-decoration:none;margin-right:12px}
+.primary{display:inline-flex;gap:12px;align-items:center;justify-content:center;background:var(--blue);color:white;padding:11px 16px;border-radius:5px;font-size:14px;font-weight:550}
+.primary:hover:not(:disabled){background:#0b338c;color:white}
+svg{display:block;flex-shrink:0}
+.hero{display:grid;grid-template-columns:31% 1fr;column-gap:6%;row-gap:32px;align-items:center;padding:44px 0 34px}
+.intro{align-self:end}
+.label{color:var(--blue);font-weight:600}
+h1{font-size:clamp(100px,10.8vw,146px);letter-spacing:-.034em;line-height:.94;margin:14px 0 13px -.05em;font-weight:700}
+.name{font-size:clamp(19px,1.85vw,25px);letter-spacing:-.033em;font-weight:550;line-height:1.25}
+.meta{margin-top:7px;font-size:15px;color:var(--grey)}
+.meta b{padding:0 8px;color:#999;font-weight:400}
+.settings{align-self:start;display:grid;gap:23px}
+.setting{border-top:1px solid var(--rule);padding-top:15px}
+strong,.setting label{font-weight:550}
+#evValue{color:var(--blue);font-size:16px;font-weight:550}
+input[type=range]{display:block;width:100%;margin:0;cursor:ew-resize;accent-color:var(--blue)}
+#ev{appearance:none;height:32px;margin-top:5px;background:linear-gradient(var(--ink),var(--ink)) center/100% 1px no-repeat}
+#ev::-webkit-slider-thumb{appearance:none;border:none;border-radius:100%;background:var(--blue);height:18px;width:18px;box-shadow:0 0 0 3px var(--paper)}
+#ev::-moz-range-thumb{background:var(--blue);border:0;border-radius:50%;height:18px;width:18px}
+.ticks{display:flex;justify-content:space-between;margin:-4px -7px -7px}
+.ticks button{font:12px var(--mono);width:32px;height:30px;color:var(--grey)}
+.segment{display:flex;background:#e6e7e3;border-radius:7px;padding:3px;margin-top:11px}
+.segment button{border-radius:5px;flex:1;min-height:38px;font-size:14px;font-weight:500}
+.segment [aria-pressed=true]{background:white;box-shadow:0 1px 3px #14202c26;color:var(--blue)}
+.help{font-size:14px;line-height:1.45;color:var(--grey);margin-top:11px}
+#viewHint{min-height:2.9em}
+.stage{grid-row:1/3;grid-column:2;min-width:0}
+.film{position:relative;padding:0 2.8%;background:#181715;border-radius:5px;box-shadow:0 1px 2px #19150821,0 7px 16px #2e261512}
+.edge{height:clamp(24px,2.55vw,34px);display:flex;align-items:center;gap:18px;justify-content:space-between;color:#eca858;font:10px var(--mono);letter-spacing:.12em;user-select:none}
+.edge i{width:53px;height:9px;background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 4px,currentColor 4px 7px,transparent 7px 10px,currentColor 10px 11px,transparent 11px 13px)}
+.window{display:flex;position:relative;aspect-ratio:3/2;justify-content:center;align-items:center;overflow:hidden}
+#picture{display:block;max-height:100%;max-width:100%;width:auto;height:auto;cursor:crosshair}
+#picture:focus-visible{outline-offset:-3px}
+#marker{position:absolute;border-radius:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:1.5px solid white;box-shadow:0 0 0 1px #0006,inset 0 0 0 1px #0005;pointer-events:none}
+#marker:after{content:'';position:absolute;background:white;width:4px;height:4px;inset:0;border-radius:50%;margin:auto;box-shadow:0 0 0 1px #0006}
+.film.drag{outline:3px solid var(--blue);outline-offset:4px}
+.tools{margin-top:14px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 15px;font-size:14px}
+.tools button,.tools .flex{gap:7px;min-height:34px}
+.tools .flex+.flex{margin-left:auto}
+.tools [aria-pressed=true],.link{color:var(--blue)}
+#message{color:var(--blue);font-size:14px;margin-top:7px}
+#message:empty{display:none}
+.probe{border-top:1px solid var(--ink);padding:25px 0 30px}
+h2{font-size:24px;letter-spacing:-.04em;line-height:1.2;font-weight:550}
+.probe .line{flex-wrap:wrap}
+#gray{font-size:13px;color:var(--blue);min-height:32px}
+.measure{margin:24px 0 0;display:grid;grid-template-columns:31% 1fr 20%;gap:6%;align-items:stretch}
+.measure section+section{border-left:1px solid var(--rule);padding-left:clamp(24px,3vw,50px);margin-left:clamp(-50px,-3vw,-24px)}
+.measure .mono{color:var(--grey);margin-bottom:13px}
+.dyes{display:flex;justify-content:space-between;gap:10px}
+.dyes span{display:block;border-top:4px solid var(--ink);padding-top:6px;flex:1;font-size:13px}
+.dyes output{display:block;font-size:clamp(17px,1.7vw,22px);margin-top:2px;letter-spacing:-.04em}
+#curve{width:100%;height:52px;display:block;overflow:visible}
+#bands{position:relative}
+#lambda{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#bands:focus-within{outline:2px solid var(--blue);outline-offset:4px}
+#probeValue{letter-spacing:0;color:var(--ink);text-transform:none;font-size:12px}
+.ends{font:11px var(--mono);color:var(--grey);margin-top:5px}
+#patch{width:46px;height:46px;border-radius:4px;flex-shrink:0}
+#light{display:block;font-size:clamp(23px,2.5vw,33px);letter-spacing:-.06em}
+#viewName{font-size:13px;color:var(--grey);line-height:1}
+summary{list-style:none;cursor:pointer;min-height:78px;gap:8px;letter-spacing:-.02em;font-weight:500;font-size:19px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font-weight:350;line-height:1;font-size:26px}
+details[open]>summary:after{content:'−'}
+details{border-top:1px solid var(--ink)}
+summary .mono{color:var(--grey);margin-left:auto;margin-right:10px}
+summary:hover{color:var(--blue)}
+.copy{max-width:66ch;line-height:1.55}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin:25px 0}
+.steps p{font-size:15px;line-height:1.55;margin-top:6px}
+h3{font-weight:550;font-size:18px;letter-spacing:-.02em}
+.notes{font-size:13px;color:var(--grey);margin:20px 0 25px;max-width:88ch}
+.downloads{display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap}
+.downloads button{font-size:14px;min-height:38px}
+.math{border-top:1px solid var(--rule);margin-bottom:20px}
+.math summary{font-size:15px;min-height:46px}
+.math code{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.math p{margin:0 0 12px;max-width:83ch}
+.math p:last-child{margin-bottom:22px}
+#report[data-pass=true]{color:#196042}
+#report[data-pass=false]{color:#a02216}
+table{width:100%;border-collapse:collapse;text-align:right;font:13px var(--mono);margin-top:14px}
+td,th{padding:9px 0;border-bottom:1px solid var(--rule)}
+th{font-weight:500;color:var(--grey);font:14px 'Helvetica Neue',Arial,sans-serif}
+th:first-child,td:first-child{text-align:left}
+footer{padding-top:20px;border-top:1px solid var(--ink);font-size:12px;color:var(--grey);flex-wrap:wrap}
+footer .mono{font-size:10px}
+@media(max-width:970px){
+ .hero{grid-template-columns:33% 1fr;column-gap:4%;row-gap:23px;padding-top:34px}
+ h1{font-size:clamp(85px,11vw,105px)}
+ .settings{gap:16px}.setting{padding-top:10px}
+ .tools{font-size:13px;gap:0 9px}.tools svg{display:none}
+ .measure{grid-template-columns:32% 1fr 21%}
+ #patch{width:31px;height:40px}
+ .meta b{padding:0 4px}
+}
+@media(max-width:760px){
+ main{width:min(91%,605px)}
+ header{height:65px}.series,nav a{display:none}.brand{font-size:17px}.mark{height:23px;width:23px}
+ .primary{font-size:13px;padding:10px 12px;gap:6px}
+ .hero{display:flex;flex-direction:column;align-items:stretch;gap:19px;padding:23px 0}
+ .intro,.settings{align-self:auto}
+ .intro{display:grid;grid-template-columns:auto 1fr;column-gap:5%;align-items:end}
+ .intro .label{grid-column:1/-1;margin-bottom:9px}
+ h1{grid-row:2/4;margin:0 0 0 -.04em;font-size:clamp(56px,15.5vw,96px)}
+ .name,.meta{grid-column:2}.name{font-size:clamp(17px,3.8vw,21px);line-height:1.12}
+ .meta{align-self:start;font-size:13px;margin-top:3px}
+ .stage{width:100%}.edge{font-size:9px;letter-spacing:.07em;height:23px}
+ .tools{margin-top:6px;justify-content:space-between;gap:0 14px}.tools button{min-height:40px}
+ .tools .flex+.flex{margin-left:0}.settings{gap:18px}.setting{padding-top:14px}
+ .ticks button{height:36px}#viewHint{min-height:0}
+ .probe{padding:20px 0}.probe h2{font-size:21px}
+ .measure{grid-template-columns:1fr auto;gap:25px}
+ .measure section+section{margin:0;border:0;padding:0}.measure section:nth-child(2){grid-column:1/-1;grid-row:2}
+ .dyes{gap:6px}.dyes output{font-size:16px}.dyes span{font-size:12px}
+ .measure .mono{font-size:10px}.lightgroup{gap:7px}#patch{width:28px;height:34px}
+ #light{font-size:20px}.steps{grid-template-columns:1fr;gap:15px}
+ summary{font-size:17px;min-height:65px}summary .mono{font-size:10px;margin-right:4px}
+ .probe .line{gap:6px}th,td{font-size:11px}
+}
+@media(max-width:420px){
+ .meta{font-size:12px}.meta b{padding:0 2px}.intro{column-gap:4%}.name{font-size:16px}
+ .tools{font-size:12px;gap:0 9px}.measure{gap:20px 11px}
+ #patch{width:16px}.dyes output{font-size:15px}
+ .probe>.line>.flex{gap:6px;flex-wrap:wrap}
+}
+@media print{.tools,nav,.downloads,#gray{display:none}.hero{break-inside:avoid}body{background:white}}
+</style>
+<main>
+<header>
+  <div class="brand flex">
+    <svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><path d="M0 0h28v6H6v5h17v6H6v11H0zM11 22h17v6H11z"/></svg>
+    Film Computer <span class="series mono">Stock reference &nbsp; / &nbsp; 001</span>
+  </div>
+  <nav class="flex">
+    <a href="#spec" id="read">Specification ↘</a>
+    <button class="primary" id="get">Get E100 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 13v2h12v-2"/></svg></button>
+  </nav>
+</header>
+<div class="hero">
+  <section class="intro">
+    <div class="mono label">Color reversal film</div>
+    <h1>E100</h1>
+    <p class="name">Kodak Ektachrome E100</p>
+    <p class="meta">ISO 100 <b>·</b> Daylight <b>·</b> E-6</p>
+  </section>
+  <figure class="stage">
+    <div class="film" id="drop">
+      <div class="edge" aria-hidden="true"><span>▶ &nbsp; E100</span><i></i><span>FILM COMPUTER</span></div>
+      <div class="window"><canvas width="960" height="640" id="picture" tabindex="0" aria-label="Select a point to inspect the slide. Use arrow keys to move the point."></canvas><div id="marker" hidden></div></div>
+      <div class="edge" aria-hidden="true"><span id="frame">01 &nbsp; A</span><span id="filmView">D50 &nbsp; / &nbsp; LIGHTBOX</span><span id="frameEV">0.0 EV</span></div>
+    </div>
+    <figcaption class="tools">
+      <button class="flex" id="open"><svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2.5" width="15" height="13" rx="2"/><circle cx="6" cy="7" r="1.2"/><path d="m3 14 4-4 2 2 3-4 4 5"/></svg>Open photo or slide</button>
+      <input id="file" type="file" accept="image/jpeg,image/png,image/webp,.fcslide" hidden>
+      <button id="sample" hidden>Use sample</button>
+      <button id="original" aria-pressed="false">Show original</button>
+      <button id="save" disabled class="flex">Save slide <span aria-hidden="true">↓</span></button>
+    </figcaption>
+    <p id="message" role="status"></p>
+  </figure>
+  <section class="settings">
+    <div class="setting">
+      <div class="line"><label for="ev">Exposure</label><output id="evValue" for="ev" aria-live="polite">0.0 EV</output></div>
+      <input type="range" id="ev" min="-2" max="2" step=".1" value="0">
+      <div class="ticks" aria-label="Exposure presets">
+        <button data-ev="-2">−2</button><button data-ev="-1">−1</button><button data-ev="0">0</button><button data-ev="1">+1</button><button data-ev="2">+2</button>
+      </div>
+      <p class="help" hidden id="fixed">Exposure is fixed on a saved slide.</p>
+    </div>
+    <div class="setting">
+      <strong>View the slide</strong>
+      <div class="segment" role="group" aria-label="White reference">
+        <button id="lightbox" aria-pressed="true">Lightbox</button><button id="lab_scan" aria-pressed="false">Lab Scan</button>
+      </div>
+      <p id="viewHint" class="help">The bare D50 lamp sets white. The film base keeps its tint and absorbs some light.</p>
+    </div>
+  </section>
+</div>
+<section class="probe">
+  <div class="line">
+    <h2 id="point">18% gray</h2>
+    <button id="gray" hidden>Return to 18% gray</button>
+  </div>
+  <p class="help" id="probeHint">Select a point in the photograph to inspect its dyes and the light they transmit.</p>
+  <div class="measure">
+    <section>
+      <div class="mono">Developed dyes</div>
+      <div class="dyes">
+        <span style="border-color:#21a6cb">Cyan<output id="cyan"></output></span>
+        <span style="border-color:#d53679">Magenta<output id="magenta"></output></span>
+        <span style="border-color:#e9b821">Yellow<output id="yellow"></output></span>
+      </div>
+    </section>
+    <section>
+      <div class="line mono"><label for="lambda">Transmission</label><output id="probeValue"></output></div>
+      <div id="bands">
+        <svg viewBox="0 0 405 100" preserveAspectRatio="none" id="curve" aria-hidden="true"></svg>
+        <input type="range" min="0" max="80" value="34" id="lambda" aria-label="Wavelength">
+      </div>
+      <div class="line ends"><span>380 nm</span><span>780 nm</span></div>
+    </section>
+    <section>
+      <div class="mono">Brightness</div>
+      <div class="flex lightgroup"><div id="patch"></div><div><output id="light"></output><div id="viewName"></div></div></div>
+    </section>
+  </div>
+</section>
+<details id="spec">
+  <summary>Specification <span class="mono">Slide 0.1 &nbsp; / &nbsp; Draft</span></summary>
+  <p class="copy">E100 is a digital color transparency. Each point stores three dye values. Changing exposure makes a new slide. Changing the white reference leaves the slide intact.</p>
+  <div class="steps">
+    <section><h3>01 &nbsp; Expose</h3><p>Start with scene-linear Rec.2020. Film Computer estimates the light under D55 and computes each layer’s response across 81 wavelengths, 380–780 nm in 5 nm steps.</p></section>
+    <section><h3>02 &nbsp; Develop</h3><p>Shift exposure in stops. Apply the stock’s layer interactions and characteristic curves to form cyan, magenta and yellow dye. E-6 names the fixed response modeled here.</p></section>
+    <section><h3>03 &nbsp; View</h3><p>Add the base and dye densities at each wavelength. Transmission is 10<sup>−density</sup>. Integrate under D50, with either the lamp or clear film as white, to produce linear sRGB.</p></section>
+  </div>
+  <details class="math">
+    <summary>Calculation and units</summary>
+    <p>Clamp negative RGB inputs to zero. Lookup uses triangular interpolation on the 36-division D55 chromaticity mesh, scaled by the sum of the three input channels. This gives three relative layer exposures <i>H</i>.</p>
+    <p><code>h = log₁₀(max(H / 0.18, 10⁻¹²)) + EV × log₁₀(2)</code><br>
+    <code>u = h + offset + 0.196 × tanh((h − mean(h)) / 0.7)</code></p>
+    <p>Clamp each <i>u</i> to the stock’s knot range. Evaluate its stored cubic in distance from the left knot, highest power first. The resulting <i>d</i> values scale the stock’s optical density spectra.</p>
+    <p><code>D(λ) = base(λ) + Σ dᵢ × dyeᵢ(λ)</code><br><code>T(λ) = 10<sup>−D(λ)</sup></code></p>
+    <p>The D50 viewing weights already contain base transmission. Multiply them by dye transmission alone, sum over 81 bands and apply the reader’s gamut mapping. Brightness is linear sRGB luminance relative to display white.</p>
+  </details>
+  <div class="downloads"><button class="primary" id="download">E100.json ↓</button><button class="link" id="code">Reference reader ↓</button><a id="reference" target="_blank" rel="noreferrer">Film Computer source ↗</a></div>
+  <p class="notes">The stock file includes all numerical tables and seven reference patches. Run <code>node model.js E100.json</code> with the downloaded reader. The preview decodes photos to sRGB at up to 960 px. A saved .fcslide contains the developed dye values and viewing data. Open it here to view it again without the source photo.</p>
+  <p class="notes">The coastal photograph is a synthetic example. This prototype covers color and tone. It omits grain, halation, diffusion, filters and Lab Tech. It checks agreement with Film Computer. Independent physical validation is pending.</p>
+</details>
+<details id="checks">
+  <summary>Reference checks <span class="mono" id="report"></span></summary>
+  <div class="line"><p class="copy">Each patch tests three dye values, transmission at 450, 550 and 650 nm, and both linear RGB outputs. Y is brightness relative to display white. The allowed error per value is 10<sup>−7</sup>.</p><button class="primary" id="verify" style="flex-shrink:0">Recheck</button></div>
+  <table>
+    <thead><tr><th>Patch</th><th>EV</th><th>Lightbox Y</th><th>Lab Scan Y</th><th>Max error</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="notes" id="result" role="status"></p>
+</details>
+<footer>
+  <p>Film Computer model · Adapted from <a id="credit" rel="noreferrer" target="_blank">Spektrafilm 0.3.3</a> by Andrea Volpato, © 2026 · <a id="license" rel="noreferrer" target="_blank">CC BY-SA 4.0</a></p>
+  <span class="mono">On-device rendering</span>
+</footer>
+</main>
+<script id="stock" type="application/json">__STOCK__</script>
+<script id="model">
+__MODEL__
+</script>
+<script>
+const example = "data:image/webp;base64,__SAMPLE__";
+__SHEET__
+</script>
+</html>

@@ -16,6 +16,8 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**[E100 · Stock reference 001](spec/)** is a separate offline prototype. Its seven color and tone checks use Film Computer’s double-precision reference. The iPad C++ renderer on Mac matched the accelerated Mac slide checks. On the seven patches its largest linear RGB channel difference from the double-precision reference was 0.001024. Both apps retain their existing stocks and recipes. The Release app installed and launched on the paired iPad. The browser sheet and its draft .fcslide files were tested on Mac only.
+
 **Android camera** now keeps the preview, framing guides and tap-to-focus aligned in both landscape directions. The 65:24 guide follows the physical shot even with display rotation locked. The camera records orientation at shutter time. Mac and iPad editing and recipe behavior are unchanged. Android geometry and shader checks used simulated rotations. Live camera checks and physical iPad installation remain unverified.
 
 **Slide view** is available in **Film finish** and **Stock Lab** on Mac and iPad. New reversal edits start in **Lightbox** with input metering on and Lab Tech off. Existing slide edits and recipes without a view keep **Lab Scan** and their saved assistance. Both views share the same film, manual adjustments and metering decision through inspection and export. The Mac reference, Metal, iPad CPU and simulator checks cover all four stocks. The Release build installed on the paired iPad. The device was locked, so launch and physical gestures remain unverified. The Android interface retains its existing viewing behavior.

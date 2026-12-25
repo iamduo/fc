@@ -1,0 +1,38 @@
+{
+  "model": "fc/slide-0.1",
+  "id": "E100",
+  "name": "Kodak Ektachrome E100",
+  "type": "color reversal",
+  "iso": 100,
+  "balance": "daylight",
+  "process": "E-6 (fixed response)",
+  "reference": "https://github.com/iamduo/fc/tree/db795aeca3985d3a86d19d4b0a2de44cbfea98fa/filmcomputer",
+  "profile": {
+    "source": "https://github.com/andreavolpato/spektrafilm/blob/v0.3.3/src/spektrafilm/data/profiles/kodak_ektachrome_100.json",
+    "credit": "Andrea Volpato, Spektrafilm 0.3.3, 2026",
+    "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "adaptation": "Film Computer interpolated missing data, enforced monotonicity and compiled exposure, dye, curve and viewing tables. CIE data via Colour 0.4.7.",
+    "sha256": "ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a"
+  },
+  "renderers": {
+    "lightbox": "fd116a91dbe4ceaae9846d0308c99e3b6166aa9417c8edca42a757c817ca45a4",
+    "lab_scan": "ca9ee0c759d30b02c26655c6f843126a7b090625c5b079f2ee4d299952121acc"
+  },
+  "input": "linear Rec.2020, 18% gray, D55 prior 0",
+  "output": "linear sRGB, D50",
+  "probe_nm": [
+    450,
+    550,
+    650
+  ],
+  "tolerance": 1e-07,
+  "checks": [
+    {"rgb": [0.18, 0.18, 0.18], "ev": -2, "dyes": [1.353885526, 1.464300142, 1.412354775], "transmission": [0.008937153, 0.007189684, 0.014804452], "lightbox": [0.013850035, 0.012515719, 0.013330668], "lab_scan": [0.017045045, 0.016036639, 0.01672242]},
+    {"rgb": [0.18, 0.18, 0.18], "ev": -1, "dyes": [0.910836174, 0.962389832, 0.937442873], "transmission": [0.040551063, 0.035434917, 0.055035858], "lightbox": [0.052826345, 0.049728989, 0.051994164], "lab_scan": [0.064959562, 0.063715296, 0.065221894]},
+    {"rgb": [0.18, 0.18, 0.18], "ev": 0, "dyes": [0.573169423, 0.592679359, 0.587400778], "transmission": [0.123848349, 0.115435767, 0.149365633], "lightbox": [0.146435606, 0.140492108, 0.143497935], "lab_scan": [0.18, 0.18, 0.18]},
+    {"rgb": [0.18, 0.18, 0.18], "ev": 1, "dyes": [0.316625713, 0.315819593, 0.320250857], "transmission": [0.289717227, 0.28016606, 0.318733214], "lightbox": [0.317046472, 0.309653466, 0.312654289], "lab_scan": [0.38957126, 0.396721817, 0.392180085]},
+    {"rgb": [0.18, 0.18, 0.18], "ev": 2, "dyes": [0.133528807, 0.125819834, 0.136630755], "transmission": [0.520122874, 0.516808468, 0.546719605], "lightbox": [0.548974109, 0.536856894, 0.53584076], "lab_scan": [0.674538036, 0.687805892, 0.672125762]},
+    {"rgb": [0.42, 0.09, 0.04], "ev": 0, "dyes": [0.099210868, 1.080134672, 1.603928343], "transmission": [0.007776902, 0.038650335, 0.497239354], "lightbox": [0.377131043, 0.038542712, 0.009564061], "lab_scan": [0.472263675, 0.049766206, 0.01202987]},
+    {"rgb": [0.07, 0.25, 0.45], "ev": 0, "dyes": [1.343085111, 0.469248835, 0.206587475], "transmission": [0.308730529, 0.108138737, 0.018414279], "lightbox": [0.004858231, 0.139798608, 0.285600102], "lab_scan": [0.005925286, 0.178274103, 0.355592087]}
+  ]
+}
