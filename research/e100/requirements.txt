@@ -1,0 +1,12 @@
+# Python 3.13.12. Renderer and RAW proof dependencies.
+numpy==2.4.6
+scipy==1.18.1
+colour-science==0.4.7
+rawpy==0.28.0
+tifffile==2026.11.26
+OpenImageIO==3.2.2.0
+Pillow==13.0.0
+# Private chart readers and evaluation-only workbooks.
+pdfplumber==0.11.9
+xlrd==2.0.2
+openpyxl==3.1.5

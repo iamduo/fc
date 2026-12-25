@@ -16,8 +16,9 @@ from research import visual_log as log
 from research.slide_character import differences
 
 
-def capture(folder, plan, preview, native, model, view, key):
-    from research import e100_independent as e100
+def capture(folder, plan, preview, native, model, view, key, e100=None):
+    if e100 is None:
+        from research import e100_independent as e100
 
     views, recipes = {}, {}
 
@@ -63,8 +64,8 @@ def read_proof(path, stride):
     return photo.decode_srgb(rgb[::stride, ::stride])
 
 
-def compare(root, prior, folder, candidate):
-    original = prior["stocks"]["reversal"]
+def compare(root, prior, folder, candidate, key_name="reversal"):
+    original = prior["stocks"][key_name]
     results = {}
     for key, filename in candidate["views"].items():
         old = original["views"][key]
@@ -83,8 +84,15 @@ def compare(root, prior, folder, candidate):
     return dict(run=prior["id"], revision=original["revision"], views=results)
 
 
-def record(root, note):
-    from research import e100_independent as e100
+def record(root, note, precision=False, measured=False, daylight=False):
+    if daylight:
+        from research.e100 import r4 as e100
+    elif measured:
+        from research.e100 import r3 as e100
+    elif precision:
+        from research.e100 import render as e100
+    else:
+        from research import e100_independent as e100
 
     if not note.strip():
         raise ValueError("Describe the candidate and what to examine")
@@ -107,6 +115,7 @@ def record(root, note):
         raise ValueError("Pinned decode changed")
 
     model = e100.identity()
+    revision = int(model["revision"].removeprefix("ektachrome100-independent-r"))
     run_id = f"{int(runs[-1]['id']) + 1:06d}"
     entry = dict(id=run_id, created=datetime.now(timezone.utc).isoformat(),
                  label=f"Independent E100 · {model['revision']}", experiment=True,
@@ -117,12 +126,18 @@ def record(root, note):
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
         for view, key in (("lightbox", "reversal"), ("lab_scan", "reversal_lab_scan")):
-            item = capture(folder, plan, preview, native, model, view, key)
+            item = capture(folder, plan, preview, native, model, view, key, e100)
             entry["stocks"][key] = item
             # The initial Lab Scan run predates Lightbox. Compare like with like.
             controls = accepted[view]
             refs = [controls[0], controls[-1]] if len(controls) > 1 else controls
             entry["comparisons"][view] = [compare(root, r, folder, item) for r in refs]
+            for version in range(1, revision):
+                expected = f"ektachrome100-independent-r{version}"
+                previous = [r for r in runs if r.get("experiment") and
+                            r["stocks"].get(key, {}).get("revision") == expected]
+                if previous:
+                    entry["comparisons"][view].append(compare(root, previous[-1], folder, item, key))
         entry["files"] = {p.name: photo.sha256(p) for p in folder.glob("*.png")}
         log.save(folder / "manifest.json", entry)
         for p in folder.iterdir():
@@ -138,5 +153,9 @@ def record(root, note):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--note", required=True)
+    revisions = parser.add_mutually_exclusive_group()
+    revisions.add_argument("--precision", action="store_true", help="Record independent R2")
+    revisions.add_argument("--measured", action="store_true", help="Record independent R3")
+    revisions.add_argument("--daylight", action="store_true", help="Record independent R4")
     args = parser.parse_args()
-    print("Verified private run", record(log.PRIVATE, args.note))
+    print("Verified private run", record(log.PRIVATE, args.note, args.precision, args.measured, args.daylight))

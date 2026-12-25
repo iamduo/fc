@@ -2,6 +2,8 @@
 
 **Research only · 25 December 2026 · ektachrome100-independent-r1**
 
+For the newer camera model, Ektachrome transmission measurements and relightable slides, see [independent E100 R2–R4](Independent-E100-R2.md). This page preserves the R1 comparison.
+
 A camera and a slide respond differently to the same light. We estimate what E100's three sensitive layers would record, predict how much cyan, magenta and yellow dye would remain after development, then shine a daylight lamp through the result. The model uses published film curves. It does not reconstruct the exact light in the original scene or simulate every chemical reaction.
 
 ## Reading a comparison

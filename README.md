@@ -16,7 +16,7 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
-**[Independent E100](research/Independent-E100.md)** runs in the research CLI only. Mac and iPad retain the released E100 profiles, controls and recipe hashes. The iPad C++ renderer was checked against Mac on the host. This experiment has no app build or physical device test.
+**[Independent E100 R2–R4](research/Independent-E100-R2.md)** runs in the research CLI and local proof viewer. Mac and iPad retain the released E100 profiles, controls and recipe hashes. Both apps were rebuilt. The iPad C++ renderer passed host comparisons with Mac across 33 stocks, including the released Lightbox and Lab Scan paths. The Release build installed on the paired iPad. The device was locked for the latest launch, so on-device viewing remains unverified. Independent E100 has no app or accelerated implementation.
 
 **[E100 · Stock reference 001](spec/)** is a separate offline prototype. Its seven color and tone checks use Film Computer’s double-precision reference. The iPad C++ renderer on Mac matched the accelerated Mac slide checks. On the seven patches its largest linear RGB channel difference from the double-precision reference was 0.001024. Both apps retain their existing stocks and recipes. The Release app installed and launched on the paired iPad. The browser sheet and its draft .fcslide files were tested on Mac only.
 

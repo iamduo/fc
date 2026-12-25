@@ -277,6 +277,72 @@
         "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98"
       },
       "uncertainty": "Predicted camera sensitivities, gray alignment, clear support, dye interactions and monochrome grain are estimates. No physical E100 reference or accelerated implementation."
+    },
+    {
+      "revision": "ektachrome100-independent-r2",
+      "name": "Ektachrome E100",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Research CLI with daylight-conditioned camera exposure, common E-4000 log H scale, 1 nm integration, radial spread, density-dependent dye noise and a relightable dye master.",
+      "evidence": "On 36,226 surface and daylight combinations per estimated camera, RMS film exposure error fell from 0.301 to 0.175 stops for X2D and 0.334 to 0.175 for Q1 versus independent R1. Omitted chart steps reconstructed at 0.0032 density RMS. See research/Independent-E100-R2.md.",
+      "reference_sha256": "3797acafae0450b9136ede5fa8a87f6cbf5f31bd8e5713cf61d9e9c236e79260",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98"
+      },
+      "uncertainty": "Camera response curves are estimates. Recorded daylight temperatures are available to the test. Neutral exposure, unmeasured spectral tails, grain geometry and layer independence remain assumptions. No paired photographic validation."
+    },
+    {
+      "revision": "ektachrome100-independent-r3",
+      "name": "Ektachrome E100",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Research CLI using Ektachrome-family transmission measurements to refine the dye spectra with nonnegative absorption. Retain the independent E100 exposure curves. Save both exposure and developed dye masters for bracketing and projection.",
+      "evidence": "On 576 reserved readings from six unseen K3 batches, median D50 color error given three published densities fell from 0.434 to 0.237 CIEDE2000 versus R2. RMS granularity through 48 micrometres was 7.94 and 8.00. See research/Independent-E100-R2.md.",
+      "reference_sha256": "face6769ab62c0d5354c97ef94c2e8db0730518aca57319a792b1e805ea29653",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "E180301.zip": "2773921920a893ab880334adc1719d962087c60122bb5f83ce55056fd2bd80cd",
+        "E201020.zip": "40f13bbda9cfe9970f6db5b29c763e507b007f22a8b279854543a6f3938b3cbc",
+        "E240220.zip": "4535b861859f78c19e6af410ff9e6fa622dbc4acad6afc0987f923955f5b977a"
+      },
+      "uncertainty": "K3 reference data identify a product family. The comparison tests optical transmission only. Actual scene spectra, camera responses, dye interactions, substrate and grain correlations remain uncertain. No paired photographic validation or default change."
+    },
+    {
+      "revision": "ektachrome100-independent-r4",
+      "name": "Ektachrome E100",
+      "date": "2026-12-25",
+      "status": "research_only",
+      "change": "Add a cooler daylight hypothesis at camera input. Average two log exposure estimates near the CIE daylight locus. Keep R3 development, projection, shared RGB input and texture unchanged.",
+      "evidence": "At D55 white balance, exposure RMSE on 1,620 Cornell sky radiances fell from 0.164 to 0.094 stops for the X2D model and 0.183 to 0.104 for the Q1 model versus R3. Results depend on the assumed white. See research/Independent-E100-R2.md.",
+      "reference_sha256": "7243b1ecf949328b400ff02e1e17a1419e1cc62b13cdd6ce9fe33a4113c575dd",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "E180301.zip": "2773921920a893ab880334adc1719d962087c60122bb5f83ce55056fd2bd80cd",
+        "E201020.zip": "40f13bbda9cfe9970f6db5b29c763e507b007f22a8b279854543a6f3938b3cbc",
+        "E240220.zip": "4535b861859f78c19e6af410ff9e6fa622dbc4acad6afc0987f923955f5b977a"
+      },
+      "uncertainty": "A material and sky light can produce identical camera channels. Some blue surface tests regress. The mixing weight, camera spectra and scene lights are estimates. No matched E100 photographs or default change."
     }
   ],
   "provia100f": [

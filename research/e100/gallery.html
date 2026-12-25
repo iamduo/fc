@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>E100 · Independent {{revision}} · Film Computer</title>
+<style>
+:root{color-scheme:dark;--text:#efefec;--soft:#b4b4b1;--line:#323233;--signal:#efc274}
+*{box-sizing:border-box}
+body{margin:0;background:#171719;color:var(--text);font:14px/1.4 system-ui,sans-serif}
+main{max-width:2400px;margin:auto;padding:0 clamp(12px,2vw,38px)}
+header,nav,footer,.choices,.flex,.labels,.labels div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,nav,footer,.labels{justify-content:space-between}
+header{padding:16px 0 13px;border-bottom:1px solid var(--line)}
+h1,p{margin:0}h1{font-size:20px;line-height:1.2;font-weight:590;letter-spacing:-.03em}
+h1 span{font-weight:400;color:var(--soft);margin-right:12px}
+code,small,.index{font:12px/1.35 ui-monospace,monospace;letter-spacing:.025em}
+small,footer,p,summary,a{color:var(--soft)}
+nav{padding:12px 0}
+.choices,select{background:#0e0e10;border-radius:7px;padding:3px;gap:2px}
+button,select,a{font:500 13px/1.35 system-ui,sans-serif}
+button,select{color:var(--soft);border:0;cursor:pointer}
+button{padding:7px 12px;border-radius:5px;background:transparent}
+button[aria-pressed=true]{color:#fff;background:#3a3a3c}
+button:hover{color:white;background:#303031}
+select{color:var(--text);min-height:38px;padding:5px 12px;border:1px solid var(--line)}
+:focus-visible{outline:2px solid var(--signal);outline-offset:3px}
+#stage{height:max(270px,calc(100svh - 250px));position:relative;display:grid;place-items:center;background:#0d0d0e;overflow:hidden}
+#plate{position:relative;isolation:isolate;-webkit-user-select:none;user-select:none;touch-action:none}
+#plate.pan{cursor:grab}#plate.pan:active{cursor:grabbing}
+.pane{position:absolute;left:0;top:0;height:100%;overflow:hidden;background:#09090a}
+.pane img{position:absolute;display:block;pointer-events:none;max-width:none}
+.pane .tile{image-rendering:pixelated}
+#curtain{position:absolute;inset:0;pointer-events:none}
+#handle{position:absolute;top:0;bottom:0;width:1px;background:white;box-shadow:0 0 3px #0009}
+#handle svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 4px #0008)}
+#wipe{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
+#plate:focus-within{outline:2px solid var(--signal);outline-offset:-2px}
+#status{position:absolute;bottom:12px;max-width:90%;background:#171719ed;padding:6px 12px;border-radius:6px;pointer-events:none}
+.labels{padding:10px 0;flex-wrap:nowrap}
+.labels div{gap:5px 9px}.labels div:last-child{justify-content:end;text-align:right}
+.index{color:var(--signal)}
+a{font-weight:400;text-underline-offset:3px}a:hover,summary:hover{color:white}
+footer{border-top:1px solid var(--line);padding:10px 0 14px;gap:6px;font-size:13px}
+#note{max-width:860px;color:var(--text)}
+footer button{padding:4px 7px}
+details{border-top:1px solid var(--line);padding:12px 0 22px}
+summary{cursor:pointer;font-size:13px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:20px;padding:14px 0 10px}
+h2{font-size:15px;margin:0 0 5px;font-weight:550}
+.sample{padding:14px 0;display:grid;gap:14px;grid-template-columns:minmax(200px,1fr) minmax(340px,1fr)}
+.swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.swatches small{display:block;text-align:center}
+.swatches i{display:block;height:44px;margin-bottom:5px;border-radius:3px}
+#exchange{padding-top:12px;border-top:1px solid var(--line)}
+#exchange .flex{margin-top:6px}
+@media(max-width:730px){.sample{display:block}.swatches{margin-top:12px}}
+@media(max-width:1050px){
+ #stage{height:max(270px,calc(100svh - 305px))}
+ nav{gap:7px}button{padding:7px 9px}#note{max-width:100%}
+}
+@media(max-width:730px){
+ header{padding:11px 0}h1{font-size:18px}header small{display:none}
+ nav{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ nav select,nav .choices:first-child{grid-column:1/-1}
+ nav .choices{flex-wrap:nowrap}nav button{flex:auto;padding:7px 4px}
+ #stage{height:min(65svh,79vw)}#stage.inspection{height:max(270px,calc(100svh - 340px))}
+ .labels{font-size:13px}.labels div a{flex-basis:100%}
+ footer{font-size:12px}
+}
+@media(pointer:coarse){button{min-height:40px}}
+</style>
+<main>
+ <header>
+  <h1><span>Film Computer</span>Ektachrome E100</h1>
+  <small id="meta"></small>
+ </header>
+ <nav aria-label="Proof controls">
+  <div class="choices" role="group" aria-label="Camera" data-key="camera">
+   <button value="x2d" aria-pressed="true">Hasselblad X2D</button>
+   <button value="q1" aria-pressed="false">Leica Q1</button>
+  </div>
+  <select id="pair" aria-label="Choose comparison">
+   <optgroup label="Renderer">
+    <option value="current">Current vs independent {{revision}}</option>
+    {{matched}}
+    <option value="r1">First independent vs {{revision}}</option>
+    <option value="r2">R2 vs R3 · Dye measurements</option>
+    {{options}}
+    <option value="shared">Same RGB input</option>
+   </optgroup>
+   <optgroup label="Light and exposure">
+    <option value="illumination">Fixed vs estimated daylight</option>
+    <option value="minus">{{revision}} at −½ vs 0 EV</option>
+    <option value="plus">{{revision}} at 0 vs +½ EV</option>
+    <option value="scan">{{revision}} Lightbox vs Lab Scan</option>
+   </optgroup>
+  </select>
+  <div class="choices" role="group" aria-label="Layout" data-key="layout">
+   <button value="side" aria-pressed="true">Side by side</button>
+   <button value="wipe" aria-pressed="false">Wipe</button>
+  </div>
+  <div class="choices" role="group" aria-label="Magnification" data-key="zoom">
+   <button value="fit" aria-pressed="true">Fit</button>
+   <button value="1" aria-pressed="false">1:1</button>
+   <button value="2" aria-pressed="false">2:1</button>
+  </div>
+ </nav>
+ <div id="stage">
+  <div id="plate" tabindex="0" aria-label="Photograph comparison. Press 1 to inspect at native resolution. Use arrows to pan.">
+   <div id="a" class="pane"></div>
+   <div id="b" class="pane"></div>
+   <div id="curtain" hidden>
+    <div id="handle"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="white" aria-hidden="true">
+     <circle cx="18" cy="18" r="16" fill="#141517" fill-opacity=".84"/>
+     <path d="M14 14l-4 4 4 4m8-8 4 4-4 4" stroke-width="1.6"/>
+    </svg></div>
+    <input type="range" id="wipe" min="0" max="100" value="50" step=".1" aria-label="Reveal the left photograph">
+   </div>
+  </div>
+  <p id="status" role="status">Opening proofs…</p>
+ </div>
+ <div class="labels">
+  <div><span class="index">A</span><span id="left"></span><a id="fileA">16-bit TIFF</a></div>
+  <div><span class="index">B</span><span id="right"></span><a id="fileB">16-bit TIFF</a></div>
+ </div>
+ <footer>
+  <p id="note"></p>
+  <div class="flex"><span id="hint"></span><button id="reset">Reset view</button></div>
+ </footer>
+ <details>
+  <summary>How we made and tested the slides</summary>
+  <div class="notes">
+   <section><h2>Expose</h2><p>The camera sees three colors. We use its estimated sensitivity and daylight to predict the light that reaches E100’s three layers. The lamp estimate comes from the RAW white balance. Both pictures use the same meter. {{daylight}}</p></section>
+   <section><h2>Develop</h2><p>Kodak’s exposure curves set how much dye remains. {{revision}} uses Ektachrome calibration slides to refine which wavelengths each dye absorbs. A simulated D50 lamp shines through the slide. The default has no exposure correction.</p></section>
+   <section><h2>Check</h2><p>On 576 withheld patch readings, median color error for the dye model fell from 0.55 to 0.24 ΔE00. This tests a developed slide with known density readings. A matching E100 exposure of either scene would be needed to test the whole process.</p></section>
+   <section><h2>Inspect</h2><p>Double-click a point to inspect it. Drag either picture to move both. At 1:1 every source pixel occupies one display pixel. The lossless tiles use 8-bit sRGB. Open the TIFFs for all 16 bits. Press 0, 1 or 2 to change zoom.</p></section>
+  </div>
+  <section class="sample">
+   <div><h2>Why the match has a limit</h2><p id="ambiguity"></p></div>
+   <div class="swatches" aria-label="Constructed colors viewed on the simulated lightbox">
+    <small><i id="patchA"></i>Surface 1</small>
+    <small><i id="patchB"></i>Surface 2</small>
+    <small><i id="patchC"></i>From camera RGB</small>
+   </div>
+  </section>
+  <section id="exchange" hidden>
+   <h2 id="filmName"></h2>
+   <p>Open the 960-pixel copy in the Slide 1 reader. The full-size file is for desktop tools. Both retain the dyes for the two D50 views. Other lamps are approximate.</p>
+   <div class="flex"><a id="reader" download></a><a id="native" download></a></div>
+  </section>
+ </details>
+</main>
+<script>
+'use strict';
+const cameras = /*CAMERAS*/{};
+const tileSize = /*TILE*/768;
+const $ = id => document.getElementById(id);
+const stage = $('stage'), plate = $('plate'), wipe = $('wipe');
+const pair = $('pair'), statusLine = $('status');
+const choices = Array.from(document.querySelectorAll('[data-key]'));
+const state = {camera:'x2d', layout:'side', zoom:'fit', cx:.5, cy:.5};
+const between = (v,a,b) => Math.max(a, Math.min(v,b));
+const labels = {
+  current:'Current E100', r1:'Independent R1', r2:'R2 · Chart dyes', r3:'R3 · Materials', camera:'Independent {{revision}}',
+  matched:'R4 · {{grayEV}} EV',
+  d55:'{{revision}} · Fixed D55', shared:'{{revision}} · Same RGB', minus:'{{revision}} · −½ EV', plus:'{{revision}} · +½ EV', scan:'{{revision}} · Lab Scan'
+};
+const pairs = {
+  current:['current','camera','Both use the same RAW and meter. {{revision}} starts from the camera channels and estimates the scene light.'],
+  matched:['current','matched','R4 gets {{grayEV}} EV so a standard 18% gray card in D55 daylight has the same brightness on both slides. Both cameras use the same offset. Scene colors and lighting can still differ.'],
+  r1:['r1','camera','Both start with the camera channels. {{revision}} models the scene light and uses a common exposure scale for all three layers.'],
+  r3:['r3','camera','Only the daylight calculation changes. R4 allows for cool skylight falling on a neutral surface.'],
+  r2:['r2',cameras.x2d.stems.r3 ? 'r3' : 'camera','The same exposure and optical spread go through two dye models. Each has its own grain calibration.'],
+  shared:['current','shared','Both use the same linear Rec.2020 image. This removes the camera-specific input as a source of difference.'],
+  illumination:['d55','camera','Only the assumed scene light changes. The light behind the developed slide stays D50.'],
+  minus:['minus','camera','The same sensor readings are exposed onto the simulated film at half a stop less light and at the meter reading.'],
+  plus:['camera','plus','The right slide receives half a stop more light before development. Both use the same D50 lightbox.'],
+  scan:['camera','scan','The same developed slide is viewed twice. Lab Scan takes the clearest film in the model as white.']
+};
+let planes = [], geometry = null, drag = null, request = 0, version = 0, pending = 0, errors = 0;
+function message() {
+  statusLine.textContent = errors ? 'A local proof could not load. Check the files in this folder.'
+    : pending ? (state.zoom === 'fit' ? 'Opening proofs…' : 'Loading native detail…') : '';
+  statusLine.hidden = !pending && !errors;
+}
+function addImage(owner, path, alt, tile) {
+  const stamp = version;
+  const img = new Image();
+  img.alt = alt;
+  img.draggable = false;
+  img.className = tile ? 'tile' : 'overview';
+  pending++;
+  const finish = ok => {
+    if (stamp !== version) return;
+    if (!ok && img.isConnected) errors++;
+    pending--;
+    message();
+  };
+  img.onload = () => finish(true);
+  img.onerror = () => finish(false);
+  owner.appendChild(img);
+  img.src = path;
+  return img;
+}
+function show() {
+  version++; pending = errors = 0;
+  const cam = cameras[state.camera], selection = pairs[pair.value];
+  $('meta').textContent = cam.width + ' × ' + cam.height + '   /   D50   /   36 mm';
+  $('note').textContent = selection[2];
+  const diff = cam.example.film_difference_ev[2].toFixed(2);
+  $('ambiguity').textContent = 'Two synthetic surfaces under daylight give the modeled ' + cam.name +
+    ' identical RGB readings. The E100 model sees ' + diff +
+    ' stops of difference in blue. The first two swatches use the full spectra. The third uses only the camera readings.';
+  ['patchA','patchB','patchC'].forEach((id,i) => {
+    $(id).style.backgroundColor = cam.example.colors[i];
+  });
+  $('exchange').hidden = !cam.slides.length;
+  $('filmName').textContent = cam.name + ' · Independent {{revision}} at 0 EV';
+  cam.slides.forEach((slide,i) => {
+    const file = $(i ? 'native' : 'reader');
+    file.href = slide.path;
+    file.textContent = (i ? 'Full size' : 'Reader copy') + ' · ' + slide.size + ' MB';
+  });
+  planes = ['a','b'].map((id,i) => {
+    const side = $(id), mode = selection[i], name = cam.stems[mode];
+    side.replaceChildren();
+    const label = mode === 'camera' ? labels[mode] + ' · ' + cam.kelvin + ' K est.' : labels[mode];
+    $(i ? 'right' : 'left').textContent = label;
+    const link = $(i ? 'fileB' : 'fileA');
+    link.href = name + '.tif';
+    link.setAttribute('aria-label','Open ' + label + ' as a 16-bit TIFF');
+    return {side, mode, tiles:new Map(), overview:addImage(side, name + '.jpg', cam.name + ' · ' + label, false)};
+  });
+  draw();
+}
+function split() {
+  const active = state.layout === 'wipe';
+  $('curtain').hidden = !active;
+  $('handle').style.left = wipe.value + '%';
+  $('b').style.clipPath = active ? 'inset(0 0 0 ' + wipe.value + '%)' : 'none';
+  wipe.setAttribute('aria-valuetext', Math.round(+wipe.value) + '% left photograph');
+}
+function box(el, x, y, w, h) {
+  Object.assign(el.style, {left:x+'px', top:y+'px', width:w+'px', height:h+'px'});
+}
+function tiles(pane, cam, g) {
+  const desired = new Set();
+  if (state.zoom !== 'fit') {
+    const x0 = Math.max(0,Math.floor(-g.x/g.scale/tileSize));
+    const x1 = Math.ceil(Math.min(cam.width, (g.w-g.x)/g.scale)/tileSize);
+    const y0 = Math.max(0,Math.floor(-g.y/g.scale/tileSize));
+    const y1 = Math.ceil(Math.min(cam.height,(g.h-g.y)/g.scale)/tileSize);
+    for(let j=y0;j<y1;j++) for(let i=x0;i<x1;i++) {
+      const name = i + '-' + j;
+      desired.add(name);
+      if(!pane.tiles.has(name)) {
+        const path = ['tiles',state.camera,pane.mode,name+'.png'].join('/');
+        pane.tiles.set(name, addImage(pane.side,path,'',true));
+      }
+      const x = i*tileSize, y = j*tileSize;
+      box(pane.tiles.get(name), g.x+x*g.scale, g.y+y*g.scale,
+          Math.min(tileSize,cam.width-x)*g.scale, Math.min(tileSize,cam.height-y)*g.scale);
+    }
+  }
+  for(const [key,tile] of pane.tiles) if(!desired.has(key)) {
+    tile.remove();
+    pane.tiles.delete(key);
+  }
+}
+function draw() {
+  if(!planes.length) return;
+  const cam = cameras[state.camera], side = state.layout === 'side';
+  const inspecting = state.zoom !== 'fit', gap = side ? 6 : 0;
+  stage.classList.toggle('inspection', inspecting || !side);
+  plate.classList.toggle('pan', inspecting);
+  plate.style.cursor = !side && !inspecting ? 'ew-resize' : '';
+  const available = Math.floor((stage.clientWidth-gap)/(side?2:1));
+  const high = stage.clientHeight;
+  if(available < 1 || high < 1) return;
+  const dpr = window.devicePixelRatio || 1;
+  const scale = inspecting ? Number(state.zoom)/dpr : Math.min(available/cam.width, high/cam.height);
+  const width = cam.width*scale, height = cam.height*scale;
+  const w = Math.min(available,width), h = Math.min(high,height);
+  const snap = v => inspecting ? Math.round(v*dpr)/dpr : v;
+  const x = snap(between(w/2 - width*state.cx,w-width,0));
+  const y = snap(between(h/2 - height*state.cy,h-height,0));
+  if(inspecting) {
+    state.cx = (w/2-x)/width;
+    state.cy = (h/2-y)/height;
+  }
+  geometry = {w,h,x,y,width,height,scale};
+  plate.style.width = ((side ? 2 : 1)*w+gap) + 'px';
+  plate.style.height = h + 'px';
+  for(let i=0;i<2;i++) {
+    const pane=planes[i];
+    box(pane.side, side ? i*(w+gap) : 0, 0, w, h);
+    box(pane.overview,x,y,width,height);
+    tiles(pane,cam,geometry);
+  }
+  for (const group of choices) for(const option of group.querySelectorAll('button'))
+    option.setAttribute('aria-pressed', String(state[group.dataset.key] === option.value));
+  $('hint').textContent = inspecting ? 'Drag either image to pan' :
+    side ? 'Double-click to inspect' : 'Drag to reveal';
+  split();
+  message();
+}
+function schedule() {
+  if (!request) request = requestAnimationFrame(() => { request=0; draw(); });
+}
+function reset() {
+  state.cx=state.cy=.5;
+  state.zoom='fit';
+  wipe.value='50';
+  draw();
+}
+for (const group of choices) group.addEventListener('click', event => {
+  const option=event.target.closest('button'), key=group.dataset.key;
+  if (!option || state[key]===option.value) return;
+  state[key]=option.value;
+  if(key==='camera') {
+    state.cx=state.cy=.5;
+    show();
+  } else draw();
+});
+pair.addEventListener('change',show);
+wipe.addEventListener('input',split);
+wipe.addEventListener('keydown',event => {
+  if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  wipe.value = +wipe.value+(event.key==='ArrowLeft' ? -1 : 1)*(event.shiftKey ? 10 : 1);
+  split();
+});
+function slidePointer(e) {
+  const r=plate.getBoundingClientRect();
+  wipe.value = between(100*(e.clientX-r.left)/r.width,0,100);
+  split();
+}
+plate.addEventListener('pointerdown',event => {
+  if(event.button !== 0 || drag || !geometry) return;
+  const r=plate.getBoundingClientRect();
+  const sliding=state.layout==='wipe' && (state.zoom==='fit' ||
+    Math.abs(event.clientX-r.left-+wipe.value*r.width/100)<24);
+  if(!sliding && state.zoom==='fit') return;
+  drag={id:event.pointerId,sliding,x:event.clientX,y:event.clientY,cx:state.cx,cy:state.cy};
+  plate.setPointerCapture(event.pointerId);
+  if(sliding) slidePointer(event);
+});
+plate.addEventListener('pointermove',event => {
+  if (!drag || drag.id!==event.pointerId) return;
+  if (drag.sliding) return slidePointer(event);
+  state.cx=drag.cx-(event.clientX-drag.x)/geometry.width;
+  state.cy=drag.cy-(event.clientY-drag.y)/geometry.height;
+  schedule();
+});
+for (const action of ['lostpointercapture','pointerup','pointercancel']) {
+  plate.addEventListener(action,event=>{if(drag?.id===event.pointerId)drag=null;});
+}
+plate.addEventListener('dblclick',event => {
+  if(state.zoom!=='fit') return reset();
+  const side=event.target.closest('.pane');
+  if(!side || !geometry) return;
+  const rect=side.getBoundingClientRect();
+  state.cx=(event.clientX-rect.left)/rect.width;
+  state.cy=(event.clientY-rect.top)/rect.height;
+  state.zoom='1';
+  draw();
+});
+window.addEventListener('keydown',event => {
+  if(event.altKey || event.metaKey || event.ctrlKey || event.target===pair || event.target===wipe) return;
+  if(event.key==='0' || event.key==='Escape') return reset();
+  if(event.key==='1' || event.key==='2') {
+    state.zoom=event.key;
+    draw();
+  } else if(state.zoom!=='fit' && geometry && event.key.startsWith('Arrow')) {
+    event.preventDefault();
+    const amount=event.shiftKey ? 160 : 32;
+    state.cx+=((event.key==='ArrowRight')-(event.key==='ArrowLeft'))*amount/geometry.width;
+    state.cy+=((event.key==='ArrowDown')-(event.key==='ArrowUp'))*amount/geometry.height;
+    draw();
+  }
+});
+$('reset').addEventListener('click',reset);
+new ResizeObserver(schedule).observe(stage);
+window.addEventListener('resize',schedule);
+show();
+</script>
+</html>

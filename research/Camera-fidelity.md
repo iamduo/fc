@@ -2,6 +2,8 @@
 
 **Research only · 25 December 2026 · X2D 100C and Leica Q (Typ 116)**
 
+For the follow-up with as-shot daylight, measured slide transmission and an independent E100 renderer, see [independent E100 R2–R4](Independent-E100-R2.md). The original study below uses a fixed D55 calibration.
+
 A direct fit from camera readings to film-layer exposures reduced average error for both cameras in this simulation. Portra 400 showed the clearest single-camera gain. E100 on the Q1 barely improved, and it missed by more than a stop on one additional sample. Keep the current renderer and recipes unchanged.
 
 This study stops at the three layer exposures. It runs without Spektrafilm profiles, code or lookup tables. The optional controls use the existing installations. The [independent E100 proof](Independent-E100.md) takes those exposures through development and viewing in a separate research renderer. The apps still use their existing profiles.
