@@ -1,0 +1,17 @@
+<details id="controls">
+  <summary>Film settings</summary>
+  <fieldset id="parameters">
+    <label>Lens filter <select id="filter">
+      <option value="">None</option><option>81A</option><option>81B</option><option>81C</option>
+      <option>85B</option><option>82A</option><option>82B</option><option>80A</option>
+    </select></label>
+    <label>Gate in mm <input type="number" id="gate_mm" min="8" max="200" step="any" value="36"></label>
+    <label>Warmth <input type="number" id="warmth" min="-.6" max=".6" value="0" step=".01"></label>
+    <label>Tint <input type="number" id="tint" min="-.45" max=".45" value="0" step=".01"></label>
+    <label>Diffusion <input type="number" id="diffusion" min="0" max="2" value="1" step=".1"></label>
+    <label>Halation <input type="number" id="halation" min="0" max="2" value="1" step=".1"></label>
+    <label>Grain <input type="number" id="grain" min="0" max="2" value="1" step=".1"></label>
+    <label>Grain seed <input type="number" id="seed" min="0" max="4294967295" value="137"></label>
+    <button class="link" id="reset">Restore defaults</button>
+  </fieldset>
+</details>

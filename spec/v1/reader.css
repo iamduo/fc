@@ -1,0 +1,28 @@
+#controls,.chapter{border-top:1px solid var(--rule)}
+#controls summary{font-size:15px;min-height:44px}
+#controls summary:after{font-size:20px}
+#parameters{padding:0;border:0;margin:0;display:grid;gap:6px;min-width:0}
+#parameters label{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+#parameters input,#parameters select{border:1px solid var(--rule);font:13px var(--mono);background:white;color:var(--ink);width:128px;padding:6px;border-radius:4px}
+#reset{padding:8px 0;font-size:14px;text-align:left}
+#parameters input:invalid{border-color:#af4310}
+#verify{margin:22px 0}
+.chapter summary{font-size:17px;min-height:58px;justify-content:start}
+.chapter summary .mono{margin-left:0;margin-right:12px;color:var(--blue)}
+.chapter summary:after{margin-left:auto;font-size:21px}
+article{max-width:78ch;line-height:1.58;overflow-wrap:anywhere;padding:0 0 25px}
+article p,article ul,article ol,article pre,article table{margin:1em 0}
+article li+li{margin-top:.6em}
+article h2{font-size:22px;margin:1.65em 0 .8em}
+article h3{margin-top:1.65em}
+article ul,article ol{padding-left:1.5em}
+article a{color:var(--blue)}
+article pre{padding:16px;background:#edeee9;font:13px/1.6 var(--mono);overflow-x:auto;border-radius:5px}
+article table{font:14px/1.5 'Helvetica Neue',Helvetica,Arial,sans-serif;text-align:left}
+article code{font-size:90%}
+article pre code{font-size:inherit}
+article th,article td{vertical-align:top;padding:9px 12px 9px 0}
+article tr>:first-child{width:29%}
+#picture[aria-busy=true]{cursor:progress}
+@media(max-width:480px){article table{font-size:13px}.chapter summary{font-size:15px}.downloads{gap:6px 14px}}
+@media print{article pre{white-space:pre-wrap}article table,article pre{break-inside:avoid}}

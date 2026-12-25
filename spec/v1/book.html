@@ -1,0 +1,36 @@
+<details id="spec" open>
+  <summary>Specification <span class="mono">Slide 1 &nbsp; / &nbsp; E100</span></summary>
+  <p class="copy">A developed slide stores three dye amounts per pixel. Change the exposure to make a new slide. Switch to Lab Scan to see the same slide with clear film as white.</p>
+  <div class="steps">
+    <section><h3>Expose</h3><p>Start with scene-linear Rec.2020 or 81 spectral samples. Measure how much light reaches each sensitive layer under D55.</p></section>
+    <section><h3>Develop</h3><p>Scatter the light, apply the stock’s E-6 response and form cyan, magenta and yellow dyes. Save the result with its grain intact.</p></section>
+    <section><h3>View</h3><p>Shine D50 light through the film base and dyes. Each wavelength passes through in proportion to 10<sup>−density</sup>.</p></section>
+  </div>
+  <div class="downloads">
+    <button class="primary" id="manualDownload">Slide 1 specification ↓</button>
+    <button class="link" id="E100" data-file="E100">E100.json ↓</button>
+    <button class="link" id="vectorsLink" data-file="vectors">Test vectors ↓</button>
+    <button class="link" id="code">Python &amp; JavaScript ↓</button>
+  </div>
+  <p class="notes">The specification includes the four chapters below, the complete stock and the reference tests. No Film Computer installation is required. <a href="@REFERENCE@">Film Computer at db795ae ↗</a> supplies the reference results.</p>
+  <!--chapters-->
+</details>
+<details id="checks">
+  <summary>Reference checks <span id="report" class="mono" role="status">Checking…</span></summary>
+  <p class="copy" id="result"></p>
+  <table><thead><tr><th>Case</th><th>Max error</th><th>Limit</th><th>Result</th></tr></thead><tbody id="rows"></tbody></table>
+  <button id="verify" class="link">Run checks again ↻</button>
+</details>
+<details id="source">
+  <summary>Source and scope <span class="mono">Revision 1</span></summary>
+  <article>
+    <p>Film Computer adapted <a href="@PROFILE@">the E100 profile</a> from
+    <a href="https://github.com/andreavolpato/spektrafilm">Spektrafilm 0.3.3</a> by Andrea Volpato, © 2026, under
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. The stock includes linear sensitivities, monotone curves, completed dye spectra and Film Computer’s calibration, optical constants, filters and viewing weights. CIE data via Colour 0.4.7. Both archives include the change log and original license notices.</p>
+    <p>This edition starts after camera processing and metering. It covers E100 with one fixed E-6 response. Agreement with the reference tests measures computational compatibility. Physical film validation remains open.</p>
+    <p>The sample coast is synthetic. The offline preview decodes photos to sRGB at up to 960 pixels on the long edge. It expands highlights before converting to scene-linear Rec.2020. The 18% gray readout is a point calculation without spatial effects. Select an image pixel to measure the finished slide. Brightness is linear sRGB luminance.</p>
+    <p>Files stay on this device. This page opens Slide 1 files up to 960 pixels per side. The exchange format allows larger frames. The examples include a command-line reader.</p>
+  </article>
+</details>
+<footer><span>Film Computer &nbsp; / &nbsp; Slide 1</span><span>Adapted from Spektrafilm by Andrea Volpato &nbsp; · &nbsp; CC BY-SA 4.0</span></footer>
+</main>
