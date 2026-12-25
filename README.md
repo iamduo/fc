@@ -6,7 +6,7 @@
 
 **[Inside a silver halide crystal](experiments/light-path/README.md#inside-a-silver-halide-crystal)** follows a photon into a single film grain. Tune the wavelength, switch between Portra 400 layers and watch silver atoms gather at a trapping site.
 
-**[Through the emulsion](experiments/light-path/README.md#through-the-emulsion)** follows light through a curved 35 mm frame. Turn the film, isolate a wavelength or inspect the two 3D models of Portra 400 before and after development.
+**[Through the emulsion](experiments/light-path/README.md#through-the-emulsion)** shows light painting a photograph onto curved 35 mm film. Watch the blue, green and red records build up, then brush the finished print onto paper yourself.
 
 **[Spectral film](experiments/light-path/README.md#spectral-film)** follows a pixel through 81 wavelengths, Portra 400 and an Endura print. Switch between two spectra that give the same input RGB and watch the print change.
 
@@ -56,7 +56,7 @@ Earlier saved edits and recipes without the `wide_tiff` setting use each platfor
 
 Mac adds automatic bracketing, background full-size refinement and reference proof commands. Both Mac and iPad export JPEG using the compiled C++ renderer (with Stock Lab variations on Mac keeping the reference path); Mac also offers Fast PNG, Fast TIFF, and Reference PNG/TIFF exports. iPad uses a memory-bounded working image, requests native detail on zoom and offers the system share sheet. Both export panels let you omit the recipe. Include it to replay an edit on another device. Check both apps when changing either one. Run the Swift checks below, the [iPad checks](native/iPad/README.md) and the cross-platform renderer comparison after rebuilding the material bundle.
 
-The [light path tours](experiments/light-path/) run separately from both native editors and leave stocks and recipes unchanged. Desktop and 11-inch iPad Pro simulator browsers passed all five Spectral film stages and all four Through the emulsion scenes, including camera rotation, sample changes and wavelength selection. Both also passed playback, rotation, wavelength selection and switching between grain and lattice views for all three layers in Inside a silver halide crystal. Both native builds and renderer parity checks across 33 stocks passed. The Release app installed and launched on the paired iPad. Browser gestures on physical hardware remain unverified.
+The [light path tours](experiments/light-path/) run separately from both native editors and leave stocks and recipes unchanged. Desktop and 11-inch iPad Pro simulator browsers passed all five Spectral film stages and all four Through the emulsion scenes, including camera rotation, sample changes and wavelength selection. Both showed the three exposure passes and passed keyboard painting, clearing and playback on the Endura print. Both also passed playback, rotation, wavelength selection and switching between grain and lattice views for all three layers in Inside a silver halide crystal. Both native builds and renderer parity checks across 33 stocks passed. The Release app installed and launched on the paired iPad. Browser gestures on physical hardware remain unverified.
 
 [Four-way comparisons](results/Prints.jpg) · [Material study](results/Materials.jpg) · [Manual test strips](results/Test-strips.jpg) · [Photographer credits](results/credits.json)
 

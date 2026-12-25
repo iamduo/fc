@@ -22,17 +22,20 @@ function random(seed) {
 function camera(w,h,shot,angle) {
   const portrait=clamp((1.5-w/h)/.87);
   // Three fixed camera positions, with a user-controlled orbit around each.
-  const azimuth=[-.105,.035,.195][shot]+angle[0];
-  const elevation=[.121,.168,.435][shot]+.04*portrait+angle[1];
+  // For the exposure, look down through the registered records as one frame.
+  const joined=shot===1;
+  const azimuth=[-.105,-.16,.195][shot]+angle[0];
+  const elevation=[.121,.916,.435][shot]+.04*portrait+angle[1];
   const D=3.6, sin=Math.sin(elevation), cos=Math.cos(elevation);
   const ax=Math.sin(azimuth), ay=Math.cos(azimuth);
-  const yaw=.29, ca=Math.cos(yaw), sa=Math.sin(yaw);
-  const roll=[-.078,-.055,-.047][shot]-.019*portrait, cr=Math.cos(roll), sr=Math.sin(roll);
+  const yaw=joined?.198:.29, ca=Math.cos(yaw), sa=Math.sin(yaw);
+  const roll=[-.078,-.069,-.047][shot]-.019*portrait, cr=Math.cos(roll), sr=Math.sin(roll);
   const bend=.127;
-  const scale=Math.min(w*(.69+portrait*.42),h*1.145)/(1+Math.max(0,elevation-.19)*.76);
-  const cx=.52*w, cy=(.416-.035*portrait)*h;
+  const scale=joined ? Math.min(w*.91,h*.94)/(1+Math.max(0,elevation-.92)*.27) :
+    Math.min(w*(.69+portrait*.42),h*1.145)/(1+Math.max(0,elevation-.19)*.76);
+  const cx=(joined?.49:.52)*w, cy=(.416-.035*portrait)*h;
   const gap=.162+portrait*.052;
-  const layers=[gap,0,-gap,-gap-.026];
+  const layers=joined ? [0,-.008,-.016,-.023] : [gap,0,-gap,-gap-.026];
   function project(x,y,z) {
     z+=bend*x*x;
     const depth=x*ax+y*ay;
@@ -46,7 +49,11 @@ function camera(w,h,shot,angle) {
     const y=(.206-sa*x)/ca+.093*t;
     return project(x,y,layers[0]-t);
   }
-  return {w,h,D,sin,cos,ax,ay,ca,sa,cr,sr,bend,scale,cx,cy,layers,portrait,hit};
+  function onFilm(u,v,z=0) {
+    u=(u-.5)*.948;v=(v-.5)*.632;
+    return project(u*ca+v*sa,v*ca-u*sa,z);
+  }
+  return {joined,onFilm,w,h,D,sin,cos,ax,ay,ca,sa,cr,sr,bend,scale,cx,cy,layers,portrait,hit};
 }
 
 function maps(images) {
@@ -62,7 +69,8 @@ function maps(images) {
     g.fillText('12',1025,34);
     g.fillText('▶',1080,34);
     g.fillText('12 A',42,1045);
-    g.fillText(code,477,1045);
+    g.fillText('135   36',477,1045);
+    g.fillText(code,700,1045);
     g.fillText('◀  400',969,1045);
     const rand=random(8);
     for(let i=0;i<126;i++) {
@@ -78,12 +86,12 @@ function maps(images) {
 
 // Static surface radiance. Sample each emulsion's own recorded image, the
 // shadow in the perforation wall and the thin specular return from the edges.
-function photograph(cam,textures,negative) {
+function photograph(cam,textures,negative,exposure) {
   const {w,h,D,sin,cos,ax,ay,ca,sa,cr,sr,bend,scale,cx,cy,layers}=cam;
   const result=surface(w,h), out=result.createImageData(w,h), pixels=out.data;
   const dyes=[[251,181,49],[241,48,113],[47,192,221],[242,94,22]];
   const records=[[58,136,253],[26,185,133],[239,70,37],[239,138,64]];
-  const inks=negative?dyes:records;
+  const inks=cam.joined ? [[242,149,70],...records.slice(1)] : negative?dyes:records;
   const rng=random(46912);
   for(let j=0;j<h;j++) {
     const sy=(j-cy)/scale;
@@ -131,7 +139,8 @@ function photograph(cam,textures,negative) {
         const strip=1/(1+(x-.16*y+.21+.35*ax)**2*160);
         const spec=(.1+.9*glint)*(.42+.58*spot);
         const coat=2.2*spec+.14;
-        const tex=l===3?0:textures[l][4*(Math.floor(f*1152)+1152*Math.floor(clamp(.5+v*1.09)*1055))]/255;
+        const index=4*(Math.floor(f*1152)+1152*Math.floor(clamp(.5+v*1.09)*1055));
+        const tex=l===3?0:textures[l][index]/255;
         let tint=.10, white=0, opacity=.92;
         if(l===3) {
           tint=(.16+.23*spec)*(.95+mottle*.12);
@@ -139,12 +148,22 @@ function photograph(cam,textures,negative) {
         } else if(rail) {
           tint=(.046+.081*glint+.07*strip)*coat;
           white=6*glint+16*strip;
-          if(tex>.11) {tint+=tex*.38;white+=tex*91;}
+          // Hide the individual record name on the registered frame.
+          if(tex>.11 && !(cam.joined && v>.412 && f>.59 && f<.83)) {tint+=tex*.38;white+=tex*91;}
         } else {
           const value=negative ? .61-.56*tex : Math.pow(tex,.87);
           tint=(.05+value*.74)*(.27+.91*spec);
           white=(value*.34+.10)*54*spec+20*strip;
           opacity=.87;
+        }
+        if(cam.joined && l<3 && !rail){
+          // A clear, unexposed window inside the edge markings.
+          opacity=.98;
+          tint=.016;
+          white=2+7*spec;
+          if(l===0 && Math.abs(u)<.474) {
+            exposure.register(i,j,u/.948+.5,v/.632+.5,index,textures);
+          }
         }
         if(d<0 || wall){
           tint=(wall ? .24 : .36)*coat;
@@ -158,7 +177,7 @@ function photograph(cam,textures,negative) {
         tint+=rimLight*.27;
         white+=rimLight*(92+45*strip)+mottle*(rail?10:16);
         const attenuation=clamp((1.015-Math.abs(x))*1.30);
-        const light=attenuation*opacity;
+        const light=attenuation*opacity*(cam.joined ? (rail?1.4:.55) : 1);
         red=red*(1-opacity)+light*(ink[0]*tint+white);
         green=green*(1-opacity)+light*(ink[1]*tint+white*.99);
         blue=blue*(1-opacity)+light*(ink[2]*tint+white*.97);

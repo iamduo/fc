@@ -24,6 +24,8 @@ def build():
         '__SOURCES__': json.dumps(images),
         '__GATE__': (HERE / 'gate.js').read_text(),
         '__LIGHT__': (HERE / 'light.js').read_text(),
+        '__PAINT__': (HERE / 'paint.js').read_text(),
+        '__PAPER__': (HERE / 'paper.js').read_text(),
         '__PLAY__': (HERE / 'cinema.js').read_text(),
     }
     for token, contents in items.items():
