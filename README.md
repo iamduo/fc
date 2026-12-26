@@ -4,6 +4,8 @@
 
 **Start with the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. This guide covers the working build.
 
+**[Spectral exposure](experiments/light-path/README.md#spectral-exposure)** builds three images from 81 wavelengths, pixel by pixel. Move the cutoff or sample the same spot in all three records.
+
 **[Inside a silver halide crystal](experiments/light-path/README.md#inside-a-silver-halide-crystal)** follows a photon into a single film grain. Tune the wavelength, switch between Portra 400 layers and watch silver atoms gather at a trapping site.
 
 **[Through the emulsion](experiments/light-path/README.md#through-the-emulsion)** follows a moving beam through three separated layers of curved 35 mm film. Watch a different image form on each layer, then brush the finished print onto paper yourself.
@@ -57,6 +59,8 @@ New TIFF edits use the same Image I/O and ColorSync decoder on Mac and iPad for 
 Earlier saved edits and recipes without the `wide_tiff` setting use each platform’s previous decoder. New iPad previews average pixels during import to limit memory, while Mac resizes the native buffer with Lanczos. Native exports use the same full-resolution decode. The iPad simulator checks tagged color and adjacent 16-bit values. A 102 MP synthetic TIFF was checked on Mac. Physical iPad memory limits remain unverified.
 
 Mac adds automatic bracketing, background full-size refinement and reference proof commands. Both Mac and iPad export JPEG using the compiled C++ renderer (with Stock Lab variations on Mac keeping the reference path); Mac also offers Fast PNG, Fast TIFF, and Reference PNG/TIFF exports. iPad uses a memory-bounded working image, requests native detail on zoom and offers the system share sheet. Both export panels let you omit the recipe. Include it to replay an edit on another device. Check both apps when changing either one. Run the Swift checks below, the [iPad checks](native/iPad/README.md) and the cross-platform renderer comparison after rebuilding the material bundle.
+
+The [spectral exposure study](experiments/light-path/README.md#spectral-exposure) runs offline alongside both editors. Playback, wavelength selection and spot readings passed in the desktop browser and iPad simulator WebKit. Both native apps rebuilt, the Release app installed and launched on the paired iPad, and renderer comparisons passed across 33 stocks. Browser gestures on the physical iPad remain unverified. No stock or recipe changed.
 
 The [light path tours](experiments/light-path/) run separately from both native editors and leave stocks and recipes unchanged. Desktop and 11-inch iPad Pro simulator browsers passed all five Spectral film stages and all four Through the emulsion scenes, including camera rotation, sample changes and wavelength selection. Both showed the beam leaving an image on each of three separated sheets. Playback with a single wavelength, keyboard painting and clearing the print passed on both. Both also passed playback, rotation, wavelength selection and switching between grain and lattice views for all three layers in Inside a silver halide crystal. Both native builds and renderer parity checks across 33 stocks passed. The Release app installed and launched on the paired iPad. Browser gestures on physical hardware remain unverified.
 

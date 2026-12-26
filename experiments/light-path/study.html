@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Film Computer · Spectral exposure</title>
+  <style>__STYLE__</style>
+</head>
+<body>
+<main id="fc-section" aria-label="Film Computer spectral exposure study">
+  <img class="studio" src="__STAGE__" hidden alt="">
+  <canvas class="field" aria-hidden="true"></canvas>
+  <canvas class="layers" role="img" aria-label="Blue, green and red exposure records above a single 35 mm film base"></canvas>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 27" aria-hidden="true" stroke-linecap="round" stroke-width="2.7">
+        <path d="M1 24 14 2" stroke="#8062d7"/>
+        <path d="M7 24 18 5" stroke="#2789cd"/>
+        <path d="M13 24 21 10" stroke="#199a7c"/>
+        <path d="M19 24 24 15" stroke="#d79428"/>
+        <path d="M25 24 27 20" stroke="#e15229"/>
+      </svg>
+      Film Computer
+    </div>
+    <h1>Spectral exposure</h1>
+  </header>
+  <div class="original">
+    <button class="sample" type="button" aria-pressed="false" aria-label="Sample the photograph" aria-describedby="fc-sample-help">
+      <img src="__SOURCE__" alt="Orange coupe above the Pacific" draggable="false">
+      <i hidden></i>
+    </button>
+    <div class="legend"><span>Source</span><span>D55</span></div>
+    <span id="fc-sample-help" class="assist">Select a point to follow its light through the three layers. Arrow keys move the sample. Spot readings are in stops relative to 18 percent gray. Press Escape or select it again to return to the whole frame.</span>
+  </div>
+  <div class="records" role="group" aria-label="Share of each record’s full-spectrum exposure">
+    <div class="record"><span>Blue</span><b></b></div>
+    <div class="record"><span>Green</span><b></b></div>
+    <div class="record"><span>Red</span><b></b></div>
+  </div>
+  <footer>
+    <button type="button" class="play" aria-label="Pause">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path class="stop" d="M5 4h4.5v16H5zM14.5 4H19v16h-4.5z"/>
+        <path class="start" d="M6 3 21 12 6 21Z"/>
+      </svg>
+    </button>
+    <div class="ruler">
+      <canvas aria-hidden="true"></canvas>
+      <input id="fc-cutoff" type="range" min="380" max="780" value="570" step="5" aria-label="Include wavelengths up to" aria-describedby="fc-scale-help">
+    </div>
+    <label for="fc-cutoff">380<span>–</span><strong></strong> nm</label>
+    <span id="fc-scale-help" class="assist">Each percentage compares the accumulated exposure to that layer’s exposure over all 81 wavelengths.</span>
+  </footer>
+  <span class="assist status" aria-live="polite"></span>
+  <div role="alert" hidden></div>
+</main>
+<script>
+(() => {
+  'use strict';
+  const model = __MODEL__;
+  const frames = __FRAMES__;
+  __OPTICS__
+  __STUDY__
+})();
+</script>
+</body>
+</html>

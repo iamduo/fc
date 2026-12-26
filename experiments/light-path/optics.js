@@ -26,7 +26,8 @@ function createOptics(data) {
       for (let j=0;j<=n-i;j++) {
         const [a,b,c] = coefs[index++];
         const power = data.uv.map(([u,v],k) => reference[k]*Math.exp(a*u+b*v+c));
-        mesh[i*(n+2)+j] = {power, exposure:response.map(row => dot(row,power))};
+        const id = i*(n+2)+j;
+        mesh[id] = {id, power, exposure:response.map(row => dot(row,power))};
       }
     }
     return mesh;
@@ -66,6 +67,56 @@ function createOptics(data) {
   function band(rgb, variant, index) {
     locate(rgb,variant);
     return powerAt(index);
+  }
+
+  // Integration commutes with interpolation. Sum the first prior once at
+  // each vertex, then animate a frame using three weighted reads per pixel.
+  let cumulative;
+  function integrate(bytes) {
+    const mesh = tables[0], count = bytes.length/4;
+    cumulative ??= response.map(row => {
+      const bands = row.map(() => new Float64Array(mesh.length));
+      mesh.forEach(({power,id}) => {
+        let sum = 0;
+        for (let k=0;k<size;k++) {
+          sum += row[k]*power[k];
+          bands[k][id] = sum;
+        }
+      });
+      return bands;
+    });
+
+    // Both triangles share an edge: right.id is always top.id + n + 1.
+    // Two indices and three scaled barycentric weights cost 16 bytes/pixel.
+    const a = new Uint16Array(count), b = new Uint16Array(count);
+    const wa = new Float32Array(count), wb = new Float32Array(count), wc = new Float32Array(count);
+    const mass = new Float64Array(mesh.length), stride = n+1;
+    for (let i=0;i<count;i++) {
+      locate(bytes,0,4*i);
+      a[i] = left.id; b[i] = top.id;
+      wa[i] = wl; wb[i] = wt; wc[i] = wr;
+      mass[left.id] += wl; mass[top.id] += wt; mass[right.id] += wr;
+    }
+    const sums = cumulative.map(bands => bands.map(row => dot(row,mass)));
+    const values = new Float64Array(mesh.length);
+
+    // Band zero includes 380 nm. A fractional index adds part of the next band.
+    function at(channel,band,output) {
+      const k = Math.max(0,Math.min(size-1,band)), lo = Math.floor(k), t = k-lo;
+      const p = cumulative[channel][lo], q = cumulative[channel][Math.ceil(k)];
+      for (let j=0;j<values.length;j++) values[j] = p[j]+t*(q[j]-p[j]);
+      for (let i=0;i<count;i++) {
+        output[i] = wa[i]*values[a[i]] + wb[i]*values[b[i]] + wc[i]*values[b[i]+stride];
+      }
+      return output;
+    }
+
+    function fraction(channel,band) {
+      const k = Math.max(0,Math.min(size-1,band)), lo = Math.floor(k), t = k-lo;
+      const row = sums[channel], full = row[size-1];
+      return full ? (row[lo]+t*(row[Math.ceil(k)]-row[lo]))/full : 0;
+    }
+    return {at,fraction};
   }
 
   function density(layer, channel, h) {
@@ -159,7 +210,7 @@ function createOptics(data) {
     }
     return {print,negative};
   }
-  return {trace,band,render,sensitivity,paperSensitivity,lamp,d55};
+  return {trace,band,render,integrate,sensitivity,paperSensitivity,lamp,d55};
 }
 
 if (typeof module !== 'undefined') module.exports = createOptics;

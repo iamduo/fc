@@ -4,6 +4,33 @@ Open [index.html](index.html) in a current browser. Keep this directory together
 
 Drag the film to turn it. Choose a chapter or scrub the timeline. Space toggles playback and the arrow keys step between chapters when a slider is not focused. Sound is optional. With reduced motion enabled, press Play to start.
 
+## Spectral exposure
+
+[Open the study](../../output/Film-Computer-Study.html). Watch the orange door of the car. It stays dark in the blue record, then stands out in the red record. Drag the scale to 540 nm to see what each layer has received so far. Use the arrow keys for 5 nm steps. Play continues the sweep. Reduced motion opens on the complete exposure, paused.
+
+Each percentage compares the total exposure across one layer with its own total under the full spectrum. Select a point on the source photograph to compare that location across the three records. The spot meter reads stops relative to a model exposure of 0.18. Drag or use the arrow keys to move the spot. Select the same point again or press Escape to return to the whole frame.
+
+The study reconstructs a spectrum at every image pixel using Film Computer’s prior 0 under D55 daylight. From 380 nm through the chosen cutoff it sums the power at each 5 nm sample times the record’s sensitivity, normalized to unfiltered D55 white. During playback, intermediate values include part of the next sample. The calculation sums at the vertices of the spectral reconstruction mesh before interpolating at each pixel. The [tests](verify.cjs) compare this optimization with direct sums for all 81 samples, fractional steps and three records.
+
+The sweep reveals terms of a calculation. The reconstructed spectra are estimates. The visible positive images, slight toning and expanded layer spacing illustrate the otherwise invisible latent image. All three records share one display curve. Opacity follows the square root of each pixel’s fraction of its full exposure. A single perforated support carries the Film Computer 400 edge print. The fixed camera, lighting and empty layers come from [a Blender Cycles scene](study_model.py). The viewer uses the projected corners from that scene to place the live records. The underlying Portra 400 profile, credits and license are the same as in [Spectral film](#spectral-film).
+
+Build and verify from the repository root with Bash, Node.js and the [Film Computer environment](../../README.md#installation-boundary).
+
+```bash
+source env.sh
+"$PY" experiments/light-path/optics.py
+"$PY" experiments/light-path/study.py
+open output/Film-Computer-Study.html
+```
+
+To regenerate the studio plate and projection together, use Blender 5.3 and the WebP encoder. The viewer uses the checked-in pair by default.
+
+```bash
+blender -b --factory-startup --python-exit-code 1 -P experiments/light-path/study_model.py -- output/study 4000 80
+cwebp -q 94 -m 6 output/study/section.png -o experiments/light-path/section.webp
+cp output/study/section.json experiments/light-path/
+```
+
 ## Inside a silver halide crystal
 
 [Open the 36-second film](../../output/Film-Computer-Halide.html). Tap to pause or resume. Drag to turn the crystal or focus it and use the arrow keys. The magnifier switches between the grain and its lattice. While paused, it jumps straight to the final silver cluster. Escape resets the camera. Reduced motion starts paused.
