@@ -427,6 +427,10 @@ struct Parameter: View {
     }
     var editor: some View {
         VStack(alignment: .leading, spacing: 13) {
+            if axis == .film && m.isRaw {
+                AutoExposureControl(m: m)
+                Divider()
+            }
             Text(axis.title + " offset").font(.headline)
             HStack {
                 TextField("Value", text: $entry).focused($focused).frame(width: 85)
@@ -457,13 +461,21 @@ struct Parameter: View {
             }.help("Preview \(axis.title.lowercased())").accessibilityAddTraits(selected ? .isSelected : [])
             Button { scale.selected = axis; precise = true } label: {
                 HStack(spacing: 3) {
+                    if axis == .film && m.isRaw && m.edit.autoExposure {
+                        Text("Auto").font(.system(size: size * 0.8, weight: .medium)).foregroundStyle(accent)
+                    }
                     if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
                     Text(axis.number(value, units: axis == .film)).monospacedDigit()
                         .font(.system(size: size, weight: selected ? .semibold : .regular))
+                    if axis == .film && m.isRaw && !m.edit.autoExposure {
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
+                    }
                 }.foregroundStyle(selected ? accent : silver).frame(height: 30).contentShape(Rectangle())
             }.popover(isPresented: $precise, arrowEdge: .top) { editor }
-                .accessibilityLabel("Edit \(axis.title) offset").accessibilityValue(axis.number(value, units: true))
-                .help("Enter a value, reset, or \(locked ? "unlock" : "lock") the total")
+                .accessibilityLabel(axis == .film && m.isRaw ? "Edit exposure offset and Auto exposure" : "Edit \(axis.title) offset")
+                .accessibilityValue(axis.number(value, units: true))
+                .help(axis == .film && m.isRaw ? "Auto exposure, manual offset and exposure lock" :
+                    "Enter a value, reset, or \(locked ? "unlock" : "lock") the total")
         }.buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.80)
     }
 }

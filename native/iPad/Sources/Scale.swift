@@ -62,6 +62,13 @@ struct VisualScale: View {
                             }
                             Text(c.label(session.live.offset(c), unit: c == .exposure && layout.stripWidth > 620))
                                 .monospacedDigit()
+                            if c == .exposure && session.frame.raw {
+                                if session.edit.autoExposure == true {
+                                    Text("Auto").font(.caption2.weight(.medium))
+                                } else if active {
+                                    Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+                                }
+                            }
                         }.foregroundStyle(active ? Color.marker : .silver)
                     }
                     .font(.system(size: layout.compact ? 13 : layout.type, weight: active ? .semibold : .regular))
@@ -69,7 +76,8 @@ struct VisualScale: View {
                     .frame(maxWidth: .infinity).frame(height: stacked ? 54 : 46).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier(c.id)
-                .accessibilityHint(active ? "Enter a precise value" : "Select this scale")
+                .accessibilityHint(active && c == .exposure && session.frame.raw
+                    ? "Set exposure or change Auto exposure" : active ? "Enter a precise value" : "Select this scale")
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
@@ -319,6 +327,18 @@ private struct Precision: View {
                 if numeric == nil {
                     Text("Enter a value from \(axis.label(-axis.limit)) to \(axis.label(axis.limit)).")
                         .font(.footnote).foregroundStyle(Color.marker)
+                }
+                if axis == .exposure && session.frame.raw {
+                    HStack {
+                        PanelHeading(title: "Auto exposure", caption: session.edit.autoExposure == true
+                            ? "Meter the RAW before film" : "Keep camera exposure")
+                        PanelSwitch(label: "Auto exposure", enabled: Binding(get: {
+                            session.edit.autoExposure == true
+                        }, set: { enabled in
+                            session.update { $0.autoExposure = enabled }
+                            session.preview(numeric == session.current ? nil : numeric)
+                        }))
+                    }
                 }
                 HStack {
                     Button { session.pin(axis); dismiss() } label: {

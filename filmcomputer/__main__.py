@@ -27,9 +27,11 @@ def main():
     parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
     assistance=parser.add_mutually_exclusive_group()
     assistance.add_argument('--manual',dest='assist',action='store_false',default=None,
-                            help='Use only manual adjustments after input metering')
+                            help='Disable Lab Tech independently of RAW auto exposure')
     assistance.add_argument('--assist',action='store_true',default=None,
-                            help='Enable Lab Tech (off by default on new reversal edits)')
+                            help='Enable Lab Tech (off by default for RAW or reversal)')
+    parser.add_argument('--auto-exposure',action='store_true',
+                        help='Meter and correct RAW exposure before film development (default off)')
     parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
     parser.add_argument('--film-ev',type=float,default=0.)
@@ -53,8 +55,8 @@ def main():
         accelerated=args.accelerated
         if args.replay:
             if args.compare: parser.error('Replay takes a single destination')
-            if args.slide_view or args.assist is not None:
-                parser.error('Replay uses the saved view and Lab Tech decision')
+            if args.slide_view or args.assist is not None or args.auto_exposure:
+                parser.error('Replay uses the saved exposure, view and Lab Tech decision')
             data=json.loads(args.replay.read_text())
             recipe=Recipe.parse(data)
             accelerated=data.get('export',{}).get('accelerated',False)
@@ -79,21 +81,25 @@ def main():
             edge=args.edge or 0
             from . import catalog
             is_raw=args.source.suffix.lower()[1:] in RAWS
+            if args.auto_exposure and not is_raw:
+                parser.error('--auto-exposure requires a RAW photograph')
             target_stock=(SLIDES[args.slide_stock] if args.material=='reversal'
                           else (NEGATIVES[args.negative_stock] if args.material=='negative'
                                 else (INSTANTS[args.instant_stock] if args.material=='instant' else args.material)))
             dg=catalog.needs_daylight_gate(target_stock,args.one_light,is_raw)
-            working,photo=load(args.source,with_native=True,one_light=args.one_light,daylight_gate=dg) if edge==0 else (load(args.source,one_light=args.one_light,daylight_gate=dg),None)
-            if photo is None:photo=working
+            decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
+                         daylight_gate=dg,auto_exposure=args.auto_exposure)
+            working,photo=decoded if edge==0 else (decoded,decoded)
             desk=Darkroom(working)
             slide=args.material=='reversal'
-            assist=args.assist if args.assist is not None else not slide
+            assist=args.assist if args.assist is not None else not (slide or is_raw)
             settings=Settings(args.material,assist,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
                 args.slide_stock,args.negative_stock,args.instant_stock,args.filter=='81C',stock_grain=args.stock_grain,
                 lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper,
-                slide_view=args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN))
+                slide_view=args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN),
+                auto_exposure=args.auto_exposure)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

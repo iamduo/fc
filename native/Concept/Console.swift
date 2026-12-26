@@ -70,6 +70,7 @@ struct StockBay: View {
                     }
                 }.frame(maxHeight: 356)
                 Divider()
+                AutoExposureControl(m: m)
                 if m.edit.material != "neutral" {
                     Picker("Film format", selection: Binding(get: { m.edit.finish.gate_mm }, set: {
                         m.edit.finish.gate_mm = $0

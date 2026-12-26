@@ -11,6 +11,7 @@ import studio.filmcomputer.android.core.CameraShotFilename
 import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.Catalog
 import studio.filmcomputer.android.core.Control
+import studio.filmcomputer.android.core.Decision
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
@@ -20,6 +21,41 @@ import studio.filmcomputer.android.core.VirtualStock
 import kotlin.math.abs
 
 class ModelsTest {
+    @Test
+    fun rawImportsAreAsShotAndCorrectionsAreIndependent() {
+        val catalog = Catalog(
+            stocks = emptyList(), raw = setOf("dng"), compatible = emptyList(), lenses = emptyList(),
+            lensModel = "", balanceModel = "", paperModels = emptyMap(), inputVersion = "", transform = "",
+        )
+        val frame = Frame("id", "name", "original.DNG", 256, 192, 6.0, 0L)
+        val fresh = frame.freshEdit(catalog)
+        val legacy = frame.copy(defaultAutoExposure = true)
+        assertTrue(legacy.initialEdit(catalog, 0).autoExposure)
+        assertTrue(legacy.initialEdit(catalog, 0).assisted)
+        assertEquals(fresh, legacy.freshEdit(catalog))
+        assertEquals(fresh, frame.initialEdit(catalog, 0))
+        assertFalse(fresh.autoExposure)
+        assertFalse(fresh.assisted)
+        assertEquals(0.0, fresh.rawAnchor)
+        assertTrue(frame.copy(file = "original.jpg").freshEdit(catalog).assisted)
+        assertEquals(0.0, fresh.copy(assisted = true).rawAnchor)
+
+        val metered = fresh.withAutoExposure(true)
+        assertNull(metered.rawAnchor)
+        assertFalse(metered.assisted)
+        val replayed = metered.copy(recipeAnchor = 6.0, frozen = Decision())
+        assertEquals(6.0, replayed.rawAnchor)
+        assertEquals(fresh, replayed.withAutoExposure(false))
+    }
+
+    @Test
+    fun cameraDialIsAlreadyInTheUncorrectedDng() {
+        val shot = Edit()
+        assertTrue(shot.captureOffsets(-1f, isRaw = true).isEmpty())
+        assertEquals(-1.0, shot.withAutoExposure(true).captureOffsets(-1f, isRaw = true)[Control.EXPOSURE])
+        assertEquals(-1.0, shot.captureOffsets(-1f, isRaw = false)[Control.EXPOSURE])
+    }
+
     @Test
     fun framing65x24On4x3Landscape() {
         val crop = Framing.cropForAspect(4000, 3000, CameraAspect.XPAN_65_24.ratio)

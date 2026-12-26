@@ -73,6 +73,8 @@ import SwiftUI
         }
         try settle("develop")
         precondition(m.hasImage && m.viewport.width > 800)
+        let fresh = Edit(for: file)
+        precondition(m.edit == fresh && !fresh.autoExposure && fresh.assist == !m.isRaw)
         func dial(in view: NSView) -> WheelInput.Wheel? {
             if let wheel = view as? WheelInput.Wheel { return wheel }
             for child in view.subviews { if let match = dial(in: child) { return match } }
@@ -92,19 +94,19 @@ import SwiftUI
         precondition(m.edit.manual["film_ev"] == 1)
         wheel.mouseDown(with: mouse(.leftMouseDown, count: 2))
         wheel.mouseUp(with: mouse(.leftMouseUp))
-        precondition(m.edit == Edit())
+        precondition(m.edit == fresh)
         let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                              wheel1: 65, wheel2: 0, wheel3: 0)!
         wheel.scrollWheel(with: NSEvent(cgEvent: scroll)!)
         precondition(m.edit.manual["film_ev"] == 0.6)
         wheel.input.reset()
-        precondition(m.edit == Edit())
+        precondition(m.edit == fresh)
         m.setMode("unassisted")
         try settle("manual")
-        precondition(m.edit == Edit())
+        precondition(m.edit == fresh)
         m.setMode("proof")
         try settle("proof")
-        precondition(m.edit == Edit())
+        precondition(m.edit == fresh)
         m.setMode("compare")
         try settle("compare")
         precondition(m.presentation.items.count == 4)

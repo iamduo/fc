@@ -231,9 +231,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun editFor(frame: Frame): Edit {
         return edits.getOrPut(frame.id) {
             val roll = index.rollFor(frame.id)
-            val cat = catalog
-            val defaultIdx = if (roll != null && cat != null) cat.indexOfStock(roll.stockId) else 0
-            store.loadEdit(frame.id, defaultIndex = defaultIdx, initialCrop = frame.initialCrop)
+            val cat = engine.catalog
+            val defaultIdx = if (roll != null) cat.indexOfStock(roll.stockId) else 0
+            store.loadEdit(frame, cat, defaultIdx)
         }
     }
 
@@ -247,9 +247,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return redoStacks[frameId]?.isNotEmpty() == true
     }
 
-    fun updateEdit(frame: Frame, recordUndo: Boolean = true, transform: (Edit) -> Edit) {
+    fun updateEdit(frame: Frame, recordUndo: Boolean = true, replay: Boolean = false, transform: (Edit) -> Edit) {
         val old = editFor(frame)
-        val updated = transform(old)
+        var updated = transform(old)
+        if (!replay && old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog)) {
+            updated = updated.copy(recipeAnchor = null, frozen = null)
+        }
         if (updated == old) return
         if (recordUndo) {
             val stack = undoStacks.getOrPut(frame.id) { ArrayDeque() }
@@ -315,7 +318,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openCamera(fromEdit: Edit? = null) {
         if (fromEdit != null) {
-            val clean = fromEdit.copy(crop = null, manual = emptyMap(), pins = emptySet(), frozen = null, subject = null)
+            val clean = fromEdit.copy(crop = null, manual = emptyMap(), pins = emptySet(), frozen = null, subject = null, recipeAnchor = null)
             cameraEdit = clean
             persistCameraEdit(clean)
             refreshCameraShaderLuts()
@@ -364,18 +367,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun renderCompareTarget(frame: Frame, edit: Edit, neutral: Boolean) {
-        viewModelScope.launch {
-            val cat = catalog ?: return@launch
-            compareBitmap = if (neutral) {
-                val neutralIdx = cat.indexOfStock("neutral")
-                val neutralEdit = edit.copy(index = neutralIdx, assisted = false, lensFilter = null, filter81c = false, virtual = null)
-                engine.renderPreview(frame, neutralEdit, Decision(), maxEdge = 1080, applyCrop = true)
-            } else {
-                val rawEdit = edit.copy(assisted = false)
-                engine.renderPreview(frame, rawEdit, Decision(), maxEdge = 1080, applyCrop = true)
-            }
-        }
+    suspend fun renderCompareTarget(frame: Frame, edit: Edit, neutral: Boolean) {
+        val cat = catalog ?: return
+        val target = if (neutral) {
+            edit.copy(index = cat.indexOfStock("neutral"), assisted = false, lensFilter = null, filter81c = false, virtual = null)
+        } else edit.copy(assisted = false)
+        compareBitmap = engine.renderPreview(frame, target, Decision(), maxEdge = 1080, applyCrop = true)
     }
 
     fun ensureThumb(frame: Frame) {
@@ -694,7 +691,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             } else if (targetRollId != null) {
                                 val roll = index.rolls.firstOrNull { it.id == targetRollId }
                                 val stockIdx = if (roll != null && catalog != null) catalog!!.indexOfStock(roll.stockId) else 0
-                                val e = Edit(index = stockIdx, crop = frame.initialCrop)
+                                val e = frame.freshEdit(engine.catalog, stockIdx)
                                 edits[frame.id] = e
                                 withContext(Dispatchers.IO) { store.saveEdit(frame.id, e) }
                             } else {
@@ -789,7 +786,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val replayed = engine.tryReplayRecipe(text, frame)
                     ?: error("The source meter or film revision differs from this recipe.")
-                updateEdit(frame) { replayed }
+                updateEdit(frame, replay = true) { replayed }
                 showMessage("Recipe loaded (${replayed.stockName(cat)}).")
             }.onFailure { e ->
                 showMessage(e.message ?: "Could not load recipe.")
@@ -1256,14 +1253,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
 
                     val cropRect = Framing.cameraShotCrop(frame.width, frame.height, shotAspect)
-                    val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
-                        shotEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
-                    } else shotEdit.manual
                     val finalEdit = shotEdit.copy(
                         crop = cropRect,
                         assisted = labTechEnabled,
                         frozen = null,
-                        manual = manualWithEv,
+                        manual = shotEdit.captureOffsets(shotEv, isRaw = true),
                     )
 
                     frames = (listOf(frame) + frames.filter { it.id != frame.id })

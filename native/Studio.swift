@@ -4,6 +4,20 @@ import AppKit
 let signal=Color(red:1,green:0.63,blue:0.32)
 let muted=Color(white:0.68)
 
+struct AutoExposureControl: View {
+    @ObservedObject var m: Studio
+    var body: some View {
+        if m.isRaw {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
+                    .toggleStyle(.switch).controlSize(.small)
+                Text("Meter the RAW before film exposure. Turn off to keep the camera exposure.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 struct SmallCap:View {
     let text:String
     init(_ t:String){text=t}

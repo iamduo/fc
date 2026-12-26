@@ -125,6 +125,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     val center = axis.alignCenter(vm.stripCenters[axis], displayVal)
     val stops = axis.stops(center, displayVal)
 
+    LaunchedEffect(frame.id, compareMode, edit) {
+        if (compareMode != 0) vm.renderCompareTarget(frame, edit, neutral = compareMode == 1)
+    }
+
     val stockSpec = remember(stock, edit, roll) {
         buildString {
             if (stock.id == "neutral") {
@@ -181,7 +185,6 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 }
                 IconButton(onClick = {
                     compareMode = (compareMode + 1) % 3
-                    if (compareMode != 0) vm.renderCompareTarget(frame, edit, neutral = compareMode == 1)
                 }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Compare, "Compare", tint = if (compareMode != 0) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
                 }
@@ -471,6 +474,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     color = if (active) FcColors.Ink else FcColors.Silver,
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (c == Control.EXPOSURE && edit.autoExposure) {
+                                        Text("Auto", fontSize = 9.sp, color = FcColors.Marker)
+                                    }
                                     if (pinned) {
                                         Icon(Icons.Default.Lock, null, tint = if (active) FcColors.Marker else FcColors.SilverDim, modifier = Modifier.size(9.dp))
                                     }
@@ -658,13 +664,18 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             containerColor = FcColors.Panel,
             title = { Text(axis.displayName) },
             text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    suffix = { if (axis.ev) Text("EV") },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        suffix = { if (axis.ev) Text("EV") },
+                    )
+                    if (axis == Control.EXPOSURE && frame.isRaw(catalog)) {
+                        AutoExposureControl(edit.autoExposure) { on -> vm.updateEdit(frame) { it.withAutoExposure(on) } }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {

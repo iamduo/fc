@@ -24,13 +24,17 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**RAW exposure** starts at the camera exposure on new imports and resets. **Auto exposure** and **Lab Tech** both start off. Click the **Exposure** number on Mac or tap the active **Exposure** control on iPad to turn on automatic metering for that photograph. **Auto** beside the value indicates that metering is active. The number is still your manual offset. Earlier RAW edits keep automatic metering and their previous Lab Tech setting. Turn off Auto exposure to remove the input correction from an older edit without resetting your other adjustments.
+
+The Mac and iPad checks cover both exposure modes, undo and recipe replay. The Python and C++ renderers agreed across 33 stocks. The Release build installed and launched on the paired iPad. Android unit tests and the debug build passed. Touch interactions on physical iPad and Android devices remain unverified.
+
 **[Independent CineStill 800T](research/Independent-800T.md)** is a separate Python study with eight preserved revisions. R8 tests how light moves through the coating before reflecting. Both apps and the production CLI continue to use v5 for previews, export and replay. The research archives are separate from app recipes. The Mac rebuild and renderer bridge, 33-stock Python and iPad C++ comparisons, and all 29 iPad simulator tests passed, including the reference RAW. The Release app installed and launched on the paired iPad. Pixel comparisons on physical hardware remain unverified.
 
 **[Slide 1 · E100](spec/)** publishes the Film Computer reference and an independent offline reader. The Mac and iPad apps keep their existing stocks, recipes and file formats. The iPad C++ renderer ran the cross-platform checks on Mac, including both E100 views. The Release app installed and launched on the paired iPad. Hardware pixel comparisons and on-device browser checks remain unverified. The new `.fcslide` exchange belongs to the standalone examples.
 
 **Android camera** now keeps the preview, framing guides and tap-to-focus aligned in both landscape directions. The 65:24 guide follows the physical shot even with display rotation locked. The camera records orientation at shutter time. Mac and iPad editing and recipe behavior are unchanged. Android geometry and shader checks used simulated rotations. Live camera checks and physical iPad installation remain unverified.
 
-**Slide view** is available in **Film finish** and **Stock Lab** on Mac and iPad. New reversal edits start in **Lightbox** with input metering on and Lab Tech off. Existing slide edits and recipes without a view keep **Lab Scan** and their saved assistance. Both views share the same film, manual adjustments and metering decision through inspection and export. The Mac reference, Metal, iPad CPU and simulator checks cover all four stocks. The Release build installed on the paired iPad. The device was locked, so launch and physical gestures remain unverified. The Android interface retains its existing viewing behavior.
+**Slide view** is available in **Film finish** and **Stock Lab** on Mac and iPad. New reversal edits start in **Lightbox** with Lab Tech off. Existing slide edits and recipes without a view keep **Lab Scan** and their saved assistance. Both views share the same film, manual adjustments and metering decision through inspection and export. The Mac reference, Metal, iPad CPU and simulator checks cover all four stocks. The Release build installed on the paired iPad. The device was locked, so launch and physical gestures remain unverified. The Android interface retains its existing viewing behavior.
 
 Both editors share [Spectral filters](native/SpectralFilters.swift) across all film stocks (off by default). On both Mac and iPad, open the film name on the deck to access **Film stock** and **Film finish** together (side by side in landscape on iPad matching Mac, tabbed `Film stock` / `Film finish` in portrait or stacked widths). Both use the same compensated Wratten transmission tables normalized to each stock's reference white (D55 for daylight stocks, 3200 K for CineStill 800T), including for Stock Lab. Legacy Reversal `81C` recipes retain their original renderer identity. The data sheet icon in the filter header opens the shared interactive [Filter data sheet](native/FilterDataSheet.swift) (spectral transmittance/density curve with wavelength scrubbing and stock sensitivity overlay, rotatable 3D optical path with live color-temperature beam, and 400–700 nm tabular reference with provenance) on Mac, Field and iPad without altering the mounted filter unless **Mount** is clicked. Tap, drag, exchange and removal were exercised in iPad Simulator. Physical iPad gestures remain unverified.
 
@@ -130,7 +134,7 @@ Lab Tech meters the unfiltered film. Swapping glass preserves the recommendation
 
 ## What runs locally
 
-The [input stage](filmcomputer/photo.py) reads LibRaw-supported RAWs with camera white balance, highlight blending and a common exposure anchor. LibRaw's 16-bit output can limit headroom. JPEG, HEIC, PNG and TIFF use a conservative SDR interpretation. ICC conversions and system HEIC decoding can reduce precision. HDR gain maps, HDR output and fully calibrated per-camera spectral sensitivities are outside this build. The desktop writes 16-bit sRGB.
+The [input stage](filmcomputer/photo.py) reads LibRaw-supported RAWs with camera white balance and highlight blending. The default applies no brightness correction. With **Auto exposure** on, the input meter adjusts a center-weighted scene average toward 16% linear luminance, bounded between −2 and +6 EV. Lab Tech works independently on the resulting input. Recipes store the switch in `settings.auto_exposure` and the applied correction in `anchor_ev`. A camera JPEG preview can still differ because it uses the camera’s own processing. LibRaw's 16-bit output can limit headroom. JPEG, HEIC, PNG and TIFF use a conservative SDR interpretation. ICC conversions and system HEIC decoding can reduce precision. HDR gain maps, HDR output and fully calibrated per-camera spectral sensitivities are outside this build. The desktop writes 16-bit sRGB.
 
 The [reference model](research/Materials.md) uses float32 image buffers, higher precision spectral integration, dye absorption, optical spread, halation, spatial development and deterministic granularity before print or direct viewing. Its 81 bands represent possible spectra given RGB. The actual incident spectrum is unknown. The [compiled path](filmcomputer/fast.py) interpolates spectral responses while retaining separate film, spatial and paper operations.
 
@@ -208,10 +212,11 @@ The pinned file is a verified local copy. The entire directory is ignored by Git
 
 ### Command line
 
-Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. Replay checks the source and material hashes and uses the original implementation and size by default.
+Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. On RAWs, `--auto-exposure` enables input metering and `--assist` enables Lab Tech. Either flag can be used alone. Replay checks the source and material hashes and uses the original implementation and size by default.
 
 ```sh
 ./film photo.raf print.tif --accelerated
+./film photo.raf metered.tif --auto-exposure --accelerated
 ./film photo.raf night.tif --material negative --negative-stock cinestill800t
 ./film photo.raf day800t.tif --material negative --negative-stock cinestill800t --one-light --filter 85B
 ./film photo.raf fuji800t.tif --material negative --negative-stock cinestill800t --paper crystal_archive
@@ -228,7 +233,7 @@ Run these from the project folder, substituting your own photo. Use `./film --he
 ./film photo.raf slide.png --material reversal --slide-view lightbox --film-ev -0.25
 ./film photo.raf scan.png --material reversal --slide-view lab_scan --film-ev -0.25
 ./film photo.raf assisted.png --material reversal --slide-stock ektachrome100 --assist --filter 81C --gate 90
-./film photo.raf portrait.png --intent portrait --subject 0.36 0.12 0.22 0.24 --lock warmth
+./film photo.raf portrait.png --assist --intent portrait --subject 0.36 0.12 0.22 0.24 --lock warmth
 ./film photo.raf study --compare --edge 1440
 ```
 

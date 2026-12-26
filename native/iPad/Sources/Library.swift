@@ -189,7 +189,7 @@ extension FilmRoll {
     func reset(_ s: Session) {
         let stock = owner(s)?.stockIndex ?? 0
         s.update {
-            $0 = Edit()
+            $0 = .fresh(for: s.frame)
             $0.selectStock(stock)
         }
     }

@@ -213,7 +213,8 @@ extension Session {
     }
     var baseline: PrintView {
         let neutral = frame.stocks.first { $0.id == "neutral" } ?? stock
-        return printView(edit: Edit(crop: edit.crop, assisted: false), stock: neutral)
+        return printView(edit: Edit(crop: edit.crop, autoExposure: edit.autoExposure,
+                                    replayAnchor: edit.replayAnchor, assisted: false), stock: neutral)
     }
 }
 

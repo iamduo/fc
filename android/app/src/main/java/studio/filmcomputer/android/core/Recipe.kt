@@ -37,6 +37,7 @@ object RecipeCodec {
         val settingsObj = JSONObject().apply {
             put("area_grain", edit.areaGrain)
             put("assist", edit.assisted)
+            put("auto_exposure", frame.isRaw(catalog) && edit.autoExposure)
             edit.crop?.let { put("crop", JSONArray(it)) }
             put("filter_81c", edit.filter81c)
             put("finish", finishObj)
@@ -63,7 +64,7 @@ object RecipeCodec {
             put("subject_source", decision.source)
         }
         val root = JSONObject().apply {
-            put("anchor_ev", anchorOverride ?: frame.anchor)
+            put("anchor_ev", edit.rawAnchor ?: anchorOverride ?: frame.anchor)
             put("evidence", JSONObject().put("decision", decisionObj))
             put("input_version", catalog.inputVersion)
             put("platform", "android")
@@ -85,7 +86,6 @@ object RecipeCodec {
         jsonText: String,
         frame: Frame,
         catalog: Catalog,
-        anchorOverride: Double? = null,
     ): Edit {
         val root = JSONObject(jsonText)
         val sourceHash = root.optString("source_sha256")
@@ -95,6 +95,12 @@ object RecipeCodec {
         val anchorEv = root.getDouble("anchor_ev")
         val s = root.getJSONObject("settings")
         val isRaw = frame.isRaw(catalog)
+        // Older RAW recipes always used automatic metering. Keep the exact recorded
+        // value, even if the currently open frame was imported with a different mode.
+        val autoExposure = isRaw && (!s.has("auto_exposure") || s.getBoolean("auto_exposure"))
+        require(anchorEv in -8.0..8.0 && (autoExposure || anchorEv == 0.0)) {
+            "The RAW exposure in this recipe is inconsistent."
+        }
         val oneLight = s.optBoolean("one_light", false)
         require(!oneLight || isRaw) { "One-light mode requires a RAW photograph." }
 
@@ -110,8 +116,7 @@ object RecipeCodec {
         }
 
         val index = catalog.stocks.indexOfFirst { it.id == stockId }
-        require(schema == SCHEMA && inputVersion == catalog.inputVersion && index >= 0 &&
-            abs(anchorEv - (anchorOverride ?: frame.anchor)) <= 1e-7) {
+        require(schema == SCHEMA && inputVersion == catalog.inputVersion && index >= 0) {
             "The source meter or film revision differs from this recipe."
         }
         val stock = catalog.stocks[index]
@@ -206,6 +211,8 @@ object RecipeCodec {
             areaGrain = areaGrain,
             wideTIFF = s.optBoolean("wide_tiff", false),
             oneLight = oneLight,
+            autoExposure = autoExposure,
+            recipeAnchor = anchorEv.takeIf { autoExposure },
             paper = stock.overridePaper(paper, catalog),
             stockGrain = stockGrain,
             virtual = virtual,

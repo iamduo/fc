@@ -316,8 +316,13 @@ def reference(path):
     metadata = camera_metadata(path)
     if metadata:
         (folder/"framing.json").write_text(json.dumps(metadata))
-    original = photo.load(path, edge=0)
-    recipe = darkroom.Darkroom(photo.load(path)).resolve(darkroom.Settings(subject=(.24,.22,.42,.38)))
+    working, original = photo.load(path, with_native=True)
+    assert working.anchor == original.anchor == 0
+    # Exercise Lab Tech independently of the RAW meter, plus a metered replay.
+    recipe = darkroom.Darkroom(working).resolve(darkroom.Settings(assist=True, subject=(.24,.22,.42,.38)))
+    metered = photo.load(path, auto_exposure=True)
+    auto = darkroom.Darkroom(metered).resolve(darkroom.Settings(auto_exposure=True, assist=False))
+    (folder/"auto.film.json").write_text(darkroom.freeze(auto.as_dict()))
     from dataclasses import replace
     cropped = replace(recipe, settings=replace(recipe.settings, crop=(0.25, 0.125, 0.5, 0.5)))
     (folder/"cropped.film.json").write_text(darkroom.freeze(cropped.as_dict()))

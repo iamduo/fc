@@ -45,7 +45,8 @@ def cached(entry,edge=960):
     archive=name.with_suffix('.npy')
     details=name.with_suffix('.json')
     if not (archive.exists() and details.exists()):
-        photo=load(entry['path'],edge=edge,expected=entry['sha256'])
+        # The historical study cache and its reference results use metered RAWs.
+        photo=load(entry['path'],edge=edge,expected=entry['sha256'],auto_exposure=True)
         np.save(archive,photo.rgb)
         details.write_text(json.dumps({'info':photo.info,'anchor':photo.anchor}))
         return photo

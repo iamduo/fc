@@ -180,7 +180,7 @@ struct FieldCamera: View {
                         let neg = m.edit.negative_stock
                         let inst = m.edit.instant_stock
                         m.edit = Edit(material: m.edit.material, slide_stock: stock,
-                                      negative_stock: neg, instant_stock: inst)
+                                      negative_stock: neg, instant_stock: inst, raw: m.isRaw)
                         m.picking = false
                         m.changed()
                     }.disabled(!m.hasImage)

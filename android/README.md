@@ -31,6 +31,10 @@ Unit tests:
 cd android && ./gradlew testDebugUnitTest
 ```
 
+## RAW exposure
+
+New RAW photographs start at the exposure recorded by the camera. In Develop, tap the active **Exposure** value to turn on **Auto exposure** for a RAW photograph. In Camera, find the same option under **Film finish** for future RAW captures. The camera EV dial already affects the DNG, so the app leaves the manual Exposure adjustment at zero by default. **Lab Tech** is a separate switch and starts off for new RAW imports. Earlier edits keep automatic metering and recipes replay their recorded exposure.
+
 ## Spectral Camera Mode (Galaxy S24 Ultra)
 
 - **Live Spectral Viewfinder**: OpenGL ES 3.0 shader (`SpectralGlRenderer.kt`) running the exact Film Computer spectral LUT pipeline (per-frame Camera2-to-LibRaw color & sRGB/tonemap calibration → linear-space optical halation → `exposeFilm` 38×38 barycentric LUT → `developFilm` H&D curves + interlayer `tanh` → density-space film grain → `finishPrint` 33³ printer LUT / 49³–81³ view LUT + gamut compression) directly on the live Camera2 `SurfaceTexture`. `ViewfinderCalibration.kt` pairs each preview frame's `TotalCaptureResult` (`SENSOR_NEUTRAL_COLOR_POINT`, `COLOR_CORRECTION_GAINS`, `COLOR_CORRECTION_TRANSFORM`, `TONEMAP_CURVE`) against the lens's DNG `SENSOR_COLOR_TRANSFORM` so ISP AWB/matrix drift and vendor S-curves are canceled out, and switches live between camera-WB (`use_camera_wb=1`) and daylight-gate (`use_camera_wb=0`, for CineStill 800T and One-light) to match the developed RAW print. Toggle live grain + halation with the `G+H` pill, and tap `FILTER` on the viewfinder to mount any of the 7 spectral glass filters (`81A`, `81B`, `81C`, `85B`, `82A`, `82B`, `80A`) in one tap with a live optical-glass reveal sweep. Camera captures default to **Lab Tech: Off** (toggleable in Camera → **⋯**) and carry your Camera `EV` dial into the shot's initial exposure so developed prints match the viewfinder; you can still turn Lab Tech on later in Develop.

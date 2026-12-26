@@ -45,6 +45,9 @@ struct Edit: Codable, Equatable {
     var stock_grain: Bool?
     var area_grain: Bool? = true
     var wide_tiff: Bool? = true
+    // Edits made before this switch always metered the RAW on import.
+    var auto_exposure: Bool? = false
+    var autoExposure: Bool { auto_exposure ?? true }
     var one_light: Bool?
     var paper: String?
     var crop: [Double]?
@@ -57,15 +60,25 @@ struct Edit: Codable, Equatable {
 
     init(material: String = "negative", assist: Bool? = nil, intent: String = "auto",
          slide_stock: String = "ektachrome100", negative_stock: String? = nil,
-         instant_stock: String? = nil, virtual: VirtualStock? = nil) {
+         instant_stock: String? = nil, virtual: VirtualStock? = nil, raw: Bool = false) {
         self.material = material
-        self.assist = assist ?? (material != "reversal")
+        self.assist = assist ?? (!raw && material != "reversal")
+        if raw && material == "reversal" { inactiveAssist = false }
         self.intent = intent
         self.slide_view = material == "reversal" ? "lightbox" : nil
         self.slide_stock = slide_stock
         self.negative_stock = negative_stock
         self.instant_stock = instant_stock
         self.virtual = virtual
+    }
+
+    // Match filmcomputer.photo.RAWS before the first worker or contact sheet request.
+    private static let rawExtensions: Set<String> = [
+        "arw", "cr2", "cr3", "crw", "dng", "erf", "fff", "iiq", "mef", "mos", "mrw", "nef",
+        "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f", "3fr"
+    ]
+    init(for source: URL) {
+        self.init(raw: Self.rawExtensions.contains(source.pathExtension.lowercased()))
     }
 
     mutating func migrateLegacyFinish() {
@@ -153,6 +166,7 @@ struct Edit: Codable, Equatable {
     var json: Object {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
         settings["wide_tiff"] = wide_tiff ?? false
+        settings["auto_exposure"] = autoExposure
         settings.removeValue(forKey: "finish_scale")
         settings.removeValue(forKey: "inactiveAssist")
         settings["slide_view"] = material == "reversal" ? effectiveSlideView : nil
@@ -779,7 +793,7 @@ struct Inspection {
         groupDrag(false)
         if let id = currentID { history[id] = (past, future) }
         (past, future) = history[url.path] ?? ([], [])
-        active = library.frames[url.path].map(Snapshot.init) ?? Snapshot(edit: Edit())
+        active = library.frames[url.path].map(Snapshot.init) ?? Snapshot(edit: Edit(for: url))
         browsing = false
         tray = false
         session += 1; document += 1; scalePoint = nil
@@ -896,6 +910,11 @@ struct Inspection {
             update(delay: slow ? 0 : 0.01)
         }
     }
+    func setAutoExposure(_ enabled: Bool) {
+        guard isRaw, !exporting, enabled != edit.autoExposure else { return }
+        edit.auto_exposure = enabled
+        changed()
+    }
     func applySlideView(_ view: String) {
         guard edit.material == "reversal", edit.effectiveSlideView != view else { return }
         inStockLab = false
@@ -996,6 +1015,12 @@ struct Inspection {
                 if request["mode"] as? String=="load",let s=reply["settings"] {
                     var loaded=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
                     loaded.finish_scale = 1
+                    // Recipes store only the active family. A new RAW slide should
+                    // still start with Lab Tech off when switching to a negative.
+                    if loaded.material == "reversal", loaded.auto_exposure != nil,
+                       (reply["photo"] as? Object)?["latitude"] as? String == "raw" {
+                        loaded.inactiveAssist = false
+                    }
                     self.edit=loaded
                     self.remember(frozen: reply["frozen"] as? Object)
                     self.session += 1; self.fileSaved = nil; self.picking = false

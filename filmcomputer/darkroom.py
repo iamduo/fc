@@ -85,6 +85,8 @@ class Settings:
     # An omitted view always means the original clear-film white. New
     # editors and the CLI explicitly select Lightbox for fresh slides.
     slide_view: str=slide_view.LAB_SCAN
+    # Applied at RAW decode, independently of Lab Tech's film controls.
+    auto_exposure: bool=False
 
     @property
     def lightbox(self):
@@ -202,6 +204,7 @@ class Settings:
                    'The virtual stock belongs to a different film.')
         _check(type(self.wide_tiff) is bool,'Invalid TIFF decoder')
         _check(type(self.one_light) is bool,'One-light balance must be on or off')
+        _check(type(self.auto_exposure) is bool,'Auto exposure must be on or off')
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
@@ -269,14 +272,19 @@ class Recipe:
         # Fresh settings default to area sampling. Before that change only
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
-        cfg=Settings.parse({'wide_tiff':False,'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
+        # Before the switch, RAWs were always metered, even with Lab Tech off.
+        cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,
+                            'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
+        anchor=d['anchor_ev']
+        _check(type(anchor) in (float,int) and -8<=anchor<=8 and (cfg.auto_exposure or anchor==0),
+               'Invalid input anchor')
         scene_wb=balance.canonical_wb(d.get('scene_wb')) if d.get('scene_wb') is not None else None
         suggestion=Controls(**d['suggested'])
         _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
         _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
         _check(cfg.material=='negative' or suggestion.print_ev==0,'Positive media have no paper')
         _check(all(abs(x)<=m for x,m in zip(suggestion.vector(),(1.01,.5,.13,.10))),'Unsafe recommendation')
-        r=cls(d['source_sha256'],d['renderer_sha256'],d['anchor_ev'],cfg,suggestion,freeze(d['evidence']),scene_wb)
+        r=cls(d['source_sha256'],d['renderer_sha256'],anchor,cfg,suggestion,freeze(d['evidence']),scene_wb)
         _check(d['resolved']==r.final.as_dict(),'Inconsistent recipe')
         current=cfg.renderer_for(scene_wb)
         required=d.get('stock_revision')
@@ -331,7 +339,12 @@ class Darkroom:
             return recommend(scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb,paper=paper)
         self._meter=lru_cache(maxsize=48)(meter)
 
-    def resolve(self,settings=Settings()):
+    def resolve(self,settings=None):
+        if settings is None:
+            settings=Settings(assist=self.photo.info.get('latitude')!='raw')
+        if self.photo.info.get('latitude')=='raw' and self.photo.anchor and not settings.auto_exposure:
+            # Programmatic callers can supply a previously metered Photo directly.
+            settings=replace(settings,auto_exposure=True)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':

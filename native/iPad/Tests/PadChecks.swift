@@ -655,6 +655,77 @@ import XCTest
         }
     }
 
+    func testRAWExposureDefaultsAndReplay() throws {
+        let raw = Frame(id: "raw", name: "Raw", file: "source.3fr", width: 120, height: 90, anchor: 0, example: false)
+        let session = Session(raw, savedData: nil)
+        let initial = session.edit
+        XCTAssertEqual(initial.autoExposure, false)
+        XCTAssertEqual(initial.inputAnchor(raw), 0)
+        XCTAssertFalse(initial.assisted)
+        session.useStock(1, individual: false)
+        XCTAssertFalse(session.edit.assisted)
+        session.useStock(0, individual: false)
+        XCTAssertFalse(session.edit.assisted)
+        session.update { $0.manual[.exposure] = 0.25 }
+        let manual = session.edit
+        let metering = session.meterKey
+        session.update { $0.autoExposure = true }
+        XCTAssertNotEqual(metering, session.meterKey)
+        XCTAssertNil(session.edit.inputAnchor(raw))
+        XCTAssertFalse(session.edit.assisted)
+        XCTAssertEqual(session.edit.offset(.exposure), 0.25)
+        XCTAssertNotEqual(PrintKey(raw, manual, .proof), PrintKey(raw, session.edit, .proof))
+        session.undo()
+        XCTAssertEqual(session.edit, manual)
+        session.redo()
+        let automatic = session.edit
+        let encoder = JSONEncoder()
+        XCTAssertEqual(Session(raw, savedData: try encoder.encode(automatic)).edit, automatic)
+        XCTAssertEqual(Session(raw, savedData: try encoder.encode(manual)).edit, manual)
+
+        let asShot = Recipe(raw, edit: initial, decision: Decision())
+        XCTAssertEqual(asShot.settings.auto_exposure, false)
+        XCTAssertEqual(asShot.anchor_ev, 0)
+        XCTAssertEqual(try asShot.replay(on: raw).inputAnchor(raw), 0)
+        XCTAssertThrowsError(try Recipe(raw, edit: initial, decision: Decision(), anchor: 1).replay(on: raw))
+
+        // Before this preference, imports had a fixed meter and no switch
+        // in either the saved frame or its edit and exported recipe.
+        let old = Frame(id: raw.id, name: raw.name, file: raw.file, width: 120, height: 90,
+                        anchor: 1.5, example: false, defaultAutoExposure: nil)
+        let prior = try JSONDecoder().decode(Frame.self, from: encoder.encode(old))
+        XCTAssertEqual(Session(prior, savedData: nil).edit.inputAnchor(prior), 1.5)
+        var saved = Edit(assisted: false)
+        saved.autoExposure = nil
+        let restored = Session(prior, savedData: try encoder.encode(saved))
+        XCTAssertEqual(restored.edit.autoExposure, true)
+        XCTAssertFalse(restored.edit.assisted)
+        let metered = Recipe(prior, edit: restored.edit, decision: Decision(), anchor: 1.50000001)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(metered)) as? [String: Any])
+        var settings = try XCTUnwrap(json["settings"] as? [String: Any])
+        settings["auto_exposure"] = nil
+        json["settings"] = settings
+        let legacy = try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: json))
+        let replay = try legacy.replay(on: prior)
+        XCTAssertEqual(replay.autoExposure, true)
+        XCTAssertEqual(replay.inputAnchor(prior), metered.anchor_ev)
+        XCTAssertThrowsError(try Recipe(prior, edit: restored.edit, decision: Decision(), anchor: 1.6).replay(on: prior))
+        restored.update(replay: true) { $0 = replay }
+        restored.update { $0.manual[.exposure] = 0.4 }
+        XCTAssertEqual(restored.edit.inputAnchor(prior), metered.anchor_ev)
+        restored.update { $0.autoExposure = false }
+        XCTAssertNil(restored.edit.frozen)
+        XCTAssertEqual(restored.edit.inputAnchor(prior), 0)
+        restored.undo()
+        XCTAssertEqual(restored.edit.inputAnchor(prior), metered.anchor_ev)
+        PhotoLibrary().reset(restored)
+        XCTAssertEqual(restored.edit, initial)
+
+        let sdr = Frame(id: "sdr", name: "SDR", file: "source.jpg", width: 120, height: 90, anchor: 0, example: false)
+        XCTAssertTrue(Session(sdr, savedData: nil).edit.assisted)
+        XCTAssertEqual(automatic.inputAnchor(sdr), 0)
+    }
+
     func testReferenceRAW() async throws {
         guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil)
         else { throw XCTSkip("Run verify.py --raw to include a local reference.") }
@@ -666,14 +737,32 @@ import XCTest
         let room = Darkroom.shared
         let frame = try await room.importPhoto(file)
         defer { if !frame.example && Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
-        XCTAssertEqual(frame.anchor, recipe.anchor_ev, accuracy: 1e-7)
+        XCTAssertEqual(frame.anchor, 0)
         XCTAssertTrue(frame.raw)
         let proof = try await room.develop(frame, Edit(assisted: false))
         XCTAssertEqual(max(proof.width, proof.height), min(1440, max(frame.width, frame.height)))
         XCTAssertTrue(try Frame.load().contains {
             $0.id == frame.id && $0.width == frame.width && $0.height == frame.height
         })
-        let saved = try recipe.replay(on: frame)
+        let saved = try await room.readRecipe(folder.appendingPathComponent("reference.film.json"), for: frame)
+        XCTAssertEqual(saved.inputAnchor(frame), recipe.anchor_ev)
+        let autoURL = folder.appendingPathComponent("auto.film.json")
+        if FileManager.default.fileExists(atPath: autoURL.path) {
+            let automatic = try await room.readRecipe(autoURL, for: frame)
+            XCTAssertEqual(automatic.autoExposure, true)
+            XCTAssertFalse(automatic.assisted)
+            var fresh = Edit(assisted: false)
+            fresh.autoExposure = true
+            let (anchor, _) = try await room.workingMeta(frame, fresh)
+            XCTAssertEqual(anchor, try XCTUnwrap(automatic.inputAnchor(frame)), accuracy: 1e-7)
+            let metered = try await room.develop(frame, fresh)
+            let replay = try await room.develop(frame, automatic)
+            XCTAssertLessThan(meanAbsDiff(metered, replay), 3)
+            if abs(anchor) > 0.01 { XCTAssertGreaterThan(meanAbsDiff(metered, proof), 1) }
+            await room.discard()
+            let reopened = try await room.develop(frame, Edit(assisted: false))
+            XCTAssertLessThan(meanAbsDiff(reopened, proof), 1)
+        }
         let metadata = folder.appendingPathComponent("framing.json")
         if FileManager.default.fileExists(atPath: metadata.path) {
             let mac = try JSONDecoder().decode([Int].self, from: Data(contentsOf: metadata))
@@ -1040,9 +1129,17 @@ import XCTest
             .first(where: { Catalog.shared.raw.contains($0.pathExtension.lowercased()) }) {
             let rawFrame = try await cpu.importPhoto(rawURL, name: "OneLightRef")
             defer { if !rawFrame.example && Session.testing { try? FileManager.default.removeItem(at: rawFrame.folder) } }
-            let bal = Edit(index: csIndex, assisted: false)
+            var bal = Edit(index: csIndex, assisted: false)
             var ol = bal
             ol.oneLight = true
+            let (balancedAnchor, _) = try await cpu.workingMeta(rawFrame, bal)
+            let (oneLightAnchor, _) = try await cpu.workingMeta(rawFrame, ol)
+            XCTAssertEqual(balancedAnchor, 0)
+            XCTAssertEqual(oneLightAnchor, 0)
+            // Keep the existing color-difference thresholds at the metered
+            // exposure of this low-light fixture, including the daylight gate.
+            bal.autoExposure = true
+            ol.autoExposure = true
             var ol85b = ol
             ol85b.lens = .amber
             let imgBal = try await cpu.develop(rawFrame, bal)
@@ -1059,6 +1156,7 @@ import XCTest
             // Balanced (Lab Timing 40%) recipe export/replay preserves scene_wb and replays identically
             let balURLs = try await cpu.export(rawFrame, bal, format: .jpeg, sidecar: true)
             let balRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: balURLs[1]))
+            XCTAssertEqual(balRecipe.settings.auto_exposure, true)
             XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v5")
             XCTAssertEqual(balRecipe.scene_wb?.count, 3)
             XCTAssertNotEqual(balRecipe.scene_wb, [1.0, 1.0, 1.0])
@@ -1067,6 +1165,7 @@ import XCTest
             let urls = try await cpu.export(rawFrame, ol85b, format: .jpeg, sidecar: true)
             let replayed = try await cpu.readRecipe(urls[1], for: rawFrame)
             XCTAssertEqual(replayed.oneLight, true)
+            XCTAssertEqual(replayed.autoExposure, true)
             XCTAssertEqual(replayed.lens, .amber)
         }
     }

@@ -76,9 +76,13 @@ let selectableStocks: [(String, String)] = stockGroups.flatMap(\.1)
 struct MacFrame: Codable, Identifiable, Equatable {
     let url: URL
     var id: String { url.path }
-    var edit = Edit()
+    var edit: Edit
     var individual = false
     var decision: Data?
+    init(url: URL) {
+        self.url = url
+        edit = Edit(for: url)
+    }
     var frozen: Object? {
         guard let decision else { return nil }
         return try? JSONSerialization.jsonObject(with: decision) as? Object

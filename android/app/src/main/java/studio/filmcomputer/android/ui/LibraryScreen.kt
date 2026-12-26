@@ -513,7 +513,7 @@ fun LibraryScreen(vm: AppViewModel) {
                         recipePicker.launch(arrayOf("application/json", "*/*"))
                     }) { Text("Load .film.json recipe…", color = FcColors.Ink) }
                     TextButton(onClick = {
-                        vm.updateEdit(frame) { studio.filmcomputer.android.core.Edit(crop = frame.initialCrop) }
+                        vm.updateEdit(frame) { frame.freshEdit(catalog) }
                         contextFrame = null
                     }) { Text("Reset edits", color = FcColors.Marker) }
                     TextButton(onClick = {

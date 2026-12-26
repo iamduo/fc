@@ -38,6 +38,8 @@ class LibraryStore(context: Context) {
                     width = o.getInt("width"),
                     height = o.getInt("height"),
                     anchor = o.getDouble("anchor"),
+                    // Earlier imports used the meter even before the first edit was saved.
+                    defaultAutoExposure = o.optBoolean("defaultAutoExposure", true),
                     createdMs = o.optLong("createdMs", dir.lastModified()),
                     initialCrop = o.optJSONArray("initialCrop")?.let { a -> List(a.length()) { a.getDouble(it) } },
                     sourceUri = o.optString("sourceUri", "").ifBlank { null },
@@ -58,6 +60,7 @@ class LibraryStore(context: Context) {
             put("width", frame.width)
             put("height", frame.height)
             put("anchor", frame.anchor)
+            put("defaultAutoExposure", frame.defaultAutoExposure)
             put("createdMs", frame.createdMs)
             frame.initialCrop?.let { put("initialCrop", JSONArray(it)) }
             frame.sourceUri?.let { put("sourceUri", it) }
@@ -72,19 +75,22 @@ class LibraryStore(context: Context) {
         editFile(id).delete()
     }
 
-    fun loadEdit(id: String, defaultIndex: Int = 0, initialCrop: List<Double>? = null): Edit {
+    fun loadEdit(frame: Frame, catalog: Catalog, defaultIndex: Int): Edit {
+        val id = frame.id
         val primary = editFile(id)
         val f = when {
             primary.exists() -> primary
             legacyEditFile(id).exists() -> legacyEditFile(id)
-            else -> return Edit(index = defaultIndex, crop = initialCrop)
+            else -> return frame.initialEdit(catalog, defaultIndex)
         }
         return runCatching {
-            decodeEdit(JSONObject(f.readText()), defaultIndex, initialCrop)
-        }.getOrElse { Edit(index = defaultIndex, crop = initialCrop) }
+            decodeEdit(JSONObject(f.readText()), defaultIndex, frame.initialCrop, legacyAutoExposure = frame.isRaw(catalog))
+        }.getOrElse { frame.initialEdit(catalog, defaultIndex) }
     }
 
-    fun decodeEdit(o: JSONObject, defaultIndex: Int = 0, initialCrop: List<Double>? = null): Edit {
+    fun decodeEdit(
+        o: JSONObject, defaultIndex: Int = 0, initialCrop: List<Double>? = null, legacyAutoExposure: Boolean = false,
+    ): Edit {
         val finObj = o.optJSONObject("finish")
         val finish = if (finObj != null) {
             Finish(
@@ -125,6 +131,8 @@ class LibraryStore(context: Context) {
             areaGrain = o.optBoolean("areaGrain", true),
             wideTIFF = o.optBoolean("wideTIFF", true),
             oneLight = o.optBoolean("oneLight", false),
+            autoExposure = o.optBoolean("autoExposure", legacyAutoExposure),
+            recipeAnchor = o.optDouble("recipeAnchor").takeIf { it in -8.0..8.0 },
             paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
             stockGrain = o.optBoolean("stockGrain", false),
             virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
@@ -153,6 +161,8 @@ class LibraryStore(context: Context) {
         put("areaGrain", edit.areaGrain)
         put("wideTIFF", edit.wideTIFF)
         put("oneLight", edit.oneLight)
+        put("autoExposure", edit.autoExposure)
+        edit.recipeAnchor?.let { put("recipeAnchor", it) }
         edit.paper?.let { put("paper", it) }
         put("stockGrain", edit.stockGrain)
         edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }

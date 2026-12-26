@@ -58,10 +58,12 @@ object NativeEngine {
     external fun nativeCloseStock(ptr: Long)
 
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
+    // Pass 0 for as shot, NaN to meter, or the saved EV for recipe replay.
     external fun nativeDecodeRaw(
         path: String,
         previewEdge: Int,
         daylightGate: Int,
+        anchor: Double,
         outMeta: DoubleArray,
         outSceneWB: DoubleArray,
     ): Long
@@ -74,6 +76,7 @@ object NativeEngine {
         cropW: Int,
         cropH: Int,
         cancelToken: Long,
+        anchor: Double,
         outMeta: DoubleArray,
         outSceneWB: DoubleArray,
     ): Long

@@ -2,8 +2,49 @@ import Foundation
 import AppKit
 
 @main struct BridgeChecks {
+    @MainActor static func checkAutoExposure() throws {
+        let raw = URL(fileURLWithPath: "/synthetic-frame.3FR")
+        let jpeg = URL(fileURLWithPath: "/synthetic-frame.jpg")
+        let studio = Studio()
+        let ids = studio.library.add([raw, jpeg], framing: [:])
+        studio.createRoll(ids, stockID: "ektachrome100", fresh: true)
+        studio.setDefault("negative", roll: studio.library.index.rolls[0])
+        var edit = studio.library.frames[raw.path]!.edit
+        precondition(!edit.autoExposure && !edit.assist && edit.json["auto_exposure"] as? Bool == false)
+        precondition(studio.library.frames[jpeg.path]!.edit.assist)
+        edit.setStock("ektachrome100")
+        edit.auto_exposure = true
+        edit = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
+        edit.setStock("negative")
+        precondition(edit.autoExposure && !edit.assist)
+        edit.assist = true
+        edit.setStock("ektachrome100")
+        precondition(!edit.assist && edit.autoExposure)
+        edit.setStock("negative")
+        precondition(edit.assist)
+        var legacy = edit.json
+        legacy.removeValue(forKey: "auto_exposure")
+        let reopened = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: legacy))
+        precondition(reopened.assist && reopened.autoExposure && reopened.json["auto_exposure"] as? Bool == true)
+
+        let m = Studio()
+        m.setAutoExposure(true)
+        precondition(!m.edit.autoExposure && !m.canUndo)
+        m.isRaw = true
+        m.edit = Edit(for: raw)
+        m.edit.manual["film_ev"] = 0.31
+        m.changed()
+        let before = m.edit
+        m.setAutoExposure(true)
+        precondition(m.edit.autoExposure && !m.edit.assist && m.edit.manual == before.manual)
+        m.undo()
+        precondition(m.edit == before)
+        m.undo(true)
+        precondition(m.edit.autoExposure && !m.edit.assist)
+    }
+
     @MainActor static func checkSlideViews() throws {
-        let fresh = Edit(material: "reversal")
+        let fresh = Edit(material: "reversal", raw: true)
         precondition(!fresh.assist && fresh.effectiveSlideView == "lightbox")
         var edit = Edit()
         edit.manual["film_ev"] = 0.31
@@ -145,6 +186,7 @@ import AppKit
 
     @MainActor
     static func main() throws {
+        try checkAutoExposure()
         try checkSlideViews()
         let engine=PipeEngine()
         let file=CommandLine.arguments[1]
@@ -237,6 +279,8 @@ import AppKit
         precondition(cineImgs.count == 1 && (cineRep["settings"] as? [String: Any])?["paper"] as? String == "kodak_2383")
         for path in CommandLine.arguments.dropFirst(2) {
             var base=Edit()
+            // These subject warnings were measured with the original RAW meter.
+            base.auto_exposure = true
             let (shadows,_)=try engine.call(["source":path,"mode":"current","settings":base.json,"edge":360])
             precondition(offerTestStrips(base,shadows))
             base.locks=["film_ev"]

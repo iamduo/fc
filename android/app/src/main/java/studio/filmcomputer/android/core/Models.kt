@@ -549,6 +549,8 @@ data class Edit(
     val areaGrain: Boolean = true,
     val wideTIFF: Boolean = true,
     val oneLight: Boolean = false,
+    val autoExposure: Boolean = false,
+    val recipeAnchor: Double? = null,
     val paper: String? = null,
     val stockGrain: Boolean = false,
     val virtual: VirtualStock? = null,
@@ -559,6 +561,19 @@ data class Edit(
     val manual: Map<Control, Double> = emptyMap(),
     val pins: Set<Control> = emptySet(),
 ) {
+    // A null anchor requests the RAW meter. Zero is a fixed, uncorrected exposure.
+    val rawAnchor: Double? get() = if (autoExposure) recipeAnchor else 0.0
+
+    fun daylightGate(catalog: Catalog) = oneLight || catalog.stocks.getOrNull(index)?.usesLabTiming == true
+
+    fun withAutoExposure(enabled: Boolean) = copy(autoExposure = enabled, recipeAnchor = null, frozen = null)
+
+    fun captureOffsets(shotEv: Float, isRaw: Boolean): Map<Control, Double> {
+        // Camera2 already applied the dial to the DNG. Only a fresh meter cancels that bias.
+        if ((isRaw && !autoExposure) || kotlin.math.abs(shotEv) < 0.05f) return manual
+        return manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
+    }
+
     val lens: LensFilter? get() = if (filter81c) LensFilter.WARM else lensFilter
 
     fun withLens(newLens: LensFilter?): Edit =
@@ -638,10 +653,15 @@ data class Frame(
     val sourceUri: String? = null,
     val sourceRelativePath: String? = null,
     val sourceSize: Long = 0L,
+    val defaultAutoExposure: Boolean = false,
 ) {
     val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
     val externalDisplayName: String get() = "$name.$extension"
     fun isRaw(catalog: Catalog): Boolean = extension in catalog.raw
+    fun freshEdit(catalog: Catalog, index: Int = 0) = Edit(index = index, crop = initialCrop, assisted = !isRaw(catalog))
+    fun initialEdit(catalog: Catalog, index: Int): Edit =
+        if (defaultAutoExposure && isRaw(catalog)) Edit(index = index, crop = initialCrop, autoExposure = true)
+        else freshEdit(catalog, index)
     val aspect: Double get() = if (height > 0) width.toDouble() / height.toDouble() else 1.5
     val megapixels: Double get() = (width.toDouble() * height.toDouble()) / 1_000_000.0
 }

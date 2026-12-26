@@ -123,12 +123,11 @@ JNI_FN(void, nativeCloseStock)(JNIEnv *, jobject, jlong ptr) {
 }
 
 JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewEdge,
-                               jint daylightGate, jdoubleArray outMeta, jdoubleArray outSceneWB) {
+                               jint daylightGate, jdouble anchor, jdoubleArray outMeta, jdoubleArray outSceneWB) {
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
     auto p = jstr(env, path);
     float *rgb = nullptr;
     int w = 0, h = 0, nw = 0, nh = 0;
-    double anchor = std::numeric_limits<double>::quiet_NaN();
     double wb[3] = {std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN()};
@@ -146,11 +145,10 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
 
 JNI_FN(jlong, nativeDecodeRawRegion)(JNIEnv *env, jobject, jstring path, jint daylightGate,
                                      jint cropX, jint cropY, jint cropW, jint cropH,
-                                     jlong cancelToken, jdoubleArray outMeta, jdoubleArray outSceneWB) {
+                                     jlong cancelToken, jdouble anchor, jdoubleArray outMeta, jdoubleArray outSceneWB) {
     auto p = jstr(env, path);
     float *rgb = nullptr;
     int w = 0, h = 0, nw = 0, nh = 0;
-    double anchor = std::numeric_limits<double>::quiet_NaN();
     double wb[3] = {std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN()};

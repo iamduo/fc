@@ -157,8 +157,9 @@ class Photo:
         return {**self.info,'name':self.path.name,'sha256':self.digest,'anchor_ev':self.anchor,
                 'width':self.rgb.shape[1],'height':self.rgb.shape[0],'version':INPUT_VERSION}
 
-def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True, one_light=False, daylight_gate=None):
-    """Optionally return (working photo, native photo) from one decode and meter."""
+def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
+         one_light=False, daylight_gate=None, auto_exposure=False):
+    """Keep the decoded exposure unless metering is requested. A replay anchor wins."""
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
     if edge<0:raise ValueError('The pixel limit must be non-negative')
@@ -180,7 +181,7 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
-        if anchor is None:
+        if anchor is None and auto_exposure:
             step=max(1,round(max(a.shape[:2])/512))
             anchor=meter_ev(a[::step,::step].astype('f')/65535)
     else:
@@ -190,7 +191,7 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             a,info=read(path)
         else:
             a,info=_rendered(path)
-        if anchor is None:anchor=0.
+    if anchor is None:anchor=0.
     if not math.isfinite(anchor) or not -8<=anchor<=8:raise ValueError('Invalid input anchor')
     h,w=a.shape[:2]
     info.update(native_width=w,native_height=h)

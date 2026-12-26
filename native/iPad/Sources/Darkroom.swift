@@ -5,6 +5,8 @@ import Darwin
 struct MeterKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
+    let autoExposure: Bool
+    let anchor: Double?
     let paper: String?
     let frame: String
     let index: Int
@@ -17,6 +19,8 @@ struct MeterKey: Hashable {
     init(_ frame: Frame, _ edit: Edit) {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
+        autoExposure = frame.raw && edit.autoExposure == true
+        anchor = edit.inputAnchor(frame)
         paper = frame.stocks[edit.index].overridePaper(edit.paper)
         self.frame = frame.id
         index = edit.index
@@ -43,6 +47,14 @@ private struct WorkingKey: Hashable {
     let id: String
     let wideTIFF: Bool
     let oneLight: Bool
+    let anchor: Double?
+
+    // A nil anchor means a fresh meter. Separate that from both as-shot
+    // negatives and exact recipe replays, including their Vision results.
+    var stem: String {
+        let suffix = anchor.map { "-a" + String($0.bitPattern, radix: 16) } ?? ""
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")" + suffix
+    }
 }
 
 // Replaceable on-device cache of 1440px linear Rec.2020 working negatives and
@@ -85,18 +97,6 @@ private enum WorkingStore {
         return hash
     }
 
-    private static func stem(_ id: String, wideTIFF: Bool, oneLight: Bool = false) -> String {
-        "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")"
-    }
-
-    private static func rasterURL(_ id: String, wideTIFF: Bool, oneLight: Bool = false) -> URL {
-        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF, oneLight: oneLight) + ".fcr")
-    }
-
-    private static func facesURL(_ id: String, wideTIFF: Bool, oneLight: Bool = false) -> URL {
-        folder.appendingPathComponent(stem(id, wideTIFF: wideTIFF, oneLight: oneLight) + ".faces.json")
-    }
-
     private static func sourceFileSize(_ url: URL) -> Int64? {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attrs[.size] as? NSNumber else { return nil }
@@ -129,9 +129,9 @@ private enum WorkingStore {
         return true
     }
 
-    static func load(_ frame: Frame, wideTIFF: Bool, oneLight: Bool = false) -> (Raster, [Double]?)? {
+    static func load(_ frame: Frame, key: WorkingKey) -> (Raster, [Double]?)? {
         guard let srcSize = sourceFileSize(frame.url) else { return nil }
-        let url = rasterURL(frame.id, wideTIFF: wideTIFF, oneLight: oneLight)
+        let url = folder.appendingPathComponent(key.stem + ".fcr")
         let fd = Darwin.open(url.path, O_RDONLY)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
@@ -150,19 +150,19 @@ private enum WorkingStore {
               header.w > 0, header.h > 0, header.w <= 4096, header.h <= 4096,
               Int(header.nativeWidth) == frame.width, Int(header.nativeHeight) == frame.height,
               header.anchor.isFinite,
-              !frame.raw || oneLight || abs(header.anchor - frame.anchor) <= 1e-12 else {
+              key.anchor == nil || header.anchor == key.anchor else {
             return nil
         }
         let bodyBytes = Int(header.w) * Int(header.h) * 12
         guard st.st_size == off_t(headerSize + bodyBytes) else { return nil }
         let wb: [Double]? = (header.sceneWB0.isFinite && header.sceneWB1.isFinite && header.sceneWB2.isFinite)
             ? [header.sceneWB0, header.sceneWB1, header.sceneWB2] : nil
-        let raster = Raster(Int(header.w), Int(header.h), anchor: oneLight ? header.anchor : frame.anchor,
+        let raster = Raster(Int(header.w), Int(header.h), anchor: header.anchor,
                             nativeSize: (Int(header.nativeWidth), Int(header.nativeHeight)), sceneWB: wb)
         guard readAll(fd, into: raster.data, count: bodyBytes) else { return nil }
         _ = utimes(url.path, nil)
         let faces: [Double]?
-        if let data = try? Data(contentsOf: facesURL(frame.id, wideTIFF: wideTIFF, oneLight: oneLight)),
+        if let data = try? Data(contentsOf: folder.appendingPathComponent(key.stem + ".faces.json")),
            let saved = try? JSONDecoder().decode(SavedFaces.self, from: data),
            saved.version == Catalog.shared.inputVersion {
             faces = saved.faces
@@ -172,11 +172,11 @@ private enum WorkingStore {
         return (raster, faces)
     }
 
-    static func save(_ raster: Raster, frame: Frame, wideTIFF: Bool, oneLight: Bool = false) {
+    static func save(_ raster: Raster, frame: Frame, key: WorkingKey) {
         guard let srcSize = sourceFileSize(frame.url) else { return }
         let dir = folder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dst = rasterURL(frame.id, wideTIFF: wideTIFF, oneLight: oneLight)
+        let dst = folder.appendingPathComponent(key.stem + ".fcr")
         let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString)")
         let fd = Darwin.open(tmp.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
         guard fd >= 0 else { return }
@@ -199,22 +199,20 @@ private enum WorkingStore {
         }
     }
 
-    static func saveFaces(_ faces: [Double], id: String, wideTIFF: Bool, oneLight: Bool = false) {
+    static func saveFaces(_ faces: [Double], key: WorkingKey) {
         let dir = folder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let saved = SavedFaces(version: Catalog.shared.inputVersion, faces: faces)
         if let data = try? JSONEncoder().encode(saved) {
-            try? data.write(to: facesURL(id, wideTIFF: wideTIFF, oneLight: oneLight), options: .atomic)
+            try? data.write(to: folder.appendingPathComponent(key.stem + ".faces.json"), options: .atomic)
         }
     }
 
     static func remove(_ id: String) {
         let fm = FileManager.default
-        for wide in [false, true] {
-            for ol in [false, true] {
-                try? fm.removeItem(at: rasterURL(id, wideTIFF: wide, oneLight: ol))
-                try? fm.removeItem(at: facesURL(id, wideTIFF: wide, oneLight: ol))
-            }
+        let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix(id + "-") {
+            try? fm.removeItem(at: file)
         }
     }
 
@@ -402,7 +400,7 @@ private actor NativePrinter {
     private var full: (PrintKey, CGImage)?
     private var material: (String, UInt64, Film)?
     private var decoded: (WorkingKey, UInt64, Raster)?
-    private var cachedToken: (ObjectIdentifier, UInt64)?
+    private var cachedToken: (WorkingKey, UInt64)?
     private var tokenCounter: UInt64 = 1
 
     private static var nativeBudget: UInt64 {
@@ -456,13 +454,12 @@ private actor NativePrinter {
     private func obtainRaster(_ frame: Frame, wkey: WorkingKey, cached: Raster?) throws -> (Raster, UInt64, Bool) {
         if let cached {
             if decoded?.0 != wkey { decoded = nil }
-            let oid = ObjectIdentifier(cached)
             let tok: UInt64
-            if let existing = cachedToken, existing.0 == oid {
+            if let existing = cachedToken, existing.0 == wkey {
                 tok = existing.1
             } else {
                 tok = nextToken()
-                cachedToken = (oid, tok)
+                cachedToken = (wkey, tok)
             }
             return (cached, tok, true)
         }
@@ -475,7 +472,7 @@ private actor NativePrinter {
         if UInt64(frame.width) * UInt64(frame.height) > 35_000_000 { material = nil }
         pad_gpu_trim()
         malloc_zone_pressure_relief(nil, 0)
-        let rgb = try Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight)
+        let rgb = try Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -498,7 +495,7 @@ private actor NativePrinter {
         full = nil
         decoded = nil
         pad_gpu_trim()
-        guard let rgb = try? Raster.read(frame.url, anchor: wkey.oneLight ? nil : frame.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight),
+        guard let rgb = try? Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -577,7 +574,7 @@ private actor NativePrinter {
                 malloc_zone_pressure_relief(nil, 0)
                 try Task.checkCancellation()
                 rgb = try Raster.readRegion(frame.url, x: bufX, y: bufY, width: bufW, height: bufH,
-                                            anchor: wkey.oneLight ? nil : frame.anchor,
+                                            anchor: wkey.anchor,
                                             daylightGate: wkey.oneLight, cancelToken: cancelToken)
                 guard rgb.nativeWidth == frame.width, rgb.nativeHeight == frame.height else {
                     throw Failure("Decoded dimensions differ from the imported photograph.")
@@ -721,17 +718,12 @@ actor Darkroom {
 
     func removeCached(_ frame: Frame) async {
         WorkingStore.remove(frame.id)
-        for wide in [false, true] {
-            for ol in [false, true] {
-                let key = WorkingKey(id: frame.id, wideTIFF: wide, oneLight: ol)
-                workingCache.removeValue(forKey: key)
-                workingOrder.removeAll { $0 == key }
-                if negative?.0 == key { negative = nil }
-                if metal?.0 == key { metal = nil }
-                if small?.0 == key { small = nil }
-                if labPreview?.0 == key { labPreview = nil }
-            }
-        }
+        workingCache = workingCache.filter { $0.key.id != frame.id }
+        workingOrder.removeAll { $0.id == frame.id }
+        if negative?.0.id == frame.id { negative = nil }
+        if metal?.0.id == frame.id { metal = nil }
+        if small?.0.id == frame.id { small = nil }
+        if labPreview?.0.id == frame.id { labPreview = nil }
         prints = prints.filter { $0.key.id != frame.id }
         order.removeAll { $0.id == frame.id }
         decisions = decisions.filter { $0.key.frame != frame.id }
@@ -775,9 +767,8 @@ actor Darkroom {
         return result
     }
     @discardableResult
-    private func cache(_ frame: Frame, _ original: Raster, wideTIFF: Bool = true, oneLight: Bool = false,
+    private func cache(_ frame: Frame, _ original: Raster, key: WorkingKey,
                        persist: Bool = true, faces: [Double]? = nil) -> WorkingEntry {
-        let key = WorkingKey(id: frame.id, wideTIFF: wideTIFF, oneLight: oneLight)
         // Keep one decoded negative on larger iPads. Reusing the full RGB buffer
         // saves another demosaic when going from Develop to inspection or export.
         let budget = min(UInt64(480 << 20), ProcessInfo.processInfo.physicalMemory / 16)
@@ -788,7 +779,7 @@ actor Darkroom {
         }
         let working = original.scaled(Int(previewEdge))
         if persist {
-            WorkingStore.save(working, frame: frame, wideTIFF: wideTIFF, oneLight: oneLight)
+            WorkingStore.save(working, frame: frame, key: key)
         }
         let entry = WorkingEntry(working)
         entry.faces = faces
@@ -810,16 +801,13 @@ actor Darkroom {
     }
     private func workingKey(_ frame: Frame, _ edit: Edit) -> WorkingKey {
         let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
-        let dg = frame.raw && (edit.oneLight == true || frame.stocks[edit.index].usesLabTiming)
-        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true, oneLight: dg)
+        return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
+                          oneLight: frame.raw && edit.daylightGate, anchor: edit.inputAnchor(frame))
     }
-    func workingMeta(_ frame: Frame, daylightGate: Bool, oneLight: Bool, wideTIFF: Bool) async throws -> (Double, [Double]?) {
-        if !daylightGate { return (frame.anchor, nil) }
-        guard frame.raw else { throw Failure(oneLight ? "One-light mode requires a RAW photograph." : "Daylight gate requires a RAW photograph.") }
-        var probe = Edit()
-        probe.oneLight = true
-        probe.wideTIFF = wideTIFF
-        let r = try await entry(frame, probe).1.raster
+    func workingMeta(_ frame: Frame, _ edit: Edit) async throws -> (Double, [Double]?) {
+        let key = workingKey(frame, edit)
+        if !key.oneLight, let anchor = key.anchor { return (anchor, nil) }
+        let r = try await entry(frame, edit).1.raster
         return (r.anchor, r.sceneWB)
     }
     private func entry(_ frame: Frame, _ edit: Edit) async throws -> (WorkingKey, WorkingEntry) {
@@ -832,18 +820,18 @@ actor Darkroom {
             }
             return (key, existing)
         }
-        if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF, oneLight: key.oneLight) {
-            return (key, cache(frame, saved, wideTIFF: key.wideTIFF, oneLight: key.oneLight, persist: false, faces: faces))
+        if let (saved, faces) = WorkingStore.load(frame, key: key) {
+            return (key, cache(frame, saved, key: key, persist: false, faces: faces))
         }
         if UInt64(frame.width) * UInt64(frame.height) > 20_000_000 {
             await prepareForLargeDecode(keepingWorking: key)
             if let existing = workingCache[key] { return (key, existing) }
-            if let (saved, faces) = WorkingStore.load(frame, wideTIFF: key.wideTIFF, oneLight: key.oneLight) {
-                return (key, cache(frame, saved, wideTIFF: key.wideTIFF, oneLight: key.oneLight, persist: false, faces: faces))
+            if let (saved, faces) = WorkingStore.load(frame, key: key) {
+                return (key, cache(frame, saved, key: key, persist: false, faces: faces))
             }
         }
-        let original = try Raster.read(frame.url, anchor: key.oneLight ? nil : frame.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, daylightGate: key.oneLight)
-        return (key, cache(frame, original, wideTIFF: key.wideTIFF, oneLight: key.oneLight))
+        let original = try Raster.read(frame.url, anchor: key.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, daylightGate: key.oneLight)
+        return (key, cache(frame, original, key: key))
     }
 
     func importPhoto(_ url: URL, name: String? = nil) async throws -> Frame {
@@ -868,15 +856,14 @@ actor Darkroom {
             await printer.discard()
         }
         let folder = Frame.root.appendingPathComponent(id)
-        let original = try Raster.read(target, previewEdge: previewEdge)
+        let original = try Raster.read(target, anchor: 0, previewEdge: previewEdge)
         let crop = Catalog.shared.raw.contains(target.pathExtension.lowercased())
             ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false, initialCrop: crop)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
-        let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
-        cache(frame, original, wideTIFF: isTIFF)
+        cache(frame, original, key: workingKey(frame, .fresh(for: frame)))
         return frame
     }
 
@@ -893,7 +880,7 @@ actor Darkroom {
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
             item.faces = detected
-            WorkingStore.saveFaces(detected, id: frame.id, wideTIFF: wkey.wideTIFF, oneLight: wkey.oneLight)
+            WorkingStore.saveFaces(detected, key: wkey)
         }
         let scene: SceneHandle
         if let cachedScene = item.scenes[edit.subject] {

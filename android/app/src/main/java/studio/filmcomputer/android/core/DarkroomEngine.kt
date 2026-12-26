@@ -28,6 +28,7 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -108,12 +109,12 @@ class DarkroomEngine(
 
     fun deleteFrameCaches(frameId: String) {
         synchronized(workingCache) {
-            listOf(WorkingKey(frameId, false), WorkingKey(frameId, true)).forEach { key ->
+            workingCache.keys.filter { it.frameId == frameId }.forEach { key ->
                 workingCache.remove(key)?.raster?.close()
             }
         }
-        workingDiskFile(frameId, false).delete()
-        workingDiskFile(frameId, true).delete()
+        workingCacheDir.listFiles { file -> file.name.startsWith("$frameId-") && file.extension == "fcr" }
+            ?.forEach { it.delete() }
     }
 
     fun sha256AndSize(uri: Uri): Pair<String, Long>? {
@@ -198,7 +199,10 @@ class DarkroomEngine(
     }
 
     private data class StockKey(val stockId: String, val paper: String?, val oneLight: Boolean)
-    private data class WorkingKey(val frameId: String, val daylightGate: Boolean)
+    private data class WorkingKey(val frameId: String, val daylightGate: Boolean, val anchor: Double? = null) {
+        // The legacy, automatically metered cache has no EV suffix.
+        val name = "$frameId-${if (daylightGate) "dg" else "std"}" + (anchor?.let { "-ev$it" } ?: "")
+    }
 
     private val engineMutex = Mutex()
     private val baseStocks = LinkedHashMap<StockKey, Long>(16, 0.75f, true)
@@ -374,7 +378,7 @@ class DarkroomEngine(
         if (isRaw) {
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
-            val handle = NativeEngine.nativeDecodeRaw(workFile.absolutePath, workingMaxEdge, 0, meta, wb)
+            val handle = NativeEngine.nativeDecodeRaw(workFile.absolutePath, workingMaxEdge, 0, 0.0, meta, wb)
             if (handle == 0L) {
                 dir.deleteRecursively()
                 throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -387,7 +391,7 @@ class DarkroomEngine(
             val rawRaster = NativeRaster(handle, w, h)
             val working = downscaleIfNeeded(rawRaster, workingMaxEdge)
             val validWb = if (wb.all { it.isFinite() }) wb else null
-            saveWorkingToDisk(id, false, working, width, height, anchor, sourceSize, validWb)
+            saveWorkingToDisk(WorkingKey(id, false, anchor), working, width, height, anchor, sourceSize, validWb)
             if (working !== rawRaster) working.close()
             rawRaster.close()
             if (cameraCrop == null) {
@@ -405,7 +409,7 @@ class DarkroomEngine(
             height = dims[1]
             val full = NativeRaster(handle, width, height)
             val working = downscaleIfNeeded(full, workingMaxEdge)
-            saveWorkingToDisk(id, false, working, width, height, 0.0, sourceSize, null)
+            saveWorkingToDisk(WorkingKey(id, false), working, width, height, 0.0, sourceSize, null)
             if (working !== full) working.close()
             full.close()
         } else {
@@ -424,7 +428,7 @@ class DarkroomEngine(
             }
             val full = NativeRaster(fullHandle, width, height)
             val working = downscaleIfNeeded(full, workingMaxEdge)
-            saveWorkingToDisk(id, false, working, width, height, 0.0, sourceSize, null)
+            saveWorkingToDisk(WorkingKey(id, false), working, width, height, 0.0, sourceSize, null)
             if (working !== full) working.close()
             full.close()
         }
@@ -474,12 +478,10 @@ class DarkroomEngine(
         return if (h != 0L) NativeRaster(h, dw, dh) else src
     }
 
-    private fun workingDiskFile(frameId: String, daylightGate: Boolean): File =
-        File(workingCacheDir, "$frameId-${if (daylightGate) "dg" else "std"}.fcr")
+    private fun workingDiskFile(key: WorkingKey): File = File(workingCacheDir, "${key.name}.fcr")
 
     private fun saveWorkingToDisk(
-        frameId: String,
-        daylightGate: Boolean,
+        key: WorkingKey,
         raster: NativeRaster,
         nw: Int,
         nh: Int,
@@ -487,7 +489,7 @@ class DarkroomEngine(
         sourceSize: Long,
         wb: DoubleArray?,
     ) {
-        val f = workingDiskFile(frameId, daylightGate)
+        val f = workingDiskFile(key)
         NativeEngine.nativeSaveWorkingRaster(
             f.absolutePath,
             raster.handle,
@@ -502,14 +504,11 @@ class DarkroomEngine(
         )
     }
 
-    private fun needsDaylightGate(frame: Frame, edit: Edit): Boolean {
-        if (!frame.isRaw(catalog)) return false
-        val stock = catalog.stocks.getOrNull(edit.index) ?: return false
-        return edit.oneLight || stock.usesLabTiming
-    }
+    private fun needsDaylightGate(frame: Frame, edit: Edit) = frame.isRaw(catalog) && edit.daylightGate(catalog)
 
-    suspend fun getWorking(frame: Frame, daylightGate: Boolean): WorkingNegative = withContext(Dispatchers.IO) {
-        val key = WorkingKey(frame.id, daylightGate)
+    private suspend fun getWorking(frame: Frame, edit: Edit): WorkingNegative = withContext(Dispatchers.IO) {
+        val daylightGate = needsDaylightGate(frame, edit)
+        val key = WorkingKey(frame.id, daylightGate, if (frame.isRaw(catalog)) edit.rawAnchor else null)
         synchronized(workingCache) {
             workingCache[key]?.let { if (!it.raster.isClosed) return@withContext it }
         }
@@ -521,7 +520,7 @@ class DarkroomEngine(
         }
 
         // Try disk cache first (no external DNG read required when cached!)
-        val disk = workingDiskFile(frame.id, daylightGate)
+        val disk = workingDiskFile(key)
         if (disk.exists() && knownSourceSize > 0L) {
             val meta = DoubleArray(8)
             val handle = NativeEngine.nativeLoadWorkingRaster(disk.absolutePath, versionHash(), knownSourceSize, meta)
@@ -531,7 +530,7 @@ class DarkroomEngine(
                 val wb = doubleArrayOf(meta[5], meta[6], meta[7])
                 val validWb = if (wb.all { it.isFinite() }) wb else null
                 if (compact !== loaded) {
-                    saveWorkingToDisk(frame.id, daylightGate, compact, meta[2].toInt(), meta[3].toInt(), meta[4], knownSourceSize, validWb)
+                    saveWorkingToDisk(key, compact, meta[2].toInt(), meta[3].toInt(), meta[4], knownSourceSize, validWb)
                     loaded.close()
                 }
                 val wn = WorkingNegative(
@@ -553,7 +552,9 @@ class DarkroomEngine(
                 frame.isRaw(catalog) -> {
                     val meta = DoubleArray(6)
                     val wb = DoubleArray(3)
-                    val handle = NativeEngine.nativeDecodeRaw(file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0, meta, wb)
+                    val handle = NativeEngine.nativeDecodeRaw(
+                        file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0, edit.rawAnchor ?: Double.NaN, meta, wb,
+                    )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
                     val rawRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
                     val working = downscaleIfNeeded(rawRaster, workingMaxEdge)
@@ -589,7 +590,7 @@ class DarkroomEngine(
             }
             decoded to file.length()
         }
-        saveWorkingToDisk(frame.id, daylightGate, wn.raster, wn.nativeWidth, wn.nativeHeight, wn.anchor, actualSize, wn.sceneWB)
+        saveWorkingToDisk(key, wn.raster, wn.nativeWidth, wn.nativeHeight, wn.anchor, actualSize, wn.sceneWB)
         cacheWorking(key, wn)
         wn
     }
@@ -727,9 +728,9 @@ class DarkroomEngine(
         val stock = catalog.stocks.getOrElse(edit.index) { return@withContext Decision() }
         if (stock.id == "neutral") return@withContext Decision(reason = "Neutral baseline.")
 
-        val dg = needsDaylightGate(frame, edit)
-        val wn = getWorking(frame, dg)
-        meterRaster(wn.raster, frame.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = frame.id)
+        val wn = getWorking(frame, edit)
+        val faceKey = WorkingKey(frame.id, needsDaylightGate(frame, edit), wn.anchor).name
+        meterRaster(wn.raster, frame.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
     }
 
     private fun buildControls(
@@ -773,8 +774,7 @@ class DarkroomEngine(
         applyCrop: Boolean = true,
     ): Bitmap? = withContext(Dispatchers.Default) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        val dg = needsDaylightGate(frame, edit)
-        val wn = getWorking(frame, dg)
+        val wn = getWorking(frame, edit)
         if (wn.raster.isClosed) return@withContext null
 
         val sourceEdge = max(wn.nativeWidth, wn.nativeHeight)
@@ -809,7 +809,7 @@ class DarkroomEngine(
 
     suspend fun getOrCreateContactThumb(frame: Frame, edit: Edit): Bitmap? = withContext(Dispatchers.IO) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        val key = sha256Hex("${frame.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}").take(20)
+        val key = sha256Hex("${frame.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|${edit.rawAnchor}").take(20)
         val f = File(thumbCacheDir, "$key.jpg")
         if (f.exists()) {
             BitmapFactory.decodeFile(f.absolutePath)?.let { return@withContext it }
@@ -832,8 +832,7 @@ class DarkroomEngine(
         val axis = stock.axes?.get(axisKey) ?: return@withContext emptyList()
         val base = stock.baseline ?: return@withContext emptyList()
         val decision = resolveDecision(frame, baseEdit)
-        val dg = needsDaylightGate(frame, baseEdit)
-        val wn = getWorking(frame, dg)
+        val wn = getWorking(frame, baseEdit)
         val small = downscaleIfNeeded(wn.raster, 360)
 
         try {
@@ -896,21 +895,23 @@ class DarkroomEngine(
 
     suspend fun encodeRecipe(frame: Frame, edit: Edit): String = withContext(Dispatchers.IO) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        val dg = needsDaylightGate(frame, edit)
-        val wn = getWorking(frame, dg)
+        val wn = getWorking(frame, edit)
         val decision = resolveDecision(frame, edit)
         val wbForRecipe = if (!edit.oneLight && stock.usesLabTiming && frame.isRaw(catalog)) wn.sceneWB else null
         RecipeCodec.encode(frame, edit, decision, catalog, wn.anchor, wbForRecipe)
     }
 
     suspend fun tryReplayRecipe(jsonText: String, frame: Frame): Edit? = withContext(Dispatchers.IO) {
-        runCatching { RecipeCodec.decodeAndReplay(jsonText, frame, catalog) }.getOrNull()
-            ?: if (frame.isRaw(catalog)) {
-                runCatching {
-                    val wn = getWorking(frame, daylightGate = true)
-                    RecipeCodec.decodeAndReplay(jsonText, frame, catalog, anchorOverride = wn.anchor)
-                }.getOrNull()
-            } else null
+        runCatching {
+            val edit = RecipeCodec.decodeAndReplay(jsonText, frame, catalog)
+            // Check the meter for the recipe's white balance, independently of the
+            // initial import mode. Reuse the cached raster for an exact match.
+            val saved = edit.recipeAnchor ?: return@runCatching edit
+            val probe = edit.copy(recipeAnchor = null)
+            val measured = getWorking(frame, probe).anchor
+            require(abs(saved - measured) <= 1e-7) { "The source meter differs from this recipe." }
+            if (saved == measured) probe else edit
+        }.getOrNull()
     }
 
     suspend fun readRawFraming(frame: Frame): List<Double>? = withContext(Dispatchers.IO) {
@@ -941,7 +942,7 @@ class DarkroomEngine(
             frame.isRaw(catalog) -> {
                 val meta = DoubleArray(6)
                 val wb = DoubleArray(3)
-                val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, meta, wb)
+                val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, edit.rawAnchor ?: Double.NaN, meta, wb)
                 if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
                 anchor = meta[5]
                 if (wb.all { it.isFinite() }) sceneWB = wb
@@ -1066,7 +1067,7 @@ class DarkroomEngine(
         includeSidecar: Boolean = false,
     ): EphemeralExportResult = withContext(Dispatchers.IO) {
         val stock = catalog.stocks.getOrElse(shotEdit.index) { catalog.stocks.first() }
-        val effectiveEdit = if (isRaw) shotEdit else shotEdit.copy(oneLight = false)
+        val effectiveEdit = if (isRaw) shotEdit else shotEdit.copy(oneLight = false, autoExposure = false, recipeAnchor = null)
         val dg = isRaw && (effectiveEdit.oneLight || stock.usesLabTiming)
 
         val nativeRaster: NativeRaster
@@ -1076,7 +1077,7 @@ class DarkroomEngine(
         if (isRaw) {
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
-            val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, meta, wb)
+            val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, effectiveEdit.rawAnchor ?: Double.NaN, meta, wb)
             if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
             nativeRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
             anchor = meta[5]
@@ -1102,14 +1103,11 @@ class DarkroomEngine(
 
         try {
             val cropRect = Framing.cameraShotCrop(nativeRaster.width, nativeRaster.height, shotAspect)
-            val manualWithEv = if (kotlin.math.abs(shotEv) >= 0.05f) {
-                effectiveEdit.manual + (Control.EXPOSURE to shotEv.toDouble().coerceIn(-2.0, 2.0))
-            } else effectiveEdit.manual
             finalEdit = effectiveEdit.copy(
                 crop = cropRect,
                 assisted = labTechEnabled,
                 frozen = null,
-                manual = manualWithEv,
+                manual = effectiveEdit.captureOffsets(shotEv, isRaw),
             )
 
             decision = if (!finalEdit.assisted || stock.id == "neutral") {

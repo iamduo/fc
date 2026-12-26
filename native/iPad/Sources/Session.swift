@@ -168,6 +168,9 @@ struct Frame: Codable, Identifiable {
     // Only new imports carry a starting crop. A saved edit always wins, even
     // when it deliberately restores the full negative.
     var initialCrop: [Double]?
+    // Older imports stored the camera-WB meter in anchor even if the user
+    // never opened an edit. Their starting appearance must survive upgrades.
+    var defaultAutoExposure: Bool? = false
     var stocks: [Stock] { Catalog.shared.stocks }
     static let root: URL = Session.testing
         ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -244,6 +247,8 @@ struct Edit: Codable, Hashable {
     // Missing in saved edits created before the 1.0 finish baseline.
     var finishScale: Int? = 1
     var oneLight: Bool?
+    var autoExposure: Bool? = false
+    var replayAnchor: Double?
     var paper: String?
     // A saved slide without a viewer uses the original base-normalized output.
     // Each family remembers its own Lab Tech setting on a stock change.
@@ -259,12 +264,27 @@ struct Edit: Codable, Hashable {
     var manual: [Control: Double] = [:]
     var pins: Set<Control> = []
 
+    static func fresh(for frame: Frame) -> Edit {
+        Edit(otherFamilyAssist: frame.raw ? false : nil, assisted: !frame.raw)
+    }
+
+    var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
+
+    // LibRaw meters only when no finite anchor is supplied. Keep a replay's
+    // exact value across manual edits, including sub-microstop platform drift.
+    func inputAnchor(_ frame: Frame) -> Double? {
+        guard frame.raw, autoExposure == true else { return 0 }
+        if let replayAnchor { return replayAnchor }
+        return !daylightGate && frame.defaultAutoExposure != false ? frame.anchor : nil
+    }
+
     var effectiveSlideView: String { slideView ?? "lab_scan" }
     var lightbox: Bool { parentStock.slide && effectiveSlideView == "lightbox" }
     var slideViewName: String { lightbox ? "Lightbox" : "Lab Scan" }
 
     mutating func selectStock(_ next: Int) {
         guard next != index else { return }
+        let oldGate = daylightGate
         let slide = Catalog.shared.stocks[next].slide
         if parentStock.slide != slide {
             let previous = assisted
@@ -274,6 +294,7 @@ struct Edit: Codable, Hashable {
         }
         paper = nil
         index = next
+        if oldGate != daylightGate { replayAnchor = nil }
     }
 
     func offset(_ c: Control) -> Double { manual[c, default: 0] }
@@ -350,9 +371,12 @@ struct Edit: Codable, Hashable {
 
     init(_ frame: Frame, savedData: Data?) {
         self.frame = frame
-        edit = Edit(crop: frame.initialCrop)
+        var initial = frame.raw && frame.defaultAutoExposure != false ? Edit(autoExposure: true) : .fresh(for: frame)
+        initial.crop = frame.initialCrop
+        edit = initial
         if let data = savedData,
            var saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
+            if saved.autoExposure == nil { saved.autoExposure = frame.raw }
             if saved.areaGrain == nil { saved.areaGrain = saved.stockGrain == true && saved.virtual == nil }
             if saved.finishScale == nil {
                 if frame.stocks[saved.index].id == "cinestill800t" {
@@ -383,6 +407,9 @@ struct Edit: Codable, Hashable {
     func update(replay: Bool = false, _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
+        if !replay && (edit.autoExposure != copy.autoExposure || edit.daylightGate != copy.daylightGate) {
+            copy.replayAnchor = nil
+        }
         if !replay && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
         audition = nil
         finishPreview = nil

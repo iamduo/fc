@@ -253,6 +253,10 @@ fun StockAndFinishSheet(
                 }
             } else {
                 // Film finish tab
+                if (frame == null && isRaw) {
+                    AutoExposureControl(edit.autoExposure) { on -> onUpdateEdit { it.withAutoExposure(on) } }
+                    HairlineDivider()
+                }
                 if (stock.id == "neutral") {
                     Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = FcColors.Silver)
                 } else {
@@ -348,6 +352,17 @@ fun StockAndFinishSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun AutoExposureControl(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Auto exposure", fontSize = 14.sp, color = FcColors.Ink)
+            Text(if (enabled) "Meter the RAW before film" else "Keep camera exposure", fontSize = 12.sp, color = FcColors.Silver)
+        }
+        PanelSwitch(checked = enabled, onCheckedChange = onChange)
     }
 }
 

@@ -217,7 +217,7 @@ def main():
             src = photo.load(path, edge=32)
             examples.append(dict(file=file, name=path.stem, id=src.digest, example=True,
                                  width=src.info["native_width"], height=src.info["native_height"],
-                                 anchor=src.anchor))
+                                 anchor=src.anchor, defaultAutoExposure=False))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
         paper_models = {pcode: papers.fingerprint(pcode) for pcode in papers.CODES}
         cat = dict(lenses=filters.CODES, lensModel=filters.fingerprint(), slideViewModel=slide_view.implementation(),

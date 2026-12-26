@@ -993,7 +993,7 @@ fun CameraScreen(vm: AppViewModel) {
             vm = vm,
             edit = vm.cameraEdit,
             frame = null,
-            isRaw = true,
+            isRaw = selectedRawOpt != null,
             onUpdateEdit = { fn ->
                 val oldLens = vm.cameraEdit.lens
                 vm.updateCameraEdit(fn)

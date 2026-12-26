@@ -82,6 +82,33 @@ import SwiftUI
         studio.magnify(1)
         try settle("detail")
         precondition(studio.presentation.region != nil)
+        if studio.isRaw {
+            let unmetered = studio.edit
+            precondition(!unmetered.autoExposure && !unmetered.assist)
+            studio.setAutoExposure(true)
+            try settle("auto exposure detail")
+            precondition(studio.presentation.region != nil && studio.edit.autoExposure && !studio.edit.assist)
+            studio.undo()
+            try settle("restore camera exposure")
+            precondition(studio.edit == unmetered)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let target = folder.appendingPathComponent("slide.jpg").path
+            studio.update(extra: ["target": target, "accelerated": true, "sidecar": true], command: "export")
+            try settle("export slide")
+            studio.update(extra: ["recipe": target + ".film.json"], command: "load")
+            try settle("reload slide")
+            var restored = studio.edit
+            precondition(!restored.autoExposure && !restored.assist)
+            restored.setStock("negative")
+            precondition(!restored.autoExposure && !restored.assist)
+            studio.edit.lens = .warmLight
+            studio.changed()
+            try settle("filter on reloaded slide")
+            studio.undo()
+            try settle("restore reloaded slide")
+        }
         studio.fitPhoto()
         studio.setMode("compare")
         try settle("compare", capture: true)
