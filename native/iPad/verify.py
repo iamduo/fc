@@ -309,7 +309,7 @@ def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):
 
 
 def reference(path):
-    from filmcomputer import darkroom, photo
+    from filmcomputer import camera_exposure, darkroom, photo
     folder = ROOT / ".work/ipad/Reference"
     folder.mkdir(exist_ok=True)
     from filmcomputer.framing import camera_metadata
@@ -317,7 +317,7 @@ def reference(path):
     if metadata:
         (folder/"framing.json").write_text(json.dumps(metadata))
     working, original = photo.load(path, with_native=True)
-    assert working.anchor == original.anchor == 0
+    assert working.anchor == original.anchor == camera_exposure.baseline(path)
     # Exercise Lab Tech independently of the RAW meter, plus a metered replay.
     recipe = darkroom.Darkroom(working).resolve(darkroom.Settings(assist=True, subject=(.24,.22,.42,.38)))
     metered = photo.load(path, auto_exposure=True)

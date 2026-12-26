@@ -77,7 +77,7 @@ struct VisualScale: View {
                 }
                 .accessibilityIdentifier(c.id)
                 .accessibilityHint(active && c == .exposure && session.frame.raw
-                    ? "Set exposure or change Auto exposure" : active ? "Enter a precise value" : "Select this scale")
+                    ? "Set the offset, RAW exposure or Auto exposure" : active ? "Enter a precise value" : "Select this scale")
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
@@ -322,18 +322,7 @@ private struct Precision: View {
                     Text("Enter a value from \(axis.label(-axis.limit)) to \(axis.label(axis.limit)).")
                         .font(.footnote).foregroundStyle(Color.marker)
                 }
-                if axis == .exposure && session.frame.raw {
-                    HStack {
-                        PanelHeading(title: "Auto exposure", caption: session.edit.autoExposure == true
-                            ? "Meter the RAW before film" : "Keep camera exposure")
-                        PanelSwitch(label: "Auto exposure", enabled: Binding(get: {
-                            session.edit.autoExposure == true
-                        }, set: { enabled in
-                            session.update { $0.autoExposure = enabled }
-                            session.preview(numeric == session.current ? nil : numeric)
-                        }))
-                    }
-                }
+                if axis == .exposure && session.frame.raw { rawExposure }
                 HStack {
                     Button { session.pin(axis); dismiss() } label: {
                         let locked = session.edit.pins.contains(axis)
@@ -354,6 +343,35 @@ private struct Precision: View {
             session.preview(numeric == session.current ? nil : numeric)
         }
         .onDisappear { session.preview(nil) }
+    }
+
+    private var rawExposure: some View {
+        let automatic = session.edit.autoExposure == true
+        let mode = session.edit.rawExposure ?? .camera
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                PanelHeading(title: "Auto exposure")
+                PanelSwitch(label: "Auto exposure", enabled: Binding(get: {
+                    session.edit.autoExposure == true
+                }, set: { enabled in
+                    session.update { $0.autoExposure = enabled }
+                    session.preview(numeric == session.current ? nil : numeric)
+                }))
+            }
+            HStack(spacing: 0) {
+                ForEach(RAWExposure.allCases, id: \.self) { option in
+                    PanelOption(title: option.title, selected: mode == option) {
+                        session.update { $0.rawExposure = option }
+                        session.preview(numeric == session.current ? nil : numeric)
+                    }
+                }
+            }
+            .disabled(automatic)
+            .opacity(automatic ? 0.5 : 1)
+            Text(mode.caption(auto: automatic, cameraEV: session.frame.cameraExposureEV))
+                .font(.footnote).foregroundStyle(Color.silver)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func set(_ n: Double) { entry = String(format: "%.2f", n) }

@@ -269,6 +269,28 @@ import XCTest
         XCTAssertFalse(app.buttons["Undo"].isEnabled)
     }
 
+    func testRAWExposureControls() throws {
+        app.launch()
+        try openExample()
+        let exposure = app.buttons["film_ev"]
+        XCTAssertTrue(exposure.waitForExistence(timeout: 8))
+        exposure.tap()
+        let camera = app.buttons["Camera Exposure"]
+        let linear = app.buttons["Linear RAW"]
+        try XCTSkipUnless(camera.waitForExistence(timeout: 3), "Use a RAW example for the exposure controls")
+        XCTAssertTrue(camera.isSelected)
+        XCTAssertTrue(app.buttons["Auto exposure off"].isSelected)
+        linear.tap()
+        XCTAssertTrue(linear.isSelected)
+        app.buttons["Auto exposure on"].tap()
+        XCTAssertFalse(camera.isEnabled)
+        app.buttons["Auto exposure off"].tap()
+        XCTAssertTrue(linear.isSelected)
+        camera.tap()
+        XCTAssertTrue(camera.isSelected)
+        app.buttons["Apply"].tap()
+    }
+
     func testInspect() throws {
         app.launch()
         try openExample()

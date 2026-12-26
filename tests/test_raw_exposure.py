@@ -7,8 +7,9 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+from PIL import Image, TiffImagePlugin
 
-from filmcomputer import photo
+from filmcomputer import camera_exposure, photo
 from filmcomputer.__main__ import main
 from filmcomputer.darkroom import Darkroom, Recipe, Settings, freeze
 from filmcomputer.worker import Workspace
@@ -42,6 +43,72 @@ class RawExposure(unittest.TestCase):
         for bad in (1, None, 'false'):
             with self.assertRaises(ValueError):
                 Settings.parse(dict(auto_exposure=bad))
+        for bad in ('auto', 'other', True, None):
+            with self.assertRaises(ValueError):
+                Settings.parse(dict(raw_exposure=bad))
+
+    def test_fixed_baseline_depends_on_camera_and_format_only(self):
+        for model in ('X2D 100C', 'X2D 100C-100c'):
+            self.assertEqual(camera_exposure.profile('3FR', 'Hasselblad', model), 2)
+        for ext, make, model in [('3fr', 'Hasselblad', 'CFV 100C'), ('3fr', 'Other', 'X2D 100C'),
+                                 ('fff', 'Hasselblad', 'X2D 100C')]:
+            self.assertEqual(camera_exposure.profile(ext, make, model), 0)
+        with patch.object(camera_exposure, '_identify', return_value=('Hasselblad','X2D 100C-100c')):
+            for value in (90, 3000, 20000):
+                self.pixels.fill(value)
+                preview, full = photo.load(self.source, edge=32, with_native=True)
+                self.assertEqual((preview.anchor, full.anchor), (2, 2))
+                self.assertAlmostEqual(float(full.rgb[0,0,0]), 4*value/65535, places=6)
+                recipe = Darkroom(preview).resolve()
+                self.assertFalse(recipe.settings.auto_exposure)
+                self.assertEqual(recipe.settings.raw_exposure, 'camera')
+                self.assertEqual(Recipe.parse(recipe.as_dict()).anchor, 2)
+                linear = photo.load(self.source, raw_exposure='linear')
+                self.assertEqual(Darkroom(linear).resolve().settings.raw_exposure, 'linear')
+                np.testing.assert_array_equal(full.rgb, linear.rgb*4)
+
+    def test_dng_signed_baseline_ignores_capture_compensation(self):
+        source = self.source.with_suffix('.dng')
+        rational = TiffImagePlugin.IFDRational
+        tags = {50706: bytes([1, 4, 0, 0]), 37380: rational(-7, 10)}
+        for fields, expected in [({}, 0), ({50730: rational(-1, 3)}, np.float32(-1/3)),
+                                 ({50730: rational(1, 2)}, .5), ({50730: rational(10, 1)}, 0)]:
+            Image.new('L', (4, 4)).save(source, format='TIFF', tiffinfo={**tags, **fields})
+            self.assertEqual(photo.load(source).anchor, float(expected))
+            self.assertEqual(photo.load(source, raw_exposure='linear').anchor, 0)
+
+    @patch('filmcomputer.metal.available', return_value=False)
+    @patch('filmcomputer.camera_exposure.baseline', return_value=2.)
+    def test_profile_switch_replay_cache_and_auto_override(self, baseline, _):
+        desk = Workspace(self.source.parent)
+        cfg = dict(material='reversal', slide_view='lightbox', manual=dict(film_ev=-.7),
+                   finish=dict(grain=0))
+        def render(mode='current', **changes):
+            result = desk.execute(dict(source=str(self.source), mode=mode, settings={**cfg, **changes},
+                                       linear_surface=True))
+            self.assertEqual(result['resolved']['film_ev'], -.7)
+            return result, Path(result['paths'][0]).read_bytes()
+        camera, cam = render()
+        self.assertEqual(camera['photo']['anchor_ev'], 2)
+        self.assertFalse(camera['settings']['auto_exposure'])
+        linear, plain = render(raw_exposure='linear')
+        self.assertNotEqual(plain, cam)
+        self.assertEqual(linear['photo']['anchor_ev'], 0)
+        auto, bright = render(auto_exposure=True)
+        self.assertEqual(auto['photo']['anchor_ev'], 6)
+        self.assertEqual(render(raw_exposure='linear', auto_exposure=True)[1], bright)
+        self.assertEqual(baseline.call_count, 1)
+        self.assertEqual(render()[1], cam)
+        self.assertEqual(render('detail')[0]['photo']['anchor_ev'], 2)
+        self.assertEqual(desk.full.anchor, 2)
+        legacy = linear['frozen']
+        del legacy['settings']['raw_exposure']
+        side = self.source.with_suffix('.film.json')
+        for saved, mode, expected in [(legacy, 'linear', plain), (camera['frozen'], 'camera', cam)]:
+            side.write_text(freeze(saved))
+            replay = desk.execute(dict(source=str(self.source), mode='load', recipe=str(side), linear_surface=True))
+            self.assertEqual(replay['settings']['raw_exposure'], mode)
+            self.assertEqual(Path(replay['paths'][0]).read_bytes(), expected)
 
     @patch('filmcomputer.metal.available', return_value=False)
     def test_toggle_and_legacy_replay_use_the_right_preview_and_native_pixels(self, _):

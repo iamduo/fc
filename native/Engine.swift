@@ -48,6 +48,8 @@ struct Edit: Codable, Equatable {
     // Edits made before this switch always metered the RAW on import.
     var auto_exposure: Bool? = false
     var autoExposure: Bool { auto_exposure ?? true }
+    var raw_exposure: RAWExposure?
+    var rawExposure: RAWExposure { raw_exposure ?? .linear }
     var one_light: Bool?
     var paper: String?
     var crop: [Double]?
@@ -63,6 +65,7 @@ struct Edit: Codable, Equatable {
          instant_stock: String? = nil, virtual: VirtualStock? = nil, raw: Bool = false) {
         self.material = material
         self.assist = assist ?? (!raw && material != "reversal")
+        self.raw_exposure = raw ? .camera : nil
         if raw && material == "reversal" { inactiveAssist = false }
         self.intent = intent
         self.slide_view = material == "reversal" ? "lightbox" : nil
@@ -77,8 +80,11 @@ struct Edit: Codable, Equatable {
         "arw", "cr2", "cr3", "crw", "dng", "erf", "fff", "iiq", "mef", "mos", "mrw", "nef",
         "nrw", "orf", "pef", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f", "3fr"
     ]
+    static func isRaw(_ source: URL) -> Bool {
+        rawExtensions.contains(source.pathExtension.lowercased())
+    }
     init(for source: URL) {
-        self.init(raw: Self.rawExtensions.contains(source.pathExtension.lowercased()))
+        self.init(raw: Self.isRaw(source))
     }
 
     mutating func migrateLegacyFinish() {
@@ -445,11 +451,15 @@ struct Inspection {
         queue.async { _ = try? transport.call(["mode": "warmup"]) }
         guard FileManager.default.fileExists(atPath: libraryURL.path) else { return }
         do {
-            library = try JSONDecoder().decode(MacLibrary.self, from: Data(contentsOf: libraryURL))
-            for id in library.frames.keys {
-                library.frames[id]?.edit.migrateLegacyFinish()
+            var restored = try JSONDecoder().decode(MacLibrary.self, from: Data(contentsOf: libraryURL))
+            var migrated = false
+            for id in restored.frames.keys {
+                restored.frames[id]?.edit.migrateLegacyFinish()
+                if restored.frames[id]?.migrateRAWExposure() == true { migrated = true }
             }
-            library.index.reconcile(Set(library.frames.keys))
+            restored.index.reconcile(Set(restored.frames.keys))
+            library = restored
+            if migrated { persist() }
         } catch {
             readOnly = true
             libraryIssue = "Could not read your library. Changes will only last for this session."
@@ -765,6 +775,7 @@ struct Inspection {
     @Published var subjectText=""
     @Published var meta=""
     @Published var isRaw=false
+    @Published private(set) var cameraEV: Double?
     @Published var values:[String:Double]=[:]
     @Published var mode="current"
     @Published var picking=false
@@ -800,6 +811,7 @@ struct Inspection {
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=active.edit;mode="current"
+        cameraEV=nil
         meta="";isRaw=false;info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
         update(extra: ["resolve": true])
     }
@@ -913,6 +925,11 @@ struct Inspection {
     func setAutoExposure(_ enabled: Bool) {
         guard isRaw, !exporting, enabled != edit.autoExposure else { return }
         edit.auto_exposure = enabled
+        changed()
+    }
+    func setRAWExposure(_ exposure: RAWExposure) {
+        guard isRaw, !exporting, !edit.autoExposure, exposure != edit.rawExposure else { return }
+        edit.raw_exposure = exposure
         changed()
     }
     func applySlideView(_ view: String) {
@@ -1066,6 +1083,9 @@ struct Inspection {
                 }
                 self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
                 let raw=p["latitude"] as? String=="raw"
+                if raw, self.edit.rawExposure == .camera, !self.edit.autoExposure {
+                    self.cameraEV = p["anchor_ev"] as? Double
+                }
                 self.isRaw=raw
                 let latitude=raw ? "RAW":"SDR · limited latitude"
                 self.meta="\(Int(self.nativeSize.width)) × \(Int(self.nativeSize.height))    \(latitude)"

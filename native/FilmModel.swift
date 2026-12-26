@@ -1,6 +1,19 @@
 import Foundation
 import CryptoKit
 
+enum RAWExposure: String, Codable, CaseIterable {
+    case camera, linear
+    var title: String { self == .camera ? "Camera Exposure" : "Linear RAW" }
+
+    func caption(auto: Bool, cameraEV: Double?) -> String {
+        if auto { return "Auto meters the scene in place of the selected RAW exposure." }
+        if self == .linear { return "Use unadjusted RAW levels before your manual offset." }
+        guard let cameraEV else { return "Reading camera exposure…" }
+        if cameraEV == 0 { return "No camera offset for this file. This matches Linear RAW." }
+        return String(format: "Camera baseline %+.2f EV. Your manual offset applies separately.", cameraEV)
+    }
+}
+
 struct VirtualStock: Codable, Hashable {
     var name: String
     let parent, revision, renderer, transform: String

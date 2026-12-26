@@ -84,10 +84,18 @@ import SwiftUI
         precondition(studio.presentation.region != nil)
         if studio.isRaw {
             let unmetered = studio.edit
-            precondition(!unmetered.autoExposure && !unmetered.assist)
+            precondition(studio.cameraEV != nil)
+            precondition(unmetered.raw_exposure == .camera && !unmetered.autoExposure && !unmetered.assist)
+            studio.setRAWExposure(.linear)
+            try settle("linear RAW detail")
+            precondition(studio.presentation.region != nil && studio.edit.raw_exposure == .linear)
+            let linear = studio.edit
             studio.setAutoExposure(true)
             try settle("auto exposure detail")
             precondition(studio.presentation.region != nil && studio.edit.autoExposure && !studio.edit.assist)
+            studio.undo()
+            try settle("restore linear RAW")
+            precondition(studio.edit == linear)
             studio.undo()
             try settle("restore camera exposure")
             precondition(studio.edit == unmetered)
@@ -100,9 +108,9 @@ import SwiftUI
             studio.update(extra: ["recipe": target + ".film.json"], command: "load")
             try settle("reload slide")
             var restored = studio.edit
-            precondition(!restored.autoExposure && !restored.assist)
+            precondition(restored.raw_exposure == .camera && !restored.autoExposure && !restored.assist)
             restored.setStock("negative")
-            precondition(!restored.autoExposure && !restored.assist)
+            precondition(restored.raw_exposure == .camera && !restored.autoExposure && !restored.assist)
             studio.edit.lens = .warmLight
             studio.changed()
             try settle("filter on reloaded slide")

@@ -145,6 +145,7 @@ struct Catalog: Decodable {
     let stocks: [Stock]
     let examples: [Frame]
     let raw: Set<String>
+    let cameraProfiles: [String: Double]
     let compatible: [String]
     let lenses: [LensFilter]
     let lensModel: String
@@ -168,9 +169,11 @@ struct Frame: Codable, Identifiable {
     // Only new imports carry a starting crop. A saved edit always wins, even
     // when it deliberately restores the full negative.
     var initialCrop: [Double]?
-    // Older imports stored the camera-WB meter in anchor even if the user
-    // never opened an edit. Their starting appearance must survive upgrades.
+    // Older imports stored a meter reading in anchor. Use that value only
+    // for Auto, independently of the camera's RAW baseline.
     var defaultAutoExposure: Bool? = false
+    var cameraEV: Double?
+    var cameraExposureEV: Double { cameraEV ?? 0 }
     var stocks: [Stock] { Catalog.shared.stocks }
     static let root: URL = Session.testing
         ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -185,8 +188,9 @@ struct Frame: Codable, Identifiable {
     static func localFrame(_ id: String) -> Frame? {
         let dir = root.appendingPathComponent(id)
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("frame.json")),
-              let f = try? JSONDecoder().decode(Frame.self, from: data), f.id == id,
+              var f = try? JSONDecoder().decode(Frame.self, from: data), f.id == id,
               !f.example, FileManager.default.fileExists(atPath: f.url.path) else { return nil }
+        if f.raw { f.cameraEV = CameraExposure.baseline(f.url) }
         return f
     }
 
@@ -248,6 +252,7 @@ struct Edit: Codable, Hashable {
     var finishScale: Int? = 1
     var oneLight: Bool?
     var autoExposure: Bool? = false
+    var rawExposure: RAWExposure? = .camera
     var replayAnchor: Double?
     var paper: String?
     // A saved slide without a viewer uses the original base-normalized output.
@@ -270,12 +275,31 @@ struct Edit: Codable, Hashable {
 
     var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
 
-    // LibRaw meters only when no finite anchor is supplied. Keep a replay's
-    // exact value across manual edits, including sub-microstop platform drift.
+    // Auto replaces the camera baseline. A nil anchor requests a fresh meter.
+    // Preserve an imported recipe's exact anchor across unrelated edits.
     func inputAnchor(_ frame: Frame) -> Double? {
-        guard frame.raw, autoExposure == true else { return 0 }
-        if let replayAnchor { return replayAnchor }
-        return !daylightGate && frame.defaultAutoExposure != false ? frame.anchor : nil
+        guard frame.raw else { return 0 }
+        if autoExposure == true {
+            if let replayAnchor { return replayAnchor }
+            return !daylightGate && frame.defaultAutoExposure != false ? frame.anchor : nil
+        }
+        return rawExposure == .linear ? 0 : replayAnchor ?? frame.cameraExposureEV
+    }
+
+    // Only local library edits pass through this migration. Recipe.replay
+    // assigns the original baseline explicitly, including for older recipes.
+    mutating func migrateRAWExposure() {
+        rawExposure = .camera
+        replayAnchor = nil
+        frozen = nil
+        guard autoExposure == nil else { return }
+        autoExposure = false
+        // Early negatives had Lab Tech enabled by default. Preserve deliberate
+        // metering choices and the opt-in Lab Tech setting on reversal film.
+        if intent == .auto && subject == nil && pins.isEmpty {
+            if parentStock.slide { otherFamilyAssist = otherFamilyAssist ?? false }
+            else { assisted = false }
+        }
     }
 
     var effectiveSlideView: String { slideView ?? "lab_scan" }
@@ -294,7 +318,7 @@ struct Edit: Codable, Hashable {
         }
         paper = nil
         index = next
-        if oldGate != daylightGate { replayAnchor = nil }
+        if autoExposure == true && oldGate != daylightGate { replayAnchor = nil }
     }
 
     func offset(_ c: Control) -> Double { manual[c, default: 0] }
@@ -371,12 +395,17 @@ struct Edit: Codable, Hashable {
 
     init(_ frame: Frame, savedData: Data?) {
         self.frame = frame
-        var initial = frame.raw && frame.defaultAutoExposure != false ? Edit(autoExposure: true) : .fresh(for: frame)
+        var initial = Edit.fresh(for: frame)
         initial.crop = frame.initialCrop
         edit = initial
+        var migrated = false
         if let data = savedData,
            var saved = try? JSONDecoder().decode(Edit.self, from: data), frame.stocks.indices.contains(saved.index) {
-            if saved.autoExposure == nil { saved.autoExposure = frame.raw }
+            if frame.raw && saved.rawExposure == nil {
+                saved.migrateRAWExposure()
+                migrated = true
+            }
+            if saved.autoExposure == nil { saved.autoExposure = false }
             if saved.areaGrain == nil { saved.areaGrain = saved.stockGrain == true && saved.virtual == nil }
             if saved.finishScale == nil {
                 if frame.stocks[saved.index].id == "cinestill800t" {
@@ -392,22 +421,29 @@ struct Edit: Codable, Hashable {
         default: point = CGPoint(x: 0.5, y: 0.5)
         }
         alignScales()
+        if migrated { saveEdit() }
     }
     static let testing = ProcessInfo.processInfo.arguments.contains("-Testing")
         || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         || NSClassFromString("XCTestCase") != nil
+    private func saveEdit() {
+        guard !Self.testing, let data = try? JSONEncoder().encode(edit) else { return }
+        UserDefaults.standard.set(data, forKey: frame.editKey)
+    }
     private func restore(_ value: Edit) {
         audition = nil
         finishPreview = nil
         edit = value
         alignScales()
-        if !Self.testing { UserDefaults.standard.set(try? JSONEncoder().encode(edit), forKey: frame.editKey) }
+        saveEdit()
         if !stock.controls.contains(axis) { axis = .exposure }
     }
     func update(replay: Bool = false, _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
-        if !replay && (edit.autoExposure != copy.autoExposure || edit.daylightGate != copy.daylightGate) {
+        let anchorChanged = copy.autoExposure == true
+            ? edit.daylightGate != copy.daylightGate : edit.rawExposure != copy.rawExposure
+        if !replay && (edit.autoExposure != copy.autoExposure || anchorChanged) {
             copy.replayAnchor = nil
         }
         if !replay && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }

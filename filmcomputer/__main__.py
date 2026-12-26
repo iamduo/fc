@@ -32,6 +32,8 @@ def main():
                             help='Enable Lab Tech (off by default for RAW or reversal)')
     parser.add_argument('--auto-exposure',action='store_true',
                         help='Meter and correct RAW exposure before film development (default off)')
+    parser.add_argument('--raw-exposure',choices=('camera','linear'),
+                        help='Fixed camera baseline (default) or unscaled linear RAW. Auto overrides this setting.')
     parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
     parser.add_argument('--film-ev',type=float,default=0.)
@@ -55,7 +57,7 @@ def main():
         accelerated=args.accelerated
         if args.replay:
             if args.compare: parser.error('Replay takes a single destination')
-            if args.slide_view or args.assist is not None or args.auto_exposure:
+            if args.slide_view or args.assist is not None or args.auto_exposure or args.raw_exposure:
                 parser.error('Replay uses the saved exposure, view and Lab Tech decision')
             data=json.loads(args.replay.read_text())
             recipe=Recipe.parse(data)
@@ -65,6 +67,7 @@ def main():
                     raise ValueError('The CPU accelerator differs from this recipe')
             edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
             photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
+                       raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
             jobs=[(args.output,recipe)]
         else:
@@ -83,12 +86,14 @@ def main():
             is_raw=args.source.suffix.lower()[1:] in RAWS
             if args.auto_exposure and not is_raw:
                 parser.error('--auto-exposure requires a RAW photograph')
+            if args.raw_exposure and not is_raw:
+                parser.error('--raw-exposure requires a RAW photograph')
             target_stock=(SLIDES[args.slide_stock] if args.material=='reversal'
                           else (NEGATIVES[args.negative_stock] if args.material=='negative'
                                 else (INSTANTS[args.instant_stock] if args.material=='instant' else args.material)))
             dg=catalog.needs_daylight_gate(target_stock,args.one_light,is_raw)
             decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
-                         daylight_gate=dg,auto_exposure=args.auto_exposure)
+                         daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera')
             working,photo=decoded if edge==0 else (decoded,decoded)
             desk=Darkroom(working)
             slide=args.material=='reversal'
@@ -99,7 +104,7 @@ def main():
                 args.slide_stock,args.negative_stock,args.instant_stock,args.filter=='81C',stock_grain=args.stock_grain,
                 lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper,
                 slide_view=args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN),
-                auto_exposure=args.auto_exposure)
+                auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera')
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

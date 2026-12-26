@@ -83,6 +83,26 @@ struct MacFrame: Codable, Identifiable, Equatable {
         self.url = url
         edit = Edit(for: url)
     }
+    // Only migrate the library. Loaded recipes supply their original starting
+    // exposure, even when they predate the Camera Exposure option.
+    mutating func migrateRAWExposure() -> Bool {
+        guard edit.raw_exposure == nil, Edit.isRaw(url) else { return false }
+        edit.raw_exposure = .camera
+        decision = nil
+        if edit.auto_exposure == nil {
+            edit.auto_exposure = false
+            // Before the Auto switch, Lab Tech defaulted on for negatives and
+            // off for slides. Preserve explicit slide choices and Lab controls.
+            if edit.intent == "auto", edit.subject == nil, edit.locks.isEmpty {
+                if edit.material == "reversal" {
+                    if edit.inactiveAssist == nil { edit.inactiveAssist = false }
+                } else {
+                    edit.assist = false
+                }
+            }
+        }
+        return true
+    }
     var frozen: Object? {
         guard let decision else { return nil }
         return try? JSONSerialization.jsonObject(with: decision) as? Object

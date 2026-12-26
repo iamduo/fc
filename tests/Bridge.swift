@@ -11,7 +11,9 @@ import AppKit
         studio.setDefault("negative", roll: studio.library.index.rolls[0])
         var edit = studio.library.frames[raw.path]!.edit
         precondition(!edit.autoExposure && !edit.assist && edit.json["auto_exposure"] as? Bool == false)
+        precondition(edit.raw_exposure == .camera && edit.json["raw_exposure"] as? String == "camera")
         precondition(studio.library.frames[jpeg.path]!.edit.assist)
+        precondition(studio.library.frames[jpeg.path]!.edit.json["raw_exposure"] == nil)
         edit.setStock("ektachrome100")
         edit.auto_exposure = true
         edit = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
@@ -29,18 +31,72 @@ import AppKit
 
         let m = Studio()
         m.setAutoExposure(true)
-        precondition(!m.edit.autoExposure && !m.canUndo)
+        m.setRAWExposure(.camera)
+        precondition(!m.edit.autoExposure && m.edit.raw_exposure == nil && !m.canUndo)
         m.isRaw = true
         m.edit = Edit(for: raw)
         m.edit.manual["film_ev"] = 0.31
         m.changed()
         let before = m.edit
+        m.setRAWExposure(.linear)
+        let linear = m.edit
+        precondition(linear.json["raw_exposure"] as? String == "linear" && linear.manual == before.manual)
         m.setAutoExposure(true)
-        precondition(m.edit.autoExposure && !m.edit.assist && m.edit.manual == before.manual)
+        m.setRAWExposure(.camera)
+        precondition(m.edit.autoExposure && !m.edit.assist && m.edit.rawExposure == .linear)
+        m.setAutoExposure(false)
+        precondition(m.edit == linear)
+        m.undo()
+        precondition(m.edit.autoExposure && m.edit.rawExposure == .linear)
+        m.undo()
+        precondition(m.edit == linear)
         m.undo()
         precondition(m.edit == before)
         m.undo(true)
-        precondition(m.edit.autoExposure && !m.edit.assist)
+        precondition(m.edit == linear)
+    }
+
+    @MainActor static func checkRAWLibraryMigration() throws {
+        let catalog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        var library = MacLibrary()
+        let ids = library.add(["legacy.3FR", "slide.dng", "subject.raf", "auto.cr3", "override.arw", "keep.jpg"]
+            .map { URL(fileURLWithPath: "/" + $0) }, framing: [:])
+        var old = Edit(negative_stock: "ektar100")
+        old.auto_exposure = nil
+        old.crop = [0, 0.1, 1, 0.9]
+        old.manual["film_ev"] = 0.31
+        old.finish.grain = 0.45
+        for id in ids {
+            library.frames[id]?.edit = old
+            library.frames[id]?.decision = Data("{}".utf8)
+        }
+        library.frames[ids[1]]?.edit.setStock("ektachrome100")
+        library.frames[ids[1]]?.edit.assist = true
+        library.frames[ids[2]]?.edit.subject = [0.1, 0.2, 0.3, 0.4]
+        library.frames[ids[3]]?.edit.auto_exposure = true
+        library.frames[ids[4]]?.edit.raw_exposure = .linear
+        library.frames[ids[4]]?.edit.auto_exposure = false
+        try JSONEncoder().encode(library).write(to: catalog)
+
+        let studio = Studio(libraryURL: catalog)
+        let saved = try JSONDecoder().decode(MacLibrary.self, from: Data(contentsOf: catalog))
+        precondition(studio.libraryIssue.isEmpty && saved.frames == studio.library.frames)
+        for id in ids.prefix(4) {
+            precondition(saved.frames[id]!.edit.raw_exposure == .camera && saved.frames[id]!.decision == nil)
+        }
+        var expected = old
+        expected.raw_exposure = .camera
+        expected.auto_exposure = false
+        expected.assist = false
+        precondition(saved.frames[ids[0]]!.edit == expected)
+        var slide = saved.frames[ids[1]]!.edit
+        precondition(slide.assist && !slide.autoExposure)
+        slide.setStock("negative")
+        precondition(!slide.assist)
+        precondition(saved.frames[ids[2]]!.edit.assist && !saved.frames[ids[2]]!.edit.autoExposure)
+        precondition(saved.frames[ids[3]]!.edit.assist && saved.frames[ids[3]]!.edit.autoExposure)
+        for id in ids.suffix(2) { precondition(saved.frames[id] == library.frames[id]) }
     }
 
     @MainActor static func checkSlideViews() throws {
@@ -187,6 +243,7 @@ import AppKit
     @MainActor
     static func main() throws {
         try checkAutoExposure()
+        try checkRAWLibraryMigration()
         try checkSlideViews()
         let engine=PipeEngine()
         let file=CommandLine.arguments[1]

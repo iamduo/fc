@@ -13,6 +13,7 @@ import numpy as np
 import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
+from . import camera_exposure
 
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
@@ -158,8 +159,9 @@ class Photo:
                 'width':self.rgb.shape[1],'height':self.rgb.shape[0],'version':INPUT_VERSION}
 
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
-         one_light=False, daylight_gate=None, auto_exposure=False):
-    """Keep the decoded exposure unless metering is requested. A replay anchor wins."""
+         one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera'):
+    """Apply one input gain. Replay wins, then optional Auto, then the RAW baseline."""
+    if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
     if edge<0:raise ValueError('The pixel limit must be non-negative')
@@ -181,9 +183,16 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
-        if anchor is None and auto_exposure:
-            step=max(1,round(max(a.shape[:2])/512))
-            anchor=meter_ev(a[::step,::step].astype('f')/65535)
+        if anchor is None:
+            if auto_exposure:
+                step=max(1,round(max(a.shape[:2])/512))
+                anchor=meter_ev(a[::step,::step].astype('f')/65535)
+            else:
+                anchor=camera_exposure.baseline(path) if raw_exposure=='camera' else 0.
+        elif raw_exposure=='linear' and anchor:
+            # Only a metered replay can carry a nonzero anchor in Linear RAW.
+            auto_exposure=True
+        info.update(raw_exposure=raw_exposure, auto_exposure=auto_exposure)
     else:
         if one_light:raise ValueError('One-light mode requires a RAW photograph')
         if wide_tiff and path.suffix.lower() in ('.tif','.tiff'):

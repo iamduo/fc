@@ -72,6 +72,7 @@ void pad_encode(const float *linear, int pixels, uint16_t *rgba);
 // Zero on success. A zero preview edge always requests native resolution.
 enum { PAD_RAW_LIMIT = -200001, PAD_RAW_CANCELLED = -200002, PAD_RAW_MEMORY = -200003 };
 void pad_framing(const char *path, int *data);
+int pad_camera_metadata(const char *path, char *camera, int capacity, double *dngEV);
 const char *pad_raw_error(int code);
 int pad_raw(const char *path, int previewEdge, float **out, int *width, int *height,
             int *nativeWidth, int *nativeHeight, double *anchor);

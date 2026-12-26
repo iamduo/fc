@@ -87,6 +87,7 @@ class Settings:
     slide_view: str=slide_view.LAB_SCAN
     # Applied at RAW decode, independently of Lab Tech's film controls.
     auto_exposure: bool=False
+    raw_exposure: str='camera'
 
     @property
     def lightbox(self):
@@ -205,6 +206,7 @@ class Settings:
         _check(type(self.wide_tiff) is bool,'Invalid TIFF decoder')
         _check(type(self.one_light) is bool,'One-light balance must be on or off')
         _check(type(self.auto_exposure) is bool,'Auto exposure must be on or off')
+        _check(self.raw_exposure in ('camera','linear'),'Unknown RAW exposure mode')
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
@@ -273,10 +275,15 @@ class Recipe:
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
         # Before the switch, RAWs were always metered, even with Lab Tech off.
-        cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,
+        cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear',
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         anchor=d['anchor_ev']
-        _check(type(anchor) in (float,int) and -8<=anchor<=8 and (cfg.auto_exposure or anchor==0),
+        camera = cfg.raw_exposure=='camera' and not cfg.auto_exposure
+        # Native iPad recipes are checked against the original at load time.
+        # Mac recipes also include the exact decoded anchor in their evidence.
+        recorded = d.get('evidence',{}).get('input',{}).get('anchor_ev',anchor)
+        _check(type(anchor) in (float,int) and -8<=anchor<=8 and
+               (cfg.auto_exposure or (camera and recorded==anchor) or (not camera and anchor==0)),
                'Invalid input anchor')
         scene_wb=balance.canonical_wb(d.get('scene_wb')) if d.get('scene_wb') is not None else None
         suggestion=Controls(**d['suggested'])
@@ -342,9 +349,13 @@ class Darkroom:
     def resolve(self,settings=None):
         if settings is None:
             settings=Settings(assist=self.photo.info.get('latitude')!='raw')
-        if self.photo.info.get('latitude')=='raw' and self.photo.anchor and not settings.auto_exposure:
-            # Programmatic callers can supply a previously metered Photo directly.
-            settings=replace(settings,auto_exposure=True)
+        if self.photo.info.get('latitude')=='raw':
+            # The decoded pixels are authoritative for direct callers. A fixed
+            # camera baseline can be nonzero without Auto having run.
+            info=self.photo.info
+            automatic=bool(info.get('auto_exposure', self.photo.anchor or settings.auto_exposure))
+            settings=replace(settings,raw_exposure=info.get('raw_exposure',settings.raw_exposure),
+                             auto_exposure=automatic)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':

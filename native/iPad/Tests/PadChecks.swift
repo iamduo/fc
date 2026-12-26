@@ -721,11 +721,16 @@ import XCTest
     }
 
     func testRAWExposureDefaultsAndReplay() throws {
-        let raw = Frame(id: "raw", name: "Raw", file: "source.3fr", width: 120, height: 90, anchor: 0, example: false)
+        let raw = Frame(id: "raw", name: "Raw", file: "source.3fr", width: 120, height: 90,
+                        anchor: 0.75, example: false, cameraEV: 0.75)
         let session = Session(raw, savedData: nil)
         let initial = session.edit
         XCTAssertEqual(initial.autoExposure, false)
-        XCTAssertEqual(initial.inputAnchor(raw), 0)
+        XCTAssertEqual(initial.rawExposure, .camera)
+        XCTAssertEqual(initial.inputAnchor(raw), 0.75)
+        var unknown = raw
+        unknown.cameraEV = nil
+        XCTAssertEqual(initial.inputAnchor(unknown), 0)
         XCTAssertFalse(initial.assisted)
         session.useStock(1, individual: false)
         XCTAssertFalse(session.edit.assisted)
@@ -748,33 +753,136 @@ import XCTest
         XCTAssertEqual(Session(raw, savedData: try encoder.encode(automatic)).edit, automatic)
         XCTAssertEqual(Session(raw, savedData: try encoder.encode(manual)).edit, manual)
 
-        let asShot = Recipe(raw, edit: initial, decision: Decision())
-        XCTAssertEqual(asShot.settings.auto_exposure, false)
-        XCTAssertEqual(asShot.anchor_ev, 0)
-        XCTAssertEqual(try asShot.replay(on: raw).inputAnchor(raw), 0)
+        let camera = Recipe(raw, edit: initial, decision: Decision())
+        XCTAssertEqual(camera.settings.auto_exposure, false)
+        XCTAssertEqual(camera.settings.raw_exposure, .camera)
+        XCTAssertEqual(camera.anchor_ev, 0.75)
+        XCTAssertEqual(try camera.replay(on: raw).inputAnchor(raw), 0.75)
         XCTAssertThrowsError(try Recipe(raw, edit: initial, decision: Decision(), anchor: 1).replay(on: raw))
+        let precise = Recipe(raw, edit: manual, decision: Decision(), anchor: 0.75000001)
+        let replay = try JSONDecoder().decode(Recipe.self, from: encoder.encode(precise)).replay(on: raw)
+        session.update(replay: true) { $0 = replay }
+        session.update { $0.manual[.warmth] = 0.1 }
+        XCTAssertEqual(session.edit.inputAnchor(raw), precise.anchor_ev)
+        let cameraEdit = session.edit
+        let cameraMeter = session.meterKey
+        session.update { $0.rawExposure = .linear }
+        XCTAssertNil(session.edit.frozen)
+        XCTAssertNil(session.edit.replayAnchor)
+        XCTAssertEqual(session.edit.inputAnchor(raw), 0)
+        XCTAssertEqual(session.baseline.edit.inputAnchor(raw), 0)
+        XCTAssertEqual(session.current, 0.25)
+        XCTAssertNotEqual(cameraMeter, session.meterKey)
+        XCTAssertNotEqual(PrintKey(raw, cameraEdit, .proof), PrintKey(raw, session.edit, .proof))
+        let linear = Recipe(raw, edit: session.edit, decision: Decision())
+        XCTAssertEqual(linear.settings.raw_exposure, .linear)
+        XCTAssertEqual(linear.anchor_ev, 0)
+        XCTAssertEqual(try linear.replay(on: raw).inputAnchor(raw), 0)
+        XCTAssertThrowsError(try Recipe(raw, edit: session.edit, decision: Decision(), anchor: 0.75).replay(on: raw))
+        session.undo()
+        XCTAssertEqual(session.edit, cameraEdit)
+        session.redo()
+        XCTAssertEqual(session.edit.rawExposure, .linear)
+        session.update { $0.autoExposure = true }
+        XCTAssertNil(session.edit.inputAnchor(raw))
+        let metered = Recipe(raw, edit: session.edit, decision: Decision(), anchor: 1.5)
+        XCTAssertEqual(metered.settings.raw_exposure, .linear)
+        let autoReplay = try metered.replay(on: raw)
+        session.update(replay: true) { $0 = autoReplay }
+        XCTAssertEqual(session.edit.inputAnchor(raw), 1.5)
+        session.update { $0.autoExposure = false }
+        XCTAssertEqual(session.edit.inputAnchor(raw), 0)
+        session.undo()
+        XCTAssertEqual(session.edit, autoReplay)
+        let autoCamera = Recipe(raw, edit: automatic, decision: Decision(), anchor: 1.5)
+        XCTAssertEqual(try autoCamera.replay(on: raw).inputAnchor(raw), 1.5)
 
-        // Before this preference, imports had a fixed meter and no switch
-        // in either the saved frame or its edit and exported recipe.
-        let old = Frame(id: raw.id, name: raw.name, file: raw.file, width: 120, height: 90,
-                        anchor: 1.5, example: false, defaultAutoExposure: nil)
-        let prior = try JSONDecoder().decode(Frame.self, from: encoder.encode(old))
-        XCTAssertEqual(Session(prior, savedData: nil).edit.inputAnchor(prior), 1.5)
-        var saved = Edit(assisted: false)
-        saved.autoExposure = nil
-        let restored = Session(prior, savedData: try encoder.encode(saved))
-        XCTAssertEqual(restored.edit.autoExposure, true)
-        XCTAssertFalse(restored.edit.assisted)
-        let metered = Recipe(prior, edit: restored.edit, decision: Decision(), anchor: 1.50000001)
+        let sdr = Frame(id: "sdr", name: "SDR", file: "source.jpg", width: 120, height: 90, anchor: 0, example: false)
+        XCTAssertTrue(Session(sdr, savedData: nil).edit.assisted)
+        XCTAssertEqual(automatic.inputAnchor(sdr), 0)
+    }
+
+    func testRAWLibraryExposureMigration() throws {
+        let frame = Frame(id: "old", name: "Old RAW", file: "source.3fr", width: 120, height: 90,
+                          anchor: 1.5, example: false, defaultAutoExposure: nil, cameraEV: 0.75)
+        let encoder = JSONEncoder()
+        let prior = try JSONDecoder().decode(Frame.self, from: encoder.encode(frame))
+        let unedited = Session(prior, savedData: nil)
+        XCTAssertEqual(unedited.edit.inputAnchor(prior), 0.75)
+        XCTAssertEqual(unedited.edit.autoExposure, false)
+        XCTAssertFalse(unedited.edit.assisted)
+        var old = Edit(crop: [0.1,0.2,0.6,0.5], autoExposure: nil, rawExposure: nil,
+                       replayAnchor: 1.5, frozen: Decision(), individualStock: true)
+        old.finish.grain = 0
+        old.finish.gate_mm = 69
+        old.manual = [.exposure: 0, .warmth: -0.1]
+        func restore(_ edit: Edit) throws -> Session {
+            Session(prior, savedData: try encoder.encode(edit))
+        }
+        let migrated = try restore(old)
+        var expected = old
+        expected.rawExposure = .camera
+        expected.autoExposure = false
+        expected.assisted = false
+        expected.frozen = nil
+        expected.replayAnchor = nil
+        XCTAssertEqual(migrated.edit, expected)
+        XCTAssertEqual(migrated.edit.inputAnchor(prior), 0.75)
+        XCTAssertFalse(migrated.canUndo)
+        migrated.update { $0.rawExposure = .linear }
+        XCTAssertEqual(try restore(migrated.edit).edit, migrated.edit)
+        for explicit in [true, false] {
+            var chosen = old
+            chosen.autoExposure = explicit
+            let retained = try restore(chosen).edit
+            XCTAssertEqual(retained.autoExposure, explicit)
+            XCTAssertEqual(retained.inputAnchor(prior), explicit ? 1.5 : 0.75)
+            XCTAssertTrue(retained.assisted)
+            XCTAssertNil(retained.frozen)
+            XCTAssertNil(retained.replayAnchor)
+        }
+        var directed = old
+        directed.intent = .portrait
+        XCTAssertTrue(try restore(directed).edit.assisted)
+        directed = old
+        directed.pins = [.exposure]
+        XCTAssertTrue(try restore(directed).edit.assisted)
+        directed = old
+        directed.subject = [0.2,0.2,0.3,0.3]
+        XCTAssertTrue(try restore(directed).edit.assisted)
+        old.index = try XCTUnwrap(frame.stocks.firstIndex(where: { $0.slide }))
+        let slide = try restore(old)
+        XCTAssertTrue(slide.edit.assisted)
+        XCTAssertEqual(slide.edit.index, old.index)
+        slide.useStock(0, individual: false)
+        XCTAssertFalse(slide.edit.assisted)
+        old.otherFamilyAssist = true
+        let explicit = try restore(old)
+        explicit.useStock(0, individual: false)
+        XCTAssertTrue(explicit.edit.assisted)
+    }
+
+    func testLegacyRAWExposureRecipe() throws {
+        let prior = Frame(id: "old", name: "Old RAW", file: "source.3fr", width: 120, height: 90,
+                          anchor: 1.5, example: false, defaultAutoExposure: nil, cameraEV: 0.75)
+        let restored = Session(prior, savedData: nil)
+        let initial = restored.edit
+        let encoder = JSONEncoder()
+        var auto = initial
+        auto.autoExposure = true
+        let metered = Recipe(prior, edit: auto, decision: Decision(), anchor: 1.50000001)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(metered)) as? [String: Any])
         var settings = try XCTUnwrap(json["settings"] as? [String: Any])
         settings["auto_exposure"] = nil
+        settings["raw_exposure"] = nil
         json["settings"] = settings
         let legacy = try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: json))
         let replay = try legacy.replay(on: prior)
         XCTAssertEqual(replay.autoExposure, true)
+        XCTAssertEqual(replay.rawExposure, .linear)
         XCTAssertEqual(replay.inputAnchor(prior), metered.anchor_ev)
-        XCTAssertThrowsError(try Recipe(prior, edit: restored.edit, decision: Decision(), anchor: 1.6).replay(on: prior))
+        XCTAssertEqual(Session(prior, savedData: try encoder.encode(replay)).edit, replay)
+        XCTAssertThrowsError(try Recipe(prior, edit: auto, decision: Decision(), anchor: 1.6).replay(on: prior))
         restored.update(replay: true) { $0 = replay }
         restored.update { $0.manual[.exposure] = 0.4 }
         XCTAssertEqual(restored.edit.inputAnchor(prior), metered.anchor_ev)
@@ -786,9 +894,15 @@ import XCTest
         PhotoLibrary().reset(restored)
         XCTAssertEqual(restored.edit, initial)
 
-        let sdr = Frame(id: "sdr", name: "SDR", file: "source.jpg", width: 120, height: 90, anchor: 0, example: false)
-        XCTAssertTrue(Session(sdr, savedData: nil).edit.assisted)
-        XCTAssertEqual(automatic.inputAnchor(sdr), 0)
+        settings["auto_exposure"] = false
+        json["settings"] = settings
+        json["anchor_ev"] = 0
+        let unmetered = try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: json))
+        let linear = try unmetered.replay(on: prior)
+        XCTAssertEqual(linear.autoExposure, false)
+        XCTAssertEqual(linear.rawExposure, .linear)
+        XCTAssertEqual(linear.inputAnchor(prior), 0)
+        XCTAssertEqual(Session(prior, savedData: try encoder.encode(linear)).edit, linear)
     }
 
     func testReferenceRAW() async throws {
@@ -802,12 +916,14 @@ import XCTest
         let room = Darkroom.shared
         let frame = try await room.importPhoto(file)
         defer { if !frame.example && Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
-        XCTAssertEqual(frame.anchor, 0)
+        XCTAssertEqual(frame.cameraExposureEV, CameraExposure.baseline(frame.url))
+        XCTAssertEqual(frame.anchor, frame.cameraExposureEV)
         XCTAssertTrue(frame.raw)
         let proof = try await room.develop(frame, Edit(assisted: false))
         XCTAssertEqual(max(proof.width, proof.height), min(1440, max(frame.width, frame.height)))
         XCTAssertTrue(try Frame.load().contains {
-            $0.id == frame.id && $0.width == frame.width && $0.height == frame.height
+            $0.id == frame.id && $0.width == frame.width && $0.height == frame.height &&
+            $0.cameraExposureEV == frame.cameraExposureEV
         })
         let saved = try await room.readRecipe(folder.appendingPathComponent("reference.film.json"), for: frame)
         XCTAssertEqual(saved.inputAnchor(frame), recipe.anchor_ev)
@@ -823,7 +939,7 @@ import XCTest
             let metered = try await room.develop(frame, fresh)
             let replay = try await room.develop(frame, automatic)
             XCTAssertLessThan(meanAbsDiff(metered, replay), 3)
-            if abs(anchor) > 0.01 { XCTAssertGreaterThan(meanAbsDiff(metered, proof), 1) }
+            if abs(anchor - frame.cameraExposureEV) > 0.01 { XCTAssertGreaterThan(meanAbsDiff(metered, proof), 1) }
             await room.discard()
             let reopened = try await room.develop(frame, Edit(assisted: false))
             XCTAssertLessThan(meanAbsDiff(reopened, proof), 1)
@@ -860,6 +976,9 @@ import XCTest
         }
         let urls = try await room.export(frame, saved, format: .tiff, sidecar: true)
         defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
+        let exported = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: urls[1]))
+        XCTAssertEqual(exported.settings.raw_exposure, saved.rawExposure)
+        XCTAssertEqual(exported.anchor_ev, recipe.anchor_ev)
         let src = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
         XCTAssertEqual(image.bitsPerComponent, 16)
@@ -1199,8 +1318,8 @@ import XCTest
             ol.oneLight = true
             let (balancedAnchor, _) = try await cpu.workingMeta(rawFrame, bal)
             let (oneLightAnchor, _) = try await cpu.workingMeta(rawFrame, ol)
-            XCTAssertEqual(balancedAnchor, 0)
-            XCTAssertEqual(oneLightAnchor, 0)
+            XCTAssertEqual(balancedAnchor, rawFrame.cameraExposureEV)
+            XCTAssertEqual(oneLightAnchor, rawFrame.cameraExposureEV)
             // Keep the existing color-difference thresholds at the metered
             // exposure of this low-light fixture, including the daylight gate.
             bal.autoExposure = true

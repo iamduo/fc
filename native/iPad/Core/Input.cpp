@@ -2,6 +2,7 @@
 #include "libraw/libraw.h"
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -257,6 +258,19 @@ extern "C" const char *pad_raw_error(int code) {
     if (code==PAD_RAW_CANCELLED || code==LIBRAW_CANCELLED_BY_CALLBACK) return "Cancelled.";
     if (code==PAD_RAW_MEMORY || code==LIBRAW_UNSUFFICIENT_MEMORY) return "There isn’t enough memory to develop this RAW. Close other apps and try again.";
     return LibRaw::strerror(code);
+}
+
+// Read only identification metadata, without allocating a sensor raster.
+extern "C" int pad_camera_metadata(const char *path, char *camera, int capacity, double *dngEV) {
+    try {
+        auto raw = make_unique<LibRaw>();
+        if (raw->open_file(path)) return 0;
+        const auto &id = raw->imgdata.idata;
+        const auto ev = raw->imgdata.color.dng_levels.baseline_exposure;
+        *dngEV = id.dng_version && isfinite(ev) && abs(ev) <= 8 ? ev : 0;
+        int size = snprintf(camera, capacity, "%.64s/%.64s", id.make, id.model);
+        return size > 0 && size < capacity;
+    } catch (...) { return 0; }
 }
 
 extern "C" void pad_framing(const char *path, int *data) {

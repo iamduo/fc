@@ -30,9 +30,11 @@ The Mac icon has a desktop inset. iPadOS masks the full-bleed icon. Field uses a
 
 **Zoom and pan** use the current proof while you move and refine the visible area when you pause. On iPad, native inspection of large RAWs now converts one tile at a time and releases temporary graphics buffers on return to Fit. After a memory warning, moving the view or changing the edit resumes refinement. Mac inspection, stock settings, export and recipe replay are unchanged. The Mac checks and iPad simulator tests covered native crops, pixel agreement, split-view gestures and buffer release. The Release app installed and launched on the paired iPad. Peak memory and touch interactions on physical hardware remain unverified.
 
-**RAW exposure** starts at the camera exposure on new imports and resets. **Auto exposure** and **Lab Tech** both start off. Click the **Exposure** number on Mac or tap the active **Exposure** control on iPad to turn on automatic metering for that photograph. **Auto** beside the value indicates that metering is active. The number is still your manual offset. Earlier RAW edits keep automatic metering and their previous Lab Tech setting. Turn off Auto exposure to remove the input correction from an older edit without resetting your other adjustments.
+**Camera Exposure** is the RAW default on Mac and iPad. Open the **Exposure** number on Mac or tap the active **Exposure** control on iPad to see the fixed camera baseline or choose **Linear RAW** for zero input gain. **Auto exposure** and **Lab Tech** start off. Auto replaces the selected baseline with scene metering. Switching it off restores your selection. The Exposure number is always your manual offset, applied after the baseline.
 
-The Mac and iPad checks cover both exposure modes, undo and recipe replay. The Python and C++ renderers agreed across 33 stocks. The Release build installed and launched on the paired iPad. Android unit tests and the debug build passed. Touch interactions on physical iPad and Android devices remain unverified.
+On first open, both libraries refresh RAW edits that lack an exposure mode and discard their cached decisions. They retain manual offsets, crops, film choices, finish and saved Auto switches. For edits from before the Auto switch, the implicit meter and default negative Lab Tech turn off. A chosen Lab Tech intent, subject, locks or slide assistance remain in effect. Loading an older recipe still uses its original linear or metered input.
+
+The Mac and iPad simulator checks cover mode switching, undo, library migration, legacy replay and TIFF sample agreement. Python and C++ comparisons covered all 33 stocks. The Release build installed and launched on the paired iPad. Saved adjustments, roll membership and picks were verified after migration. Touch and pixel comparisons on physical hardware remain unverified.
 
 **[Independent CineStill 800T](research/Independent-800T.md)** is a separate Python study with eight preserved revisions. R8 tests how light moves through the coating before reflecting. Both apps and the production CLI continue to use v5 for previews, export and replay. The research archives are separate from app recipes. The Mac rebuild and renderer bridge, 33-stock Python and iPad C++ comparisons, and all 29 iPad simulator tests passed, including the reference RAW. The Release app installed and launched on the paired iPad. Pixel comparisons on physical hardware remain unverified.
 
@@ -140,7 +142,11 @@ Lab Tech meters the unfiltered film. Swapping glass preserves the recommendation
 
 ## What runs locally
 
-The [input stage](filmcomputer/photo.py) reads LibRaw-supported RAWs with camera white balance and highlight blending. The default applies no brightness correction. With **Auto exposure** on, the input meter adjusts a center-weighted scene average toward 16% linear luminance, bounded between −2 and +6 EV. Lab Tech works independently on the resulting input. Recipes store the switch in `settings.auto_exposure` and the applied correction in `anchor_ev`. A camera JPEG preview can still differ because it uses the camera’s own processing. LibRaw's 16-bit output can limit headroom. JPEG, HEIC, PNG and TIFF use a conservative SDR interpretation. ICC conversions and system HEIC decoding can reduce precision. HDR gain maps, HDR output and fully calibrated per-camera spectral sensitivities are outside this build. The desktop writes 16-bit sRGB.
+The [input stage](filmcomputer/photo.py) uses camera white balance and highlight blending by default. **Camera Exposure** uses a DNG's signed `BaselineExposure` or a [fixed profile](filmcomputer/camera_exposure.py) for the specific file format, make and model. Unknown files start at 0 EV, like **Linear RAW**. The camera's exposure compensation is already in the capture and is never added again.
+
+The provisional offsets are +2 EV for Hasselblad X2D 100C (3FR) and Canon EOS 40D (CR2), +2.5 EV for Panasonic DC-G9 and +2.25 EV for DC-LX100M2 (RW2). They approximate midtone brightness from comparisons of linear RAW with embedded previews over a few captures per model. Camera tone curves, processing and the selected film can still change the result.
+
+**Auto exposure** meters a center-weighted scene average toward 16% linear luminance, bounded between −2 and +6 EV. Lab Tech works independently. Recipes record `settings.raw_exposure`, `settings.auto_exposure` and the actual input gain in `anchor_ev`. LibRaw's 16-bit output can limit headroom. JPEG, HEIC, PNG and TIFF use a conservative SDR interpretation. ICC conversions and system HEIC decoding can reduce precision. HDR gain maps, HDR output and fully calibrated per-camera spectral sensitivities are outside this build. The desktop writes 16-bit sRGB.
 
 The [reference model](research/Materials.md) uses float32 image buffers, higher precision spectral integration, dye absorption, optical spread, halation, spatial development and deterministic granularity before print or direct viewing. Its 81 bands represent possible spectra given RGB. The actual incident spectrum is unknown. The [compiled path](filmcomputer/fast.py) interpolates spectral responses while retaining separate film, spatial and paper operations.
 
@@ -218,7 +224,7 @@ The pinned file is a verified local copy. The entire directory is ignored by Git
 
 ### Command line
 
-Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. On RAWs, `--auto-exposure` enables input metering and `--assist` enables Lab Tech. Either flag can be used alone. Replay checks the source and material hashes and uses the original implementation and size by default.
+Run these from the project folder, substituting your own photo. Use `./film --help` for all controls. For RAWs, `--raw-exposure camera` is the default. Choose `--raw-exposure linear` to start at zero gain. The optional `--auto-exposure` replaces either baseline with metering and `--assist` enables Lab Tech independently. Replay checks the source and material hashes and uses the original implementation and size by default.
 
 ```sh
 ./film photo.raf print.tif --accelerated

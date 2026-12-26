@@ -8,10 +8,15 @@ struct AutoExposureControl: View {
     @ObservedObject var m: Studio
     var body: some View {
         if m.isRaw {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
                     .toggleStyle(.switch).controlSize(.small)
-                Text("Meter the RAW before film exposure. Turn off to keep the camera exposure.")
+                Picker("RAW exposure", selection: Binding(get: { m.edit.rawExposure }, set: m.setRAWExposure)) {
+                    ForEach(RAWExposure.allCases, id: \.self) { exposure in
+                        Text(exposure.title).tag(exposure)
+                    }
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.small).disabled(m.edit.autoExposure)
+                Text(m.edit.rawExposure.caption(auto: m.edit.autoExposure, cameraEV: m.cameraEV))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

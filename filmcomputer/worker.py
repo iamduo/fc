@@ -60,7 +60,7 @@ class Workspace:
         return self._native.photo
 
     @staticmethod
-    def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False,auto_exposure=False):
+    def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera'):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
@@ -72,7 +72,7 @@ class Workspace:
                 if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
                     return cached(entry,1440),None
         decoded=load(p,with_native=with_native,wide_tiff=wide_tiff,
-                     daylight_gate=daylight_gate,auto_exposure=auto_exposure)
+                     daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure)
         return decoded if with_native else (decoded,None)
 
     @staticmethod
@@ -102,14 +102,14 @@ class Workspace:
             from . import metal
             metal.trim()
 
-    def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False,auto_exposure=False):
+    def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera'):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
         is_raw=p.suffix.lower()[1:] in RAWS
         tiff_flag=bool(wide_tiff) and p.suffix.lower() in ('.tif','.tiff')
         raw_flag=bool(daylight_gate) and is_raw
         meter=auto_exposure and is_raw
-        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,meter)
+        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,meter,raw_exposure if is_raw else None)
         if key!=self.key:
             with self._cache_lock:
                 entry=self._cache.get(key)
@@ -119,7 +119,7 @@ class Workspace:
                 if is_raw and stat.st_size>(30<<20):
                     self._evict_other_natives(keep_key=key)
                 working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,
-                                                    daylight_gate=raw_flag,auto_exposure=meter)
+                                                    daylight_gate=raw_flag,auto_exposure=meter,raw_exposure=raw_exposure)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
@@ -173,7 +173,7 @@ class Workspace:
                 cfg=recipe.settings
             else:
                 cfg=replace(cfg,**{key:getattr(recipe.settings,key)
-                                   for key in ('wide_tiff','one_light','auto_exposure','assist')
+                                   for key in ('wide_tiff','one_light','auto_exposure','raw_exposure','assist')
                                    if key not in settings})
         if cfg.one_light and not is_raw:
             raise ValueError('One-light mode requires a RAW photograph')
@@ -182,7 +182,7 @@ class Workspace:
             daylight_gate=True
         def open_source(daylight,with_native=False):
             return self._open(request['source'],cfg.wide_tiff,with_native=with_native,
-                              daylight_gate=daylight,auto_exposure=cfg.auto_exposure)
+                              daylight_gate=daylight,auto_exposure=cfg.auto_exposure,raw_exposure=cfg.raw_exposure)
         room=open_source(daylight_gate,with_native=not request.get('contact'))
         photo=room.photo
         if mode=='load' or 'frozen' in request:
@@ -221,6 +221,8 @@ class Workspace:
         if mode=='load' and 'auto_exposure' not in saved['settings']:
             # Swift uses absence to preserve legacy secondary-family Lab Tech defaults.
             reply['settings']={k:v for k,v in state['settings'].items() if k!='auto_exposure'}
+        if not is_raw:
+            reply['settings']={k:v for k,v in reply['settings'].items() if k!='raw_exposure'}
         if request.get('uncropped') and photo.info['latitude']=='raw':
             reply['camera_metadata']=camera_metadata(photo.path)
         # The editor can keep this exact decision across a viewer switch
@@ -253,7 +255,9 @@ class Workspace:
                             self._native.photo=photo
                             return photo
                         self._evict_other_natives(keep_key=self.key)
-                        loaded=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
+                        loaded=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,
+                                    raw_exposure=cfg.raw_exposure,auto_exposure=cfg.auto_exposure,
+                                    wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
                         self._native.photo=loaded
                         with self._cache_lock:
                             self._trim_native()

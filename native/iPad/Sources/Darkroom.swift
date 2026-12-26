@@ -2,10 +2,24 @@ import Foundation
 import CoreGraphics
 import Darwin
 
+enum CameraExposure {
+    static func baseline(_ url: URL) -> Double {
+        let ext = url.pathExtension.lowercased()
+        let profiles = Catalog.shared.cameraProfiles
+        guard ext == "dng" || profiles.keys.contains(where: { $0.hasPrefix(ext + "/") }) else { return 0 }
+        var camera = [CChar](repeating: 0, count: 130)
+        var dngEV = 0.0
+        guard pad_camera_metadata(url.path, &camera, Int32(camera.count), &dngEV) == 1 else { return 0 }
+        if ext == "dng" { return dngEV }
+        return profiles[ext + "/" + String(cString: camera).lowercased()] ?? 0
+    }
+}
+
 struct MeterKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
     let autoExposure: Bool
+    let rawExposure: RAWExposure?
     let anchor: Double?
     let paper: String?
     let frame: String
@@ -20,6 +34,7 @@ struct MeterKey: Hashable {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
         autoExposure = frame.raw && edit.autoExposure == true
+        rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
         anchor = edit.inputAnchor(frame)
         paper = frame.stocks[edit.index].overridePaper(edit.paper)
         self.frame = frame.id
@@ -832,11 +847,12 @@ actor Darkroom {
             await printer.discard()
         }
         let folder = Frame.root.appendingPathComponent(id)
-        let original = try Raster.read(target, anchor: 0, previewEdge: previewEdge)
-        let crop = Catalog.shared.raw.contains(target.pathExtension.lowercased())
-            ? Framing.cameraCrop(cameraMetadata(target)) : nil
+        let baseline = isRaw ? CameraExposure.baseline(target) : 0
+        let original = try Raster.read(target, anchor: baseline, previewEdge: previewEdge)
+        let crop = isRaw ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
-                          width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor, example: false, initialCrop: crop)
+                          width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor,
+                          example: false, initialCrop: crop, cameraEV: isRaw ? baseline : nil)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
         cache(frame, original, key: workingKey(frame, .fresh(for: frame)))
