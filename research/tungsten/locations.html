@@ -47,7 +47,7 @@ footer{font-size:12px;color:var(--soft)}
 <nav id="scenes" aria-label="Film scenes"></nav>
 <div class="bar"><h2 id="place"></h2><div class="picks">
 <label>Digital frame <select id="shot"></select></label>
-<label>Independent <select id="arm"><option value="r7">R7 · 8× print</option><option value="r6">R6 · Ideal print</option><option value="r3">R3 · Earlier return</option></select></label>
+<label>Independent <select id="arm"><option value="r7">R7 · 8× print</option><option value="r8">R8 · Coupled scattering</option><option value="r6">R6 · Ideal print</option><option value="r3">R3 · Earlier return</option></select></label>
 </div></div>
 <div class="gallery">
 <figure><figcaption><strong>800T scan</strong><small>Reference</small></figcaption><div class="image"><img id="scan" alt="Positive scan from film"><i hidden></i></div></figure>
@@ -98,7 +98,7 @@ function update(){
   clear();
   const id=$("shot").value,arm=$("arm").value,frame=data.by_scan[scene][id],row=frame["24"];
   const all=data.typical["24"],name=arm.toUpperCase(),suffix=scene+"-"+id+".png";
-  points=data.windows[id];key={r3:4,r6:5,r7:6}[arm];
+  points=data.windows[id];key={r3:4,r6:5,r7:6,r8:7}[arm];
   $("place").textContent=names[scene];
   $("scan").src="scan-"+scene+".png";$("v5").src="v5-"+suffix;$("test").src=arm+"-"+suffix;
   $("who").textContent="Independent "+name;$("column").textContent=name;
@@ -115,7 +115,8 @@ function update(){
   });
   const diff=all[arm+"_vs_v5"];
   $("score").textContent="v5 "+fmt(all.v5.median)+"   ·   "+name+" "+fmt(all[arm].median)+" ΔE00";
-  $("interval").textContent=diff?name+" is closer on "+diff.better+" scenes. The 95% interval for improvement is "+diff.resampled_interval.map(fmt).join(" to ")+" ΔE00. It includes a tie.":"The earlier comparison uses the same scenes and scoring areas.";
+  const tie=diff && diff.resampled_interval[0]<=0 && diff.resampled_interval[1]>=0;
+  $("interval").textContent=diff?name+" is closer on "+diff.better+" scenes. The 95% interval for improvement is "+diff.resampled_interval.map(fmt).join(" to ")+" ΔE00."+(tie?" It includes a tie.":""):"The earlier comparison uses the same scenes and scoring areas.";
   $("align").textContent="This pair has "+frame.landmarks+" matching features with a median alignment error of "+fmt(frame.median_px)+" pixels. Stripes mark missing overlap.";
 }
 function choose(n){

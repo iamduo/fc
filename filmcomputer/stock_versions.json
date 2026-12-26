@@ -240,6 +240,24 @@
       "uncertainty": "The 8× print is one viewing scenario. Lens, substrate and print size are assumptions. A processed scanner positive does not uniquely constrain paper optics or negative grain. No matched physical capture."
     },
     {
+      "revision": "cinestill800t-independent-r8",
+      "name": "CineStill 800T study with Portra Endura",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Propagate the joint distribution of exit position and slope to each internal reflection and to the pressure plate. Preserve the R5 spectral path weights, R6 negative texture and R7 optical print. No extra exposure in saturated regions.",
+      "evidence": "Forward-scattering solution in Eq. 8 of Osnabrugge et al. (2017). Using the original green-only source estimates, median normalized fringe error decreased in the street and both bulb groups. Median width error decreased on the street and increased for the first five bulb frames. See research/Independent-800T.md.",
+      "reference_sha256": "b61272e3107dbba6f3ef6ec7e14cb1de47d4061c4f30b87a3b8fb872b87810f0",
+      "accelerated_sha256": null,
+      "profiles": {
+        "5219.txt": "7d690cac611a47c5b80dd6e47f7fb752822ca00764406961b6191838b7309185",
+        "JAN-LICENSE.txt": "3cdc90b3e7727be6e5930102fadeaf35cf3d3bd7c492b90d6d16fb9ad8c3a1bd",
+        "cs41.jpg": "93434fed52f95b81e8074112361248c9c47bfff57bd9546b7d3feff41c42cb47",
+        "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
+        "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
+      },
+      "uncertainty": "Small-angle diffusion may be inaccurate for the steepest rays. The 500T proxy depth, blur decomposition, aperture, base and pressure plate are assumptions. Lens flare and clipped inputs limit identification. No measured 800T angular distribution or matched physical capture."
+    },
+    {
       "revision": "cinestill800t-v5",
       "name": "CineStill 800T with Portra Endura",
       "date": "2026-12-18",

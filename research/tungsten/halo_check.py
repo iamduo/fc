@@ -16,7 +16,7 @@ from scipy.ndimage import gaussian_filter1d, map_coordinates
 from scipy.special import i0e
 
 from filmcomputer import photo
-from . import chemistry as chem, halation, interaction, prepare, source, transport
+from . import chemistry as chem, coupled, halation, interaction, prepare, source, transport
 from .texture_check import scan
 
 # Single white streetlights in the Commons photograph, excluding traffic
@@ -81,9 +81,11 @@ def return_mass(model):
         base = sum(w*gaussian(s) for w, s in zip(control.TIR_WEIGHTS, control.TIR_SIGMAS_UM))
         weight = base[:, None]*q[0] + gaussian(control.PLATE_SIGMA_UM)[:, None]*q[1]
         return direct, radii, weight*direct
-    module = transport if model == "r5" else halation
+    if model not in ("r3", "r5", "r8"):
+        raise ValueError("Unknown backing model")
+    module = halation if model == "r3" else transport
     direct, base, plate = (chem.lamp("T3200") @ module.weights(1.)).reshape(3, 3)
-    kernels = module.kernels(STEP)
+    kernels = coupled.kernels(STEP) if model == "r8" else module.kernels(STEP)
     x = np.arange(len(kernels[0]))-len(kernels[0])//2
     index = np.rint(np.hypot(x[:, None], x)*STEP/2.5).astype(int).ravel()
     rings = np.stack([np.bincount(index, weights=k.ravel()) for k in kernels], axis=1)
@@ -159,6 +161,13 @@ def match(profile, models, shared_green=None):
     annulus = (R >= edge) & (R < edge + 1000.)
     diff = (fit[annulus, 0] - fit[annulus, 1]) - (profile[annulus, 0] - profile[annulus, 1])
     red = fit[annulus, 0] - profile[annulus, 0]
+    # In the measured edge coordinates, compare a narrow rim and the next
+    # band separately. A large error of either sign can cancel in the mean.
+    offset = R[annulus] - edge
+    if not len(offset) or offset[-1] < 1000.-STEP:
+        raise ValueError("Insufficient background outside the measured light")
+    bands = {f"bias_{lo}_{hi}": float(diff[(offset >= lo) & (offset < hi)].mean())
+             for lo, hi in ((0, 100), (100, 300), (300, 1000))}
 
     def width(v, level):
         return crossing(v[:, 0], level) - crossing(v[:, 1], level)
@@ -167,19 +176,23 @@ def match(profile, models, shared_green=None):
                 width_10_um=width(fit, .1)-width(profile, .1),
                 width_50_um=width(fit, .5)-width(profile, .5),
                 fringe_rmse=float(np.sqrt(np.mean(diff**2))), red_rmse=float(np.sqrt(np.mean(red**2))),
-                mean_bias=float(diff.mean()),
+                mean_bias=float(diff.mean()), **bands,
                 green_radius=crossing(profile[:, 1]), red_radius=crossing(profile[:, 0]),
                 error_um=simulated-measured, assumed_peak_ev=float(evs[selected]),
                 assumed_size_um=float(sizes[selected]))
 
 
-def compare(profiles, disc, released, veil):
+def compare(profiles, disc, released, veil, *, include_r8=False):
     results = {}
     modes = ["r3", "r5", "v5"] if released else ["r3", "r5"]
     models = {mode: simulate(disc, mode, veil) for mode in modes}
     # A separate stress test forces the same source for all renderers. Fit
     # the average predicted green profile once, still with no red information.
     common = np.mean([m[0][..., 1] for m in models.values()], axis=0)
+    # Freeze the original estimates of lamp size and peak. Adding an
+    # experiment must not improve its score by changing the shared light.
+    if include_r8:
+        models["r8"] = simulate(disc, "r8", veil)
     for mode, model in models.items():
         rows = [match(p, model) for p in profiles]
         shared = [match(p, model, common) for p in profiles]
@@ -193,7 +206,7 @@ def compare(profiles, disc, released, veil):
     return results
 
 
-def evaluate(root=None, released=False, veil=0.):
+def evaluate(root=None, released=False, veil=0., *, include_r8=False):
     if not 0 <= veil < 1:
         raise ValueError("Invalid fraction of veiling light")
     image = np.asarray(Image.open(BytesIO(source.checked("night.jpg", prepare.AUDIT))))
@@ -202,11 +215,11 @@ def evaluate(root=None, released=False, veil=0.):
     # Trim the outer edge of each polar sweep only if the full image cannot
     # support it. All selected centers have a complete 2.6 mm background.
     road = [radial(image, point) for point in STREET]
-    out = dict(street=compare(road, False, released, veil))
+    out = dict(street=compare(road, False, released, veil, include_r8=include_r8))
     if root:
         for key, indices in (("bulb", BULB), ("reserved", RESERVED)):
             lamps = [radial(scan(root, i), point) for i, point in indices.items()]
-            out[key] = compare(lamps, True, released, veil)
+            out[key] = compare(lamps, True, released, veil, include_r8=include_r8)
     return out
 
 
@@ -214,6 +227,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--folder", type=Path, help="Also evaluate nine CS-413 bulb exposures")
     p.add_argument("--released", action="store_true")
+    p.add_argument("--coupled", action="store_true", help="Also compare R8 with the original source estimates")
     p.add_argument("--veil", type=float, default=0., help="Fraction of flux in a broad lens skirt")
     opts = p.parse_args()
-    print(json.dumps(evaluate(root=opts.folder, released=opts.released, veil=opts.veil), indent=2, allow_nan=False))
+    print(json.dumps(evaluate(root=opts.folder, released=opts.released, veil=opts.veil,
+                              include_r8=opts.coupled), indent=2, allow_nan=False))

@@ -149,7 +149,7 @@ def compare(root, released=False, *, viewer=None, brackets=False):
             raise ValueError("The comparison page requires --released")
         viewer.mkdir(mode=0o700, parents=True, exist_ok=False)
     windows = {}
-    arms = ("r3", "r6", "r7") + (("v5",) if released else ())
+    arms = ("r3", "r6", "r7", "r8") + (("v5",) if released else ())
     choices = {arm: (arm, 0., .4) for arm in arms}
     if brackets:
         # A sensitivity check, never a per-frame search for a favorable result.
@@ -183,7 +183,7 @@ def compare(root, released=False, *, viewer=None, brackets=False):
                 row[str(size)] = data
                 if viewer and size == 24:
                     samples = np.column_stack([source.mean(1), levels, errors["v5"],
-                                               errors["r3"], errors["r6"], errors["r7"]])
+                                               errors["r3"], errors["r6"], errors["r7"], errors["r8"]])
                     windows[str(i)] = samples.round(2).tolist()
             if viewer:
                 display_images(viewer, n, i, scan, model, images)
@@ -195,8 +195,10 @@ def compare(root, released=False, *, viewer=None, brackets=False):
                            for group in results.values()] for arm in choices}
         typical[size] = {arm: dict(median=float(np.median(a)), per_scan=a)
                          for arm, a in per_scene.items()}
+        if not brackets:
+            typical[size]["r8_vs_r7"] = paired_interval(per_scene["r8"], per_scene["r7"])
         if released and not brackets:
-            for candidate in ("r6", "r7"):
+            for candidate in ("r6", "r7", "r8"):
                 typical[size][candidate + "_vs_v5"] = paired_interval(per_scene[candidate], per_scene["v5"])
     report = dict(typical=typical, by_scan=results)
     if viewer:

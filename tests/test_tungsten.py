@@ -10,7 +10,7 @@ from PIL import Image
 import tifffile
 
 from filmcomputer import photo
-from research.tungsten import (aperture, chemistry as chem, clusters, design, enlargement,
+from research.tungsten import (aperture, chemistry as chem, clusters, coupled, design, enlargement,
                                exposure, grain_window, halation, identity, illumination, interaction,
                                measure, negative, prepare, proof, source, transport)
 from research.tungsten.__main__ import main
@@ -21,8 +21,8 @@ class StudyBoundary(unittest.TestCase):
         data = json.loads((identity.ROOT/"filmcomputer/stock_versions.json").read_text())["cinestill800t"]
         self.assertEqual(data[-1]["revision"], "cinestill800t-v5")
         experiments = [x for x in data if x["revision"].startswith("cinestill800t-independent-")]
-        self.assertEqual(len(experiments), 7)
-        self.assertEqual(len({e["reference_sha256"] for e in experiments}), 7)
+        self.assertEqual(len(experiments), 8)
+        self.assertEqual(len({e["reference_sha256"] for e in experiments}), 8)
         for item in experiments:
             self.assertEqual(item["status"], "research_only")
             self.assertIsNone(item["accelerated_sha256"])
@@ -171,7 +171,7 @@ class StudyBoundary(unittest.TestCase):
                      "Prepare the pinned, external 800T study files for optical checks")
 class IndependentStock(unittest.TestCase):
     def test_all_research_identities(self):
-        for revision in range(1, 8):
+        for revision in range(1, 9):
             identity.registered(revision)
 
     def test_neutral_sensitometry_and_independent_reader(self):
@@ -227,6 +227,191 @@ class IndependentStock(unittest.TestCase):
         white = light @ illumination.receiver()
         np.testing.assert_allclose(exposure.sample(white[None, :], table)[0], light @ weights)
         self.assertIsNone(illumination.adapter(6))
+
+    def test_coupled_exit_matches_independent_deflections_along_the_coating(self):
+        from research.tungsten import detail
+
+        # An angular deflection at z moves the exit by the remaining distance
+        # times that deflection. Sum the first two moments of these independent
+        # kicks directly, including a pupil focused on the reference plane.
+        depth = transport.DEPTH
+        pupil = 1. / (4 * transport.F_NUMBER * halation.INDEX)
+        # Two-point Gauss integration is exact for the quadratic moment.
+        lever = depth * (1. + np.array([-1., 1.]) / np.sqrt(3.)) / 2
+        for sigma in detail.fit()[0, :2]:
+            power = sigma**2 / (lever @ lever)
+            slope_var = len(lever) * power + pupil**2
+            covariance = power * lever.sum()
+            shift, residual = coupled.conditional(sigma)
+            self.assertAlmostEqual(shift * slope_var, covariance, places=12)
+            self.assertAlmostEqual(shift**2 * slope_var + residual**2, sigma**2, places=12)
+            self.assertGreater(shift, 0.)
+            self.assertLess(residual, sigma)
+
+    def test_coupled_paths_keep_spectral_mass_and_geometry(self):
+        original = transport.paths()
+        for plate, (old_r, old_flux) in ((False, original.boundary), (True, original.leaving)):
+            mass = np.zeros(3)
+            moment = np.zeros(3)
+            for r, flux, sigma in coupled.incident(plate):
+                mass += flux.sum(0)
+                moment += (r**2 + 2*sigma**2) @ flux
+            np.testing.assert_allclose(mass, old_flux.sum(0), rtol=1.e-12)
+            self.assertTrue(np.all(moment > old_r**2 @ old_flux))
+            pitch = 10.
+            kernel = coupled.footprint(pitch, plate)
+            coord = (np.arange(kernel.shape[1])-kernel.shape[1]//2)*pitch
+            r2 = coord[:, None]**2 + coord**2
+            moment_grid = (kernel*r2).sum((1, 2))
+            # Bilinear deposition adds at most half a squared pixel to E[r²].
+            self.assertTrue(np.all(np.abs(moment_grid - moment/mass) < .501*pitch**2))
+        k = coupled.kernels(10.)
+        self.assertGreaterEqual(k.min(), 0.)
+        np.testing.assert_allclose(k.sum((1, 2)), 1., atol=3.e-6)
+        np.testing.assert_allclose(k, k[:, ::-1, ::-1], atol=5.e-8)
+
+    def test_r8_preserves_uniform_exposure_and_scales_without_a_threshold(self):
+        rng = np.random.default_rng(800)
+        cfg = negative.Settings()
+        for pitch in (36000/11664., 36000/6016., 30.):
+            flat = np.broadcast_to([.03, .42, 1.7], (67, 109, 3)).astype("f")
+            np.testing.assert_allclose(coupled.expose(flat, pitch, cfg),
+                                       transport.expose(flat, pitch, cfg), rtol=2.e-6)
+        scene = rng.random((103, 81, 3), dtype="f")
+        scene[5:63, 9:12] *= 25.
+        off = negative.Settings(halation=0.)
+        np.testing.assert_array_equal(coupled.expose(scene, 5., off), transport.expose(scene, 5., off))
+        field = coupled.expose(scene, 5., cfg)
+        self.assertGreater(np.max(np.abs(field - transport.expose(scene, 5., cfg))), 1.e-5)
+        for factor in (.008, 10.):
+            np.testing.assert_allclose(coupled.expose(scene*factor, 5., cfg),
+                                       field*factor, rtol=5.e-6, atol=1.e-7)
+        np.testing.assert_array_equal(coupled.expose(np.zeros_like(scene), 5., cfg), 0.)
+
+    def test_r8_matches_ray_walk_without_sampling_the_renderer(self):
+        from research.tungsten import ray_check
+
+        check = ray_check.check(2**17, 32)
+        np.testing.assert_allclose(check["r8_rms_um"], check["rms_um"], rtol=.01)
+        self.assertLess(max(check["tail_fraction"]), .0001)
+        critical = check["total_internal_reflection"]
+        threshold = 1. / np.sqrt(halation.INDEX**2 - 1.)
+        fraction = sum(np.sum(slope >= threshold) * share for slope, share in transport.rays())
+        self.assertAlmostEqual(critical["incident_fraction"], fraction, delta=.003)
+        profiles = check["same_spread_incident_fractions"]
+        self.assertAlmostEqual(profiles["uniform"], fraction, delta=.5/transport.SAMPLES)
+        self.assertTrue(0. < profiles["early"] < profiles["uniform"] < profiles["late"] < 1.)
+        self.assertTrue(fraction < critical["boundary_weight_fraction"]
+                        < critical["boundary_second_moment_fraction"] < 1.)
+        with self.assertRaises(ValueError):
+            ray_check.check(100, 0)
+
+    def test_r8_is_scored_against_the_original_green_only_source(self):
+        from research.tungsten import halo_check as bench
+
+        # The new arm prefers the other source. It must not change the
+        # common fit even when its own red and green profiles disagree.
+        narrow, wide = (np.exp(-(bench.R / size)**2) for size in (130., 270.))
+        target = np.column_stack((wide, narrow))
+        red = np.array([narrow, wide])
+
+        def example(disc, model, veil):
+            green = [wide, narrow] if model == "r8" else [narrow, wide]
+            return np.stack((red, green), axis=-1), [1., 2.], [5., 6.]
+
+        with patch.object(bench, "simulate", side_effect=example):
+            args = ([target], True, True, 0.)
+            original = bench.compare(*args)
+            study = bench.compare(*args, include_r8=True)
+        row = study.pop("r8")
+        self.assertEqual(study, original)
+        self.assertEqual(row["rows"][0]["assumed_peak_ev"], 6.)
+        shared = row["common_source_rows"][0]
+        self.assertEqual(shared["assumed_peak_ev"], 5.)
+        self.assertEqual(shared["assumed_size_um"], 1.)
+        self.assertLess(shared["bias_0_100"], 0.)
+
+    def test_r8_known_lamp_and_native_crops(self):
+        rng = np.random.default_rng(8)
+        rgb = rng.random((121, 1101, 3), dtype="f")
+        rgb[17:52, 536:547] *= 32.
+        frame = photo.Photo(Path("test.dng"), "0"*64, rgb, {"daylight_gate": True, "profile": "test"}, 0.)
+        cfg = negative.Settings(gate_mm=8.)
+        _, table, _ = illumination.adapter(8, "T3200")(frame, cfg)
+        np.testing.assert_array_equal(table, illumination.adapter(7, "T3200")(frame, cfg)[1])
+        engine = identity.projection(8)
+        args = identity.rendering(8)
+        full = engine.render(rgb, cfg, table=table, **args)
+        for x, y in ((0, 0), (563, 19), (1048, 58)):
+            detail = engine.crop(rgb, (x, y, 53, 63), cfg, table=table, **args)
+            np.testing.assert_allclose(detail, full[y:y+63, x:x+53], atol=3.e-6)
+
+    def test_r8_negative_can_only_replay_with_its_own_transport(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "scene.png"
+            Image.fromarray(np.random.default_rng(8).integers(0, 256, (46, 227, 3), dtype="uint8")).save(path)
+            with patch("sys.argv", ["tungsten", "develop", str(path), str(root / "r8"),
+                                    "--revision", "8", "--archive"]):
+                main()
+            original = root / "r8.json"
+            meta = proof.replay(original, root / "copy")
+            self.assertEqual(meta["renderer_sha256"], identity.registered(8)["reference_sha256"])
+            np.testing.assert_array_equal(tifffile.imread(root / "r8.tif"), tifffile.imread(root / "copy.tif"))
+            proof.replay(original, root / "bracket", offset=.5)
+            proof.render(path, root / "direct", revision=8, settings=negative.Settings(ev=.5))
+            np.testing.assert_array_equal(tifffile.imread(root / "direct.tif"),
+                                          tifffile.imread(root / "bracket.tif"))
+            with self.assertRaises(ValueError):
+                proof.replay(original, root / "other", enlarger="ideal")
+
+    def test_gallery_can_isolate_reflections_at_native_resolution(self):
+        from dataclasses import asdict
+        from research.tungsten import gallery
+
+        rgb = np.random.default_rng(47).random((93, 987, 3), dtype="f")
+        rgb[26:50, 380:393] *= 20.
+        frame = photo.Photo(Path("test.dng"), "0"*64, rgb,
+                            {"profile": "test", "scene_wb": [.9, 1., 1.2]}, -.75)
+        cfg = negative.Settings(gate_mm=8., seed=287)
+        meta = dict(input={"gate": "test"}, source_sha256=frame.digest, shape=list(rgb.shape),
+                    anchor_ev=frame.anchor, settings=asdict(cfg), scene_wb=frame.info["scene_wb"], timing=.4)
+        with patch.object(photo, "load", return_value=frame) as reopen:
+            source_frame = gallery.original_source("test.dng", meta)
+            reopen.assert_called_once_with("test.dng", edge=0, daylight_gate=True, expected=frame.digest)
+            with self.assertRaises(ValueError):
+                gallery.original_source("test.dng", {**meta, "anchor_ev": 0.})
+        actual = gallery.without_return(source_frame, (330, 23, 119, 53), meta)
+        expected = coupled.render(rgb, negative.Settings(gate_mm=8., seed=287, halation=0.),
+                                  **identity.rendering(8, meta["scene_wb"], .4))
+        np.testing.assert_allclose(actual, expected[23:76, 330:449], atol=3.e-6)
+        self.assertEqual(meta["settings"], asdict(cfg))
+
+    def test_measured_sources_have_no_synthetic_brightness(self):
+        from research.tungsten import contributors
+
+        # Equal emitters on opposite sides of a dark crop must contribute
+        # equally even if only one was flagged as saturated by the sensor.
+        rgb = np.zeros((180, 800, 3), dtype="f")
+        rgb[84:96, 381:390] = rgb[84:96, 410:419] = 1.
+        copy = rgb.copy()
+        mask = np.zeros((90, 400), dtype=np.uint8)
+        box = (390, 84, 20, 12)
+        self.assertFalse(contributors.measure(rgb, mask, box)["bands"])
+        for revision in (7, 8):
+            mask[42:48, 190:195] = 4
+            mask[42:48, 205:210] = 1
+            report = contributors.measure(rgb, mask, box, revision, gate_mm=8.)
+            self.assertLess(report["relative_to_peak_error"], 2.e-6)
+            self.assertEqual(report["near_ceiling"]["some"], 0.)
+            shares = report["bands"][0]["shares"]
+            for name, expected in (("partial", .5), ("all_four", .5), ("clear", 0.)):
+                self.assertAlmostEqual(shares[name], expected, places=6)
+        np.testing.assert_array_equal(rgb, copy)
+        with self.assertRaises(ValueError):
+            contributors.measure(rgb, mask[:, :-1], box)
+        with self.assertRaises(ValueError):
+            contributors.measure(rgb, mask, (-1, 0, 10, 20))
 
     @unittest.skipUnless((source.ROOT/"glass.csv").exists(), "Optional Wratten sample")
     def test_filters_act_before_layer_capture(self):

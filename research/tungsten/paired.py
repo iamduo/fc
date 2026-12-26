@@ -177,7 +177,7 @@ def spatial(frame, name, half, arm, one_light=False):
 
 def compare(root, *, released=False, optics=False, half=6, one_light=False):
     results = {}
-    arms = ("r2", "r3", "r6") + (("r7",) if optics else ()) + (("v5",) if released else ())
+    arms = ("r2", "r3", "r6") + (("r7", "r8") if optics else ()) + (("v5",) if released else ())
     all_cases = {}
     if not 2 <= half <= 10:
         raise ValueError("Chart sampling half-width must be 2–10")
@@ -228,7 +228,7 @@ def compare(root, *, released=False, optics=False, half=6, one_light=False):
                          ("pooled", list(CHARTS))):
         data = {key: np.concatenate([all_cases[n][key] for n in names]) for key in arms}
         combined = {k: summary(v) for k, v in data.items()}
-        for test in (("r3", "r6", "r7") if optics else ("r3", "r6")):
+        for test in (("r3", "r6", "r7", "r8") if optics else ("r3", "r6")):
             for key in arms:
                 if key != test:
                     combined[test]["closer_than_" + key] = int(np.sum(data[test] < data[key]))

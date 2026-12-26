@@ -276,7 +276,7 @@ function frameText(sample,v){
     $("bar1").textContent="R6 · Ideal";$("bar2").textContent="R7 · 8× print";
     $("barNote").textContent="The same dye clouds seen through two enlargers. Each bar compares one print with its own grain-off version.";
     $("pairs").hidden=false;$("pairs").replaceChildren();
-    for(const [title,a,b] of [["Released vs 8×","v5","r7"],["Same negative","r6","r7"],["Printer balance","r6","fixed"],["Grain in 8×","soft","r7"],["Effect on detail","dry","soft"],["Earlier halation","r3","r5"],["Grain model","r5","r6"],["Daylight filter","r6","day"]]){
+    for(const [title,a,b] of [["Film reflections","local","r8"],["Coupled scattering","r7","r8"],["Released vs R8","v5","r8"],["Released vs 8×","v5","r7"],["Same negative","r6","r7"],["Printer balance","r6","fixed"],["Grain in 8×","soft","r7"],["Effect on detail","dry","soft"],["Earlier halation","r3","r5"],["Grain model","r5","r6"],["Daylight filter","r6","day"]]){
       if(!v.images[a]||!v.images[b])continue;
       const button=selectButton($("pairs"),title,false,()=>{
         $("left").value=a;$("right").value=b;loadPair();

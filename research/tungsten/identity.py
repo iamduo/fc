@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def identity(revision=1):
     modules = (source, spectra, photo, chemistry, exposure, detail, halation, grain, negative)
-    if revision in (2, 3, 4, 5, 6, 7):
+    if revision in (2, 3, 4, 5, 6, 7, 8):
         from . import aperture
         modules += (aperture,)
         if revision >= 3:
@@ -22,15 +22,18 @@ def identity(revision=1):
         if revision == 4:
             from . import enlargement
             modules += (enlargement,)
-        if revision in (5, 6, 7):
+        if revision >= 5:
             from . import transport
             modules += (transport,)
-        if revision in (6, 7):
+        if revision >= 6:
             from . import clusters
             modules += (clusters,)
         if revision == 7:
             from . import enlargement, optical
             modules += (enlargement, optical)
+        if revision == 8:
+            from . import coupled, enlargement
+            modules += (enlargement, coupled)
     elif revision != 1:
         raise ValueError("Unknown 800T revision")
     name = f"cinestill800t-independent-r{revision}"
@@ -56,7 +59,7 @@ def texture(revision):
     if revision in (3, 4, 5):
         from . import interaction
         return interaction.granulate
-    if revision in (6, 7):
+    if revision in (6, 7, 8):
         from . import clusters
         return clusters.granulate
     raise ValueError("Unknown 800T revision")
@@ -65,7 +68,7 @@ def texture(revision):
 def printer_reference(revision, log_h):
     if revision in (1, 2):
         return log_h
-    if revision in (3, 4, 5, 6, 7):
+    if revision in (3, 4, 5, 6, 7, 8):
         from . import interaction
         return interaction.effective(np.asarray(log_h))
     raise ValueError("Unknown 800T revision")
@@ -79,6 +82,9 @@ def rendering(revision, scene_wb=None, timing=.4):
 
 
 def capture(revision):
+    if revision == 8:
+        from . import coupled
+        return coupled
     if revision in (5, 6, 7):
         from . import transport
         return transport
@@ -98,7 +104,7 @@ def projection(revision):
 
 
 def project(dye, reference, pitch, revision):
-    if revision in (4, 7):
+    if revision in (4, 7, 8):
         from . import enlargement
         return enlargement.print_negative(dye, reference, pitch)
     capture(revision)  # Reject unknown revision numbers.

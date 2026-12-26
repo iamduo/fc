@@ -114,7 +114,9 @@ METHOD = [
 
 
 PRINT_MODES = {
-    "v5": "Released v5", "r7": "R7 · 8× print", "r6": "R6 · Ideal print",
+    "v5": "Released v5", "r7": "R7 · 8× print", "r8": "R8 · Coupled scattering",
+    "local": "R8 · Reflections off",
+    "r6": "R6 · Ideal print",
     "fixed": "R6 · One-light", "soft": "R7 · Grain off", "dry": "R6 · Grain off",
     **{k: v for k, v in FRAME_MODES.items() if k not in {"v5", "r6", "dry"}},
 }
@@ -170,6 +172,24 @@ def reduced_window(frame, box, meta):
     return transport.crop(frame.rgb, box, opts, **args)
 
 
+def original_source(path, meta):
+    """Only reopen the matching native input for a reflection-off comparison."""
+    frame = photo.load(path, edge=0, daylight_gate=True, expected=meta["source_sha256"])
+    if (list(frame.rgb.shape) != meta["shape"] or frame.anchor != meta["anchor_ev"]
+            or frame.info.get("scene_wb") != meta["scene_wb"]
+            or frame.info["profile"] != meta["input"]["gate"]):
+        raise ValueError("The original does not match the R8 exposure")
+    return frame
+
+
+def without_return(frame, box, meta):
+    """Keep all settings, including the native grain coordinates and printer light."""
+    from . import coupled, identity, negative
+    settings = negative.Settings(**{**meta["settings"], "halation": 0.})
+    args = identity.rendering(8, meta["scene_wb"], meta["timing"])
+    return coupled.crop(frame.rgb, box, settings, **args)
+
+
 def proof_paths(folder, name):
     if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", name):
         raise ValueError("Expected a proof folder and stem adjacent to the gallery")
@@ -182,7 +202,7 @@ def verify_proofs(folder, paths):
     from .identity import registered
     from .proof import signature
     proofs = {k: proof_paths(folder, v) for k, v in paths.items()}
-    allowed = ({"v5", "r6", "clean"} if "clean" in proofs else set(PRINT_MODES) - {"dry", "soft"})
+    allowed = ({"v5", "r6", "clean"} if "clean" in proofs else set(PRINT_MODES) - {"dry", "soft", "local"})
     if not {"r6", "v5"}.issubset(proofs) or not set(proofs).issubset(allowed):
         raise ValueError("Choose matching v5 and R6 proofs")
     shared = proofs["r6"][1]
@@ -217,6 +237,10 @@ def verify_proofs(folder, paths):
             tif = meta["files"][".tif"]
         if photo.sha256(stem.with_suffix(".tif")) != tif:
             raise ValueError("Changed TIFF")
+    if "r8" in proofs:
+        controls = ("settings", "input", "pitch_um", "print_reference")
+        if "r7" not in proofs or any(proofs["r8"][1][k] != proofs["r7"][1][k] for k in controls):
+            raise ValueError("Match R7 and R8 exposure, gate, grain and print conditions")
     for a, b in (("r2", "r3"), ("r5", "r6")):
         if (a in proofs and b in proofs
                 and proofs[a][1]["files"][".field.npy"] != proofs[b][1]["files"][".field.npy"]):
@@ -242,6 +266,9 @@ def frames(folder, items, earlier=None, *, sensor_page=None, film_page=None):
         raise ValueError("Provide at least one frame")
     inputs = "clean" in items[0]["proofs"]
     prints = "r7" in items[0]["proofs"]
+    coupled = "r8" in items[0]["proofs"]
+    if coupled and not prints:
+        raise ValueError("R8 comparisons require the R7 optical control")
     for page in (film_page, sensor_page):
         if page and (not prints or page.parent != folder.parent or not (page / "index.html").is_file()):
             raise ValueError("Choose a neighboring study for the print gallery")
@@ -253,10 +280,12 @@ def frames(folder, items, earlier=None, *, sensor_page=None, film_page=None):
         proofs = verify_proofs(folder, row["proofs"])
         if "fixed" in proofs and not prints:
             raise ValueError("Include the R7 proof to use the printer balance comparison")
-        if inputs != ("clean" in proofs) or prints != ("r7" in proofs):
+        if (inputs != ("clean" in proofs) or prints != ("r7" in proofs)
+                or coupled != ("r8" in proofs)):
             raise ValueError("Use one kind of study throughout")
         if inputs:
             reduced = reduced_source(row["raw"], proofs["clean"][1])
+        original = original_source(row["raw"], proofs["r8"][1]) if coupled and "raw" in row else None
         meta = proofs["r6"][1]
         field = grain_window.latent(proofs["r6"][0], meta)
         height, width, _ = meta["shape"]
@@ -291,6 +320,10 @@ def frames(folder, items, earlier=None, *, sensor_page=None, film_page=None):
                     printed = photo.decode_srgb(crop.astype("f") / 65535.)
                 if arm == "r7":
                     optical = photo.decode_srgb(crop.astype("f") / 65535.)
+            if original is not None:
+                path = folder / f"{key}-{index}-local.png"
+                photo.write_image(path, without_return(original, box, proofs["r8"][1]))
+                images["local"] = path.name
             dry = grain_window.without_grain(field, meta, box)
             extra = folder / f"{key}-{index}-dry.png"
             photo.write_image(extra, dry)
@@ -331,6 +364,15 @@ def frames(folder, items, earlier=None, *, sensor_page=None, film_page=None):
     elif prints:
         study, modes, start = "prints", PRINT_MODES, ["v5", "r7"]
         method = PRINT_METHOD + METHOD[:4] + METHOD[5:]
+        if coupled:
+            start = ["r7", "r8"]
+            method.insert(0, "R8 links the ray direction to the displacement inside the coating. "
+                          "Both prints use the same reflected exposure, grain model and 8× projection. "
+                          "The brightness above a clipped sensor reading remains unknown.")
+            if any("raw" in row for row in items):
+                method.insert(1, "In detail views with the original RAW, Reflections off keeps the light "
+                              "at its point of entry. Compare it with R8 to isolate the effect of film "
+                              "reflections at the same exposure, grain settings and printer balance.")
     else:
         study, modes, start, method = "frames", FRAME_MODES, ["v5", "r6"], METHOD
     package(folder, dict(type=study, modes=modes, start=start, samples=samples, method=method,

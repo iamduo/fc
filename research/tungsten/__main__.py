@@ -19,7 +19,7 @@ def main():
         else:
             cmd.add_argument("--ev", type=float, default=0., help="Additional stops at the film")
         if action == "develop":
-            cmd.add_argument("--revision", type=int, choices=range(1, 8), default=6)
+            cmd.add_argument("--revision", type=int, choices=range(1, 9), default=6)
             cmd.add_argument("--edge", type=int, default=0, help="Limit the input long edge, 0 for native")
             cmd.add_argument("--archive", action="store_true", help="Keep both exposure and CMY arrays")
             cmd.add_argument("--sensor-noise", action="store_true",

@@ -1,10 +1,10 @@
 # Independent CineStill 800T
 
-**25 December 2026 · Research negative R6 with optional R7 optics · Cs41 at EI 800 · Portra Endura print**
+**26 December 2026 · R6 default · R7 optical print · R8 coupled scattering study · Cs41 at EI 800 · Portra Endura print**
 
 Light enters a tungsten-balanced negative. A small fraction travels through the clear base and back into the film near its point of entry. The light changes the amount of cyan, magenta and yellow dye in each tiny area of the negative. A second light shines through those dyes onto color paper. We show the resulting print under D50.
 
-The most convincing gain so far is a tighter, weaker red fringe. The color comparison is mixed. R6 and R7 improve on the released version on six of eight night scans. Thirteen chart pairs leave R6 and the released v5 close overall. The scans are third-party positive images with their own lab decisions. They cannot establish how a new 800T negative of a given scene would measure.
+R8 follows how far each ray has already moved sideways when it enters the base. It preserves the amount of reflected light in R7. The red fringe fits more of the observed profiles under a shared estimate of the lamp, but the width errors are mixed. R6 and R7 improve on the released version on six of eight night scans. Thirteen chart pairs leave R6 and the released v5 close overall. The scans are third-party positive images with their own lab decisions. They cannot establish how a new 800T negative of a given scene would measure.
 
 R6 is the default **only** for `python -m research.tungsten`. The Mac, iPad and normal CLI retain `cinestill800t-v5`, prior edits, Stock Lab controls and recipe replay. Research manifests are separate from app recipes. No new stock is registered in the app.
 
@@ -19,6 +19,8 @@ uv pip install --python "$py" -r research/tungsten/requirements.txt
 "$py" -m research.tungsten.prepare --fetch --glass
 "$py" -m research.tungsten develop /path/to/photo.dng output/night --archive
 "$py" -m research.tungsten print output/night.json output/optical --enlarger 8x
+"$py" -m research.tungsten develop /path/to/photo.dng output/coupled --revision 8 --archive
+"$py" -m research.tungsten develop /path/to/photo.dng output/no-return --revision 8 --halation 0
 "$py" -m research.tungsten print output/night.json output/fixed --timing 0
 "$py" -m research.tungsten bracket output/night.json output/extra --ev 1
 "$py" -m research.tungsten develop /path/to/photo.dng output/day --filter 85
@@ -38,7 +40,7 @@ A proof writes a 16-bit sRGB TIFF, a JPEG preview up to 2400 pixels and a JSON m
 | `--spectrum lamp.csv` | Use a measured illuminant in place of a name. Two numeric columns, wavelength in nm and proportional power, increasing over at least 380–780 nm. Prefix a header with `#`. |
 | `--neutral X Y WIDTH HEIGHT` | With a specified light, use a known neutral patch in the decoded RAW at the chosen size. Preserve its luminance and match its color to the lamp. Avoid clipped or dark patches. |
 | `--sensor-noise` | Optional Bayer noise reduction before the film. Exposure, balance and film settings stay fixed. Fine scene detail may be lost. |
-| `--revision 1` through `7` | Choose a study revision. R3/R4 and R6/R7 each share a negative. In either pair, `print --enlarger ideal` or `8x` switches the projection. |
+| `--revision 1` through `8` | Choose a study revision. R3/R4 and R6/R7 each share a negative. In either pair, `print --enlarger ideal` or `8x` switches the projection. R8 needs a fresh exposure and keeps the 8× projection for replay. |
 
 ## Where the data comes from
 
@@ -50,9 +52,9 @@ The input sources have different terms.
 - [CineStill's process comparison](https://cinestillfilm.com/collections/cinestill-processing-supplies/products/cs2-cine-simplified-ecn-2-bath-kit-low-contrast-motion-picture-color-negatives-for-ecp-scanning), reproduced by [EMULSIVE](https://emulsive.org/articles/a-deeper-dive-into-cinestill-simplified-cs2-chemistry-ecn-2-cinestill), supplies **one** chart of actual 800T at 3200 K, 1/50 s. We trace the Cs41 panel locally. [CineStill's rating guidance](https://help.cinestillfilm.com/hc/en-us/articles/360028874632-How-do-I-rate-CineStill-800Tungsten) supports EI 800. We assume the graph's −1.535 log exposure reference corresponds to metered 18% gray and assume a Status M reading.
 - [Colour](https://www.colour-science.org/) supplies the CIE observer, standard illuminants and color-difference functions. The manufacturer graphics and optional evaluation sources retain their own terms. We have no general MIT grant for those materials. No charts, downloaded profiles, camera estimates, scans, originals or proofs ship here. Recheck rights before distributing assets.
 
-## Seven preserved revisions
+## Eight preserved revisions
 
-The [stock register](../filmcomputer/stock_versions.json) records all seven research hashes, evidence and remaining uncertainties. The released v5 stays last in the history. Each experiment has its own pinned private visual run against the initial and last accepted 800T renderings and preceding experiments. The study reader checks profile bytes, the rendering modules, observer and standard lights. The manifest additionally records optional input treatments. These hashes identify a rendering implementation.
+The [stock register](../filmcomputer/stock_versions.json) records all eight research hashes, evidence and remaining uncertainties. The released v5 stays last in the history. Each experiment has its own pinned private visual run against the initial and last accepted 800T renderings and preceding experiments. The study reader checks profile bytes, the rendering modules, observer and standard lights. The manifest additionally records optional input treatments. These hashes identify a rendering implementation.
 
 | Revision | Change and decision |
 |---|---|
@@ -63,6 +65,7 @@ The [stock register](../filmcomputer/stock_versions.json) records all seven rese
 | R5 | Follow a distribution of ray directions into the clear base. Separate internal reflection from light that reaches the pressure plate and returns through the air gap. Retain the ideal enlarger for comparisons. |
 | R6 | Replace fixed grain populations with two cluster sizes whose proportions vary with density and layer. Keep the R5 exposure field, timing and directional return. This is the default independent negative. |
 | R7 | Project the unmodified R6 dyes through the same f/8 lens and paper model as R4. Choose this version to see the effect of a finite enlarger. |
+| R8 | Carry the exit position of each ray together with its direction. Retain R5 path weights, R6 grain and R7 print optics. Keep this candidate optional while the wide-angle scattering remains uncertain. |
 
 The light estimate is a nonnegative spectrum at each vertex of a triangular linear Rec.2020 grid. A maximum-entropy solve matches the observed RGB under a D55 prior. Interpolation is linear in scene intensity. A known lamp changes the prior and fixes the response of a uniform reflector. The scene spectrum is not uniquely determined by three RGB values. The print light is adjusted once per frame, before projecting the negative. Display gamut clipping occurs at proof encoding.
 
@@ -95,7 +98,40 @@ The profile also matters. Starting at the observed green half-height and continu
 
 Allowing each renderer to choose its own source from green gives 477 vs 42 µm on the street and 429 vs 117 µm on the first five bulb frames for v5 vs R6. Redirecting 5% of the flux through a broad 375 µm lens skirt gives 204 vs 52 µm and 292 vs 62 µm with a shared source. At **50%** height with that skirt, R6 does worse than v5 on the street. The results depend on the optics, scan, clipping, assumed geometry and threshold. Twenty lights across two setups cannot establish a universal gain.
 
-For a digital night scene, inspect brightness limits before judging the backing. The CS-413 digital lamp series changes aperture and shutter in tandem, with all nine images reaching the RAW ceiling. A single clipped frame cannot reveal the true peak. The local [highlight study](tungsten/highlights.py) compares a grain-free image with the return disabled, enabled and enabled with **hypothetical** fourfold light at fully saturated Bayer blocks. The last view shows sensitivity to missing light. It does not recover highlights. Distance is measured from the nearest near-ceiling block inside the window, excluding ambiguous boundary distances.
+#### R8 follows position and direction together
+
+[CineStill describes](https://cinestillfilm.com/pages/frequently-asked-questions) light reflecting inside the film base or from the pressure plate back into the red-sensitive layer. R7 samples the outgoing direction, then applies a separate blur for the spread in the coating. But a ray that changes direction early has already traveled sideways by the time it reaches the base. [R8](tungsten/coupled.py) keeps that displacement with the ray. A specular reflection preserves lateral direction. A diffuse plate randomizes the direction of the return leg. Each path adds exposure **before** dye development. There is no highlight threshold or red tint in the print.
+
+The derivation uses the small-angle diffusion model in [Osnabrugge et al., Eq. 8](https://ris.utwente.nl/ws/portalfiles/portal/29506151/generalized.pdf#page=3). For each fitted red spread σ and depth z, independent angular deflections give exit position X with variance σ², scattering slope variance a = 3σ²/z², and covariance za/2 per axis. A focused pupil contributes independent slope variance p² = (4 N n)⁻² for f-number N and index n. We approximate that pupil by a Gaussian of equal variance. Given total slope S, put q = a/(a + p²). The mean position is zqS/2 and the residual variance is σ²(1 − 3q/4). Apply that mean to the ray, then integrate the residual spread within each component. The red fit supplies the outgoing directions for all three records at the back of the coating.
+
+The model allocates 89.69% of the 3200 K red response to direct exposure, 5.76% to internal reflection and 4.55% to the plate, exactly as in R7. These are modeled fractions of the normalized red response. The attenuation in the undeveloped layers, the plate reflectivity and the direction distribution have not been measured on 800T.
+
+**Numerical check.** A separate [ray walk](tungsten/ray_check.py) takes 64 independent deflections per ray and tracks position, direction and wavelength through the returns. It uses the same optical assumptions without drawing from the renderer’s kernels. The table gives root-mean-square radius in µm for the red record under 3200 K, conditional on each path. The renderer samples a 10 µm grid. Less than 0.001% of weighted rays fall outside the 2.2 mm support.
+
+| Return path | R7 | R8 | 1,048,576-ray walk |
+|---|---:|---:|---:|
+| Base | 243.52 | 257.64 | 257.49 |
+| Plate | 126.08 | 128.96 | 128.64 |
+
+**Where this could fail.** Only 3.84% of simulated rays meet the condition for total internal reflection, above 42.33°. They supply 49.6% of the base return and 83.4% of its second radial moment. This is precisely where extrapolating a small-angle approximation is least reliable. Agreement between the two calculations verifies the implementation under those assumptions. It cannot validate the physical film.
+
+The ray check also shows why a sharpness chart alone cannot settle this question. Put more scattering near the entrance, spread it uniformly, or put more near the exit. Adjust the scattering power in each thought experiment to yield exactly the same two Gaussian spreads at the exit. The predicted fraction of directions above the critical angle is then 1.15%, 3.83% or 13.17% respectively. These examples demonstrate ambiguity within the model. They are neither physical measurements nor confidence limits. The renderer retains uniform scattering.
+
+**Scan check.** Freeze each lamp estimate from the original R3, R5 and released v5 green comparison before introducing R8. R5 stands in for the R7 backing in this test with grain and projection disabled. The profile measure is the normalized red-minus-green RMS error defined above. Width is the absolute error in the red and green separation at 20%. Each cell shows a median and lower is closer.
+
+| Source | R7 profile | R8 profile | R7 width | R8 width |
+|---|---:|---:|---:|---:|
+| 11 streetlights | 0.1446 | 0.1361 | 59.2 µm | 41.2 µm |
+| Five bulb frames | 0.0769 | 0.0735 | 30.6 µm | 34.1 µm |
+| Four further bulb frames | 0.0841 | 0.0781 | 59.9 µm | 59.9 µm |
+
+With the same lamp, the profile error drops for seven streetlights and seven bulb frames. Pooled over all nine bulb frames, the width error rises from 49.6 to 57.1 µm. If each renderer fits its own lamp from green, only nine of the twenty profiles improve and the median bulb profile error rises from 0.1172 to 0.1286. A broad lens skirt also changes the ranking. The two setups leave too much uncertainty to replace a default. Color stays effectively tied with R7, at 7.39 ΔE00 on the eight night scenes and 23.11 across the thirteen charts for both versions.
+
+#### A clipped light has unknown brightness
+
+The CS-413 digital lamp series changes aperture and shutter in tandem, with all nine images reaching the RAW ceiling. A single clipped frame cannot reveal the true peak. The shared RAW decoder uses [LibRaw highlight blending](https://www.libraw.org/docs/API-datastruct-eng.html). R8 uses its output without adding exposure at saturated positions. The older [highlight study](tungsten/highlights.py) retains a separate hypothetical fourfold stress test for reproducibility. That diagnostic never enters R8.
+
+The [source audit](tungsten/contributors.py) counts sites at or within 1/8192 of sensor white in each Bayer block. It separates the decoded positions into three groups according to whether zero, some or all four sites reach that limit. It propagates each group's light through the same return paths and checks that the sum reproduces the full returned red exposure. The report covers pixels up to 100, 100–300 and 300–500 µm outside near-ceiling sources. Demosaicing can mix neighboring values. The percentages describe the modeled light supplied by each group, without estimating how much brighter a clipped source really was.
 
 ### Negative and print grain
 
@@ -198,7 +234,8 @@ For the extra measurements, download the pinned evaluation files only if you int
 "$py" -m research.tungsten.measure --clusters --grain --crossover --side 800
 "$py" -m research.tungsten.light_check --sensors
 "$py" -m research.tungsten.scans
-"$py" -m research.tungsten.halo_check
+"$py" -m research.tungsten.halo_check --coupled
+"$py" -m research.tungsten.ray_check
 ```
 
 The additional grain check credits [Arandomphotographer’s gate](https://commons.wikimedia.org/wiki/File:Paleis_Noordeinde_Gate.jpg) (CC BY 4.0), [incidencematrix’s market](https://commons.wikimedia.org/wiki/File:Intrigue_at_the_Terminal_Market_-_Flickr_-_incidencematrix.jpg) and Lisérgico’s [pair](https://commons.wikimedia.org/wiki/File:-i---i-_%2846770612764%29.jpg) and [Cobi](https://commons.wikimedia.org/wiki/File:Cobi_mascota_barcelona_92.jpg) (CC BY 2.0), and Tom Page’s [station](https://commons.wikimedia.org/wiki/File:Canary_Wharf_tube_station_2026-05-14.jpg), [Chance Street](https://commons.wikimedia.org/wiki/File:2-4_Chance_Street_2026-05-21.jpg), [Buxton](https://commons.wikimedia.org/wiki/File:The_Buxton_42_Osborn_Street_2026-05-21.jpg) and [St Leonard’s](https://commons.wikimedia.org/wiki/File:St_Leonard%27s_Church,_Shoreditch_2026-05-21.jpg) (CC BY-SA 4.0). These are analytic checks on locally downloaded images. Three supplementary digital scenes used for visual review were [LaurentFromSF’s cityscape](https://discuss.pixls.us/t/nightly-cityscape/61360), [thumper’s pizzeria](https://discuss.pixls.us/t/pizzeria-neon-sign/55901) and [Martin Cizmar’s Prague street](https://discuss.pixls.us/t/prague-street-at-night/40825). Their local film renderings and crops retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
@@ -212,21 +249,22 @@ source env.sh
 "$PY" -m research.tungsten.paired .work/research --released --optics
 "$PY" -m research.tungsten.locations .work/research --released --viewer output/film-check
 "$PY" -m research.tungsten.locations .work/research --released --brackets
-"$PY" -m research.tungsten.halo_check --folder .work/research --released
-"$PY" -m research.tungsten.halo_check --folder .work/research --released --veil .05
+"$PY" -m research.tungsten.halo_check --folder .work/research --released --coupled
+"$PY" -m research.tungsten.halo_check --folder .work/research --released --coupled --veil .05
 "$PY" -m research.tungsten.texture_check .work/research --released
 "$PY" -m research.tungsten.step_check .work/research --released
 ```
 
 ### Local proof pages
 
-To compare a personal RAW under the same conditions, render both at native size. The optical proof reuses the same archived dyes. The viewer verifies the archive, input identity, lens comparison, finish settings, version and TIFF hashes. Keep the generated folders together. Each page works from disk.
+To compare a personal RAW under the same conditions, render at native size. R7 reuses the archived R6 dyes. R8 develops a new negative from the same RAW. The viewer verifies the archive, input identity, lens comparison, finish settings, version and TIFF hashes. Keep the generated folders together. Each page works from disk.
 
 ```bash
 raw=/path/to/photo.dng
 "$PY" -m research.tungsten.released "$raw" output/control/base
 "$py" -m research.tungsten develop "$raw" output/test/ideal --archive
 "$py" -m research.tungsten print output/test/ideal.json output/test/print --enlarger 8x
+"$py" -m research.tungsten develop "$raw" output/test/coupled --revision 8
 "$py" -m research.tungsten print output/test/ideal.json output/test/one --timing 0
 ```
 
@@ -235,20 +273,22 @@ Choose a detail window in decoded image coordinates and save the following shape
 ```json
 [
   {
-    "id": "night", "camera": "RAW", "name": "Night scene",
+    "id": "night", "camera": "RAW", "name": "Night scene", "raw": "/path/to/photo.dng",
     "note": "Inspect the bright edge at 1:1.",
     "views": [["Light", [128, 128, 640, 480]]],
-    "proofs": {"v5": "control/base", "r6": "test/ideal", "r7": "test/print", "fixed": "test/one"}
+    "proofs": {"v5": "control/base", "r6": "test/ideal", "r7": "test/print", "r8": "test/coupled", "fixed": "test/one"}
   }
 ]
 ```
 
 ```bash
 "$py" -m research.tungsten.gallery output/comparison .work/views.json --frames
-"$py" -m research.tungsten.highlights "$raw" output/glow/night --box 128 128 640 480
+"$py" -m research.tungsten.contributors "$raw" --revision 8 --box 128 128 640 480
 ```
 
-Open `output/comparison/index.html`. The full frames are 2400-pixel JPEG previews. The native windows are lossless 16-bit PNGs. The additional highlight test produces grain-free PNGs, a near-ceiling map and per-ring readings. To build its page, use a separate local captions file like `[{"id":"night","name":"Night scene","views":["Light"]}]` and run `"$py" -m research.tungsten.gallery output/glow .work/captions.json`. Pass `--earlier` with a neighboring R3 halo directory for the earlier backing. A separate sensor comparison uses the same frame schema with `v5`, `r6` and a `clean` proof made with `--sensor-noise`, plus a local `raw` path for the grain-free input comparison.
+Open `output/comparison/index.html`. The full frames are 2400-pixel JPEG previews. The native windows are lossless 16-bit PNGs. Choose **Film reflections** in a detail window to compare the R8 print with an R8 calculation that keeps the light local. Exposure, grain seed and print conditions stay fixed. The optional `raw` field supplies the matching source for this calculation. Its path stays out of the generated page. The source audit is a separate numerical check and never changes the print.
+
+Earlier diagnostics are available separately. To reproduce the old R6 sensitivity test with hypothetical brighter lights, run `"$py" -m research.tungsten.highlights "$raw" output/glow/night --box 128 128 640 480`. Use a separate local captions file like `[{"id":"night","name":"Night scene","views":["Light"]}]` and run `"$py" -m research.tungsten.gallery output/glow .work/captions.json`. Pass `--earlier` with a neighboring R3 halo directory for the earlier backing. A separate sensor comparison uses the same frame schema with `v5`, `r6` and a `clean` proof made with `--sensor-noise`, plus a local `raw` path for the grain-free input comparison.
 
 ### Preservation
 

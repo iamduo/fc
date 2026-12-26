@@ -145,7 +145,7 @@ def adapter(revision, lamp=None, measurement=None, neutral=None):
     if lamp is not None and measurement is not None:
         raise ValueError("Choose one illuminant")
     light = read_measurement(measurement) if measurement is not None else read_lamp(lamp)
-    module = transport if revision in (5, 6, 7) else halation
+    module = transport if revision in (5, 6, 7, 8) else halation
 
     def apply(frame, settings):
         if not frame.info.get("daylight_gate"):
