@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Ektachrome E100 · R9 · Film Computer</title>
+<style>
+:root{color-scheme:dark;--text:#f3f1eb;--muted:#adada9;--line:#37383a;--key:#ffca74;--deep:#131415}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--deep);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{padding:0 clamp(14px,2.3vw,52px) 32px;margin:auto;max-width:2450px}
+header,.bar,.row,.links,nav,.group,.file,.head,.proofs{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.bar,.head,.row,.file,.proofs{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:21px 0 17px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(22px,2vw,30px);font-weight:570;letter-spacing:-.035em}
+h1 b{color:var(--key);font-weight:500}
+.tag{text-transform:uppercase;font:500 11px/1.45 ui-monospace,monospace;letter-spacing:.12em;color:var(--muted)}
+h2{font-size:16px;font-weight:550;letter-spacing:-.012em}
+h3{font-size:15px;font-weight:550;letter-spacing:-.01em;margin-bottom:6px}
+button,select{font:inherit;color:var(--text);min-height:36px;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:#242527;padding:6px 12px}
+select{max-width:100%;font-weight:500}
+button:hover,select:hover{color:#fff;background:#373739}
+:focus-visible{outline:2px solid var(--key);outline-offset:3px}
+.group{background:#202123;border:1px solid var(--line);padding:2px;border-radius:8px;gap:2px;flex-wrap:nowrap}
+.group button{min-height:32px;padding:5px 12px;background:none;border:0;color:#c2c2c0}
+.group button:hover{background:#323335}
+button[aria-pressed=true],.group button[aria-pressed=true]{background:#e7e4dd;color:#18191a;font-weight:550}
+.bar{padding:15px 0 10px}
+#meta,.file a,.coords,small{font:12px/1.4 ui-monospace,monospace;color:var(--muted)}
+#frames,#patches{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:clamp(7px,.8vw,16px)}
+.file{padding:6px 0 9px;gap:4px}
+.file h2{display:flex;align-items:center;gap:9px}
+.file h2 span{display:inline-block;height:8px;width:8px;border-radius:50%;background:#919599}
+.new h2 span{background:var(--key)}
+a{color:#cccac5;text-decoration-color:#6e6d67;text-underline-offset:3px}
+a:hover,.file a:hover{color:var(--key)}
+.photo,.patch{position:relative;background:#222426;overflow:hidden;isolation:isolate;touch-action:none;user-select:none;-webkit-user-select:none}
+.photo{aspect-ratio:var(--aspect);cursor:crosshair}
+.photo img{position:absolute;display:block;width:100%;height:100%;inset:0}
+img{pointer-events:none}
+.marker{position:absolute;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0009;border:1.25px solid #ffecbccc;pointer-events:none}
+.patch{height:clamp(144px,20vh,340px);cursor:grab}
+.patch:active{cursor:grabbing}
+.patch img{display:block;position:absolute;image-rendering:pixelated}
+.layer{position:absolute;inset:0;pointer-events:none}
+.seam{position:absolute;top:0;height:100%;width:1px;background:#fff;box-shadow:0 0 2px #0009;pointer-events:none}
+#handle{display:flex;align-items:center;gap:14px;margin-bottom:9px}
+#handle input{flex:1;min-width:25px;accent-color:var(--key)}
+#note{font-size:13px}
+p,summary,#hint{color:var(--muted)}
+#inspect{border-top:1px solid var(--line);margin:15px 0 11px;padding-top:13px}
+#inspect .tag{color:#d0d1cd}
+#warning{color:var(--key)}
+.cap{margin:10px 0 0;gap:5px}
+.proofs{margin-top:17px;padding-top:16px;border-top:1px solid var(--line)}
+.links{column-gap:18px;row-gap:7px;font-size:13px}
+summary{cursor:pointer;font-weight:500;padding:12px 0}
+details{margin-top:16px}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin:4px 0 16px}
+.notes p{line-height:1.6}
+details > p{max-width:110ch;margin:10px 0;line-height:1.55}
+details > p strong{color:var(--text)}
+.chart{display:grid;grid-template-columns:1.2fr 1fr;gap:20px 42px;align-items:center;max-width:1220px;padding:18px 0;margin:16px 0;border-block:1px solid var(--line);--blue:#8dc8ff;--yellow:#ffd774}
+.chart p{font-size:13px;line-height:1.6}
+.chart h3{margin:0 0 5px}
+.chart .bar{gap:8px;padding:4px 0 12px}
+.chart .bar h3{margin:0}
+.chart button,.chart select,.chart label{font-size:13px}
+.chart .light-controls{margin:7px 0 2px}
+.chart td,.chart output{font:13px ui-monospace,monospace}
+.chart output{color:var(--key)}
+.chart table{width:100%;border-collapse:collapse;text-align:right;margin:8px 0 12px}
+.chart th{font-weight:500;font-size:12px;color:var(--muted)}
+.chart th:first-child{text-align:left}
+.chart td,.chart th{padding:6px 3px;border-bottom:1px solid var(--line)}
+.chart td.active,.bench td:last-child{color:var(--key)}
+.chart .yellow{--ink:var(--yellow)}
+.chart .blue{--ink:var(--blue)}
+.chart .bands{--ink:#95ddaa}
+#readingGraph .bands.curve{stroke-dasharray:2 4;stroke-linecap:round}
+#observationsTitle{margin-top:15px}
+.legend{display:flex;gap:8px 16px;flex-wrap:wrap;font-size:12px;margin:3px 0 15px}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend .key::before{content:"";display:block;width:16px;border-top:2px solid var(--ink)}
+.legend .blue::before{border-top-style:dashed}
+.legend .bands::before{border-top-style:dotted}
+.legend .sample::before{content:"";display:block;width:7px;height:7px;background:var(--text);border-radius:50%}
+.plot{position:relative;margin:9px 16px 4px 59px}
+.plot .axis{position:absolute;right:calc(100% + 12px);top:-8px;bottom:-8px;display:flex;flex-direction:column;justify-content:space-between;text-align:right}
+.axis,.ticks,.plot-label{font:11px ui-monospace,monospace;color:var(--muted)}
+#readingGraph{display:block;width:100%;height:auto;aspect-ratio:360/176;overflow:visible}
+#readingGraph *{vector-effect:non-scaling-stroke}
+#readingGraph .guide{stroke:var(--line)}
+#readingGraph .zero{stroke:var(--muted)}
+#readingGraph .curve{fill:none;stroke:var(--ink);stroke-width:2.4}
+#readingGraph .blue.curve{stroke-dasharray:7 4}
+#readingGraph circle{fill:var(--ink,var(--text));stroke:var(--deep);stroke-width:1.5}
+#cursor{stroke:#dcd9d0;stroke-opacity:.45}
+.ticks{display:flex;justify-content:space-between;margin:12px 3px 0 46px}
+#level{display:block;width:calc(100% - 59px);accent-color:var(--key);margin:5px 0 4px 51px}
+.plot-label{margin-left:43px;text-align:center}
+#measured{display:flex;justify-content:space-between;gap:6px;align-items:baseline;flex-wrap:wrap}
+#measured strong{font:500 22px ui-monospace,monospace}
+#description{color:var(--text);min-height:3.3em}
+#observations{margin:12px 0 7px}
+@media(max-width:760px){.chart{grid-template-columns:1fr;gap:22px}}
+@media(max-width:420px){.chart th,.chart td{font-size:11px}.chart .group button{padding:6px 8px}}
+
+#frames.wipe,#patches.wipe{grid-template-columns:minmax(0,1fr);max-width:min(100%,1120px,92vh);margin:auto}
+.wipe .file{justify-content:space-between}
+#frames.pair,#patches.pair{max-width:min(100%,185vh);margin:auto}
+body.large #frames .photo{display:none}
+body.large #patches .patch{height:clamp(280px,57vh,1000px)}
+body.large #inspect{margin-top:5px}
+@media(max-width:900px){
+ .bar{padding-top:11px}#meta{order:3}
+ .file a{font-size:11px}h2{font-size:14px}
+ .file small{display:none}
+ .group button{padding:5px 10px}
+ .notes{grid-template-columns:1fr;gap:14px}
+}
+@media(max-width:670px){
+ main{padding:0 10px 24px}header{padding-top:12px}
+ #frames,#patches{gap:6px}
+ .file{display:grid;grid-template-columns:1fr}
+ .file h2{font-size:13px;gap:5px}
+ .file h2 span{display:none}
+ .group button,button,select{font-size:13px;padding:5px 8px}
+ #frames:not(.wipe) .photo{aspect-ratio:var(--aspect)}
+ .patch{height:clamp(150px,28vh,290px)}
+ .wipe .file{display:flex}
+ .tag,#meta,#note,#hint,.coords{font-size:11px}
+ .bar nav{gap:6px;max-width:100%}
+ #inspect .tag{display:none}
+ .cap{margin-top:7px}
+}
+@media(max-width:380px){.file h2{font-size:12px}.file a{font-size:10px}.group button{padding:5px 6px}}
+</style>
+<main>
+ <header>
+  <div><div class="tag">Film Computer &nbsp;/&nbsp; Independent film study</div><h1>Ektachrome E100 <b>R9</b></h1></div>
+  <div class="group" aria-label="Camera" role="group" id="camera">
+   <button value="x2d">Hasselblad X2D</button><button value="q1">Leica Q1</button>
+  </div>
+ </header>
+ <div class="bar">
+  <nav aria-label="Comparison">
+   <select id="mode" aria-label="Proof selection">
+    <option value="meter">R5 / R8 / R9 · Same exposure</option>
+    <option value="color">R5 / R8 / R9 · Color only</option>
+    <option value="last">R8 vs R9</option>
+    <option value="first">R5 vs R9</option>
+    <option value="earlier">R5 vs R8</option>
+    <option value="grain5">R5 · Grain off / on</option>
+    <option value="grain8">R8 · Grain off / on</option>
+    <option value="grain9">R9 · Grain off / on</option>
+   </select>
+   <button id="wipe" aria-pressed="false">Wipe</button>
+  </nav>
+  <small id="meta"></small>
+ </div>
+ <div id="handle" hidden><span id="left"></span><input id="split" aria-label="Reveal the left slide" type="range" min="0" max="100" step=".1" value="50"><span id="right"></span></div>
+ <div id="frames"></div>
+ <div class="row cap"><p id="note"></p><small role="status" id="warning"></small></div>
+ <div class="row" id="inspect">
+  <nav aria-label="Crop position"><span class="tag">Linked detail</span>
+   <div class="group" role="group" aria-label="Preset detail" id="jump"><button value="sky">Sky</button><button value="detail">Detail</button><button value="shadow">Shadows</button></div>
+  </nav>
+  <nav aria-label="Magnification">
+   <div class="group" role="group" aria-label="Detail scale" id="zoom"><button value="1">100%</button><button value="2">200%</button><button value="4">400%</button></div>
+   <button id="large" aria-pressed="false">Expand detail</button>
+  </nav>
+ </div>
+ <div id="patches" tabindex="0" aria-label="Aligned native crops. Arrow keys move all crops together."></div>
+ <div class="row cap"><p id="hint">Click a frame to inspect it. Drag any crop to move all three.</p><span class="coords" id="coords"></span></div>
+ <div class="proofs">
+  <div class="links"><a id="full">Three frames</a><a id="smooth">Three frames without grain</a></div>
+  <div class="links"><a href="grain-inspection.png">Sky crops</a><a href="detail-inspection.png">Fine detail</a><a href="shadow-inspection.png">Shadows</a></div>
+ </div>
+ <details open>
+  <summary>Why can more yellow dye give a lower blue reading?</summary>
+  <div class="notes">
+   <section><h3>R5 · Gray balance</h3><p>R5 estimates dye spectra from ColorReference slides and adjusts exposure to match Kodak’s reference gray.</p></section>
+   <section><h3>R8 · Interacting layers</h3><p>In R8, giving the green-sensitive layer more light releases iodide during first development. More dye can form in the neighboring layers after reversal.</p></section>
+   <section><h3>R9 · Two stages</h3><p>R9 models two steps in the first developer. Light-exposed grains form silver first. More silver then grows on those sites. We assume iodide only slows that later growth.</p></section>
+  </div>
+  <section class="chart" aria-label="Green exposure and the blue reading">
+   <div>
+    <div class="bar">
+     <h3>Green exposure → blue reading</h3>
+     <div class="group" role="group" aria-label="Predictions on graph" id="revision"><button value="r8">R8</button><button value="r9">R9</button></div>
+    </div>
+    <p>At each starting density, Kodak increased green exposure while holding the blue exposure fixed. The change in density (ΔD) is positive when the slide blocks more light.</p>
+    <div class="bar light-controls">
+     <label for="lamp">Light for dotted line</label>
+     <select id="lamp"><!--LIGHTS--></select>
+    </div>
+    <div class="legend">
+     <span class="key yellow">Yellow dye alone</span>
+     <span class="key blue">All dyes through blue filter</span>
+     <span class="key bands">Yellow with test lights</span>
+     <span class="sample">Kodak</span>
+    </div>
+    <div class="plot">
+     <div class="axis" aria-hidden="true"><span id="high"></span><span>0</span><span id="low"></span></div>
+     <svg id="readingGraph" viewBox="0 0 360 176" role="img" aria-label="Density change after increasing green exposure">
+      <line class="guide" x1="0" x2="360" y1="0" y2="0"/>
+      <line class="guide" x1="0" x2="360" y1="44" y2="44"/>
+      <line class="guide zero" x1="0" x2="360" y1="88" y2="88"/>
+      <line class="guide" x1="0" x2="360" y1="132" y2="132"/>
+      <line class="guide" x1="0" x2="360" y1="176" y2="176"/>
+      <line id="cursor" y1="0" y2="176"/>
+      <polyline id="lineYellow" class="curve yellow"/>
+      <polyline id="lineBlue" class="curve blue"/>
+      <polyline id="lineBands" class="curve bands"/>
+      <circle id="pointBands" r="4.8" class="bands"/>
+      <circle id="pointYellow" r="4.8" class="yellow"/>
+      <circle id="pointBlue" r="4.8" class="blue"/>
+      <circle id="observation0" r="4.2"/><circle id="observation1" r="4.2"/>
+      <circle id="observation2" r="4.2"/><circle id="observation3" r="4.2"/>
+     </svg>
+    </div>
+    <div class="ticks"><span>0.50</span><span>1.00</span><span>1.50</span><span>2.00</span></div>
+    <input id="level" type="range" min="0" max="3" value="3" step="1" aria-label="Starting density for the green exposure test">
+    <div class="plot-label">Starting density (D)</div>
+   </div>
+   <div>
+    <div class="bar">
+     <h3>At <output id="density" for="level"></output></h3>
+     <button id="start">First step</button>
+    </div>
+    <div id="measured">Kodak’s measured change<strong id="observation"></strong></div>
+    <table aria-label="Predicted change in density at the selected starting density">
+     <thead><tr><th>Predicted ΔD</th><th>R8</th><th>R9</th></tr></thead>
+     <tbody>
+      <tr><th scope="row">Yellow dye alone</th><td id="r8Yellow"></td><td id="r9Yellow"></td></tr>
+      <tr><th scope="row">All dyes, blue filter</th><td id="r8Blue"></td><td id="r9Blue"></td></tr>
+      <tr><th scope="row">Yellow with test lights</th><td id="r8Bands"></td><td id="r9Bands"></td></tr>
+     </tbody>
+    </table>
+    <p id="description" role="status"></p>
+    <p id="observations">The first two lines measure the same simulated slides in two ways. Only the green-sensitive layer receives extra light. The blue filter measures light through all three dyes. Magenta dye absorbs some blue light too. More green exposure leaves less magenta, so the slide can let more blue light through even as yellow dye increases. The starting density on the graph is for yellow alone. The blue filter starts at a different density.</p>
+   </div>
+  </section>
+  <p>The dotted line tests what happens when the blue-sensitive layer also responds to green light. That extra exposure can reduce the yellow dye itself. We used E100’s sensitivity curves, held blue light steady and varied green light over a 1000:1 range.</p>
+  <p id="spectrum"></p>
+  <p>Kodak’s points come from a historical test coating (US6737229B2, Table 2, control 2-1). We don’t know the exact filters or how the dye readings were separated. The three lines test assumptions about the experiment. None of these four points set R9’s chemistry.</p>
+  <!--RESULT-->
+  <section class="chart bench" aria-label="Checks against known grays">
+   <div>
+    <h3>What can a gray card tell us?</h3>
+    <p>Kodak’s daylight exposure test changes all three layers together. R9 deliberately keeps R8’s response to grays. That agreement cannot verify how the layers interact. We are still working backwards from the developed film to estimate the chemistry.</p>
+    <h3 id="observationsTitle">How ColorReference helps</h3>
+    <p>ColorReference gives us measurements of finished slides. We compare grays at the same brightness. Different combinations of exposure and chemistry can produce the same slide, and we don’t know the original exposures or precise emulsion.</p>
+   </div>
+   <div>
+    <!--AUDIT-->
+   </div>
+  </section>
+
+  <p>All three versions start from the same RAW and camera exposure. We have no matching E100 slides of these scenes, so the photographs alone cannot establish which version is closest to film.</p>
+  <p>At 100% one image pixel spans one display pixel. The detail tiles round each 16-bit TIFF channel to the nearest 8-bit value. Use the TIFF links for the original 16-bit data.</p>
+ </details>
+</main>
+<script>
+'use strict';
+const cameras = /*CAMERAS*/{};
+const tileSize = /*TILE*/768;
+const $ = id => document.getElementById(id);
+const chart = /*CHART*/{};
+let revision="r9";
+const level=$("level"), lamp=$("lamp");
+lamp.value="daylight";
+const curve=(key,type)=>type==="Bands"?chart.lights[lamp.value][key]:chart[key][type];
+const signed=(v,d=3)=>Number(v.toFixed(d))===0?(0).toFixed(d):(v>0?"+":"")+v.toFixed(d);
+const xAt=index=>120*index, yAt=value=>88*(1-value/chart.limit);
+function selectLevel(index) {
+  level.value=index;
+  $("density").textContent=chart.starts[index].toFixed(2)+" D";
+  level.setAttribute("aria-valuetext",$("density").textContent);
+  $("observation").textContent=signed(chart.kodak[index])+" D";
+  const x=xAt(index);
+  for(const attr of ["x1","x2"]) $("cursor").setAttribute(attr,x);
+  for(const type of ["Yellow","Blue","Bands"]) {
+    for(const key of ["r8","r9"]) {
+      $(key+type).textContent=signed(curve(key,type)[index]);
+      $(key+type).className=key===revision?"active":"";
+    }
+    $("point"+type).setAttribute("cx",x);
+    $("point"+type).setAttribute("cy",yAt(curve(revision,type)[index]));
+  }
+  const yellow=chart[revision].Yellow[index], blue=chart[revision].Blue[index];
+  const direction=n=>Math.abs(n)<.0005 ? "stays level" : (n>0?"rises":"falls");
+  $("description").textContent="In "+revision.toUpperCase()+", the density from yellow dye alone "+
+    direction(yellow)+". The reading through the blue filter "+direction(blue)+
+    ". With the selected lights, the density from yellow dye "+direction(curve(revision,"Bands")[index])+".";
+}
+function selectRevision(value) {
+  revision=value;
+  press("revision",value);
+  const light=lamp.value;
+  const peak=light==="half"?"half of":(light==="double"?"twice":"equal to");
+  const setup=light.startsWith("w") ?
+    "We used a 3000 K lamp with Wratten 98 for blue and "+light.slice(1,3)+" for green. "+
+    "Where the filter graphs end, we assumed "+(light.endsWith("opaque")?"0%":"0.1%")+" transmission." :
+    "We used "+(light==="tungsten"?"a 3000 K lamp":"D55 daylight")+
+    " with broad blue (400–500 nm) and green (500–600 nm) bands.";
+  $("spectrum").textContent=setup+" The peak green exposure is "+peak+" the last Kodak daylight step.";
+  $("readingGraph").setAttribute("aria-label","Change in density for "+value.toUpperCase()+
+    " against four historical Kodak readings at starting densities 0.50 to 2.00 D");
+  for(const type of ["Yellow","Blue","Bands"]) {
+    const points=curve(revision,type).map((d,k)=>xAt(k)+","+yAt(d));
+    $("line"+type).setAttribute("points",points.join(" "));
+  }
+  selectLevel(Number(level.value));
+}
+$("high").textContent=signed(chart.limit,2);
+$("low").textContent=signed(-chart.limit,2);
+chart.kodak.forEach((value,i)=>{
+  $("observation"+i).setAttribute("cx",xAt(i));
+  $("observation"+i).setAttribute("cy",yAt(value));
+});
+level.value=3;
+level.oninput=()=>selectLevel(Number(level.value));
+lamp.onchange=()=>selectRevision(revision);
+$("start").onclick=()=>selectLevel(0);
+bind("revision",selectRevision);
+selectRevision("r9");
+
+const labels = {r5:"R5",r8:"R8",r9:"R9",r5off:"R5 · off",r8off:"R8 · off",r9off:"R9 · off"};
+const captions = {r5:"Gray balance",r8:"Iodide diffusion",r9:"Two stages"};
+const modes = {
+ meter:[["r5","r8","r9"],"Same RAW at 0 EV. R8 and R9 use the same Kodak dyes. R9 separates two stages of first development."],
+ color:[["r5off","r8off","r9off"],"The same three slides with grain off, so you can compare color and tone."],
+ last:[["r8","r9"],"R8 and R9 have the same gray response. Look for differences where colors are strong."],
+ first:[["r5","r9"],"R5 uses dye spectra estimated from ColorReference slides. R9 uses Kodak’s individual spectra."],
+ earlier:[["r5","r8"],"R5 adjusts layer exposures for gray balance. R8 changes how much dye forms in each layer."],
+ grain5:[["r5off","r5"],"Same R5 slide, first without grain and then with grain."],
+ grain8:[["r8off","r8"],"Same R8 slide, first without grain and then with grain."],
+ grain9:[["r9off","r9"],"Same R9 slide, first without grain and then with grain."]
+};
+const state = {camera:"x2d",zoom:1,wipe:false,large:false,point:"sky",x:.5,y:.5};
+const frames = $("frames"), patches = $("patches"), mode = $("mode");
+const clamp = (v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+let layers = [], gestures = null, ticket = 0, generation = 0;
+function add(parent,type,css,text) {
+  const el = document.createElement(type);
+  if(css) el.className=css;
+  if(text) el.textContent=text;
+  parent.appendChild(el);
+  return el;
+}
+function load(owner,path,alt) {
+  const stamp=generation, img=add(owner,"img");
+  img.alt=alt;
+  img.draggable=false;
+  img.onerror=()=>{
+    if(stamp === generation && img.isConnected) {
+      $("warning").textContent="Missing proof. Keep the local images and tiles beside this page.";
+    }
+  };
+  img.src = path;
+  return img;
+}
+function press(group,value) {
+  for(const button of $(group).querySelectorAll("button"))
+    button.setAttribute("aria-pressed",String(button.value===String(value)));
+}
+function jump(name) {
+  state.point=name;
+  [state.x,state.y]=cameras[state.camera].points[name];
+  paint();
+}
+function clip() {
+  const cut=$("split").value+"%";
+  if(!state.wipe)return;
+  for(const el of document.querySelectorAll(".seam")) el.style.left=cut;
+  for(const key of ["photo","detail"]) {
+    layers[0][key].style.clipPath="inset(0 calc(100% - "+cut+") 0 0)";
+    layers[1][key].style.clipPath="inset(0 0 0 "+cut+")";
+  }
+}
+function area(owner,type) {
+  const el=add(owner,"div",type);
+  el.addEventListener("pointerdown",start);
+  el.addEventListener("pointermove",drag);
+  for(const which of ["pointerup","lostpointercapture","pointercancel"])
+    el.addEventListener(which,()=>{gestures=null;});
+  return el;
+}
+function show() {
+  generation++;
+  gestures=null;
+  $("warning").textContent="";
+  const cam=cameras[state.camera], [selected,note]=modes[mode.value];
+  const keys=state.wipe ? selected.slice(-2) : selected;
+  $("wipe").textContent=selected.length===3 ? "Wipe R8 / R9" : "Wipe";
+  const count=state.wipe ? 1 : keys.length;
+  document.body.classList.toggle("large",state.large);
+  for(const owner of [frames,patches]) {
+    owner.replaceChildren();
+    owner.className=state.wipe ? "wipe" : count===2 ? "pair" : "";
+    owner.style.setProperty("--cols",count);
+    owner.style.setProperty("--aspect",cam.width+" / "+cam.height);
+  }
+  press("camera",state.camera);
+  $("meta").textContent=cam.width+" × "+cam.height+"  /  36 mm  /  D50  /  scene ≈ "+cam.kelvin+" K";
+  $("note").textContent=state.wipe && selected.length===3 ?
+    (mode.value==="color" ? "R8 and R9 with grain turned off." : modes.last[1]) : note;
+  $("handle").hidden=!state.wipe;
+  $("left").textContent=labels[keys[0]];
+  $("right").textContent=labels[keys.at(-1)];
+  for(const id of ["wipe","large"]) $(id).setAttribute("aria-pressed",String(state[id]));
+  $("large").textContent=state.large?"Show frames":"Expand detail";
+  $("hint").textContent=state.large?"Drag to pan. Arrow keys move the selected region.":
+    state.wipe?"Drag the frame to wipe. Drag the crop to pan.":"Click a frame to inspect it. Drag a crop to pan all views.";
+  $("full").href=state.camera+"-side-by-side.jpg";
+  $("smooth").href=state.camera+"-color-side-by-side.jpg";
+  layers=[];
+  let box,head,photo,patch;
+  for(const key of keys) {
+    if(!box || !state.wipe) {
+      box=add(frames,"section",key.startsWith("r9")?"new":"");
+      head=add(box,"div","file");
+      photo=area(box,"photo");
+      patch=area(patches,"patch");
+    }
+    if(!state.wipe) {
+      const label=add(head,"h2");
+      add(label,"span");
+      label.append(labels[key]);
+      if(captions[key]) add(label,"small",null,captions[key]);
+    }
+    const link=add(head,"a",null,state.wipe?labels[key]+" TIFF":"16-bit TIFF");
+    link.href=cam.stems[key]+".tif";
+    link.setAttribute("aria-label",cam.name+" "+labels[key]+" 16-bit TIFF");
+    const image=add(photo,"div","layer");
+    if(!state.large) load(image,cam.stems[key]+".jpg",cam.name+" "+labels[key]);
+    const detail=add(patch,"div","layer");
+    layers.push({key,photo:image,detail,marker:add(image,"div","marker"),tiles:new Map()});
+  }
+  if(state.wipe) {add(photo,"i","seam");add(patch,"i","seam");}
+  clip();
+  paint();
+}
+function paint() {
+  if(!layers.length)return;
+  press("zoom",state.zoom);press("jump",state.point);
+  const cam=cameras[state.camera], scale=state.zoom/(window.devicePixelRatio||1);
+  const bounds=layers[0].detail.getBoundingClientRect();
+  const width=Math.min(cam.width,Math.ceil(bounds.width/scale));
+  const height=Math.min(cam.height,Math.ceil(bounds.height/scale));
+  const left=clamp(Math.round(state.x*cam.width-width/2),0,cam.width-width);
+  const top=clamp(Math.round(state.y*cam.height-height/2),0,cam.height-height);
+  $("coords").textContent="x "+left+"   y "+top+"  ·  "+width+" × "+height+" px";
+  for(const layer of layers) {
+    Object.assign(layer.marker.style,{left:left/cam.width*100+"%",top:top/cam.height*100+"%",
+      width:width/cam.width*100+"%",height:height/cam.height*100+"%"});
+    const keep=new Set();
+    for(let y=Math.floor(top/tileSize)*tileSize;y<top+height;y+=tileSize) {
+      for(let x=Math.floor(left/tileSize)*tileSize;x<left+width;x+=tileSize) {
+        const path="tiles/"+state.camera+"/"+layer.key+"/"+(x/tileSize)+"-"+(y/tileSize)+".png";
+        let img=layer.tiles.get(path);
+        if(!img) {
+          img=load(layer.detail,path,"");
+          layer.tiles.set(path,img);
+        }
+        keep.add(path);
+        Object.assign(img.style,{width:Math.min(tileSize,cam.width-x)*scale+"px",
+          height:Math.min(tileSize,cam.height-y)*scale+"px",left:(x-left)*scale+"px",top:(y-top)*scale+"px"});
+      }
+    }
+    for(const [path,img] of layer.tiles) {
+      if(!keep.has(path)) {img.remove();layer.tiles.delete(path);}
+    }
+  }
+}
+function repaint() {
+  if(!ticket)ticket=requestAnimationFrame(()=>{ticket=0;paint();});
+}
+function position(x,y) {
+  state.point="";
+  state.x=clamp(x,0,1);state.y=clamp(y,0,1);
+  repaint();
+}
+function start(event) {
+  if(event.button!==0 || !event.isPrimary)return;
+  const target=event.currentTarget;
+  target.setPointerCapture(event.pointerId);
+  gestures={id:event.pointerId,frame:target.classList.contains("photo"),
+    startX:event.clientX,startY:event.clientY,x:state.x,y:state.y};
+  drag(event);
+}
+function drag(event) {
+  if(!gestures || gestures.id!==event.pointerId)return;
+  const bounds=event.currentTarget.getBoundingClientRect();
+  if(gestures.frame) {
+    if(state.wipe) {
+      $("split").value=clamp((event.clientX-bounds.left)*100/bounds.width,0,100);clip();
+    } else position((event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height);
+  } else {
+    const step=(window.devicePixelRatio||1)/state.zoom, cam=cameras[state.camera];
+    position(gestures.x+(gestures.startX-event.clientX)*step/cam.width,
+             gestures.y+(gestures.startY-event.clientY)*step/cam.height);
+  }
+}
+function bind(id,action) {
+  for(const button of $(id).querySelectorAll("button"))
+    button.addEventListener("click",()=>action(button.value));
+}
+bind("camera",v=>{
+  const point=state.point||"sky";
+  state.camera=v;state.point=point;
+  [state.x,state.y]=cameras[v].points[point];show();
+});
+bind("jump",jump);
+bind("zoom",v=>{state.zoom=Number(v);paint();});
+$("large").onclick=()=>{state.large=!state.large;show();};
+$("wipe").onclick=()=>{state.wipe=!state.wipe;show();};
+$("split").oninput=clip;
+mode.onchange=()=>{state.wipe=false;show();};
+patches.addEventListener("keydown",event=>{
+  const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+  if(!dir)return;
+  event.preventDefault();
+  const cam=cameras[state.camera], step=(event.shiftKey?200:32)/state.zoom;
+  position(state.x+dir[0]*step/cam.width,state.y+dir[1]*step/cam.height);
+});
+window.addEventListener("resize",repaint);
+[state.x,state.y]=cameras[state.camera].points.sky;
+show();
+</script>
+</html>
