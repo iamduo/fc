@@ -85,8 +85,10 @@ def compare(root, prior, folder, candidate, key_name="reversal"):
 
 
 def record(root, note, precision=False, measured=False, daylight=False, emulsion=False,
-           separate=False, formation=False):
-    if formation:
+           separate=False, formation=False, chemistry=False):
+    if chemistry:
+        from research.e100 import r8 as e100
+    elif formation:
         from research.e100 import r7 as e100
     elif separate:
         from research.e100 import r6 as e100
@@ -167,6 +169,7 @@ if __name__ == "__main__":
     revisions.add_argument("--emulsion", action="store_true", help="Record independent R5")
     revisions.add_argument("--separate", action="store_true", help="Record independent R6")
     revisions.add_argument("--formation", action="store_true", help="Record independent R7")
+    revisions.add_argument("--chemistry", action="store_true", help="Record independent R8")
     args = parser.parse_args()
     print("Verified private run", record(log.PRIVATE, args.note, args.precision, args.measured,
-                                         args.daylight, args.emulsion, args.separate, args.formation))
+                                         args.daylight, args.emulsion, args.separate, args.formation, args.chemistry))
