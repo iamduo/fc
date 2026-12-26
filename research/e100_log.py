@@ -89,8 +89,12 @@ def compare(root, prior, folder, candidate, key_name="reversal"):
 
 
 def record(root, note, precision=False, measured=False, daylight=False, emulsion=False,
-           separate=False, formation=False, chemistry=False, physical=False, r10=None):
-    if r10 is not None:
+           separate=False, formation=False, chemistry=False, physical=False, r10=None,
+           revision_number=None):
+    if revision_number is not None:
+        from research.e100 import r11, r12, r13, r14, r15, r16, r17
+        e100 = {11: r11, 12: r12, 13: r13, 14: r14, 15: r15, 16: r16, 17: r17}[revision_number]
+    elif r10 is not None:
         from research.e100.r10 import MODELS
         e100 = MODELS[r10]
     elif physical:
@@ -152,6 +156,8 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
             refs = [controls[0], controls[-1]] if len(controls) > 1 else controls
             entry["comparisons"][view] = [compare(root, r, folder, item) for r in refs]
             earlier = list(range(1, revision))
+            if revision >= 11:
+                earlier[9:10] = ["10a", "10b"]
             if r10 == "b":
                 earlier.append("10a")
             for version in earlier:
@@ -185,7 +191,8 @@ if __name__ == "__main__":
     revisions.add_argument("--chemistry", action="store_true", help="Record independent R8")
     revisions.add_argument("--physical", action="store_true", help="Record independent R9")
     revisions.add_argument("--r10", choices=("a", "b"), help="Record independent R10A or R10B")
+    revisions.add_argument("--revision", type=int, choices=(11, 12, 13, 14, 15, 16, 17), help="Later independent revision")
     args = parser.parse_args()
     print("Verified private run", record(log.PRIVATE, args.note, args.precision, args.measured,
                                          args.daylight, args.emulsion, args.separate, args.formation, args.chemistry,
-                                         args.physical, args.r10))
+                                         args.physical, args.r10, args.revision))

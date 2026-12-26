@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E100 · Inside the measurement</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;--gold:#f1bf74;--dim:#babcc1;--line:#363738;--muted:#1d1e20;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;background:#121315;color:#f3f2ee;font:16px/1.48 -apple-system,system-ui,sans-serif}
+body{max-width:1610px;padding:0 clamp(14px,3vw,52px) 50px;margin:0 auto}
+header,.line,nav,.controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{padding:20px 0;border-bottom:1px solid var(--line)}
+nav{justify-content:flex-start}label{display:flex;align-items:center;gap:8px}
+small,.tag{font:12px/1.5 var(--mono);letter-spacing:.8px;color:var(--gold);text-transform:uppercase}
+h1,h2,h3{letter-spacing:-.035em;font-weight:530;line-height:1.15}h1{font-size:clamp(26px,2.7vw,38px);margin:22px 0 14px}h2{font-size:23px;margin:6px 0}h3{font-size:19px;margin:14px 0}
+p{color:var(--dim);max-width:82ch;margin:7px 0 14px}a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}
+select,button{font:inherit;cursor:pointer;background:var(--muted);border:1px solid var(--line);padding:7px 10px;border-radius:6px;min-height:37px}
+button[aria-pressed=true]{color:#191611;background:var(--gold);border-color:transparent}
+button:hover{border-color:var(--gold)}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+nav,.controls,label{font-size:14px;gap:6px}.controls{gap:14px;padding:12px 0}
+input{accent-color:var(--gold)}.work{display:grid;grid-template-columns:minmax(0,1fr) minmax(348px,31%);gap:26px;align-items:start}
+.stage{padding:12px 0;min-width:0}.scroll{overflow:auto;padding:5px 5px 8px}
+#patches{display:grid;grid-template-columns:repeat(22,minmax(13px,1fr));gap:4px;min-width:436px}
+#patches.gray{grid-template-columns:repeat(6,minmax(0,1fr));min-width:0;gap:8px}
+#patches button{position:relative;aspect-ratio:1.18;width:100%;border:0;padding:0;min-height:0;border-radius:2px;outline-offset:1px}
+#patches button.active,#patches button:hover{outline:2px solid white;box-shadow:0 0 0 4px #0e1011;z-index:1}
+#patches button.miss:after{content:"";position:absolute;top:2px;right:2px;width:6px;height:6px;background:var(--gold);box-shadow:0 0 0 1px #17181b;border-radius:50%}
+.card{padding:17px;background:var(--muted);border:1px solid var(--line);border-radius:10px}
+#swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0 10px}
+.swatch{min-height:120px;border-block:1px solid #151619}
+#swatches div{text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+#swatches b,#swatches em{display:block;margin:7px 0;font-weight:500;font-style:normal}#swatches em{font:13px/1.5 var(--mono);color:var(--dim)}
+.big{font-size:17px;letter-spacing:-.2px;font-variant-numeric:tabular-nums;margin:8px 0}
+.dim,#caption,#clip,#count,#help{font-size:14px;color:var(--dim)}
+#selected{font:19px var(--mono);color:var(--gold)}
+#help{min-height:62px;border-top:1px solid var(--line);padding-top:14px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left;padding-left:0}th{font-weight:500;color:var(--dim)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;border-top:1px solid var(--line);margin-top:25px;padding:10px 0}
+@media(max-width:970px){.work,.grid{grid-template-columns:minmax(0,1fr);gap:12px}.work .card{position:static}.swatch{min-height:90px}#help{min-height:0}.stage{padding:0}.controls{gap:8px}.scroll{margin:0 -4px}header{padding:12px 0}}
+@media(max-width:540px){#patches{gap:2px;min-width:287px;grid-template-columns:repeat(22,minmax(9px,1fr))}#patches button.miss:after{width:4px;height:4px;right:1px;top:1px}select,button{font-size:14px;padding:6px 9px}.card{padding:12px}button{min-height:36px}header{font-size:14px}h1{margin-top:17px}.grid{gap:0}select{max-width:100%}}
+</style></head>
+<body>
+<header><a href="index.html">← E100 darkroom</a><small>ColorReference &nbsp; / &nbsp; K3</small><a href="https://www.colorreference.de/targets/index.html" rel="noreferrer">Original target files ↗</a></header>
+<div class="line"><h1>Can the model make the measured colors?</h1><label>Target file <select id="batch" aria-label="Reference file"></select></label></div>
+<p id="intro"></p>
+<div class="controls">
+<nav><button id="color">264 colors</button><button id="gray">24 grays</button></nav>
+<nav aria-label="Tile preview"><button id="target">Measured</button><button id="r16">R16</button><button id="r17">R17</button></nav>
+<label><input type="checkbox" id="mark" checked> Mark <span id="marks">misses</span></label>
+</div>
+<div class="work">
+<section class="stage"><div id="count"></div><div class="scroll"><div id="patches" role="group" aria-label="Reference swatches"></div></div>
+<div class="line"><span id="caption"></span><nav><button id="example">Find a difference</button><button id="worst">Largest R17 error</button></nav></div></section>
+<aside class="card">
+<div class="line"><span id="selected"></span><nav><button id="prev" aria-label="Previous patch">←</button><button id="next" aria-label="Next patch">→</button></nav></div>
+<div id="swatches"></div><p id="clip"></p>
+<div id="help" aria-live="polite"></div>
+<h3>Across this file</h3>
+<table><thead><tr><th>Measure</th><th>R16</th><th>R17</th></tr></thead><tbody id="stats"></tbody></table>
+<p class="dim">ΔE00 measures color difference. Smaller is closer. The 95th percentile shows how large the errors get near the worst end.</p>
+</aside></div>
+<section class="grid">
+<div><h3>What the test can establish</h3>
+<p>Each physical slide has measured colors. For colored patches we try different amounts of light in the three film layers until the three density readings are as close as possible. We then compare the resulting color with the target’s separate color entry. The original light is unknown. A good match shows the model can produce that result.</p>
+<p>For a gray patch we allow just one brightness for all three layers. We match the target’s lightness or use the nearest end of the scale. The remaining error shows how close the simulated gray comes to the real one.</p></div>
+<div><h3>What the screen can show</h3>
+<p>The swatches approximate the target’s measured values under D50 light, adapted for an sRGB display. An asterisk marks a color that falls outside the display range. We calculate all errors before display clipping.</p>
+<p>These K3 measurements describe the Ektachrome family. Exact emulsion and exposure are unknown. Files can share production dates. R16 and R17 use Kodak’s curves for the film model. This preview excludes the three files used in the earlier R5 calibration.</p></div>
+</section>
+<script>
+"use strict";
+const data=/*DATA*/{}, $=id=>document.getElementById(id);
+const versions=["r16","target","r17"],labels={r16:"R16",target:"Measured",r17:"R17"};
+for(const [cohort,items] of Object.entries(data)){
+ const group=document.createElement("optgroup");group.label=cohort;
+ for(const k of Object.keys(items))group.append(new Option(k,k));
+ $("batch").append(group);
+}
+const records=Object.assign({},...Object.values(data));
+let gray=window.location.hash==="#GS0",preview="r17",index=0;
+const file=()=>records[$("batch").value];
+const first=()=>gray?264:0, size=()=>gray?24:264;
+const code=i=>i>=264?"GS"+(i-264):"ABCDEFGHIJKL"[Math.floor(i/22)]+(i%22+1);
+const colors=(v,i)=>v==="target"?file().target[i]:file()[v].colors[i];
+const missed=(v,i)=>gray?file()[v].outside[i-264]:!file()[v].fits[i];
+const range=()=>Array.from({length:size()},(_,i)=>i+first());
+function quantile(v,p){
+ const a=range().map(i=>file()[v].delta[i]).sort((a,b)=>a-b);
+ const f=p*(a.length-1),n=Math.floor(f);
+ return (a[n]+(a[n+1]-a[n])*(f-n)).toFixed(2);
+}
+function row(title,fn){
+ const tr=document.createElement("tr");
+ for(const text of [title,fn("r16"),fn("r17")]){
+  const cell=document.createElement("td");cell.textContent=text;tr.append(cell);
+ }
+ $("stats").append(tr);
+}
+function select(i,focus=false){
+ index=first()+(i-first()+size())%size();
+ $("selected").textContent=code(index);
+ $("example").disabled=!differences().some(j=>j!==index);
+ for(const b of $("patches").children){
+  const active=Number(b.dataset.index)===index;b.classList.toggle("active",active);
+  b.tabIndex=active?0:-1;b.setAttribute("aria-pressed",String(active));
+  if(active&&focus)b.focus();
+ }
+ $("swatches").replaceChildren();
+ let clip=false;
+ for(const v of versions){
+  const tile=document.createElement("div"),label=document.createElement("b"),paint=document.createElement("div"),info=document.createElement("em");
+  const hex=colors(v,index);clip=clip||hex.endsWith("*");
+  label.textContent=labels[v]+(hex.endsWith("*")?" *":"");paint.className="swatch";
+  paint.style.backgroundColor=hex.slice(0,7);
+  info.textContent=v==="target"?"Reference":file()[v].delta[index].toFixed(2)+" ΔE00";
+  tile.append(label,paint,info);$("swatches").append(tile);
+ }
+ $("clip").textContent=clip?"* Outside sRGB. The displayed color is clipped.":"All three colors fit within sRGB.";
+ const a=missed("r16",index),b=missed("r17",index);
+ if(gray){
+  $("help").textContent=a&&b?"Both use an endpoint. The measured lightness is beyond their range.":a?"R17 reaches this brightness. R16 uses its nearest endpoint.":"Both can reach this brightness. Look for a color difference at the same lightness.";
+ }else{
+  const n=key=>file()[key].residual[index].toFixed(4);
+  $("help").textContent=(a&&b?"Both miss. ":a?"Only R17 matches. ":b?"Only R16 matches. ":"Both match. ")+"Largest channel error is "+n("r16")+" D for R16 and "+n("r17")+" D for R17.";
+ }
+}
+function differences(){
+ return range().filter(i=>missed("r16",i)!==missed("r17",i)||Math.abs(file().r16.delta[i]-file().r17.delta[i])>.25);
+}
+function render(reset=false){
+ for(const v of versions)$(v).setAttribute("aria-pressed",String(preview===v));
+ $("gray").setAttribute("aria-pressed",String(gray));$("color").setAttribute("aria-pressed",String(!gray));
+ $("intro").textContent=gray?"Compare color at the same brightness. A dot marks a gray that is too bright or too dark for the selected model.":"Choose a patch. The model gets three density readings. A match requires all three errors to be at most 0.005 density units. A dot marks a miss.";
+ $("mark").disabled=preview==="target";$("marks").textContent=gray?"out-of-range steps":"misses";
+ $("patches").classList.toggle("gray",gray);$("patches").replaceChildren();
+ let misses=0;
+ for(const i of range()){
+  const button=document.createElement("button");button.dataset.index=i;button.tabIndex=-1;
+  const miss=preview!=="target"&&missed(preview,i);if(miss)misses++;
+  button.classList.toggle("miss",miss&&$("mark").checked);
+  button.style.backgroundColor=colors(preview,i).slice(0,7);
+  button.setAttribute("aria-label",code(i)+(miss?" · outside":""));
+  button.title=code(i);button.onclick=()=>select(i,true);$("patches").append(button);
+ }
+ $("count").textContent=preview==="target"?"Measured reference colors":labels[preview]+" · "+(size()-misses)+" of "+size()+(gray?" lightness values in range":" density triples matched");
+ $("stats").replaceChildren();
+ row(gray?"In range":"Matches",k=>range().filter(i=>!missed(k,i)).length+" / "+size());
+ row("Median ΔE00",k=>quantile(k,.5));row("95th percentile",k=>quantile(k,.95));
+ $("caption").textContent="Select a swatch or use arrow keys.";
+ if(reset)index=gray?264:(differences()[0]??first());
+ select(index);
+}
+$("batch").onchange=()=>render(true);
+for(const v of versions)$(v).onclick=()=>{preview=v;render();};
+$("gray").onclick=()=>{gray=true;render(true);};$("color").onclick=()=>{gray=false;render(true);};
+$("mark").onchange=()=>render();
+$("next").onclick=()=>select(index+1);$("prev").onclick=()=>select(index-1);
+$("example").onclick=()=>{const d=differences();select(d.find(i=>i>index)??d[0]??index);};
+$("worst").onclick=()=>select(range().reduce((i,j)=>file().r17.delta[i]>=file().r17.delta[j]?i:j));
+$("patches").onkeydown=e=>{
+ const step=gray?6:22;const dy={ArrowRight:1,ArrowLeft:-1,ArrowDown:step,ArrowUp:-step}[e.key];
+ if(dy){e.preventDefault();select(index+dy,true);}
+};
+render(true);
+</script></body></html>

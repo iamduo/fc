@@ -513,6 +513,160 @@
         "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29"
       },
       "uncertainty": "The unregistered knots were used for inversion. FC offsets have no measured absolute exposure. K3 lacks paired scene data. Grain is weak and color coupling is heuristic. Research only."
+    },
+    {
+      "revision": "ektachrome100-independent-r11",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Register relative first-development rates against the unit dye mixture. Keep R10A input placement, individual E-4000 dye spectra and the endpoints.",
+      "evidence": "The 72-step pooled Status A error falls from 0.0590 to 0.0560 D. Median bright K3 gray error drops from 8.11 to 4.73 ΔE00 on six newer files.",
+      "reference_sha256": "a7cb788b6e30679214ee9c6176fb022ae7cc160cf1c2f4b355a4baed863b4972",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "Common unit exposure is inferred. Red and green errors rise. These targets represent two production dates and have unknown exposure. Their clearest steps exceed the simulated brightness."
+    },
+    {
+      "revision": "ektachrome100-independent-r12",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Estimate daylight halfway in spectral power between temperature-only and both reported white coordinates.",
+      "evidence": "On 118 measured Japanese lights with known white, layer exposure RMS is 0.0311 stop versus 0.0433 using both coordinates. Neutral development is unchanged.",
+      "reference_sha256": "47054515827aa5b0814408ab11670b2e3334d1efac438b7a1e57352d2ffa6c42",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "Equal weighting is a prior. Camera white balance need not describe the scene illuminant. Direct sun and shade can respond differently."
+    },
+    {
+      "revision": "ektachrome100-independent-r13",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Estimate relative support for sky and surface spectra near the camera white. Limit the correction when the local response would fold.",
+      "evidence": "Simulating 41 pairs of measured and estimated camera sensitivities gives 0.1388 versus 0.1402 stop group-balanced RMS. 25 of 33 models improve.",
+      "reference_sha256": "c89172aa3e0285ed1a8db79d172de4115d3c8ea79cf6c29630e0291b693bc939",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "A sky-colored object can resemble sky. Several material groups regress. Neither camera is individually calibrated. No change to dye amounts on neutral exposure."
+    },
+    {
+      "revision": "ektachrome100-independent-r14",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Recover layer weights before development from overlapping equivalent-neutral-density thresholds. Preserve D55 neutral exposure.",
+      "evidence": "Threshold error on 77 sampled Kodak sensitivity readings goes from 0.411 to 0.318 stop RMS. The older E100G bath perturbation agrees more closely in direction than R16.",
+      "reference_sha256": "d86de2133f41f1f32b06c1b1432c52739206e54afda748d6bd72761b30f2ec89",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "The blue threshold still misses by about half a stop in isolation. The published sensitivity curves are calibration data. The older coating cannot identify this emulsion."
+    },
+    {
+      "revision": "ektachrome100-independent-r15",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Test an extra signal from first development in red and green to the blue record. Set its strength from the isolated blue threshold.",
+      "evidence": "The Kodak threshold RMS falls to 0.107 stop, but an isolated historical red-to-blue interaction rises to 0.536 D versus 0.22 D. Rejected.",
+      "reference_sha256": "4e91629413ef8494d02bada9d61e96c86c87c4ebeecc46862ab0e0fb80543099",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "Relative strength is inferred under the model. No measured release law. Interactions are too strong and the historical coatings differ."
+    },
+    {
+      "revision": "ektachrome100-independent-r16",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Limit the release rate of the additional signal. Retain the R11 neutral ladder, R14 spectral inversion and R10A grain.",
+      "evidence": "Kodak threshold RMS 0.107 stop. Isolated red-to-blue change 0.223 D. Newer and older K3 gray medians 1.77 and 1.36 ΔE00. On 15 reserved Kodak E3 strips the pooled median is 1.54. Granularity 8.02 at both native pitches.",
+      "reference_sha256": "69a1f032d43492d857b4c833e7f8e95879ba114ededd3263496795970e13fa0a",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "The rate law is hypothetical. One historical green-to-blue sign remains wrong. Clear-relative K3 changes and the related motion curves favor R10A. No paired scene and modern E100 transmission. Research only."
+    },
+    {
+      "revision": "ektachrome100-independent-r17",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Extend the exposure ladder by one stop with a common residual fraction and three power-law rates learned from E-4000. Recompute silver fractions and the blue threshold while preserving all R16 neutral knots.",
+      "evidence": "Retrospective one-stop forecast 0.0069 D versus 0.0811 held flat. Reproduces 1,453 of 1,584 newer K3 color patches within 0.005 D per channel given free layer exposures, up from 1,139. No regression on the shared 138 gray steps.",
+      "reference_sha256": "d69fcbc72bc91d706fb54b254e3d5d7dd1a216328ce65131e6f53b0ca978a34e",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "The extra stop and asymptote are inferred. K3 exposures are unknown. Sensitivity RMS worsens from 0.107 to 0.116 stop. Brightest K3 patches remain too blue. Research only."
     }
   ],
   "provia100f": [

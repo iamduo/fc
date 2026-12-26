@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E100 · What another stop changes</title>
+<style>/*WIPE_CSS*/</style></head>
+<body>
+<header><a href="index.html">← E100 darkroom</a><small>Highlight test &nbsp; / &nbsp; R16 and R17</small></header>
+<div class="line"><h1>Which highlights change?</h1>
+<div class="group"><button id="x2d">Hasselblad X2D</button><button id="q1">Leica Q1</button></div></div>
+<p>R16 holds each record at Kodak’s last reading. R17 estimates one more stop. The +2 EV test sends four times as much light to both film models using the same RAW conversion. Watch the brightest sky and colored edges.</p>
+<div class="line"><div class="group"><button id="old">Only R16</button><button id="half">Split</button><button id="new">Only R17</button></div>
+<span id="value"></span></div>
+<div class="slider"><small>R16</small><input type="range" id="split" min="0" max="100" step="0.1" aria-label="Percentage shown from R16"><small>R17</small></div>
+<div class="grid" id="proofs"></div>
+<div class="info"><h2>What those numbers mean</h2>
+<p>The first count covers every pixel in which at least one R17 layer exceeds Kodak’s last exposure. The percentiles show the difference between R16 and R17 on a regular grid of native pixels. A smaller number means these two pictures look more alike.</p>
+<p>The +2 EV image is a digital exposure test. The RAW capture and any clipped sensor values stay fixed. No matched E100 slide exists for these scenes, so the test can’t establish accuracy.</p>
+<nav><a href="measurements/headroom.json">Layer counts ↗</a><a href="measurements/bracket.json">Color differences ↗</a>
+<a href="index.html">Back to the full study ↗</a></nav></div>
+<script>
+"use strict";
+const data=/*DATA*/{}, $=id=>document.getElementById(id);
+const sides=["R16","R17"];
+/*WIPE_JS*/
+function show(camera){
+ for(const cam of ["x2d","q1"])$(cam).setAttribute("aria-pressed",String(cam===camera));
+ const counts=data.headroom[camera], sizes=data.bracket.cameras[camera];
+ $("proofs").replaceChildren();
+ for(const [mode,ev] of [["assets",0],["bracket",2]]){
+  const fig=make("figure"),w=make("div"),links=make("nav");w.className="wipe";
+  fig.append(make("h2",ev?"Auto +2 EV":"Auto"));
+  for(const version of ["r17","r16"]){
+   const stem=mode+"/"+camera+"-"+version,image=make("img");
+   image.src=stem+".jpg"; image.alt=version.toUpperCase()+" · "+camera.toUpperCase()+" · "+ev+" EV"; w.append(image);
+   const a=make("a",version.toUpperCase()+" · 16-bit TIFF ↗");a.href=stem+".tif";links.prepend(a);
+  }
+  dragHandle(w);
+  const n=counts.bracket.find(row=>row.ev===ev).beyond,delta=sizes[mode].frame;
+  const caption=n.toLocaleString("en-US")+" of "+counts.pixels.toLocaleString("en-US")+" pixels beyond chart · "+
+  "ΔE00 median "+delta.median.toFixed(3)+" · 95th percentile "+delta.p95.toFixed(2);
+  fig.append(w,make("figcaption",caption),links);$("proofs").append(fig);
+ }
+ split($("split").value);
+}
+$("x2d").onclick=()=>show("x2d"); $("q1").onclick=()=>show("q1");
+slider();show("x2d");
+</script></body></html>

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Where do the models agree? · E100</title>
+<style>
+:root{color-scheme:dark;--fg:#f3f2ed;--dim:#b5b5b4;--rule:#393a3a;--accent:#f6be71;--blue:#a6ceeb}
+*{box-sizing:border-box}
+body{background:#111213;color:var(--fg);margin:auto;padding:18px clamp(14px,4vw,68px) 52px;max-width:1260px;font:16px/1.53 -apple-system,BlinkMacSystemFont,sans-serif;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+header,nav,.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--rule);padding-bottom:16px}
+h1{font-size:clamp(32px,4.25vw,60px);line-height:1.03;letter-spacing:-.04em;margin:30px 0 14px}
+h2{font-size:clamp(21px,2.2vw,32px);line-height:1.17;letter-spacing:-.7px;margin:6px 0 15px}
+h3{font-size:17px;margin:5px 0}
+p{max-width:75ch;margin:0 0 16px;color:var(--dim)}b,strong{color:var(--fg)}
+a{color:var(--accent);text-underline-offset:3px}header a,nav a{text-decoration:none}
+nav a,select{font:inherit;font-size:14px;border:1px solid #4c4d4e;background:#1c1d1e;border-radius:8px;padding:7px 11px}
+nav a:hover{background:#2a2a2b}
+small{font:12px/1.5 ui-monospace,Menlo,monospace;text-transform:uppercase;color:var(--accent);letter-spacing:.6px}
+section{border-top:1px solid var(--rule);margin-top:28px;padding-top:24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,4vw,57px)}
+aside{background:#1a1b1c;border-radius:12px;padding:clamp(14px,2vw,25px)}
+label{color:var(--dim);font-size:13px}table{width:100%;border-spacing:0}
+th,td{padding:10px 4px;text-align:right;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+th{color:var(--dim);font-size:13px;font-weight:500}
+.bar{height:10px;background:#434344;overflow:hidden;border-radius:3px;margin:3px 0 17px}
+.bar div{height:100%}
+.between{justify-content:space-between}
+.note{font-size:13px;color:var(--dim);margin:14px 0 0}
+.badge{font-size:29px;letter-spacing:-1px;color:var(--accent);font-weight:550}
+details{margin:24px 0;border-block:1px solid var(--rule);padding:18px 0}
+summary{cursor:pointer;color:var(--fg);font-weight:600}details p{font-size:14px;margin-top:14px}
+@media(max-width:850px){section{grid-template-columns:minmax(0,1fr)}body{font-size:15px}select{max-width:100%}th{font-size:12px}}
+</style></head>
+<body>
+<header><a href="index.html">← E100 darkroom</a><small>Film Computer &nbsp; / &nbsp; R17</small><a id="pairs" href="pairs/index.html">Blind pair ratings ↗</a></header>
+<h1>Where do the models agree?</h1>
+<p>They respond to nearly the same wavelengths. They differ more on how much dye remains after a given exposure. We can test the two questions separately by bypassing both cameras.</p>
+<nav><a href="index.html#compare">Wipe between both results ↗</a><a href="index.html#paths">Four versions ↗</a><a href="blind.html#paths">Try it blind ↗</a></nav>
+<section>
+<div><small>01 &nbsp; / &nbsp; Before development</small>
+<h2>Which light reaches each layer?</h2>
+<p>We give Film Computer and R17 the same daylight. For each layer, we make the total response equal and compare which wavelengths contribute. A complete overlap would mean that both models share the same sensitivity shape.</p>
+<p>Film Computer uses <a href="https://github.com/andreavolpato/spektrafilm">Andrea Volpato’s SpektraFilm E100 profile</a>. R17 estimates the initial sensitivity from <a href="https://business.kodakmoments.com/sites/default/files/files/products/e4000_ektachrome_100.pdf#page=4">Kodak’s chart</a> and its own simulation of development.</p>
+</div>
+<aside><div class="row between"><h3>Overlap under D55</h3><select id="grid" aria-label="Wavelength interval"><option value="d55_weight_overlap">1 nm</option><option value="overlap_5nm">5 nm</option></select></div>
+<p class="note" style="margin-bottom:15px">Fraction of the response shared by both models</p><div id="bars"></div>
+<p class="note">This comparison removes overall speed. A high percentage cannot tell us how close either model is to real film.</p></aside>
+</section>
+<section><div><small>02 &nbsp; / &nbsp; After development</small>
+<h2>How much light makes a gray step?</h2>
+<p>Kodak specifies the light required at each wavelength to reach an equivalent neutral density of one. That means enough dye to pass one tenth of the light once we add the other dyes needed to make it neutral.</p>
+<p>We test 77 published readings. Smaller errors are better. R17 uses these curves in calibration. Film Computer needs an assumed conversion between digital levels and physical exposure. The second row removes one common speed difference per model.</p>
+</div><aside><div class="row between"><h3>Kodak error in stops</h3><select id="white" aria-label="Neutral reference"><option>D50</option><option>D55</option><option>D65</option><option value="A">Tungsten A</option></select></div>
+<table><thead><tr><th>RMS</th><th>Film Computer</th><th>R17</th></tr></thead><tbody id="errors"></tbody></table>
+<p class="note">Try different definitions of neutral. This test solves for 10% transmission in all three XYZ components under the selected lamp. The main study uses the individual Kodak dye units directly.</p></aside></section>
+<section><div><small>03 &nbsp; / &nbsp; The same scene light</small>
+<h2>What if we match the input exactly?</h2>
+<p>Start with the measured reflectance of <b id="n"></b> surfaces. Calculate what each would send to the film under a chosen light. Compare the colors of the developed slides. Then repeat with both models receiving the same three layer exposures.</p>
+<p>If the difference remains about the same, the sensitivity curves explain little of the gap in this test. We still have to account for the conversion from exposure to dye and from dye to color.</p>
+</div><aside>
+<div class="row between"><select id="light" aria-label="Light on objects"><option value="D55">Daylight D55</option><option value="D65">Daylight D65</option><option value="A">Tungsten A</option></select>
+<select id="ev" aria-label="Exposure"><option value="-2">−2 stops</option><option value="-1">−1 stop</option><option value="0" selected>Reference exposure</option><option value="1">+1 stop</option><option value="2">+2 stops</option></select></div>
+<table><thead><tr><th>Difference in ΔE00</th><th>Median</th><th>95th %</th></tr></thead><tbody id="surfaces"></tbody></table>
+<p class="note">ΔE00 describes color difference. The median is the middle result. The last column is the point below which 95% of the differences fall. No real slide of these scenes is available as a correct answer.</p></aside></section>
+<section><div><small>04 &nbsp; / &nbsp; Developed film</small>
+<h2>What if we match the densities?</h2>
+<p>Six newer ColorReference K3 files provide 1,584 colored patches. We use the three measured densities to infer dye amounts in each model. We predict the color under D50 and check it against the file’s separate color reading.</p>
+<p>We restrict dye amounts to the lightest and darkest neutral limits. This lets us compare the optics on the same terms. The next test allows the layers to interact.</p>
+</div><aside><label for="subset">Patches used</label> <select id="subset"><option value="shared">Both can match</option><option value="all">All colors</option></select>
+<div id="same" class="badge"></div><p>Median color difference between the models</p>
+<table><thead><tr><th>Median error against target</th><th>ΔE00</th></tr></thead><tbody id="conditional"></tbody></table>
+<p id="shared" class="note"></p></aside></section>
+<section><div><small>05 &nbsp; / &nbsp; Colors within reach</small>
+<h2>Can R17 produce a wider range?</h2>
+<p>This time both independent models get to vary exposure to all three layers. For a patch to count, all three density errors must fall inside the chosen tolerance. The result covers 37 distinct K3 files. The targets span the Ektachrome family.</p>
+<p><a href="patches.html">Inspect the patches ↗</a> or <a href="bracket.html">compare the extra stop ↗</a>. Matching a set of readings leaves the original light on the film unknown.</p>
+</div><aside>
+<div class="row between"><h3>Matches across <span id="total"></span> colors</h3><select id="limit" aria-label="Maximum density error"><option>0.001</option><option>0.0025</option><option selected>0.005</option><option>0.01</option><option>0.02</option></select></div>
+<div id="range" style="margin-top:18px"></div>
+<p class="note">The study uses 0.005 density units per channel. Vary the tolerance to check whether the conclusion depends on that choice.</p></aside></section>
+<section><div><small>06 &nbsp; / &nbsp; Back to the photographs</small>
+<h2>Which part changes the image?</h2>
+<p>Film Computer and R10B use the same RAW conversion, gray calibration method and finish. The profile changes. R17 and R17 · RGB use the same development and finish. The conversion from RAW to three layer exposures changes.</p>
+<nav><a href="index.html#profile">Profile swap ↗</a><a href="index.html#raw">RAW paths ↗</a></nav></div>
+<aside><div class="row between"><h3>Median ΔE00</h3><select id="mode" aria-label="Photographic comparison"><option value="assets">Auto</option><option value="plain">Auto · grain off</option><option value="camera">Camera exposure · v1</option></select></div>
+<table><thead><tr><th>Change</th><th>X2D</th><th>Q1</th></tr></thead><tbody id="paths"></tbody></table>
+<p class="note">Measured on a regular grid of 16-bit pixels. Each comparison uses a different pair. The numbers cannot be added together.</p></aside></section>
+<details><summary>How to interpret these results</summary>
+<p>The current stock is Film Computer v3 Lightbox. We put the installed profile back into the R10B test code and reproduced every 16-bit channel on both RAWs with Auto on, Auto off and grain off. R10B then uses an independent profile. R17 uses its own development and never loads the installed profile.</p>
+<p>The first four tests concern film behavior in isolation. Wavelength overlap uses unit responses under D55. The 1 nm comparison interpolates Film Computer’s sensitivity. The 5 nm comparison integrates R17 onto the Film Computer grid. The object test uses a shared physical exposure scale, normalized light sources, and a common D50 observer. It omits camera processing, grain and optical blur. The measured surfaces include plants, animals, stones and skin.</p>
+<p>The tests address different questions. They cannot substitute for the original scene photographed on actual E100 alongside the digital cameras. The more directly a test uses data from calibration, the less it tells us about a new scene.</p>
+<nav><a href="measurements/agreement.json">All spectral results</a><a href="measurements/routes.json">Photo differences</a><a href="https://www.colorreference.de/targets/index.html">Target source ↗</a></nav></details>
+<script>
+"use strict";
+const data=/*DATA*/{},r=data.report,$=id=>document.getElementById(id);
+const num=n=>n.toLocaleString("en-US");
+const fmt=n=>n.toFixed(2);
+function row(id,label,values){
+ const tr=document.createElement("tr");
+ for(const v of [label,...values]){
+  const td=document.createElement("td");td.textContent=v;tr.append(td);
+ }
+ $(id).append(tr);
+}
+function bar(id,name,frac,color,txt){
+ const head=document.createElement("div"),bg=document.createElement("div"),fill=document.createElement("div");
+ head.className="row between";bg.className="bar";
+ for(const s of [name,txt]){const span=document.createElement("b");span.textContent=s;head.append(span);}
+ fill.style.width=(frac*100)+"%";fill.style.backgroundColor=color;bg.append(fill);$(id).append(head,bg);
+}
+function update(){
+ for(const id of ["bars","errors","surfaces","conditional","range","paths"])$(id).replaceChildren();
+ r[$("grid").value].forEach((v,i)=>bar("bars",["Red","Green","Blue"][i],v,
+  ["#e89887","#92bda5","#83b8df"][i],(100*v).toFixed(1)+"%"));
+ const comparison=r.chart.developed[$("white").value];
+ for(const [name,field] of [["Full test","rms_ev"],["Speed removed","centered_rms_ev"],["Red","R"],["Green","G"],["Blue","B"]]){
+  row("errors",name,["fc","r17"].map(k=>(field.length===1?comparison[k].groups[field].rms_ev:comparison[k][field]).toFixed(3)));
+ }
+ const m=r.lights[$("light").value].exposure[$("ev").value];
+ for(const [key,name] of [["full","Same light"],["common_fc_input","Same FC exposures"],["common_r17_input","Same R17 exposures"]]){
+  row("surfaces",name,[fmt(m[key].median),fmt(m[key].p95)]);
+ }
+ const a=r.conditional[$("subset").value];
+ $("same").textContent=fmt(a.difference.median)+" ΔE00";
+ $("shared").textContent=num(a.difference.count)+" colors included. A match requires all three densities to fall within 0.005 of the measured values.";
+ row("conditional","Film Computer",[fmt(a.fc_error.median)]);
+ row("conditional","R17",[fmt(a.r17_error.median)]);
+ data.counts[$("limit").value].forEach((v,i)=>bar("range",i?"R17":"R16",v/data.n,
+  i?"var(--accent)":"var(--blue)",num(v)+"   ·   "+(100*v/data.n).toFixed(1)+"%"));
+ for(const [name,key] of [["Film Computer to R17","fc_to_r17"],["Profile only","fc_to_r10b"],["R17 input only","r17-rgb_to_r17"],["FC to R17 · RGB","fc_to_r17-rgb"]]){
+  row("paths",name,["x2d","q1"].map(cam=>fmt(data.paths.cameras[cam][$("mode").value][key].frame.median)));
+ }
+}
+$("n").textContent=num(Object.values(r.counts).reduce((a,b)=>a+b,0));
+$("total").textContent=num(data.n);
+$("pairs").hidden=!data.pairs;
+for(const id of ["grid","white","light","ev","subset","limit","mode"])$(id).onchange=update;
+update();
+</script></body></html>
