@@ -1545,4 +1545,148 @@ import XCTest
             XCTAssertGreaterThan(layout.tileWidth, 44)
         }
     }
+
+    private func x2dFrame() throws -> Frame {
+        let key = "3fr/hasselblad/x2d 100c"
+        let curve = try XCTUnwrap(Catalog.shared.cameraCurves[key])
+        XCTAssertFalse(curve.isEmpty)
+        XCTAssertEqual(curve, Catalog.shared.cameraCurves[key + "-100c"])
+        XCTAssertEqual(Catalog.shared.cameraProfiles[key], 2)
+        return Frame(id: "curve", name: "RAW", file: "source.3fr", width: 120, height: 90,
+                     anchor: 0, example: false, cameraEV: 2, cameraCurve: curve)
+    }
+
+    func testCameraCurveMigration() throws {
+        let frame = try x2dFrame()
+        let session = Session(frame, savedData: nil)
+        let current = session.edit
+        XCTAssertEqual(current.rawProfileVersion, 2)
+        XCTAssertEqual(current.inputAnchor(frame), 0)
+        XCTAssertEqual(current.cameraExposure(frame).curve, frame.cameraCurve)
+        XCTAssertEqual(session.baseline.edit.cameraExposure(frame).curve, frame.cameraCurve)
+        session.update { $0.autoExposure = true }
+        XCTAssertNil(session.edit.inputAnchor(frame))
+        XCTAssertNil(session.edit.cameraExposure(frame).curve)
+        session.undo()
+        session.update { $0.selectRAWExposure(.linear) }
+        XCTAssertEqual(session.edit.inputAnchor(frame), 0)
+        XCTAssertNil(session.edit.cameraExposure(frame).curve)
+        XCTAssertNotEqual(MeterKey(frame, current), session.meterKey)
+        XCTAssertNotEqual(PrintKey(frame, current, .proof), PrintKey(frame, session.edit, .proof))
+
+        var old = current
+        old.rawProfileVersion = nil
+        old.manual = [.exposure: 0, .warmth: -0.1]
+        old.finish.grain = 0
+        old.crop = [0.1, 0, 0.8, 1]
+        func restored(_ edit: Edit) throws -> Session {
+            Session(frame, savedData: try JSONEncoder().encode(edit))
+        }
+        var expected = old
+        expected.rawProfileVersion = 2
+        XCTAssertEqual(try restored(old).edit, expected)
+        var locked = old
+        locked.pins = [.exposure]
+        XCTAssertEqual(try restored(locked).edit.inputAnchor(frame), 2)
+        var auto = old
+        auto.autoExposure = true
+        XCTAssertEqual(try restored(auto).edit.rawProfileVersion, 1)
+        var linear = old
+        linear.rawExposure = .linear
+        XCTAssertEqual(try restored(linear).edit.rawProfileVersion, 1)
+        old.manual[.exposure] = -0.5
+        let adjusted = try restored(old)
+        XCTAssertEqual(adjusted.edit.rawProfileVersion, 1)
+        XCTAssertEqual(adjusted.edit.inputAnchor(frame), 2)
+        XCTAssertNil(adjusted.edit.cameraExposure(frame).curve)
+        adjusted.resetRAWExposure()
+        XCTAssertEqual(adjusted.edit, expected)
+        adjusted.undo()
+        XCTAssertEqual(adjusted.edit.inputAnchor(frame), 2)
+        XCTAssertEqual(adjusted.current, -0.5)
+    }
+
+    func testCameraCurveRecipeVersions() throws {
+        let frame = try x2dFrame()
+        let session = Session(frame, savedData: nil)
+        let current = Recipe(frame, edit: session.edit, decision: Decision())
+        XCTAssertEqual(current.settings.raw_profile_version, 2)
+        XCTAssertEqual(current.anchor_ev, 0)
+        XCTAssertEqual(try current.replay(on: frame).cameraExposure(frame).curve, frame.cameraCurve)
+        XCTAssertThrowsError(try Recipe(frame, edit: session.edit, decision: Decision(), anchor: 1e-8).replay(on: frame))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any])
+        var settings = try XCTUnwrap(json["settings"] as? [String: Any])
+        func replay(_ version: Int?) throws -> Edit {
+            settings["raw_profile_version"] = version
+            json["settings"] = settings
+            return try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: json)).replay(on: frame)
+        }
+        XCTAssertThrowsError(try replay(3))
+        XCTAssertThrowsError(try replay(nil))
+        json["anchor_ev"] = 2.0
+        XCTAssertThrowsError(try replay(2))
+        let legacy = try replay(nil)
+        XCTAssertEqual(legacy, try replay(1))
+        XCTAssertEqual(legacy.inputAnchor(frame), 2)
+        XCTAssertNil(legacy.cameraExposure(frame).curve)
+        XCTAssertEqual(Recipe(frame, edit: legacy, decision: Decision()).settings.raw_profile_version, 1)
+        let saved = Session(frame, savedData: try JSONEncoder().encode(legacy))
+        XCTAssertEqual(saved.edit, legacy)
+        XCTAssertNil(saved.baseline.edit.cameraExposure(frame).curve)
+        saved.update { $0.manual[.exposure] = 0.25 }
+        XCTAssertEqual(saved.edit.inputAnchor(frame), 2)
+        saved.update { $0.selectRAWExposure(.camera) }
+        XCTAssertEqual(saved.current, 0.25)
+        XCTAssertNil(saved.edit.replayAnchor)
+        XCTAssertNil(saved.edit.frozen)
+        XCTAssertEqual(saved.edit.inputAnchor(frame), 0)
+        XCTAssertEqual(saved.edit.cameraExposure(frame).curve, frame.cameraCurve)
+        saved.undo()
+        XCTAssertEqual(saved.edit.replayAnchor, 2)
+        XCTAssertEqual(saved.edit.frozen, legacy.frozen)
+    }
+
+    func testCameraCurveRAW() throws {
+        guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil)
+        else { throw XCTSkip("Run verify.py --raw to include a local reference.") }
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let file = try XCTUnwrap(files.first { Catalog.shared.raw.contains($0.pathExtension.lowercased()) })
+        let curve = try XCTUnwrap(x2dFrame().cameraCurve)
+        guard curve.count == 2 else { return XCTFail("Expected two X2D profile coefficients.") }
+
+        // Inject the coefficients into the decoder to exercise both paths
+        // even if the local reference came from a different camera. Release
+        // each full-size negative before starting the next decode.
+        func sample(_ rgb: Raster, _ x: Int, _ y: Int) -> [Float] {
+            (0..<3).map { rgb.data[(y * rgb.w + x) * 3 + $0] }
+        }
+        func linearReference() throws -> (Int, Int, Int, Int, [Float], Double) {
+            let rgb = try Raster.read(file, anchor: 0)
+            var x = 0, y = 0, luma = 0.0
+            for j in stride(from: 0, to: rgb.h, by: max(1, rgb.h / 32)) {
+                for i in stride(from: 0, to: rgb.w, by: max(1, rgb.w / 32)) {
+                    let pixel = sample(rgb, i, j)
+                    let value = 0.2627 * Double(pixel[0]) + 0.678 * Double(pixel[1]) + 0.0593 * Double(pixel[2])
+                    if value > 0 && (luma == 0 || abs(value - 0.18) < abs(luma - 0.18)) {
+                        (x, y, luma) = (i, j, value)
+                    }
+                }
+            }
+            return (rgb.w, rgb.h, x, y, sample(rgb, x, y), luma)
+        }
+        let (w, h, x, y, linear, luma) = try linearReference()
+        guard luma > 0 else { throw XCTSkip("The reference has no nonblack samples.") }
+        let gain = 1 + curve[0] * luma / (curve[1] + luma)
+        let profiled = try sample(Raster.read(file, anchor: 0, cameraCurve: curve), x, y)
+        XCTAssertNotEqual(profiled, linear)
+        for i in 0..<3 {
+            XCTAssertEqual(Double(profiled[i]), Double(linear[i]) * gain, accuracy: 1e-6)
+        }
+        try Raster.withZoomRaw(file, width: w, height: h, anchor: 0, daylightGate: false,
+                               cameraCurve: curve, cancelToken: pad_zoom_begin(0)) { source, _ in
+            var zoomed = [Float](repeating: 0, count: 3)
+            XCTAssertEqual(pad_zoom_copy(source, Int32(x), Int32(y), 1, 1, &zoomed), 1)
+            XCTAssertEqual(zoomed, profiled)
+        }
+    }
 }

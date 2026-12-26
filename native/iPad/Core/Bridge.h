@@ -43,6 +43,9 @@ int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourc
 typedef struct PadZoomRaw PadZoomRaw;
 int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
+int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,
+                          PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
+                          const double *curve, int curveCount);
 // Returns 1 on success, PAD_RAW_MEMORY for pressure, 0 otherwise. Close on failure.
 int pad_zoom_copy(const PadZoomRaw *raw, int x, int y, int w, int h, float *dst);
 void pad_zoom_close(PadZoomRaw *raw);
@@ -81,6 +84,9 @@ int pad_raw_mode(const char *path, int previewEdge, int oneLight, float **out, i
                  int *nativeWidth, int *nativeHeight, double *anchor);
 int pad_raw_timed(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
                   int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
+int pad_raw_timed_profile(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
+                          int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                          const double *curve, int curveCount);
 int pad_raw_region(const char *path, int daylightGate, int cropX, int cropY, int cropW, int cropH,
                    uint64_t cancelToken, float **out, int *width, int *height,
                    int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);

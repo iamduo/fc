@@ -4,12 +4,13 @@ import ImageIO
 
 enum RAWExposure: String, Codable, CaseIterable {
     case camera, linear
+    static let currentProfileVersion = 2
     var title: String { self == .camera ? "Camera Exposure" : "Linear RAW" }
 
-    func caption(auto: Bool, cameraEV: Double?) -> String {
+    func caption(auto: Bool, cameraEV: Double?, toneCurve: Bool = false) -> String {
         if auto { return "Auto meters the scene before your manual adjustment." }
         if self == .linear { return "0 EV uses the linear RAW levels." }
-        if cameraEV == 0 { return "No profile gain for this file. 0 EV matches Linear RAW." }
+        if !toneCurve && cameraEV == 0 { return "No profile gain for this file. 0 EV matches Linear RAW." }
         return "0 EV uses the camera profile. The film determines the final look."
     }
 
@@ -25,7 +26,7 @@ enum RAWExposure: String, Codable, CaseIterable {
         return bias.doubleValue
     }
 
-    func details(auto: Bool, cameraEV: Double?, compensation: Double?) -> String {
+    func details(auto: Bool, cameraEV: Double?, compensation: Double?, toneCurve: Bool = false) -> String {
         func ev(_ value: Double) -> String { value == 0 ? "0 EV" : String(format: "%+.2f EV", value) }
         var lines = [String]()
         if let compensation {
@@ -33,6 +34,7 @@ enum RAWExposure: String, Codable, CaseIterable {
         }
         if auto { lines.append("Auto replaces the selected RAW setting.") }
         else if self == .linear { lines.append("RAW profile gain 0 EV.") }
+        else if toneCurve { lines.append("The X2D 100C tone curve applies before film exposure.") }
         else if let cameraEV { lines.append("RAW profile gain \(ev(cameraEV)) before film.") }
         else { lines.append("Reading the camera profile…") }
         return lines.joined(separator: "\n")

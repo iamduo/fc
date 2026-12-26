@@ -12,8 +12,10 @@ import AppKit
         var edit = studio.library.frames[raw.path]!.edit
         precondition(!edit.autoExposure && !edit.assist && edit.json["auto_exposure"] as? Bool == false)
         precondition(edit.raw_exposure == .camera && edit.json["raw_exposure"] as? String == "camera")
+        precondition(edit.raw_profile_version == 2 && edit.json["raw_profile_version"] as? Int == 2)
         precondition(studio.library.frames[jpeg.path]!.edit.assist)
         precondition(studio.library.frames[jpeg.path]!.edit.json["raw_exposure"] == nil)
+        precondition(studio.library.frames[jpeg.path]!.edit.json["raw_profile_version"] == nil)
         edit.setStock("ektachrome100")
         edit.auto_exposure = true
         edit = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
@@ -71,6 +73,21 @@ import AppKit
         precondition(m.edit == metered)
         m.undo(true)
         precondition(m.edit == expected)
+
+        m.edit.raw_profile_version = 1
+        m.edit.manual["film_ev"] = -0.7
+        m.changed()
+        let replay = m.edit
+        m.resetRAWExposure()
+        precondition(m.edit == expected)
+        m.undo()
+        precondition(m.edit == replay)
+        m.setRAWExposure(.linear)
+        m.setRAWExposure(.camera)
+        precondition(m.edit.raw_profile_version == 2 && m.edit.manual == replay.manual)
+        let camera = RAWExposure.camera
+        precondition(!camera.caption(auto: false, cameraEV: 0, toneCurve: true).contains("Linear RAW"))
+        precondition(camera.details(auto: false, cameraEV: 0, compensation: nil, toneCurve: true).contains("X2D"))
     }
 
     @MainActor static func checkRAWLibraryMigration() throws {
@@ -104,6 +121,7 @@ import AppKit
         }
         var expected = old
         expected.raw_exposure = .camera
+        expected.raw_profile_version = 1
         expected.auto_exposure = false
         expected.assist = false
         precondition(saved.frames[ids[0]]!.edit == expected)
@@ -113,7 +131,25 @@ import AppKit
         precondition(!slide.assist)
         precondition(saved.frames[ids[2]]!.edit.assist && !saved.frames[ids[2]]!.edit.autoExposure)
         precondition(saved.frames[ids[3]]!.edit.assist && saved.frames[ids[3]]!.edit.autoExposure)
+        library.frames[ids[4]]?.edit.raw_profile_version = 1
         for id in ids.suffix(2) { precondition(saved.frames[id] == library.frames[id]) }
+
+        var frame = MacFrame(url: URL(fileURLWithPath: "/camera.3fr"))
+        frame.edit.raw_profile_version = nil
+        frame.edit.setStock("ektachrome100")
+        frame.edit.finish.grain = 0
+        frame.edit.manual["warmth"] = 0.2
+        for kind in ["default", "manual", "locked", "replay", "auto"] {
+            var item = frame
+            if kind == "manual" { item.edit.manual["film_ev"] = -0.7 }
+            if kind == "locked" { item.edit.locks = ["film_ev"] }
+            if kind == "replay" { item.decision = Data("{}".utf8) }
+            if kind == "auto" { item.edit.auto_exposure = true }
+            var expected = item
+            expected.edit.raw_profile_version = kind == "default" ? 2 : 1
+            precondition(item.migrateRAWExposure() && item == expected)
+            precondition(!item.migrateRAWExposure())
+        }
     }
 
     @MainActor static func checkSlideViews() throws {

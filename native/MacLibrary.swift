@@ -86,7 +86,18 @@ struct MacFrame: Codable, Identifiable, Equatable {
     // Only migrate the library. Loaded recipes supply their original starting
     // exposure, even when they predate the Camera Exposure option.
     mutating func migrateRAWExposure() -> Bool {
-        guard edit.raw_exposure == nil, Edit.isRaw(url) else { return false }
+        guard Edit.isRaw(url) else { return false }
+        let implicit = edit.raw_exposure == nil
+        if implicit { migrateImplicitExposure() }
+        guard edit.raw_profile_version == nil else { return implicit }
+        // A locked exposure or replay belongs to the profile it was made with.
+        // Persist that choice so zeroing the slider later cannot change profiles.
+        let followsDefault = edit.rawExposure == .camera && !edit.autoExposure &&
+            edit.manual["film_ev", default: 0] == 0 && !edit.locks.contains("film_ev") && decision == nil
+        edit.raw_profile_version = followsDefault ? RAWExposure.currentProfileVersion : 1
+        return true
+    }
+    private mutating func migrateImplicitExposure() {
         edit.raw_exposure = .camera
         decision = nil
         if edit.auto_exposure == nil {
@@ -101,7 +112,6 @@ struct MacFrame: Codable, Identifiable, Equatable {
                 }
             }
         }
-        return true
     }
     var frozen: Object? {
         guard let decision else { return nil }

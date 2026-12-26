@@ -361,11 +361,12 @@ private struct Precision: View {
     private var rawExposure: some View {
         let automatic = session.edit.autoExposure == true
         let mode = session.edit.rawExposure ?? .camera
+        let profile = session.edit.cameraExposure(session.frame)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 0) {
                 ForEach(RAWExposure.allCases, id: \.self) { option in
                     PanelOption(title: option.title, selected: mode == option) {
-                        session.update { $0.rawExposure = option }
+                        session.update { $0.selectRAWExposure(option) }
                         session.preview(numeric == session.current ? nil : numeric)
                     }
                 }
@@ -381,11 +382,12 @@ private struct Precision: View {
                     session.preview(numeric == session.current ? nil : numeric)
                 }))
             }
-            Text(mode.caption(auto: automatic, cameraEV: session.frame.cameraExposureEV))
+            Text(mode.caption(auto: automatic, cameraEV: profile.anchor, toneCurve: profile.curve != nil))
                 .font(.footnote).foregroundStyle(Color.silver)
                 .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup("RAW details", isExpanded: $showingRAWDetails) {
-                Text(mode.details(auto: automatic, cameraEV: session.frame.cameraExposureEV, compensation: compensation))
+                Text(mode.details(auto: automatic, cameraEV: profile.anchor, compensation: compensation,
+                                  toneCurve: profile.curve != nil))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .task(id: session.frame.url) {

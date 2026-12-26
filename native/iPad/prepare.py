@@ -11,7 +11,8 @@ import numpy as np
 from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
-from filmcomputer.camera_exposure import PROFILES
+from filmcomputer.camera_exposure import PROFILES, baseline
+from filmcomputer.camera_profile import CAMERA_CURVES, CURVE
 
 # Append new stocks so existing saved iPad/Android edit indices never shift.
 STOCKS = {
@@ -218,10 +219,13 @@ def main():
             src = photo.load(path, edge=32)
             examples.append(dict(file=file, name=path.stem, id=src.digest, example=True,
                                  width=src.info["native_width"], height=src.info["native_height"],
-                                 anchor=src.anchor, cameraEV=src.anchor, defaultAutoExposure=False))
+                                 anchor=src.anchor, cameraEV=baseline(path, version=1),
+                                 cameraCurve=CURVE if src.info.get("camera_curve") else None,
+                                 defaultAutoExposure=False))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
         paper_models = {pcode: papers.fingerprint(pcode) for pcode in papers.CODES}
-        cat = dict(cameraProfiles=PROFILES, lenses=filters.CODES, lensModel=filters.fingerprint(), slideViewModel=slide_view.implementation(),
+        cat = dict(cameraProfiles=PROFILES, cameraCurves=CAMERA_CURVES,
+                   lenses=filters.CODES, lensModel=filters.fingerprint(), slideViewModel=slide_view.implementation(),
                    balanceModel=balance.fingerprint(), paperModels=paper_models, compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                    inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(cat, indent=2))

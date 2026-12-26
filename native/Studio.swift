@@ -18,10 +18,11 @@ struct AutoExposureControl: View {
                 }.labelsHidden().pickerStyle(.segmented).controlSize(.small).disabled(m.edit.autoExposure)
                 Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
                     .toggleStyle(.switch).controlSize(.small)
-                Text(m.edit.rawExposure.caption(auto: m.edit.autoExposure, cameraEV: m.cameraEV))
+                Text(m.edit.rawExposure.caption(auto: m.edit.autoExposure, cameraEV: m.cameraEV, toneCurve: m.cameraToneCurve))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DisclosureGroup("RAW details") {
-                    Text(m.edit.rawExposure.details(auto: m.edit.autoExposure, cameraEV: m.cameraEV, compensation: compensation))
+                    Text(m.edit.rawExposure.details(auto: m.edit.autoExposure, cameraEV: m.cameraEV,
+                                                    compensation: compensation, toneCurve: m.cameraToneCurve))
                         .font(.caption).fixedSize(horizontal: false, vertical: true)
                         .task(id: m.source) {
                             compensation = nil

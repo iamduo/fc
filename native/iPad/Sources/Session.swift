@@ -146,6 +146,7 @@ struct Catalog: Decodable {
     let examples: [Frame]
     let raw: Set<String>
     let cameraProfiles: [String: Double]
+    let cameraCurves: [String: [Double]]
     let compatible: [String]
     let lenses: [LensFilter]
     let lensModel: String
@@ -172,8 +173,10 @@ struct Frame: Codable, Identifiable {
     // Older imports stored a meter reading in anchor. Use that value only
     // for Auto, independently of the camera's RAW baseline.
     var defaultAutoExposure: Bool? = false
+    // Keep the original gain available for older recipes on calibrated cameras.
     var cameraEV: Double?
-    var cameraExposureEV: Double { cameraEV ?? 0 }
+    var cameraCurve: [Double]?
+    var cameraExposureEV: Double { CameraExposure(legacyEV: cameraEV ?? 0, curve: cameraCurve).anchor }
     var stocks: [Stock] { Catalog.shared.stocks }
     static let root: URL = Session.testing
         ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -190,7 +193,11 @@ struct Frame: Codable, Identifiable {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("frame.json")),
               var f = try? JSONDecoder().decode(Frame.self, from: data), f.id == id,
               !f.example, FileManager.default.fileExists(atPath: f.url.path) else { return nil }
-        if f.raw { f.cameraEV = CameraExposure.baseline(f.url) }
+        if f.raw {
+            let profile = CameraExposure.profile(f.url)
+            f.cameraEV = profile.legacyEV
+            f.cameraCurve = profile.curve
+        }
         return f
     }
 
@@ -253,6 +260,7 @@ struct Edit: Codable, Hashable {
     var oneLight: Bool?
     var autoExposure: Bool? = false
     var rawExposure: RAWExposure? = .camera
+    var rawProfileVersion: Int? = RAWExposure.currentProfileVersion
     var replayAnchor: Double?
     var paper: String?
     // A saved slide without a viewer uses the original base-normalized output.
@@ -275,6 +283,12 @@ struct Edit: Codable, Hashable {
 
     var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
 
+    func cameraExposure(_ frame: Frame) -> CameraExposure {
+        guard frame.raw, autoExposure != true, rawExposure == .camera else { return .init() }
+        return CameraExposure(legacyEV: frame.cameraEV ?? 0,
+                              curve: rawProfileVersion == RAWExposure.currentProfileVersion ? frame.cameraCurve : nil)
+    }
+
     // Auto replaces the camera baseline. A nil anchor requests a fresh meter.
     // Preserve an imported recipe's exact anchor across unrelated edits.
     func inputAnchor(_ frame: Frame) -> Double? {
@@ -283,7 +297,7 @@ struct Edit: Codable, Hashable {
             if let replayAnchor { return replayAnchor }
             return !daylightGate && frame.defaultAutoExposure != false ? frame.anchor : nil
         }
-        return rawExposure == .linear ? 0 : replayAnchor ?? frame.cameraExposureEV
+        return rawExposure == .linear ? 0 : replayAnchor ?? cameraExposure(frame).anchor
     }
 
     // Only local library edits pass through this migration. Recipe.replay
@@ -300,6 +314,19 @@ struct Edit: Codable, Hashable {
             if parentStock.slide { otherFamilyAssist = otherFamilyAssist ?? false }
             else { assisted = false }
         }
+    }
+
+    // A saved exposure adjustment or replay was made against the old gain.
+    // Upgrade only untouched Camera Exposure settings, leaving the edit intact.
+    mutating func migrateRAWProfile() {
+        let untouched = rawExposure == .camera && autoExposure != true &&
+            offset(.exposure) == 0 && !pins.contains(.exposure) && frozen == nil && replayAnchor == nil
+        rawProfileVersion = untouched ? RAWExposure.currentProfileVersion : 1
+    }
+
+    mutating func selectRAWExposure(_ mode: RAWExposure) {
+        rawExposure = mode
+        if mode == .camera { rawProfileVersion = RAWExposure.currentProfileVersion }
     }
 
     var effectiveSlideView: String { slideView ?? "lab_scan" }
@@ -405,6 +432,10 @@ struct Edit: Codable, Hashable {
                 saved.migrateRAWExposure()
                 migrated = true
             }
+            if frame.raw && saved.rawProfileVersion == nil {
+                saved.migrateRAWProfile()
+                migrated = true
+            }
             if saved.autoExposure == nil { saved.autoExposure = false }
             if saved.areaGrain == nil { saved.areaGrain = saved.stockGrain == true && saved.virtual == nil }
             if saved.finishScale == nil {
@@ -442,7 +473,8 @@ struct Edit: Codable, Hashable {
         var copy = edit
         change(&copy)
         let anchorChanged = copy.autoExposure == true
-            ? edit.daylightGate != copy.daylightGate : edit.rawExposure != copy.rawExposure
+            ? edit.daylightGate != copy.daylightGate
+            : edit.rawExposure != copy.rawExposure || edit.cameraExposure(frame) != copy.cameraExposure(frame)
         if !replay && (edit.autoExposure != copy.autoExposure || anchorChanged) {
             copy.replayAnchor = nil
         }
@@ -463,7 +495,7 @@ struct Edit: Codable, Hashable {
     func resetRAWExposure() {
         guard frame.raw else { return }
         update {
-            $0.rawExposure = .camera
+            $0.selectRAWExposure(.camera)
             $0.autoExposure = false
             if $0.offset(.exposure) != 0 { $0.manual[.exposure] = 0 }
             $0.replayAnchor = nil

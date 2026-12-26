@@ -13,7 +13,7 @@ import numpy as np
 import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
-from . import camera_exposure
+from . import camera_exposure, camera_profile
 
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
@@ -159,9 +159,11 @@ class Photo:
                 'width':self.rgb.shape[1],'height':self.rgb.shape[0],'version':INPUT_VERSION}
 
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
-         one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera'):
-    """Apply one input gain. Replay wins, then optional Auto, then the RAW baseline."""
+         one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
+         raw_profile_version=camera_exposure.CURRENT_VERSION):
+    """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
+    camera_exposure.validate_version(raw_profile_version)
     path=Path(path).expanduser().resolve(strict=True)
     if not path.is_file():raise ValueError('Choose a photo file')
     if edge<0:raise ValueError('The pixel limit must be non-negative')
@@ -183,16 +185,26 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
-        if anchor is None:
-            if auto_exposure:
+        del sample
+        if auto_exposure:
+            if anchor is None:
                 step=max(1,round(max(a.shape[:2])/512))
                 anchor=meter_ev(a[::step,::step].astype('f')/65535)
-            else:
-                anchor=camera_exposure.baseline(path) if raw_exposure=='camera' else 0.
+        elif raw_exposure=='camera':
+            gain, curve=camera_exposure.resolve(path,raw_profile_version)
+            if anchor is None:anchor=gain
+            if curve:
+                if anchor!=0:raise ValueError('Camera tone profile requires a zero EV anchor')
+                # A nonlinear profile must see native samples, before resizing.
+                # Reuse the float raster for the native result.
+                a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+                camera_profile.apply_inplace(a)
+                info['camera_curve']=True
         elif raw_exposure=='linear' and anchor:
             # Only a metered replay can carry a nonzero anchor in Linear RAW.
             auto_exposure=True
-        info.update(raw_exposure=raw_exposure, auto_exposure=auto_exposure)
+        info.update(raw_exposure=raw_exposure, auto_exposure=auto_exposure,
+                    raw_profile_version=raw_profile_version)
     else:
         if one_light:raise ValueError('One-light mode requires a RAW photograph')
         if wide_tiff and path.suffix.lower() in ('.tif','.tiff'):
@@ -205,6 +217,11 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
     h,w=a.shape[:2]
     info.update(native_width=w,native_height=h)
     def normalized(size):
+        if info.get('camera_curve') and (not size or max(h,w)<=size):
+            # Already normalized in-place from uint16. Avoid another full-size
+            # pass and a three-channel finite-check mask on large RAWs.
+            a.setflags(write=False)
+            return Photo(path,digest,a,info,float(anchor))
         if a.dtype==np.uint16 and (not size or max(h,w)<=size):
             rgb=np.multiply(a,np.float32(1/65535),dtype=np.float32)
             rgb*=np.float32(2.**anchor)

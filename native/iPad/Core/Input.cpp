@@ -96,11 +96,28 @@ extern "C" int pad_face_input(const float *src,int n,uint8_t *out) {
     return 1;
 }
 
+// Coefficients are owned by the synchronous decode or zoom handle, never
+// borrowed from the Swift array after pad_zoom_open_profile returns.
+struct CameraCurve {
+    float amount = 0, pivot = 0;
+
+    void apply(float *row, int length) const {
+        if (!amount) return;
+        // Match camera_profile.apply_inplace before filtering or resizing.
+        for (int i = 0; i < length; ++i, row += 3) {
+            float y = .2627f * row[0] + .678f * row[1] + .0593f * row[2];
+            float gain = 1.f + amount * y / (pivot + y);
+            for (int c = 0; c < 3; ++c) row[c] *= gain;
+        }
+    }
+};
+
 // A linear, unboosted 16-bit LibRaw output has an identity transfer
 // curve. Read those samples in display order directly from the developed
 // four-channel buffer, including the orientation used by copy_mem_image.
 struct RawView {
     const libraw_data_t &image;
+    CameraCurve curve{};
 
     const uint16_t *operator()(int x,int y) const {
         const auto &s=image.sizes;
@@ -119,6 +136,7 @@ struct RawView {
             row[3*i+1]=(pixel[1]*(1.f/65535))*gain;
             row[3*i+2]=(pixel[2]*(1.f/65535))*gain;
         }
+        curve.apply(row, length);
     }
 
     void copy(int x, int y, int w, int h, float gain, float *dst) const {
@@ -377,6 +395,7 @@ struct PadZoomRaw {
     float gain;
     int width, height;
     bool tiled;
+    CameraCurve curve;
 
     int copyTile(int x, int y, int w, int h, float *dst) const {
         const auto &s = raw->imgdata.rawdata.sizes;
@@ -403,7 +422,7 @@ struct PadZoomRaw {
         int ox = (s.flip & 1) ? right - sx - sw : sx - left;
         int oy = (s.flip & 2) ? bottom - sy - sh : sy - top;
         if (s.flip & 4) swap(ox, oy);
-        RawView{tile}.copy(ox, oy, w, h, gain, dst);
+        RawView{tile, curve}.copy(ox, oy, w, h, gain, dst);
         raw->releaseTile();
         return 1;
     }
@@ -414,7 +433,14 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
                      uint64_t cancelToken,
                      float **out, int *width, int *height,
                      int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
-                     PadZoomRaw **zoom = nullptr) {
+                     PadZoomRaw **zoom = nullptr, const double *coefficients = nullptr, int curveCount = 0) {
+    CameraCurve curve;
+    if (curveCount) {
+        if (curveCount != 2 || !coefficients || *anchor != 0) return LIBRAW_DATA_ERROR;
+        curve = {float(coefficients[0]), float(coefficients[1])};
+        if (!isfinite(curve.amount) || !isfinite(curve.pivot) || curve.amount <= 0 || curve.pivot <= 0)
+            return LIBRAW_DATA_ERROR;
+    }
     if (sceneWB) sceneWB[0] = sceneWB[1] = sceneWB[2] = numeric_limits<double>::quiet_NaN();
     constexpr int64_t maxImage=200000000;
     if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
@@ -481,7 +507,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             if (freeBytes && freeBytes < needed) return PAD_RAW_MEMORY;
             if (tiled) {
                 auto *source = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw),
-                                              float(exp2(*anchor)), fullW, fullH, true};
+                                              float(exp2(*anchor)), fullW, fullH, true, curve};
                 source->raw->set_progress_handler(rawProgressCallback, &source->token);
                 *zoom = source;
                 *nativeWidth = fullW; *nativeHeight = fullH;
@@ -503,14 +529,14 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             w!=((s.flip&4)?s.height:s.width) || h!=((s.flip&4)?s.width:s.height))
             return LIBRAW_DATA_ERROR;
         if (useRegion && (cropX + cropW > w || cropY + cropH > h)) return LIBRAW_DATA_ERROR;
-        RawView view{raw->imgdata};
+        RawView view{raw->imgdata, curve};
         if (!isfinite(*anchor)) *anchor=meter(view,w,h);
         float gain=float(exp2(*anchor));
         if (zoom) {
             // The callback data belongs to this stack frame. Subsequent copies
             // read only the developed image, and never invoke LibRaw again.
             raw->set_progress_handler(nullptr, nullptr);
-            *zoom = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false};
+            *zoom = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false, curve};
             *nativeWidth=w; *nativeHeight=h;
             return LIBRAW_SUCCESS;
         }
@@ -545,9 +571,15 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
 
 extern "C" int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                              PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB) {
+    return pad_zoom_open_profile(path, daylightGate, cancelToken, out, width, height, anchor, sceneWB, nullptr, 0);
+}
+
+extern "C" int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,
+                                     PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
+                                     const double *curve, int curveCount) {
     *out = nullptr;
     return decodeRaw(path, 0, daylightGate, false, 0, 0, 0, 0, cancelToken,
-                     nullptr, nullptr, nullptr, width, height, anchor, sceneWB, out);
+                     nullptr, nullptr, nullptr, width, height, anchor, sceneWB, out, curve, curveCount);
 }
 
 extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int h, float *dst) {
@@ -556,7 +588,7 @@ extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int 
     if (pad_zoom_is_cancelled(source->token)) return 0;
     try {
         if (source->tiled) return source->copyTile(x, y, w, h, dst);
-        RawView{source->raw->imgdata}.copy(x, y, w, h, source->gain, dst);
+        RawView{source->raw->imgdata, source->curve}.copy(x, y, w, h, source->gain, dst);
         return 1;
     } catch (const bad_alloc &) { return PAD_RAW_MEMORY; }
     catch (...) { return 0; }
@@ -566,8 +598,14 @@ extern "C" void pad_zoom_close(PadZoomRaw *source) { delete source; }
 
 extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
                              int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB) {
-    return decodeRaw(path, previewEdge, oneLight, false, 0, 0, 0, 0, 0,
-                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB);
+    return pad_raw_timed_profile(path, previewEdge, oneLight, out, width, height, nativeWidth, nativeHeight,
+                                 anchor, sceneWB, nullptr, 0);
+}
+extern "C" int pad_raw_timed_profile(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
+                                     int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                                     const double *curve, int curveCount) {
+    return decodeRaw(path, previewEdge, daylightGate, false, 0, 0, 0, 0, 0,
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount);
 }
 extern "C" int pad_raw_region(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
                               uint64_t cancelToken,float **out,int *width,int *height,

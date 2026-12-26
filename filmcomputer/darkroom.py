@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, catalog, material, filters, papers, slide_view
+from . import balance, camera_exposure, catalog, material, filters, papers, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -88,6 +88,7 @@ class Settings:
     # Applied at RAW decode, independently of Lab Tech's film controls.
     auto_exposure: bool=False
     raw_exposure: str='camera'
+    raw_profile_version: int=camera_exposure.CURRENT_VERSION
 
     @property
     def lightbox(self):
@@ -207,6 +208,7 @@ class Settings:
         _check(type(self.one_light) is bool,'One-light balance must be on or off')
         _check(type(self.auto_exposure) is bool,'Auto exposure must be on or off')
         _check(self.raw_exposure in ('camera','linear'),'Unknown RAW exposure mode')
+        camera_exposure.validate_version(self.raw_profile_version)
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
         _check(type(self.assist) is bool,'Assistance must be on or off')
@@ -248,6 +250,16 @@ class Recipe:
     def final(self):
         return self.settings.active_manual+self.suggested
 
+    def matches_profile(self, photo):
+        # A tone curve and Linear RAW can both have a zero anchor.
+        info = photo.info
+        if 'raw_profile_version' not in info:
+            return True
+        cfg = self.settings
+        camera = cfg.raw_exposure == 'camera' and not cfg.auto_exposure
+        decoded = info.get('raw_exposure') == 'camera' and not info.get('auto_exposure')
+        return camera == decoded and (not camera or cfg.raw_profile_version == info['raw_profile_version'])
+
     def as_dict(self):
         settings=asdict(self.settings)
         if not self.settings.lightbox:settings.pop('slide_view')
@@ -275,7 +287,7 @@ class Recipe:
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
         # Before the switch, RAWs were always metered, even with Lab Tech off.
-        cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear',
+        cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear','raw_profile_version':1,
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         anchor=d['anchor_ev']
         camera = cfg.raw_exposure=='camera' and not cfg.auto_exposure
@@ -308,6 +320,7 @@ class Recipe:
     def full_frame(self,photo,edge=None,*,accelerated=False):
         _check(photo.digest==self.source,'Recipe belongs to another original')
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
+        _check(self.matches_profile(photo),'Input profile differs from this recipe')
         _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
         timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
@@ -355,6 +368,7 @@ class Darkroom:
             info=self.photo.info
             automatic=bool(info.get('auto_exposure', self.photo.anchor or settings.auto_exposure))
             settings=replace(settings,raw_exposure=info.get('raw_exposure',settings.raw_exposure),
+                             raw_profile_version=info.get('raw_profile_version',settings.raw_profile_version),
                              auto_exposure=automatic)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
@@ -406,6 +420,8 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
     if photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
             edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
+                   raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
+                   raw_profile_version=recipe.settings.raw_profile_version,
                    one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:

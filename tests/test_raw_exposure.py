@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image, TiffImagePlugin
 
-from filmcomputer import camera_exposure, photo
+from filmcomputer import camera_exposure, camera_profile, photo
 from filmcomputer.__main__ import main
 from filmcomputer.darkroom import Darkroom, Recipe, Settings, freeze
 from filmcomputer.worker import Workspace
@@ -21,6 +21,7 @@ class RawExposure(unittest.TestCase):
         self.source = Path(folder) / 'scene.3FR'
         self.source.write_bytes(b'synthetic RAW')
         raw = self.enterContext(patch.object(photo.rawpy, 'imread')).return_value.__enter__.return_value
+        self.raw = raw
         raw.rgb_xyz_matrix = np.eye(3)
         raw.camera_whitebalance = raw.daylight_whitebalance = [1., 1., 1., 1.]
         raw.white_level = 65535
@@ -46,26 +47,130 @@ class RawExposure(unittest.TestCase):
         for bad in ('auto', 'other', True, None):
             with self.assertRaises(ValueError):
                 Settings.parse(dict(raw_exposure=bad))
+        for bad in (0, 3, True, 2., None):
+            with self.assertRaisesRegex(ValueError, 'profile version'):
+                Settings.parse(dict(raw_profile_version=bad))
 
-    def test_fixed_baseline_depends_on_camera_and_format_only(self):
+    def test_legacy_fixed_baseline_depends_on_camera_and_format_only(self):
         for model in ('X2D 100C', 'X2D 100C-100c'):
-            self.assertEqual(camera_exposure.profile('3FR', 'Hasselblad', model), 2)
+            self.assertEqual(camera_exposure.profile('3FR', 'Hasselblad', model), 0)
+            self.assertEqual(camera_exposure.profile('3FR', 'Hasselblad', model, version=1), 2)
         for ext, make, model in [('3fr', 'Hasselblad', 'CFV 100C'), ('3fr', 'Other', 'X2D 100C'),
                                  ('fff', 'Hasselblad', 'X2D 100C')]:
             self.assertEqual(camera_exposure.profile(ext, make, model), 0)
         with patch.object(camera_exposure, '_identify', return_value=('Hasselblad','X2D 100C-100c')):
             for value in (90, 3000, 20000):
                 self.pixels.fill(value)
-                preview, full = photo.load(self.source, edge=32, with_native=True)
+                preview, full = photo.load(self.source, edge=32, with_native=True, raw_profile_version=1)
                 self.assertEqual((preview.anchor, full.anchor), (2, 2))
                 self.assertAlmostEqual(float(full.rgb[0,0,0]), 4*value/65535, places=6)
                 recipe = Darkroom(preview).resolve()
                 self.assertFalse(recipe.settings.auto_exposure)
                 self.assertEqual(recipe.settings.raw_exposure, 'camera')
+                self.assertEqual(recipe.settings.raw_profile_version, 1)
                 self.assertEqual(Recipe.parse(recipe.as_dict()).anchor, 2)
                 linear = photo.load(self.source, raw_exposure='linear')
                 self.assertEqual(Darkroom(linear).resolve().settings.raw_exposure, 'linear')
                 np.testing.assert_array_equal(full.rgb, linear.rgb*4)
+
+    def test_x2d_profile_preserves_black_highlight_order_and_channel_ratios(self):
+        ramp = np.linspace(0, 1, 65536, dtype='f')
+        pixels = np.repeat(ramp[:, None], 3, axis=1).reshape(256, 256, 3)
+        camera_profile.apply_inplace(pixels)
+        result = pixels[..., 0].ravel()
+        self.assertEqual(result[0], 0)
+        self.assertTrue(np.all(np.diff(result) > 0))
+        # Independent v2 reference levels for dark, medium and bright patches.
+        levels = np.array([.001, .008, .032, .09, .5], dtype='f')
+        neutral = np.repeat(levels[:, None], 3, axis=1)[None, ...]
+        camera_profile.apply_inplace(neutral)
+        np.testing.assert_allclose(neutral[0, :, 0] / levels,
+                                   [1.122, 1.853, 3.372, 4.844, 6.344], atol=.001)
+        rgb = np.array([[[.02, .01, .04], [.6, .8, .3]]], dtype='f')
+        ratio = rgb / rgb[..., 1:2]
+        camera_profile.apply_inplace(rgb)
+        np.testing.assert_allclose(rgb / rgb[..., 1:2], ratio, rtol=2e-6)
+
+    def test_camera_curve_precedes_resizing_and_never_stacks_with_auto(self):
+        self.pixels[:, ::2] = [1000, 3000, 1500]
+        self.pixels[:, 1::2] = [12000, 28000, 60000]
+        for model in ('X2D 100C', 'X2D 100C-100c'):
+            with patch.object(camera_exposure, '_identify', return_value=('Hasselblad', model)):
+                self.assertEqual(camera_exposure.baseline(self.source), 0)
+                self.assertEqual(camera_exposure.baseline(self.source, version=1), 2)
+                preview, full = photo.load(self.source, edge=32, with_native=True)
+                self.assertEqual((preview.anchor, full.anchor), (0, 0))
+                self.assertTrue(preview.info['camera_curve'])
+                linear = photo.load(self.source, raw_exposure='linear')
+                expected = self.pixels * np.float32(1 / 65535)
+                np.testing.assert_array_equal(linear.rgb, expected)
+                amount, pivot = camera_profile.CURVE
+                luminance = expected @ np.array([.2627, .678, .0593], dtype='f')
+                expected *= (1 + amount * luminance / (pivot + luminance))[..., None]
+                np.testing.assert_allclose(full.rgb, expected, rtol=2e-6)
+                self.assertFalse(full.rgb.flags.writeable)
+                np.testing.assert_allclose(preview.rgb, np.maximum(photo.resize(expected, 32), 0), rtol=2e-6)
+                self.assertFalse(np.array_equal(full.rgb, linear.rgb))
+                auto = photo.load(self.source, auto_exposure=True)
+                metered = photo.load(self.source, auto_exposure=True, raw_profile_version=1)
+                np.testing.assert_array_equal(auto.rgb, metered.rgb)
+                with self.assertRaisesRegex(ValueError, 'profile'):
+                    Darkroom(preview).resolve().render(linear)
+        with patch.object(camera_exposure, '_identify', return_value=('Hasselblad', 'CFV 100C')):
+            np.testing.assert_array_equal(photo.load(self.source).rgb, linear.rgb)
+
+    @patch('filmcomputer.metal.available', return_value=False)
+    @patch('filmcomputer.camera_exposure._identify', return_value=('Hasselblad', 'X2D 100C'))
+    def test_camera_profile_version_keeps_old_recipe_and_new_native_pixels_separate(self, *_):
+        self.raw.postprocess.return_value = np.full((48, 1500, 3), 4200, dtype='uint16')
+        desk = Workspace(self.source.parent)
+        cfg = dict(material='reversal', slide_view='lightbox', manual=dict(film_ev=.25), finish=dict(grain=0))
+        def render(settings, mode='current', **more):
+            reply = desk.execute(dict(source=str(self.source), mode=mode, settings=settings, linear_surface=True, **more))
+            self.assertEqual(reply['resolved']['film_ev'], .25)
+            return reply, Path(reply['paths'][0]).read_bytes()
+        current, image = render(cfg, contact=True)
+        self.assertEqual(current['settings']['raw_profile_version'], 2)
+        self.assertEqual(current['photo']['anchor_ev'], 0)
+        self.assertIsNone(desk.full)
+        render(cfg, 'detail')
+        expected = photo.load(self.source, edge=0)
+        np.testing.assert_array_equal(desk.full.rgb, expected.rgb)
+        old, old_image = render(dict(cfg, raw_profile_version=1))
+        self.assertEqual(old['photo']['anchor_ev'], 2)
+        self.assertNotEqual(image, old_image)
+        legacy = old['frozen']
+        del legacy['settings']['raw_profile_version']
+        del legacy['evidence']['input']['raw_profile_version']
+        side = self.source.with_suffix('.film.json')
+        for recipe, version, wanted in [(legacy, 1, old_image), (current['frozen'], 2, image)]:
+            side.write_text(freeze(recipe))
+            loaded, result = render(cfg, 'load', recipe=str(side))
+            self.assertEqual(loaded['settings']['raw_profile_version'], version)
+            self.assertEqual(result, wanted)
+            self.assertEqual(render(loaded['settings'], frozen=loaded['frozen'])[1], wanted)
+        self.assertEqual(render(cfg)[1], image)
+
+    @patch('filmcomputer.camera_exposure._identify', return_value=('Hasselblad', 'X2D 100C'))
+    def test_camera_cli_replays_v1_and_v2_after_output_resize(self, _):
+        from filmcomputer.darkroom import export
+        self.pixels[:, ::2] = [1000, 3000, 1500]
+        self.pixels[:, 1::2] = [12000, 28000, 60000]
+        for version in (1, 2):
+            native = photo.load(self.source, raw_profile_version=version)
+            recipe = Darkroom(native).resolve(Settings(material='reversal', assist=False))
+            target = self.source.with_name(f'camera-{version}.png')
+            export(recipe, native, target, edge=32)
+            side = Path(str(target) + '.film.json')
+            if version == 1:
+                legacy = json.loads(side.read_text())
+                del legacy['settings']['raw_profile_version']
+                del legacy['evidence']['input']['raw_profile_version']
+                side.write_text(freeze(legacy))
+            replay = self.source.with_name(f'replay-camera-{version}.png')
+            with patch.object(sys, 'argv', ['film', str(self.source), str(replay), '--replay', str(side)]):
+                main()
+            self.assertEqual(replay.read_bytes(), target.read_bytes())
 
     def test_dng_signed_baseline_ignores_capture_compensation(self):
         source = self.source.with_suffix('.dng')
@@ -78,7 +183,7 @@ class RawExposure(unittest.TestCase):
             self.assertEqual(photo.load(source, raw_exposure='linear').anchor, 0)
 
     @patch('filmcomputer.metal.available', return_value=False)
-    @patch('filmcomputer.camera_exposure.baseline', return_value=2.)
+    @patch('filmcomputer.camera_exposure.resolve', return_value=(2., False))
     def test_profile_switch_replay_cache_and_auto_override(self, baseline, _):
         desk = Workspace(self.source.parent)
         cfg = dict(material='reversal', slide_view='lightbox', manual=dict(film_ev=-.7),

@@ -198,7 +198,7 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
 def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, target_edge=None):
     from . import metal
     cfg = recipe.settings
-    if display.digest != recipe.source or display.anchor != recipe.anchor:
+    if display.digest != recipe.source or display.anchor != recipe.anchor or not recipe.matches_profile(display):
         raise ValueError('Preview source differs from the recipe')
     variant = getattr(cfg, 'virtual', None)
     current = cfg.renderer_for(recipe.scene_wb)
@@ -225,7 +225,8 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
                 crop_box = (cx, cy, cw, ch)
         flat = rgb.ravel()
         sample = (flat[:3].tobytes(), flat[-3:].tobytes()) if flat.size >= 3 else ()
-        source_key = (id(rgb), display.digest, display.anchor, rgb.shape, display.info.get('decoder'), sample)
+        source_key = (id(rgb), display.digest, display.anchor, cfg.raw_exposure, cfg.auto_exposure,
+                      cfg.raw_profile_version, rgb.shape, display.info.get('decoder'), sample)
         result = metal.checked_render(rgb, cfg, tables, checkpoint,
                                       source_key=source_key, crop=crop_box, out_size=out_size)
         if result is not None:
@@ -240,7 +241,8 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     """Render a native-resolution inspection tile on Metal GPU with full-frame coordinates."""
     from . import metal
     cfg = recipe.settings
-    if photo.digest != recipe.source or photo.anchor != recipe.anchor or cfg.renderer_for(recipe.scene_wb) != recipe.model:
+    if (photo.digest != recipe.source or photo.anchor != recipe.anchor or not recipe.matches_profile(photo)
+            or cfg.renderer_for(recipe.scene_wb) != recipe.model):
         raise ValueError('The source and material must match the recipe')
     h, w = photo.rgb.shape[:2]
     if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
@@ -302,7 +304,8 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     exact_tables = replace(tables, light=spectral, keys=(exp_key, film_key, exact_lamp_key, paper_key, view_key))
     checkpoint()
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)
-    source_key = (id(photo.rgb), photo.digest, photo.anchor, photo.rgb.shape, left, top, right, bottom)
+    source_key = (id(photo.rgb), photo.digest, photo.anchor, cfg.raw_exposure, cfg.auto_exposure,
+                  cfg.raw_profile_version, photo.rgb.shape, left, top, right, bottom)
     return metal.checked_render(
         tile, cfg, exact_tables, checkpoint,
         source_key=source_key,

@@ -50,6 +50,7 @@ struct Edit: Codable, Equatable {
     var autoExposure: Bool { auto_exposure ?? true }
     var raw_exposure: RAWExposure?
     var rawExposure: RAWExposure { raw_exposure ?? .linear }
+    var raw_profile_version: Int?
     var one_light: Bool?
     var paper: String?
     var crop: [Double]?
@@ -66,6 +67,7 @@ struct Edit: Codable, Equatable {
         self.material = material
         self.assist = assist ?? (!raw && material != "reversal")
         self.raw_exposure = raw ? .camera : nil
+        self.raw_profile_version = raw ? RAWExposure.currentProfileVersion : nil
         if raw && material == "reversal" { inactiveAssist = false }
         self.intent = intent
         self.slide_view = material == "reversal" ? "lightbox" : nil
@@ -775,7 +777,15 @@ struct Inspection {
     @Published var subjectText=""
     @Published var meta=""
     @Published var isRaw=false
-    @Published private(set) var cameraEV: Double?
+    @Published private var cameraReading: (version: Int, ev: Double, curve: Bool)?
+    // During replay, reset and undo the previous profile's reading may still
+    // be visible while the worker is decoding this version.
+    var cameraEV: Double? {
+        cameraReading?.version == edit.raw_profile_version ? cameraReading?.ev : nil
+    }
+    var cameraToneCurve: Bool {
+        cameraEV != nil && cameraReading?.curve == true
+    }
     @Published var values:[String:Double]=[:]
     @Published var mode="current"
     @Published var picking=false
@@ -811,7 +821,7 @@ struct Inspection {
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=active.edit;mode="current"
-        cameraEV=nil
+        cameraReading=nil
         meta="";isRaw=false;info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
         update(extra: ["resolve": true])
     }
@@ -928,13 +938,16 @@ struct Inspection {
         changed()
     }
     func setRAWExposure(_ exposure: RAWExposure) {
-        guard isRaw, !exporting, !edit.autoExposure, exposure != edit.rawExposure else { return }
+        let upgrade = exposure == .camera && edit.raw_profile_version != RAWExposure.currentProfileVersion
+        guard isRaw, !exporting, !edit.autoExposure, exposure != edit.rawExposure || upgrade else { return }
         edit.raw_exposure = exposure
+        if upgrade { edit.raw_profile_version = RAWExposure.currentProfileVersion }
         changed()
     }
     func resetRAWExposure() {
         guard isRaw, !exporting else { return }
         edit.raw_exposure = .camera
+        edit.raw_profile_version = RAWExposure.currentProfileVersion
         edit.auto_exposure = false
         edit.manual["film_ev"] = 0
         changed()
@@ -1090,8 +1103,9 @@ struct Inspection {
                 }
                 self.subjectText=["user":"Your selection","face":"Face evidence","scene":"Whole scene"][kind] ?? ""
                 let raw=p["latitude"] as? String=="raw"
-                if raw, self.edit.rawExposure == .camera, !self.edit.autoExposure {
-                    self.cameraEV = p["anchor_ev"] as? Double
+                if raw, self.edit.rawExposure == .camera, !self.edit.autoExposure,
+                   let version = p["raw_profile_version"] as? Int, let ev = p["anchor_ev"] as? Double {
+                    self.cameraReading = (version, ev, p["camera_curve"] as? Bool == true)
                 }
                 self.isRaw=raw
                 let latitude=raw ? "RAW":"SDR · limited latitude"

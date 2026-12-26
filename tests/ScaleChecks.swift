@@ -85,6 +85,7 @@ import SwiftUI
         if studio.isRaw {
             let unmetered = studio.edit
             precondition(studio.cameraEV != nil)
+            precondition(unmetered.raw_profile_version == RAWExposure.currentProfileVersion)
             precondition(unmetered.raw_exposure == .camera && !unmetered.autoExposure && !unmetered.assist)
             studio.setRAWExposure(.linear)
             try settle("linear RAW detail")
@@ -108,6 +109,7 @@ import SwiftUI
             studio.update(extra: ["recipe": target + ".film.json"], command: "load")
             try settle("reload slide")
             var restored = studio.edit
+            precondition(restored.raw_profile_version == unmetered.raw_profile_version)
             precondition(restored.raw_exposure == .camera && !restored.autoExposure && !restored.assist)
             restored.setStock("negative")
             precondition(restored.raw_exposure == .camera && !restored.autoExposure && !restored.assist)

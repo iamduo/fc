@@ -21,6 +21,7 @@ struct Recipe: Codable {
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff, one_light, auto_exposure: Bool?
         let raw_exposure: RAWExposure?
+        let raw_profile_version: Int?
         let paper: String?
         let virtual: VirtualStock?
     }
@@ -64,6 +65,7 @@ struct Recipe: Codable {
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false,
                             one_light: edit.oneLight == true ? true : nil, auto_exposure: frame.raw && edit.autoExposure == true,
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
+                            raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
@@ -80,6 +82,8 @@ struct Recipe: Codable {
         let automatic = frame.raw && s.auto_exposure != false
         // Before Camera Exposure, disabling Auto always meant linear RAW.
         let base = s.raw_exposure ?? .linear
+        // Unversioned sidecars used a fixed camera gain, including on the X2D.
+        let profileVersion = s.raw_profile_version ?? 1
         let camera = frame.raw && base == .camera
         if s.one_light == true && !frame.raw { throw Failure("One-light mode requires a RAW photograph.") }
         let id: String
@@ -88,6 +92,7 @@ struct Recipe: Codable {
         else if s.material == "instant" { id = s.instant_stock ?? "fp100c" }
         else { id = s.material }
         guard schema == "filmcomputer.photo.1", input_version == Catalog.shared.inputVersion,
+              (1...RAWExposure.currentProfileVersion).contains(profileVersion),
               (-8...8).contains(anchor_ev), automatic || camera || anchor_ev == 0,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
               frame.stocks[index].paper == (s.material == "negative"),
@@ -116,12 +121,15 @@ struct Recipe: Codable {
         var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
-                        autoExposure: automatic, rawExposure: base,
+                        autoExposure: automatic, rawExposure: base, rawProfileVersion: profileVersion,
                         paper: frame.stocks[index].overridePaper(s.paper),
                         slideView: frame.stocks[index].slide ? s.slide_view : nil,
                         otherFamilyAssist: frame.raw && s.auto_exposure != nil ? false : nil,
                         stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
-        if let expected = edit.inputAnchor(frame), abs(anchor_ev - expected) > 1e-7 {
+        // The curve replaces gain entirely. Only a scalar profile or meter
+        // reading can carry the small rounding difference between platforms.
+        let tolerance = edit.cameraExposure(frame).curve == nil ? 1e-7 : 0
+        if let expected = edit.inputAnchor(frame), abs(anchor_ev - expected) > tolerance {
             throw Failure("The source meter differs from this recipe.")
         }
         if automatic || camera { edit.replayAnchor = anchor_ev }

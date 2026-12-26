@@ -68,6 +68,7 @@ def main():
             edge=data.get('export',{}).get('edge',0) if args.edge is None else args.edge
             photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
                        raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
+                       raw_profile_version=recipe.settings.raw_profile_version,
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
             jobs=[(args.output,recipe)]
         else:
@@ -108,7 +109,10 @@ def main():
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]
-                if edge not in (0,1440):photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,one_light=args.one_light,daylight_gate=dg)
+                if edge not in (0,1440):
+                    photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,
+                               raw_exposure=settings.raw_exposure,auto_exposure=settings.auto_exposure,
+                               raw_profile_version=settings.raw_profile_version,one_light=args.one_light,daylight_gate=dg)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
             export(recipe,photo,target,edge=edge,accelerated=accelerated)

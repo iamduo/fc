@@ -2,16 +2,24 @@ import Foundation
 import CoreGraphics
 import Darwin
 
-enum CameraExposure {
-    static func baseline(_ url: URL) -> Double {
+struct CameraExposure: Equatable {
+    var legacyEV: Double = 0
+    var curve: [Double]?
+    // The calibrated curve replaces the old exposure gain.
+    var anchor: Double { curve == nil ? legacyEV : 0 }
+
+    static func baseline(_ url: URL) -> Double { profile(url).anchor }
+
+    static func profile(_ url: URL) -> CameraExposure {
         let ext = url.pathExtension.lowercased()
         let profiles = Catalog.shared.cameraProfiles
-        guard ext == "dng" || profiles.keys.contains(where: { $0.hasPrefix(ext + "/") }) else { return 0 }
+        guard ext == "dng" || profiles.keys.contains(where: { $0.hasPrefix(ext + "/") }) else { return .init() }
         var camera = [CChar](repeating: 0, count: 130)
         var dngEV = 0.0
-        guard pad_camera_metadata(url.path, &camera, Int32(camera.count), &dngEV) == 1 else { return 0 }
-        if ext == "dng" { return dngEV }
-        return profiles[ext + "/" + String(cString: camera).lowercased()] ?? 0
+        guard pad_camera_metadata(url.path, &camera, Int32(camera.count), &dngEV) == 1 else { return .init() }
+        if ext == "dng" { return .init(legacyEV: dngEV) }
+        let key = ext + "/" + String(cString: camera).lowercased()
+        return .init(legacyEV: profiles[key] ?? 0, curve: Catalog.shared.cameraCurves[key])
     }
 }
 
@@ -20,6 +28,7 @@ struct MeterKey: Hashable {
     let oneLight: Bool
     let autoExposure: Bool
     let rawExposure: RAWExposure?
+    let cameraCurve: [Double]?
     let anchor: Double?
     let paper: String?
     let frame: String
@@ -35,6 +44,7 @@ struct MeterKey: Hashable {
         oneLight = frame.raw && edit.oneLight == true
         autoExposure = frame.raw && edit.autoExposure == true
         rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
+        cameraCurve = edit.cameraExposure(frame).curve
         anchor = edit.inputAnchor(frame)
         paper = frame.stocks[edit.index].overridePaper(edit.paper)
         self.frame = frame.id
@@ -63,12 +73,16 @@ private struct WorkingKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
     let anchor: Double?
+    let cameraCurve: [Double]?
 
     // A nil anchor means a fresh meter. Separate that from both as-shot
     // negatives and exact recipe replays, including their Vision results.
     var stem: String {
         let suffix = anchor.map { "-a" + String($0.bitPattern, radix: 16) } ?? ""
-        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")" + suffix
+        // Camera and Linear can both have a zero anchor. Never share their
+        // negative or Vision boxes when a camera curve is active.
+        let profile = cameraCurve == nil ? "" : "-p\(RAWExposure.currentProfileVersion)"
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")" + suffix + profile
     }
 }
 
@@ -487,7 +501,8 @@ private actor NativePrinter {
         if UInt64(frame.width) * UInt64(frame.height) > 35_000_000 { material = nil }
         pad_gpu_trim()
         malloc_zone_pressure_relief(nil, 0)
-        let rgb = try Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight)
+        let rgb = try Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
+                                  daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -510,7 +525,8 @@ private actor NativePrinter {
         full = nil
         decoded = nil
         pad_gpu_trim()
-        guard let rgb = try? Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF, daylightGate: wkey.oneLight),
+        guard let rgb = try? Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
+                                        daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -625,7 +641,7 @@ private actor NativePrinter {
                 decoded = nil
                 pad_gpu_trim()
                 tile = try Raster.withZoomRaw(frame.url, width: frame.width, height: frame.height,
-                                              anchor: zoomAnchor, daylightGate: wkey.oneLight,
+                                              anchor: zoomAnchor, daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                               cancelToken: cancelToken) { source, wb in
                     try renderTile(nil, source, 0, wb)
                 }
@@ -795,7 +811,8 @@ actor Darkroom {
     private func workingKey(_ frame: Frame, _ edit: Edit) -> WorkingKey {
         let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
-                          oneLight: frame.raw && edit.daylightGate, anchor: edit.inputAnchor(frame))
+                          oneLight: frame.raw && edit.daylightGate, anchor: edit.inputAnchor(frame),
+                          cameraCurve: edit.cameraExposure(frame).curve)
     }
     func workingMeta(_ frame: Frame, _ edit: Edit) async throws -> (Double, [Double]?) {
         let key = workingKey(frame, edit)
@@ -823,7 +840,8 @@ actor Darkroom {
                 return (key, cache(frame, saved, key: key, persist: false, faces: faces))
             }
         }
-        let original = try Raster.read(frame.url, anchor: key.anchor, previewEdge: previewEdge, wideTIFF: key.wideTIFF, daylightGate: key.oneLight)
+        let original = try Raster.read(frame.url, anchor: key.anchor, previewEdge: previewEdge,
+                                       wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve)
         return (key, cache(frame, original, key: key))
     }
 
@@ -849,12 +867,13 @@ actor Darkroom {
             await printer.discard()
         }
         let folder = Frame.root.appendingPathComponent(id)
-        let baseline = isRaw ? CameraExposure.baseline(target) : 0
-        let original = try Raster.read(target, anchor: baseline, previewEdge: previewEdge)
+        let profile = isRaw ? CameraExposure.profile(target) : CameraExposure()
+        let original = try Raster.read(target, anchor: profile.anchor, previewEdge: previewEdge, cameraCurve: profile.curve)
         let crop = isRaw ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor,
-                          example: false, initialCrop: crop, cameraEV: isRaw ? baseline : nil)
+                          example: false, initialCrop: crop, cameraEV: isRaw ? profile.legacyEV : nil,
+                          cameraCurve: profile.curve)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
         cache(frame, original, key: workingKey(frame, .fresh(for: frame)))
