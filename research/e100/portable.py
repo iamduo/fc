@@ -1,4 +1,4 @@
-"""Export an R3 through R6 master to Film Computer Slide 1 at its original calibration.
+"""Export an R3 through R7 master to Film Computer Slide 1 at its original calibration.
 
 The reference has 401 bands with an additional wavelength-dependent grain
 correction. A Slide 1 pixel only has three dyes and 81 bands. Fit effective
@@ -16,9 +16,9 @@ from scipy.sparse import csr_matrix
 
 from filmcomputer import photo
 from research import e100_spatial as spatial
-from research.e100 import emulsion, grain, optics, r3, r4, r5, r6, spectral as spec
+from research.e100 import emulsion, grain, optics, r3, r4, r5, r6, r7, spectral as spec
 
-MODELS = {m.REVISION: m for m in (r3, r4, r5, r6)}
+MODELS = {m.REVISION: m for m in (r3, r4, r5, r6, r7)}
 
 
 def renderer(settings):
@@ -45,7 +45,7 @@ def data(kodak=False):
 
 
 def header(settings, width, height):
-    base, dyes, _, _, views = data(renderer(settings) is r6)
+    base, dyes, _, _, views = data(renderer(settings) in (r6, r7))
     applied = {k: settings[k] for k in ("gate_mm", "diffusion", "halation", "grain", "seed")}
     applied.update(film_ev=settings["ev"], warmth=0, tint=0, filter=None)
     if (not 8 <= applied["gate_mm"] <= 200 or not -3 <= applied["film_ev"] <= 3
@@ -113,9 +113,9 @@ def encode(master, settings, native, small):
     reduced = np.zeros((ph, pw*6))
     pitch = spatial.pitch_um(max(h, w), settings["gate_mm"])
     model = renderer(settings)
-    kodak = model is r6
+    kodak = model in (r6, r7)
     base, dyes, xyz, moments, _ = data(kodak)
-    if model in (r5, r6):
+    if model in (r5, r6, r7):
         field, transmit = emulsion.fields, r6.transmit if kodak else emulsion.transmit
 
         def initial(a, z):
