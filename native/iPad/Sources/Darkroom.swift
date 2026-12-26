@@ -537,7 +537,7 @@ private actor NativePrinter {
     }
 
     func developRegion(_ frame: Frame, stock: Stock, key: PrintKey, wkey: WorkingKey,
-                       visible: CGRect, cached: Raster?, backend: PreviewBackend,
+                       visible: CGRect, cached: Raster?, backend: PreviewBackend, zoomAnchor: Double?,
                        cancelToken: UInt64 = 0) throws -> (CGRect, CGImage) {
         try Task.checkCancellation()
         if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
@@ -580,7 +580,10 @@ private actor NativePrinter {
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
                                                         width: frame.width, height: frame.height)
             let byteCount = dstW * dstH * 8
-            if let rawBytes = malloc(byteCount) {
+            guard let rawBytes = malloc(byteCount) else {
+                throw RawMemoryFailure(message: "Insufficient memory for the zoom image.")
+            }
+            do {
                 var owned: UnsafeMutableRawPointer? = rawBytes
                 defer { if let owned { free(owned) } }
                 let status = withExtendedLifetime(rgb) {
@@ -591,6 +594,9 @@ private actor NativePrinter {
                                              cancelToken, rawBytes.assumingMemoryBound(to: UInt16.self))
                 }
                 if status == 2 { throw CancellationError() }
+                if Int(status) == PAD_RAW_MEMORY {
+                    throw RawMemoryFailure(message: "Insufficient memory for the zoom tile.")
+                }
                 if status == 1 {
                     try Task.checkCancellation()
                     if let provider = CGDataProvider(dataInfo: nil, data: rawBytes, size: byteCount,
@@ -615,12 +621,11 @@ private actor NativePrinter {
             let tile: CGImage?
             if frame.raw && cached == nil && decoded?.0 != wkey &&
                 (pixels * 12 > Self.nativeBudget || !Self.hasHeadroom(for: pixels * 23)) {
-                // Keep LibRaw's developed image only for this pass. Each padded
-                // tile converts directly into its Metal buffer, even near Fit.
+                // Share one sensor unpack across all padded tiles in this pass.
                 decoded = nil
                 pad_gpu_trim()
                 tile = try Raster.withZoomRaw(frame.url, width: frame.width, height: frame.height,
-                                              anchor: wkey.anchor, daylightGate: wkey.oneLight,
+                                              anchor: zoomAnchor, daylightGate: wkey.oneLight,
                                               cancelToken: cancelToken) { source, wb in
                     try renderTile(nil, source, 0, wb)
                 }
@@ -629,10 +634,7 @@ private actor NativePrinter {
                 tile = try renderTile(rgb, nil, retained ? tok : 0, frame.raw ? rgb.sceneWB : nil)
             }
             if let tile { return (covered, tile) }
-            if backend == .metal { throw Failure("Metal native region render failed.") }
-            if pixels > 20_000_000 {
-                throw Failure("There isn’t enough memory to refine this zoom level.")
-            }
+            if backend == .metal || pixels > 20_000_000 { throw Failure("Could not render native detail.") }
         }
 
         let fullImage = try develop(frame, stock: stock, key: key, wkey: wkey, cached: cached)
@@ -1064,6 +1066,12 @@ actor Darkroom {
         let key = PrintKey(frame, edit, .native)
         let keep = PrintKey(frame, edit, .proof)
         let large = UInt64(frame.width) * UInt64(frame.height) > 20_000_000
+        // Auto meters the entire negative once. Use the proof's result for
+        // every tile, including when the editor moves to a different area.
+        var zoomAnchor = wkey.anchor
+        if frame.raw && zoomAnchor == nil {
+            zoomAnchor = try await entry(frame, edit).1.raster.anchor
+        }
         // Never hold two different full-size native RAW buffers simultaneously.
         if negative?.0 != wkey {
             negative = nil
@@ -1075,21 +1083,8 @@ actor Darkroom {
             }
         }
         let original = negative?.0 == wkey ? negative?.1 : nil
-        do {
-            return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
-                                                   visible: visible, cached: original, backend: backend,
-                                                   cancelToken: cancelToken)
-        } catch is RawMemoryFailure {
-            // Give iOS a brief moment to reclaim just-freed pages during rapid zoom cycling, then retry once.
-            try Task.checkCancellation()
-            if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
-            try await Task.sleep(for: .milliseconds(160))
-            try Task.checkCancellation()
-            if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
-            await prepareForLargeDecode(keeping: keep, keepingWorking: wkey)
-            return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
-                                                   visible: visible, cached: nil, backend: backend,
-                                                   cancelToken: cancelToken)
-        }
+        return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
+                                               visible: visible, cached: original, backend: backend,
+                                               zoomAnchor: zoomAnchor, cancelToken: cancelToken)
     }
 }

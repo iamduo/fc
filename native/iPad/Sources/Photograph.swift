@@ -135,6 +135,10 @@ struct PrintView: View {
         }
         .overlay(alignment: .topTrailing) {
             if refining { ProgressView().controlSize(.small).padding(10) }
+            else if paused && resolution == .native && image != nil {
+                Text("Preview").font(.caption).padding(6).background(.black.opacity(0.7))
+                    .accessibilityLabel("Showing preview to conserve memory")
+            }
         }
         .task(id: proofKey, priority: secondary ? .utility : .userInitiated) {
             error = nil
@@ -174,6 +178,7 @@ struct PrintView: View {
                 // starting a native RAW decode or tiled GPU render.
                 try await Task.sleep(for: .milliseconds(260))
                 try Task.checkCancellation()
+                if let tile = nativeTile, !tile.1.intersects(crop) { nativeTile = nil }
                 refining = true
                 let token = pad_zoom_begin(pane.rawValue)
                 let (covered, tile) = try await withTaskCancellationHandler {
@@ -185,6 +190,10 @@ struct PrintView: View {
                 guard !paused else { return }
                 nativeTile = (request, covered, tile)
                 refining = false
+            } catch is RawMemoryFailure {
+                // Keep the current proof and wait for a new view. Retrying
+                // the same allocation immediately adds more pressure.
+                if !Task.isCancelled { pauseRefinement() }
             } catch is CancellationError {
                 if !Task.isCancelled { refining = false }
             } catch {
@@ -193,6 +202,7 @@ struct PrintView: View {
         }
         .onChange(of: key) { old, next in
             if paused { paused = false }
+            if nativeTile?.0.key != nativeKey { nativeTile = nil }
             // A covered tile and Fit both have a nil pending request. Release
             // scratch on the actual transition, even when the task ID is unchanged.
             if old.resolution == .native && next.resolution != .native {
@@ -216,10 +226,14 @@ struct PrintView: View {
             guard pane != nil else { return }
             // Clearing the tile alone makes the same region eligible again.
             // Wait for new framing or an edit before requesting native pixels.
-            paused = true
-            refining = false
-            nativeTile = nil
+            pauseRefinement()
         }
+    }
+
+    private func pauseRefinement() {
+        paused = true
+        refining = false
+        nativeTile = nil
     }
 }
 

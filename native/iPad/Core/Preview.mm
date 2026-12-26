@@ -273,7 +273,9 @@ struct TileEngine {
                 double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
                 grainScale = grainKernel(grainTaps, t, rms, x[8]) * o.rms;
                 grainRadius = int(grainTaps.size()) - 1;
-                if (grainRadius <= 24) {
+                // Keep the existing whole-proof fallback. Native tiles need
+                // the full kernel at their absolute Philox coordinates.
+                if (!allowCpuGrain || grainRadius <= 24) {
                     useGpuGrain = true;
                 } else if (allowCpuGrain && originX == 0 && originY == 0 && fullW == uint32_t(w)) {
                     vector<float> raw(size_t(w) * h * 3);
@@ -413,7 +415,9 @@ struct TileEngine {
                 launch(e, kernels.grainNoise, nil, grain);
                 GrainPass gp{};
                 gp.radius = grainRadius;
-                for (int i = 0; i <= grainRadius; i++) gp.taps[i] = grainTaps[i];
+                // Grain support varies with sensor resolution and film gate.
+                // Bind all coefficients for both axes, independent of OpticalPass.
+                [e setBuffer:upload(grainTaps) offset:0 atIndex:4];
                 gp.horizontal = 0;
                 [e setBytes:&gp length:sizeof(gp) atIndex:3];
                 launch(e, kernels.grainFilter, grain, temp);
@@ -533,7 +537,6 @@ struct RegionState {
             vector<float> taps;
             grainKernel(taps, t, rms, x[8]);
             int grainRadius = int(taps.size()) - 1;
-            if (grainRadius > 24) return -1;
             pad = max(pad, grainRadius);
         }
         return pad;
@@ -602,7 +605,7 @@ struct RegionState {
                 resetLocked();
                 constexpr uint64_t bytesPerPixel = 12 + 8 + 6 * 16;
                 const uint64_t available = pad_available_memory();
-                if (available && largestTile * bytesPerPixel + (64ULL << 20) > available) return 0;
+                if (available && largestTile * bytesPerPixel + (128ULL << 20) > available) return PAD_RAW_MEMORY;
             }
         }
 
@@ -641,7 +644,9 @@ struct RegionState {
                 if (!inputHit) {
                     auto *dst = static_cast<float *>(engine->input.contents);
                     if (raw) {
-                        if (!pad_zoom_copy(raw, left, top, tileW, tileH, dst))
+                        int status = pad_zoom_copy(raw, left, top, tileW, tileH, dst);
+                        if (status == PAD_RAW_MEMORY) return PAD_RAW_MEMORY;
+                        if (status != 1)
                             return pad_zoom_is_cancelled(cancelToken) ? 2 : 0;
                     } else {
                         for (int row = 0; row < tileH; row++) {
@@ -755,7 +760,8 @@ extern "C" int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
             return pad::sharedRegion().render(rgb, raw, fullW, fullH, sourceToken,
                                               x0, y0, regionW, regionH, dstW, dstH,
                                               m, stockToken, controls, seed, filter, cancelToken, outRGBA);
-        } catch (...) { return 0; }
+        } catch (const std::bad_alloc &) { return PAD_RAW_MEMORY; }
+        catch (...) { return 0; }
     }
 }
 

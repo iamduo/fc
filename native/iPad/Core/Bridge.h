@@ -38,14 +38,15 @@ int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourc
                           int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                           void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                           uint16_t *outRGBA);
-// A synchronous zoom pass owns one developed 16-bit RAW. Open and close
-// on the same thread. Never retain the source between requests.
+// A synchronous zoom pass owns one unpacked RAW. Eligible Bayer sources
+// develop each tile on demand. Open, copy and close on the same thread.
 typedef struct PadZoomRaw PadZoomRaw;
 int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
+// Returns 1 on success, PAD_RAW_MEMORY for pressure, 0 otherwise. Close on failure.
 int pad_zoom_copy(const PadZoomRaw *raw, int x, int y, int w, int h, float *dst);
 void pad_zoom_close(PadZoomRaw *raw);
-// Returns 1 on success, 2 if cancelled by cancelToken, 0 on failure.
+// Returns 1 on success, 2 if cancelled, PAD_RAW_MEMORY for pressure, 0 on other failures.
 int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
                              int fullW, int fullH, uint64_t sourceToken,
                              int x0, int y0, int regionW, int regionH, int dstW, int dstH,

@@ -342,13 +342,71 @@ static int rawProgressCallback(void *data, enum LibRaw_progress, int, int) {
     return pad_zoom_is_cancelled(token) ? 1 : 0;
 }
 
-// Member order ensures the demosaic is freed before the next large decode
-// can begin, including on early return or cancellation.
+class RawDecoder final : public LibRaw {
+public:
+    // Only use cropbox for a regular 2x2 Bayer mosaic with global timing.
+    // A crop must never choose its own WB, black pattern or exposure.
+    bool canTile(bool daylight) {
+        const auto &d = imgdata.rawdata;
+        const auto &c = d.color;
+        const auto f = d.iparams.filters;
+        return d.raw_image && d.iparams.raw_count == 1 && d.iparams.colors == 3 &&
+               f >= 1000 && f == (f & 255u) * 0x01010101u &&
+               !d.ioparams.fuji_width && !d.ioparams.zero_is_bad &&
+               !is_phaseone_compressed() && d.sizes.pixel_aspect == 1 &&
+               d.sizes.flip >= 0 && d.sizes.flip < 8 &&
+               c.cblack[4] <= 2 && c.cblack[5] <= 2 &&
+               (daylight || (c.cam_mul[0] > 1e-5 && c.cam_mul[1] > 1e-5 && c.cam_mul[2] > 1e-5));
+    }
+
+    void releaseTile() {
+        free_image();
+        // LibRaw 0.22 creates a fresh ICC profile on each convert_to_rgb.
+        // free_image only releases the pixels. Return the profile to the
+        // decoder's own allocation pool before processing the next tile.
+        auto &profile = libraw_internal_data.output_data.oprof;
+        if (profile) { LibRaw::free(profile); profile = nullptr; }
+    }
+};
+
+// The callback token and lock must both outlive the decoder.
 struct PadZoomRaw {
     unique_lock<mutex> guard;
-    unique_ptr<LibRaw> raw;
+    uint64_t token;
+    unique_ptr<RawDecoder> raw;
     float gain;
     int width, height;
+    bool tiled;
+
+    int copyTile(int x, int y, int w, int h, float *dst) const {
+        const auto &s = raw->imgdata.rawdata.sizes;
+        // Map the display rectangle back to sensor order before padding.
+        int sx = x, sy = y, sw = w, sh = h;
+        if (s.flip & 4) { swap(sx, sy); swap(sw, sh); }
+        if (s.flip & 1) sx = s.width - sx - sw;
+        if (s.flip & 2) sy = s.height - sy - sh;
+        // AHD needs neighbouring samples beyond the Metal film halo.
+        // Expand outwards on Bayer boundaries, clipping only at real edges.
+        constexpr int border = 16;
+        int left = max(0, sx - border) & ~1, top = max(0, sy - border) & ~1;
+        int right = min<int>(s.width, (sx + sw + border + 1) & ~1);
+        int bottom = min<int>(s.height, (sy + sh + border + 1) & ~1);
+        auto &box = raw->imgdata.params.cropbox;
+        box[0] = left; box[1] = top;
+        box[2] = right - left; box[3] = bottom - top;
+        int status = raw->dcraw_process();
+        if (status != LIBRAW_SUCCESS) return status == LIBRAW_UNSUFFICIENT_MEMORY ? PAD_RAW_MEMORY : 0;
+        const auto &tile = raw->imgdata;
+        if (pad_zoom_is_cancelled(token) || !tile.image || tile.idata.colors != 3 ||
+            tile.sizes.width != box[2] || tile.sizes.height != box[3] || tile.sizes.flip != s.flip)
+            return 0;
+        int ox = (s.flip & 1) ? right - sx - sw : sx - left;
+        int oy = (s.flip & 2) ? bottom - sy - sh : sy - top;
+        if (s.flip & 4) swap(ox, oy);
+        RawView{tile}.copy(ox, oy, w, h, gain, dst);
+        raw->releaseTile();
+        return 1;
+    }
 };
 
 static int decodeRaw(const char *path, int previewEdge, int oneLight,
@@ -363,7 +421,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
     try {
         static mutex largeRawMutex;
         unique_lock<mutex> largeGuard(largeRawMutex, defer_lock);
-        auto raw=make_unique<LibRaw>();
+        auto raw=make_unique<RawDecoder>();
         if (cancelToken != 0) raw->set_progress_handler(rawProgressCallback, &cancelToken);
         if (int e=raw->open_file(path)) return e == LIBRAW_CANCELLED_BY_CALLBACK ? PAD_RAW_CANCELLED : e;
         if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
@@ -390,10 +448,10 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         bool compact=!useRegion && previewEdge>0 && pixels>40000000;
 #if (defined(__APPLE__) && TARGET_OS_IOS && !TARGET_OS_SIMULATOR) || defined(__ANDROID__)
         uint64_t available = pad_available_memory();
-        // Streamed zoom needs the decoder, one Metal tile and the capped
-        // display image. Its working set no longer scales with viewport area.
+        // Zoom first admits just the unpacked sensor and bounded scratch.
+        // Recheck after unpack when the actual mosaic layout is known.
         uint64_t required;
-        if (zoom) required = max<uint64_t>(pixels * 12, pixels * 10 + (320ULL << 20));
+        if (zoom) required = uint64_t(size.raw_width) * size.raw_height * 2 + (384ULL << 20);
         else if (useRegion) required = pixels * 10 + uint64_t(cropW) * cropH * 12 + (64ULL << 20);
         else required = pixels * (compact ? 12 : 23);
         if (available && required > available)
@@ -413,6 +471,23 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         auto &p=raw->imgdata.params;
         p.use_camera_wb=oneLight ? 0 : 1; p.use_auto_wb=0; p.no_auto_bright=1; p.adjust_maximum_thr=0;
         p.gamm[0]=p.gamm[1]=1; p.output_bps=16; p.output_color=8; p.highlight=2; p.bright=1;
+        if (zoom) {
+            bool tiled = isfinite(*anchor) && raw->canTile(oneLight) &&
+                         size.width == raw->imgdata.rawdata.sizes.width &&
+                         size.height == raw->imgdata.rawdata.sizes.height &&
+                         size.flip == raw->imgdata.rawdata.sizes.flip;
+            uint64_t freeBytes = pad_available_memory();
+            uint64_t needed = tiled ? (384ULL << 20) : pixels * 8 + (320ULL << 20);
+            if (freeBytes && freeBytes < needed) return PAD_RAW_MEMORY;
+            if (tiled) {
+                auto *source = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw),
+                                              float(exp2(*anchor)), fullW, fullH, true};
+                source->raw->set_progress_handler(rawProgressCallback, &source->token);
+                *zoom = source;
+                *nativeWidth = fullW; *nativeHeight = fullH;
+                return LIBRAW_SUCCESS;
+            }
+        }
         if (int e=raw->dcraw_process()) {
             if (e == LIBRAW_CANCELLED_BY_CALLBACK) return PAD_RAW_CANCELLED;
             if (e == LIBRAW_UNSUFFICIENT_MEMORY) return PAD_RAW_MEMORY;
@@ -435,7 +510,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             // The callback data belongs to this stack frame. Subsequent copies
             // read only the developed image, and never invoke LibRaw again.
             raw->set_progress_handler(nullptr, nullptr);
-            *zoom = new PadZoomRaw{std::move(largeGuard), std::move(raw), gain, w, h};
+            *zoom = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false};
             *nativeWidth=w; *nativeHeight=h;
             return LIBRAW_SUCCESS;
         }
@@ -478,8 +553,13 @@ extern "C" int pad_zoom_open(const char *path, int daylightGate, uint64_t cancel
 extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int h, float *dst) {
     if (!source || !dst || x < 0 || y < 0 || w <= 0 || h <= 0 ||
         x > source->width - w || y > source->height - h) return 0;
-    RawView{source->raw->imgdata}.copy(x, y, w, h, source->gain, dst);
-    return 1;
+    if (pad_zoom_is_cancelled(source->token)) return 0;
+    try {
+        if (source->tiled) return source->copyTile(x, y, w, h, dst);
+        RawView{source->raw->imgdata}.copy(x, y, w, h, source->gain, dst);
+        return 1;
+    } catch (const bad_alloc &) { return PAD_RAW_MEMORY; }
+    catch (...) { return 0; }
 }
 
 extern "C" void pad_zoom_close(PadZoomRaw *source) { delete source; }

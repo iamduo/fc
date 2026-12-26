@@ -518,6 +518,32 @@ import XCTest
         XCTAssertEqual(pad_zoom_is_cancelled(0), 0)
     }
 
+    func testWideGrainZoomMatchesNativePrint() throws {
+        // Exercise the pitch of a 11664 px negative at 36 mm in a small
+        // synthetic frame. Its area grain radius exceeds the old 24 px limit.
+        let w = 648, h = 384
+        let rgb = [Float](repeating: 0.18, count: w * h * 3)
+        let stock = try XCTUnwrap(pad_stock(Catalog.folder.appendingPathComponent("negative.fcp").path))
+        defer { pad_close(stock); pad_gpu_trim() }
+        let controls: [Double] = [0, 0, 0, 0, 1, 0, 0, 2, 1]
+        var linear = [Float](repeating: 0, count: rgb.count)
+        var ref = [UInt16](repeating: 0, count: w * h * 4)
+        XCTAssertEqual(pad_render(stock, rgb, Int32(w), Int32(h), controls, 137, 0, &linear), 1)
+        pad_encode(linear, Int32(w * h), &ref)
+        for (x, y) in [(0, 0), (247, 137), (w - 128, h - 128)] {
+            var tile = [UInt16](repeating: 0, count: 128 * 128 * 4)
+            XCTAssertEqual(pad_gpu_render_region(rgb, Int32(w), Int32(h), 0, Int32(x), Int32(y),
+                                                 128, 128, 128, 128, stock, 0, controls, 137, 0, &tile), 1)
+            var worst = 0
+            for i in 0..<(128 * 128) {
+                let j = ((y + i / 128) * w + x + i % 128) * 4
+                for c in 0..<3 { worst = max(worst, abs(Int(tile[i * 4 + c]) - Int(ref[j + c]))) }
+            }
+            XCTAssertLessThanOrEqual(worst, 4)
+            XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
+        }
+    }
+
     func testStreamedZoomMatchesNativeRAW() throws {
         guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil)
         else { throw XCTSkip("Run verify.py --raw to include a local reference.") }
@@ -532,6 +558,13 @@ import XCTest
         try Raster.withZoomRaw(file, width: rgb.w, height: rgb.h, anchor: rgb.anchor,
                                daylightGate: false, cancelToken: token) { source, wb in
             XCTAssertEqual(wb, rgb.sceneWB)
+            // Reuse one unpack across odd origins, real image edges and
+            // single-pixel reads. The Bayer and fallback paths must agree.
+            for (x, y) in [(0, 0), (w / 2 | 1, h / 2 | 1), (w - 1, h - 1)] {
+                var sample = [Float](repeating: -1, count: 3)
+                XCTAssertEqual(pad_zoom_copy(source, x, y, 1, 1, &sample), 1)
+                for c in 0..<3 { XCTAssertEqual(sample[c], rgb.data[Int(y * w + x) * 3 + c]) }
+            }
             // Include a single tile and a reduced view spanning several tiles.
             for size: Int32 in [192, 1600] {
                 let width = min(size, w), height = min(size, h)
@@ -547,6 +580,9 @@ import XCTest
                 XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
             }
             pad_zoom_cancel_token(token)
+            var cancelled = [Float](repeating: -1, count: 3)
+            XCTAssertEqual(pad_zoom_copy(source, 0, 0, 1, 1, &cancelled), 0)
+            XCTAssertEqual(cancelled, [-1, -1, -1])
             var pixel = [UInt16](repeating: 0, count: 4)
             XCTAssertEqual(pad_gpu_render_subregion(nil, source, w, h, 0, 0, 0, 1, 1, 1, 1,
                                                     stock, 0, controls, 123, 0, token, &pixel), 2)

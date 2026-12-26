@@ -180,21 +180,22 @@ kernel void grainNoise(constant PrintParameters &p [[buffer(0)]],
 
 kernel void grainFilter(constant PrintParameters &p [[buffer(0)]],
                         device const float4 *src [[buffer(1)]], device float4 *out [[buffer(2)]],
-                        constant GrainPass &g [[buffer(3)]], uint2 xy [[thread_position_in_grid]]) {
+                        constant GrainPass &g [[buffer(3)]], constant float *taps [[buffer(4)]],
+                        uint2 xy [[thread_position_in_grid]]) {
     if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     int i = int(xy.y) * p.width + int(xy.x);
     int stride = g.horizontal ? 1 : p.width;
     int n = g.horizontal ? p.width : p.height;
     int x = g.horizontal ? int(xy.x) : int(xy.y);
-    float4 val = src[i] * g.taps[0];
+    float4 val = src[i] * taps[0];
     if (x >= g.radius && x + g.radius < n) {
         for (int j = 1; j <= g.radius; j++) {
-            val += (src[i - j*stride] + src[i + j*stride]) * g.taps[j];
+            val += (src[i - j*stride] + src[i + j*stride]) * taps[j];
         }
     } else {
         int base = i - x*stride;
         for (int j = 1; j <= g.radius; j++) {
-            val += (src[base + reflectEdge(x-j, n)*stride] + src[base + reflectEdge(x+j, n)*stride]) * g.taps[j];
+            val += (src[base + reflectEdge(x-j, n)*stride] + src[base + reflectEdge(x+j, n)*stride]) * taps[j];
         }
     }
     if (g.horizontal) {
