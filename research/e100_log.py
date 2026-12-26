@@ -27,26 +27,30 @@ def capture(folder, plan, preview, native, model, view, key, e100=None):
         photo.write_image(folder / views[name], image)
 
     height, width = native.rgb.shape[:2]
+    fc_slide = model["revision"] == "ektachrome100-independent-r10b"
     edge = max(height, width)
     for mode, finish in plan["finishes"].items():
-        # Preserve the actual model settings. E100 uses its own MTF and has no
-        # separate halation pass, unlike the standard texture comparison.
+        # Only R10B uses the standard slide halation and frame-indexed grain.
         options = {k: finish[k] for k in ("grain", "diffusion", "gate_mm", "seed")}
+        if fc_slide:
+            options["halation"] = finish["halation"]
         recipes[mode] = dict(
             schema="filmcomputer.e100-experiment.1", source_sha256=preview.digest,
             anchor_ev=preview.anchor, input_version=photo.INPUT_VERSION,
             renderer_sha256=model["renderer_sha256"], stock_revision=model["revision"],
             settings=dict(slide_view=view, ev=0., camera=None, assist=False,
-                          finish=dict(options, halation=0.)))
+                          finish={"halation": 0., **options}))
         if mode == "plain":
             write("frame", e100.render(preview.rgb, view=view, **options))
-        pad = e100.margin(edge, finish["gate_mm"]) if finish["diffusion"] or finish["grain"] else 0
+        pad = e100.margin(edge, finish["gate_mm"]) if any(
+            options.get(k) for k in ("diffusion", "grain", "halation")) else 0
+        frame = dict(full_shape=(height, width)) if fc_slide else dict(full_width=edge)
         for n, crop in enumerate(plan["crops"]):
             x, y, w, h = crop["box"]
             left, top = max(0, x - pad), max(0, y - pad)
             right, bottom = min(width, x + w + pad), min(height, y + h + pad)
             tile = e100.render(native.rgb[top:bottom, left:right], view=view,
-                               full_width=edge, origin=(top, left), **options)
+                               origin=(top, left), **frame, **options)
             write(f"{n}-{mode}", tile[y-top:y-top+h, x-left:x-left+w])
     label = "Lightbox" if view == "lightbox" else "Lab Scan"
     return dict(name=f"Independent E100 · {label}", revision=model["revision"],
@@ -85,8 +89,11 @@ def compare(root, prior, folder, candidate, key_name="reversal"):
 
 
 def record(root, note, precision=False, measured=False, daylight=False, emulsion=False,
-           separate=False, formation=False, chemistry=False, physical=False):
-    if physical:
+           separate=False, formation=False, chemistry=False, physical=False, r10=None):
+    if r10 is not None:
+        from research.e100.r10 import MODELS
+        e100 = MODELS[r10]
+    elif physical:
         from research.e100 import r9 as e100
     elif chemistry:
         from research.e100 import r8 as e100
@@ -126,11 +133,12 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
         raise ValueError("Pinned decode changed")
 
     model = e100.identity()
-    revision = int(model["revision"].removeprefix("ektachrome100-independent-r"))
+    revision = 10 if r10 else int(model["revision"].removeprefix("ektachrome100-independent-r"))
+    finish = "FC slide optics and grain." if r10 == "b" else "MTF with no separate halation."
     run_id = f"{int(runs[-1]['id']) + 1:06d}"
     entry = dict(id=run_id, created=datetime.now(timezone.utc).isoformat(),
                  label=f"Independent E100 · {model['revision']}", experiment=True,
-                 note=note.strip() + " Both views use the pinned RGB input. MTF with no separate halation.",
+                 note=note.strip() + " Both views use the pinned RGB input. " + finish,
                  head=log.git("rev-parse", "HEAD"),
                  modified=bool(log.git("status", "--porcelain", "--", "filmcomputer", "research")),
                  plan_sha256=photo.sha256(anchor / "plan.json"), stocks={}, comparisons={})
@@ -143,7 +151,10 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
             controls = accepted[view]
             refs = [controls[0], controls[-1]] if len(controls) > 1 else controls
             entry["comparisons"][view] = [compare(root, r, folder, item) for r in refs]
-            for version in range(1, revision):
+            earlier = list(range(1, revision))
+            if r10 == "b":
+                earlier.append("10a")
+            for version in earlier:
                 expected = f"ektachrome100-independent-r{version}"
                 previous = [r for r in runs if r.get("experiment") and
                             r["stocks"].get(key, {}).get("revision") == expected]
@@ -173,7 +184,8 @@ if __name__ == "__main__":
     revisions.add_argument("--formation", action="store_true", help="Record independent R7")
     revisions.add_argument("--chemistry", action="store_true", help="Record independent R8")
     revisions.add_argument("--physical", action="store_true", help="Record independent R9")
+    revisions.add_argument("--r10", choices=("a", "b"), help="Record independent R10A or R10B")
     args = parser.parse_args()
     print("Verified private run", record(log.PRIVATE, args.note, args.precision, args.measured,
                                          args.daylight, args.emulsion, args.separate, args.formation, args.chemistry,
-                                         args.physical))
+                                         args.physical, args.r10))

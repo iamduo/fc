@@ -475,6 +475,44 @@
         "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
       },
       "uncertainty": "Neither test coating is identified as current E100. Exposure spectra and dye separation affect even the sign. ColorReference lacks paired source exposures. No green-on-blue correction or promotion."
+    },
+    {
+      "revision": "ektachrome100-independent-r10a",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Map the FC metered mean to a visual-density midpoint, retain both camera white coordinates and reference grain to the R8 D=1 neutral. Keep R8 development and the E-4000 dye spectra.",
+      "evidence": "72 Kodak neutral steps give 0.0590 D pooled Status A RMSE. Approximate 48 µm granularity 8.02 at both sampling rates. K3 gray median ΔE00 1.80 and 1.66 on six comparison and ten older batches.",
+      "reference_sha256": "7d4fca946ef9025585882c61893b847ded4f1b87ee850378c993561760e14fe2",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "e100_mtf.csv": "9f32ac75d4c9d24fd238977afd8d6de14b900814bd3f5efddd99e9d4c06b8441",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29",
+        "westland.csv": "29a7014b969f2539013dd81d71e150710d194cdec0b01fa9cf9c23dda6e91271",
+        "x2d.csv": "a9619778da8d4febba8cda3035839d8d37bf9833f376c442cce78329b4c181ed",
+        "q1.csv": "9787250c992b0b93884748d0c6ce714b49a39c16613099db3d289db0a75d1a98",
+        "5294_grain.csv": "bc8ae55f066a67ebcd63946e89529e859bb2ccd13b79e7aa85c6b6c58e0f9a06",
+        "illuminant-a-y": "f61f92f0df17bca6e8203196e56f906a4c61bfeb44921e13d13c7d91a9544092"
+      },
+      "uncertainty": "The midpoint is a meter convention. As-shot tint can include white-balance errors. The chemistry is a proxy, K3 exposure is unknown and the relative grain shape comes from 5294. Research only."
+    },
+    {
+      "revision": "ektachrome100-independent-r10b",
+      "name": "Ektachrome E100",
+      "date": "2026-12-26",
+      "status": "research_only",
+      "change": "Supply Film Computer slide processing with a 5 nm Kodak E-4000 sensitivity, dye and monotone step profile. Preserve FC gray calibration, chromatic response, optics and area grain.",
+      "evidence": "Kodak Status A RMSE 0.0013 D before registration and 0.0537 D under the common meter assumption. K3 gray median ΔE00 2.94 and 2.51 on six comparison and ten older batches. Granularity 5.39 to 5.52 against 8.",
+      "reference_sha256": "f0bbd2177f7397a15f37048a7138bd7c68df40e4d31a230022bba3df81ded386",
+      "accelerated_sha256": null,
+      "profiles": {
+        "e100_nm.csv": "1f3e415e08e57b6872d199adec2b31eef4df3e306c3362928a2d3befe316af29",
+        "e100_status_a.csv": "c839dc0e8bdc9bbc7d9748009f85f37e6285c12fd378075b504732f88de03d71",
+        "status_a.json": "da654eb0fbd7d14b9dc21e2ebb88c7974f575e0515a64b005cc556aa2225fa29"
+      },
+      "uncertainty": "The unregistered knots were used for inversion. FC offsets have no measured absolute exposure. K3 lacks paired scene data. Grain is weak and color coupling is heuristic. Research only."
     }
   ],
   "provia100f": [

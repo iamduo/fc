@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>E100 · R10 lightbox</title>
+<style>
+:root{color-scheme:dark;--paper:#f1f2ee;--gray:#aeb1b0;--warm:#ffca83;--line:#383b3c;--mat:#161718;--mono:ui-monospace,SFMono-Regular,monospace}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:2600px;padding:24px clamp(12px,2.3vw,56px) 38px;background:#121314;color:var(--paper);font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+[hidden]{display:none!important}
+a{color:var(--warm);text-decoration:none}a:hover{text-decoration:underline}
+header,nav,.row,.tools,.title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px}
+header{border-bottom:1px solid var(--line);padding-bottom:18px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(22px,2.1vw,36px);font-weight:540;letter-spacing:-.035em}
+h2{font-size:17px;font-weight:570;letter-spacing:-.015em}
+.title,.tools{justify-content:flex-start}
+.small,output,.meta{font:12px/1.5 var(--mono);color:var(--gray)}
+.tag{font:12px var(--mono);color:var(--warm);letter-spacing:.08em}
+nav{margin:18px 0 12px}
+.group{display:inline-flex;gap:2px;align-items:center;flex-wrap:wrap}
+button,select{font:inherit;font-size:13px;padding:8px 12px;background:#222426;color:#d7d9d9;border:1px solid var(--line);border-radius:5px;cursor:pointer}
+button:hover,select:hover{background:#363a3d}
+button[aria-pressed=true]{background:#e4e5df;color:#161718;border-color:#e4e5df}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+input{accent-color:var(--warm)}
+.imagegrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,.8vw,20px);align-items:start}
+.imagegrid.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+figure{min-width:0;margin:0}
+figcaption{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 9px}
+figcaption b{font-size:clamp(14px,1.2vw,19px);font-weight:555}
+figcaption a{font:11px var(--mono);letter-spacing:.04em}
+figcaption a:hover{color:white}
+.description{color:var(--gray);font-size:13px;margin-top:9px;line-height:1.35}
+.frame,.wipe{position:relative;isolation:isolate;overflow:hidden;background:#0c0d0e;aspect-ratio:var(--ratio);user-select:none}
+.frame{cursor:crosshair;touch-action:manipulation}
+.frame img,.wipe img{position:absolute;inset:0;height:100%;width:100%;pointer-events:none}
+.marker{position:absolute;box-shadow:0 0 0 1px #18191a80,inset 0 0 0 1px #18191a80;border:1.5px solid #fff9e0;pointer-events:none}
+.frame .marker{opacity:.65}.frame:hover .marker,.frame:focus .marker{opacity:1}
+#top{margin:18px 0 14px}
+.meta{margin:4px 0 17px}
+#pairPick{margin:4px 0 14px}
+#comparison{max-width:1200px;margin:0 auto}
+.wipe{max-height:72vh;margin:auto;width:min(100%,calc(72vh * var(--ratio)))}
+.wipe #left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.wipe input{position:absolute;inset:0;appearance:none;opacity:0;width:100%;height:100%;cursor:ew-resize;margin:0;touch-action:pan-y}
+.wipe:focus-within{outline:2px solid var(--warm)}
+.line{position:absolute;top:0;left:var(--split);height:100%;border-left:2px solid #fff;box-shadow:0 1px 3px #0008;pointer-events:none}
+.line:before{content:"‹   ›";white-space:pre;position:absolute;top:48%;left:-21px;font:600 20px/36px system-ui;text-align:center;width:40px;height:40px;background:#fcfaf4;color:#131415;border-radius:50%}
+section{border-top:1px solid var(--line);padding-top:18px;margin-top:24px}
+.note{font-size:13px;color:var(--gray);max-width:94ch}
+#inspect .row{margin-bottom:10px}
+#detail{margin-top:16px}
+canvas{display:block;background:#08090a;width:100%;height:clamp(156px,17vw,342px);image-rendering:pixelated;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#status{color:#ffa99b}
+footer{display:flex;gap:15px;flex-wrap:wrap;border-top:1px solid var(--line);margin-top:23px;padding-top:17px}
+footer p{flex:auto}
+@media(max-width:950px){.imagegrid{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:18px}.description{font-size:12px}.frame{touch-action:pan-y}body{padding-top:14px}canvas{height:210px}}
+@media(max-width:550px){.small,.meta,output{font-size:11px}button,select{font-size:12px;padding:7px 8px}.tools,nav,header,.row{gap:8px}figcaption a{font-size:10px}.description{font-size:11px}canvas{height:156px}}
+</style>
+<header>
+ <div class="title"><h1>Ektachrome E100</h1><span class="tag">R10 &nbsp; / &nbsp; LIGHTBOX</span></div>
+ <a href="review.html" id="study" hidden>Measurements &amp; blind review ↗</a>
+</header>
+<nav aria-label="Comparison">
+ <div class="tools">
+  <div class="group" id="camera" role="group" aria-label="Camera">
+   <button data-value="x2d">Hasselblad X2D</button><button data-value="q1">Leica Q1</button>
+  </div>
+  <select id="source" aria-label="Source and exposure">
+   <option value="assets">Matched meter</option>
+   <option value="unmetered" id="offOption">Auto Exposure off</option>
+   <option value="extra" id="extraOption">Additional RAW</option>
+  </select>
+ </div>
+ <div class="tools">
+  <div id="finish" class="group" role="group" aria-label="Grain">
+   <button data-value="on">Grain on</button><button data-value="off">Off</button>
+  </div>
+  <div id="layout" class="group" role="group" aria-label="Layout">
+   <button data-value="all">All four</button><button data-value="pair">Pair</button><button data-value="wipe">Wipe</button>
+  </div>
+ </div>
+</nav>
+<div class="meta" id="meta" aria-live="polite"></div>
+<div class="tools" id="pairPick" hidden>
+ <select id="first" aria-label="First version"></select>
+ <button id="swap" aria-label="Swap left and right">⇄</button>
+ <select id="second" aria-label="Second version"></select>
+ <span id="pairHint" class="note"></span>
+</div>
+<main>
+ <div id="top" class="imagegrid"></div>
+ <div id="comparison" hidden>
+  <div class="row"><b id="nameA"></b><b id="nameB"></b></div>
+  <div class="wipe" id="wipe">
+   <img id="right" alt=""><img id="left" alt="">
+   <div class="line"></div>
+   <input type="range" id="split" aria-label="Wipe position" min="0" max="100" value="50">
+  </div>
+ </div>
+ <div class="row">
+  <p class="note" id="explain"></p>
+  <button id="locate" hidden>Show crop location</button>
+ </div>
+ <section id="inspect">
+  <div class="row">
+   <div class="title"><h2>Native detail</h2><output id="coords"></output></div>
+   <div class="tools">
+    <div id="presets" class="group" role="group" aria-label="Inspection point">
+     <button data-value="sky">Sky</button><button data-value="detail">Detail</button>
+     <button data-value="shadow">Shadows</button>
+    </div>
+    <div id="zoom" class="group" role="group" aria-label="Magnification">
+     <button data-value="1">1×</button><button data-value="2">2×</button><button data-value="4">4×</button>
+    </div>
+   </div>
+  </div>
+  <p class="note">Select a spot above or drag any crop. Arrow keys move all crops together. At 1×, one source pixel fills one CSS pixel.</p>
+  <div class="imagegrid" id="detail"></div>
+ </section>
+ <p role="alert" id="status"></p>
+</main>
+<footer>
+ <p class="note">Only current Film Computer uses the SpektraFilm 0.3.3 E100 profile. R8, R10A and R10B use independent stock data. All four use a D50 lightbox, a 36 mm gate and zero manual exposure offset.</p>
+ <a id="sheet" href="comparison.jpg" hidden>Both cameras ↗</a><a id="grainPage" href="grain.png" hidden>Grain study ↗</a>
+</footer>
+<script>
+"use strict";
+const data=/*DATA*/{};
+const names={fc:"Film Computer",r8:"R8",r10a:"R10A",r10b:"R10B"};
+const descriptions={fc:"Current E100 · v3 Lightbox",r8:"Independent baseline",r10a:"R8 with revised exposure, daylight and grain calibration",r10b:"Film Computer with an independent profile built from Kodak data"};
+const $=id=>document.getElementById(id);
+const state={camera:"x2d",layout:"all",source:"assets",finish:"on",first:"r10a",second:"r10b",zoom:"1",pin:"detail",show:true};
+const keys=()=>state.layout==="all"?Object.keys(names):[state.first,state.second];
+const info=()=>data.cameras[state.camera];
+const original=()=>state.source==="assets";
+const file=k=>k+(original()&&state.finish==="off"?"off":"");
+const path=k=>state.source+"/"+state.camera+"-"+file(k);
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const input=(what,val)=>{for(const el of $(what).querySelectorAll("button"))el.setAttribute("aria-pressed",String(el.dataset.value===val))};
+const make=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+const warn=()=>{$("status").textContent="A local image is missing. Keep the asset and tile folders next to this page."};
+let point=[.5,.5], views=[], tick=0, drag=null;
+function preset(name){
+ state.pin=name;
+ point=data.points?[...data.points[name][state.camera]]:[.5,.5];
+}
+function caption(k,link){
+ const c=make("figcaption"), b=make("b");
+ b.textContent=names[k];c.append(b);
+ if(link){
+  const a=make("a");a.textContent=original()?"TIFF ↗":"JPEG ↗";
+  a.href=path(k)+(original()?".tif":".jpg");a.target="_blank";a.rel="noopener";
+  a.setAttribute("aria-label","Open "+names[k]+(original()?" full resolution TIFF":" preview"));c.append(a);
+ }
+ return c;
+}
+function centerFrom(e,frame){
+ const b=frame.getBoundingClientRect();
+ point=[clamp((e.clientX-b.left)/b.width,0,1),clamp((e.clientY-b.top)/b.height,0,1)];
+ state.pin="";state.show=true;paint();
+}
+function addView(k){
+ const view={k};
+ if(state.layout!=="wipe"){
+  const fig=make("figure"),frame=make("div","frame"),img=make("img"),captionText=make("div","description");
+  img.alt=names[k]+" · "+state.camera;img.onerror=warn;img.src=path(k)+".jpg";frame.append(img);
+  if(original()){
+   const m=make("div","marker");frame.append(m);view.mark=m;
+   frame.addEventListener("click",e=>centerFrom(e,frame));
+   frame.tabIndex=0;frame.setAttribute("aria-label",names[k]+" inspection location");
+   frame.addEventListener("keydown",moveKey);
+  }else{frame.style.cursor="default"}
+  captionText.textContent=descriptions[k];fig.append(caption(k,true),frame,captionText);$("top").append(fig);
+ }
+ if(original()){
+  const fig=make("figure"),canvas=make("canvas");view.canvas=canvas;
+  canvas.tabIndex=0;canvas.setAttribute("aria-label",names[k]+" aligned detail. Drag or use arrow keys.");
+  canvas.addEventListener("keydown",moveKey);
+  canvas.addEventListener("pointerdown",e=>{
+   canvas.setPointerCapture(e.pointerId);
+   drag={id:e.pointerId,x:e.clientX,y:e.clientY,p:point.slice()};
+  });
+  canvas.addEventListener("pointermove",e=>{
+   if(!drag||drag.id!==e.pointerId)return;
+   const [w,h]=info().size;
+   point=[clamp(drag.p[0]+(drag.x-e.clientX)/(w*state.zoom),0,1),clamp(drag.p[1]+(drag.y-e.clientY)/(h*state.zoom),0,1)];
+   state.pin="";paint();
+  });
+  canvas.addEventListener("lostpointercapture",()=>{drag=null});
+  fig.append(caption(k,state.layout==="wipe"),canvas);$("detail").append(fig);
+ }
+ views.push(view);
+}
+function moveKey(e){
+ const step=({ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]})[e.key];
+ if(!step)return;
+ e.preventDefault();
+ point=point.map((v,i)=>clamp(v+step[i]*(e.shiftKey?128:12)/info().size[i],0,1));
+ state.pin="";paint();
+}
+const images=new Map();
+function tile(url){
+ if(images.has(url))return images.get(url);
+ const im=new Image();im.onerror=warn;im.src=url;
+ images.set(url,im);if(images.size>60)images.delete(images.keys().next().value);
+ return im;
+}
+function rect(size,where,cw,ch,z){
+ const [w,h]=size,tw=Math.min(w,Math.ceil(cw/z)),th=Math.min(h,Math.ceil(ch/z));
+ return [clamp(Math.round(where[0]*w-tw/2),0,w-tw),clamp(Math.round(where[1]*h-th/2),0,h-th),tw,th];
+}
+function paint(){
+ if(!original())return;
+ const [w,h]=info().size, z=+state.zoom;
+ const visible=views.filter(v=>v.canvas);
+ if(!visible.length)return;
+ const cw=Math.min(...visible.map(v=>v.canvas.clientWidth)),ch=visible[0].canvas.clientHeight;
+ if(!cw||!ch)return;
+ const [x,y,width,height]=rect([w,h],point,cw,ch,z);
+ const epoch=++tick, t=data.tile;
+ input("presets",state.pin);input("zoom",state.zoom);
+ $("coords").textContent=(x+Math.floor(width/2))+" × "+(y+Math.floor(height/2))+" px";
+ $("locate").textContent=state.show?"Hide crop location":"Show crop location";
+ for(const {canvas,k,mark} of visible){
+  if(mark){
+    mark.hidden=!state.show;
+    Object.assign(mark.style,{left:100*x/w+"%",top:100*y/h+"%",width:100*width/w+"%",height:100*height/h+"%"});
+  }
+  const items=[];
+  for(let i=Math.floor(x/t);i<Math.ceil((x+width)/t);i++){
+   for(let j=Math.floor(y/t);j<Math.ceil((y+height)/t);j++){
+    const url="tiles/"+state.camera+"/"+file(k)+"/"+i+"-"+j+".png";
+    items.push([tile(url),i*t-x,j*t-y]);
+   }
+  }
+  const draw=()=>{
+   if(epoch!==tick||!original())return;
+   canvas.width=width;canvas.height=height;
+   const ctx=canvas.getContext("2d");
+   ctx.imageSmoothingEnabled=false;
+   for(const [im,dx,dy] of items)ctx.drawImage(im,dx,dy);
+  };
+  if(items.every(([im])=>im.complete&&im.naturalWidth))draw();
+  else Promise.all(items.map(([im])=>im.decode())).then(draw).catch(()=>{if(epoch===tick)warn()});
+ }
+}
+function render(){
+ ++tick;views=[];drag=null;$("status").textContent="";
+ const {camera,layout,source,finish,first,second}=state;
+ const wipe=layout==="wipe", several=layout!=="all";
+ const {size,ev,kelvin}=info();
+ document.body.style.setProperty("--ratio",size[0]/size[1]);
+ input("camera",camera);input("layout",layout);input("finish",finish);
+ $("source").value=source;$("first").value=first;$("second").value=second;
+ $("pairPick").hidden=!several;$("comparison").hidden=!wipe;$("top").hidden=wipe;
+ $("pairHint").textContent=wipe?"Drag the divider or use the arrow keys.":"";
+ $("top").replaceChildren();$("detail").replaceChildren();
+ for(const id of ["top","detail"])$(id).classList.toggle("pair",several);
+ $("finish").hidden=$("inspect").hidden=!original();
+ $("locate").hidden=!original()||wipe;
+ $("presets").hidden=!data.points;
+ $("study").hidden=$("sheet").hidden=$("grainPage").hidden=!data.study;
+ $("sheet").href=original()?"comparison.jpg":source==="extra"?"holdout.jpg":"unmetered.jpg";
+ const title=camera==="x2d"?"Hasselblad X2D 100C":"Leica Q (Typ 116)";
+ const settings=original()?"Meter "+(ev>=0?"+":"")+ev.toFixed(3)+" EV":source==="extra"?"Public RAW · metered · grain on":"Meter off · 0 EV · grain on";
+ $("meta").textContent=title+"    /    "+settings+(source==="extra"?"":"    /    "+size.join(" × ")+"    /    R8 and R10A white estimate "+kelvin+" K");
+ $("explain").textContent=original()?
+ (data.study?"The blind review used this shared meter reading with grain on. ":"All four versions use the same meter reading. ")+
+ "R10A changes how the reading translates to film exposure.":source==="extra"?
+ "Separate check on a public RAW from raw.pixls.us. Rendered at full resolution after model selection. The images here are 2,400 px previews.":
+ "As on a new RAW import with Auto Exposure off. These 2,400 px previews come from native renders with the meter anchor set to zero.";
+ for(const k of keys())addView(k);
+ if(wipe){
+  for(const [side,k,name] of [["left",first,"nameA"],["right",second,"nameB"]]){
+   $(side).src=path(k)+".jpg";$(side).alt=$(name).textContent=names[k];$(side).onerror=warn;
+  }
+  $("wipe").style.setProperty("--split",$("split").value+"%");
+ }
+ paint();
+}
+for(const key of ["first","second"]){
+ for(const [k,n] of Object.entries(names))$(key).add(new Option(n,k));
+ $(key).onchange=()=>{
+  const other=key==="first"?"second":"first";
+  if($(key).value===state[other])state[other]=state[key];
+  state[key]=$(key).value;render();
+ };
+}
+$("source").onchange=()=>{state.source=$("source").value;render()};
+$("swap").onclick=()=>{[state.first,state.second]=[state.second,state.first];render()};
+$("split").oninput=()=>$("wipe").style.setProperty("--split",$("split").value+"%");
+$("locate").onclick=()=>{state.show=!state.show;paint()};
+for(const field of ["camera","finish","layout","zoom","presets"]){
+ for(const b of $(field).querySelectorAll("button"))b.onclick=()=>{
+  if(field==="presets"){preset(b.dataset.value);state.show=true;paint();return}
+  state[field]=b.dataset.value;
+  if(field==="camera")preset(state.pin||"detail");
+  if(field==="zoom"){paint();return}
+  render();
+ };
+}
+$("offOption").disabled=!data.unmetered;
+$("extraOption").disabled=!data.extra;
+$("source").hidden=!data.unmetered&&!data.extra;
+new ResizeObserver(()=>paint()).observe($("detail"));
+preset("detail");render();
+</script>
+</html>
