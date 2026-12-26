@@ -460,13 +460,22 @@ struct Edit: Codable, Hashable {
         audition = nil
         axis = newAxis
     }
+    func resetRAWExposure() {
+        guard frame.raw else { return }
+        update {
+            $0.rawExposure = .camera
+            $0.autoExposure = false
+            if $0.offset(.exposure) != 0 { $0.manual[.exposure] = 0 }
+            $0.replayAnchor = nil
+        }
+    }
     func preview(_ value: Double?) {
         audition = value.map { axis.bounded($0, from: current) }
     }
     func apply(recenter: Bool = false) {
         guard let audition else { return }
         let value = audition
-        if abs(current - value) < 0.00001 {
+        if current == value || (value != 0 && abs(current - value) < 0.00001) {
             self.audition = nil
             if recenter { stripCenters[axis] = axis.center(around: current) }
             return

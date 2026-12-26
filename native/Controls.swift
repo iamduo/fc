@@ -425,7 +425,7 @@ struct Parameter: View {
     var editor: some View {
         VStack(alignment: .leading, spacing: 13) {
             if axis == .film && m.isRaw {
-                AutoExposureControl(m: m)
+                AutoExposureControl(m: m) { precise = false }
                 Divider()
             }
             Text(axis.title + " offset").font(.headline)

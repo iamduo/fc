@@ -932,6 +932,13 @@ struct Inspection {
         edit.raw_exposure = exposure
         changed()
     }
+    func resetRAWExposure() {
+        guard isRaw, !exporting else { return }
+        edit.raw_exposure = .camera
+        edit.auto_exposure = false
+        edit.manual["film_ev"] = 0
+        changed()
+    }
     func applySlideView(_ view: String) {
         guard edit.material == "reversal", edit.effectiveSlideView != view else { return }
         inStockLab = false

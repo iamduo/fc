@@ -6,18 +6,36 @@ let muted=Color(white:0.68)
 
 struct AutoExposureControl: View {
     @ObservedObject var m: Studio
+    var didReset: () -> Void = {}
+    @ViewState private var compensation: Double?
     var body: some View {
         if m.isRaw {
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
-                    .toggleStyle(.switch).controlSize(.small)
                 Picker("RAW exposure", selection: Binding(get: { m.edit.rawExposure }, set: m.setRAWExposure)) {
                     ForEach(RAWExposure.allCases, id: \.self) { exposure in
                         Text(exposure.title).tag(exposure)
                     }
                 }.labelsHidden().pickerStyle(.segmented).controlSize(.small).disabled(m.edit.autoExposure)
+                Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
+                    .toggleStyle(.switch).controlSize(.small)
                 Text(m.edit.rawExposure.caption(auto: m.edit.autoExposure, cameraEV: m.cameraEV))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("RAW details") {
+                    Text(m.edit.rawExposure.details(auto: m.edit.autoExposure, cameraEV: m.cameraEV, compensation: compensation))
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                        .task(id: m.source) {
+                            compensation = nil
+                            if let url = m.source {
+                                let value = await RAWExposure.compensation(at: url)
+                                if !Task.isCancelled { compensation = value }
+                            }
+                        }
+                }
+                Button("Reset exposure") {
+                    m.resetRAWExposure()
+                    didReset()
+                }.buttonStyle(.bordered).controlSize(.small).disabled(m.exporting)
+                    .help("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
             }
         }
     }

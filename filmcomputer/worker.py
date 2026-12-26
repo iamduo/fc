@@ -70,7 +70,11 @@ class Workspace:
             if path.is_file():
                 entry=json.loads(path.read_text())['p02']
                 if Path(entry['path']).resolve()==p and entry['sha256']==sha256(p):
-                    return cached(entry,1440),None
+                    sample=cached(entry,1440)
+                    # The pixels are metered in either mode. The saved choice
+                    # determines what to restore when Auto is turned off.
+                    return replace(sample,info={**sample.info,'auto_exposure':True,
+                                                'raw_exposure':raw_exposure}),None
         decoded=load(p,with_native=with_native,wide_tiff=wide_tiff,
                      daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure)
         return decoded if with_native else (decoded,None)

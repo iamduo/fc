@@ -32,9 +32,15 @@ import AppKit
         let m = Studio()
         m.setAutoExposure(true)
         m.setRAWExposure(.camera)
+        m.resetRAWExposure()
         precondition(!m.edit.autoExposure && m.edit.raw_exposure == nil && !m.canUndo)
         m.isRaw = true
         m.edit = Edit(for: raw)
+        precondition(m.edit.manual["film_ev"] == 0)
+        m.edit.setStock("ektachrome100")
+        m.edit.manual["warmth"] = 0.1
+        m.edit.finish.grain = 0.3
+        m.edit.crop = [0, 0.1, 1, 0.8]
         m.edit.manual["film_ev"] = 0.31
         m.changed()
         let before = m.edit
@@ -54,6 +60,17 @@ import AppKit
         precondition(m.edit == before)
         m.undo(true)
         precondition(m.edit == linear)
+        m.setAutoExposure(true)
+        let metered = m.edit
+        m.resetRAWExposure()
+        var expected = before
+        expected.manual["film_ev"] = 0
+        precondition(m.edit == expected)
+        m.resetRAWExposure()
+        m.undo()
+        precondition(m.edit == metered)
+        m.undo(true)
+        precondition(m.edit == expected)
     }
 
     @MainActor static func checkRAWLibraryMigration() throws {

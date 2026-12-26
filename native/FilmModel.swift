@@ -1,16 +1,41 @@
 import Foundation
 import CryptoKit
+import ImageIO
 
 enum RAWExposure: String, Codable, CaseIterable {
     case camera, linear
     var title: String { self == .camera ? "Camera Exposure" : "Linear RAW" }
 
     func caption(auto: Bool, cameraEV: Double?) -> String {
-        if auto { return "Auto meters the scene in place of the selected RAW exposure." }
-        if self == .linear { return "Use unadjusted RAW levels before your manual offset." }
-        guard let cameraEV else { return "Reading camera exposure…" }
-        if cameraEV == 0 { return "No camera offset for this file. This matches Linear RAW." }
-        return String(format: "Camera baseline %+.2f EV. Your manual offset applies separately.", cameraEV)
+        if auto { return "Auto meters the scene before your manual adjustment." }
+        if self == .linear { return "0 EV uses the linear RAW levels." }
+        if cameraEV == 0 { return "No profile gain for this file. 0 EV matches Linear RAW." }
+        return "0 EV uses the camera profile. The film determines the final look."
+    }
+
+    // Metadata is for display only. The exposure bias is already reflected in
+    // the capture. Read just the header when the user opens the details.
+    static func compensation(at url: URL) async -> Double? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+              let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let bias = exif[kCGImagePropertyExifExposureBiasValue] as? NSNumber,
+              bias.doubleValue.isFinite else { return nil }
+        return bias.doubleValue
+    }
+
+    func details(auto: Bool, cameraEV: Double?, compensation: Double?) -> String {
+        func ev(_ value: Double) -> String { value == 0 ? "0 EV" : String(format: "%+.2f EV", value) }
+        var lines = [String]()
+        if let compensation {
+            lines.append("In-camera compensation \(ev(compensation)) is already in the capture.")
+        }
+        if auto { lines.append("Auto replaces the selected RAW setting.") }
+        else if self == .linear { lines.append("RAW profile gain 0 EV.") }
+        else if let cameraEV { lines.append("RAW profile gain \(ev(cameraEV)) before film.") }
+        else { lines.append("Reading the camera profile…") }
+        return lines.joined(separator: "\n")
     }
 }
 

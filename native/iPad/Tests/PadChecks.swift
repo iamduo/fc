@@ -802,6 +802,46 @@ import XCTest
         XCTAssertEqual(automatic.inputAnchor(sdr), 0)
     }
 
+    func testResetOnlyRAWExposure() throws {
+        let raw = Frame(id: "raw", name: "RAW", file: "source.3fr", width: 120, height: 90,
+                        anchor: 2, example: false, cameraEV: 2)
+        let session = Session(raw, savedData: nil)
+        session.resetRAWExposure()
+        XCTAssertEqual(session.current, 0)
+        XCTAssertFalse(session.canUndo)
+        session.useStock(1, individual: true)
+        session.update {
+            $0.finish.grain = 0.3
+            $0.crop = [0,0.1,1,0.8]
+            $0.manual = [.warmth: 0.1, .exposure: 0.5]
+            $0.rawExposure = .linear
+            $0.autoExposure = true
+        }
+        session.update(replay: true) {
+            $0.frozen = Decision()
+            $0.replayAnchor = 4
+        }
+        let before = session.edit
+        var expected = before
+        expected.autoExposure = false
+        expected.rawExposure = .camera
+        expected.manual[.exposure] = 0
+        expected.replayAnchor = nil
+        expected.frozen = nil
+        session.resetRAWExposure()
+        XCTAssertEqual(session.edit, expected)
+        XCTAssertEqual(session.edit.inputAnchor(raw), 2)
+        session.resetRAWExposure()
+        session.undo()
+        XCTAssertEqual(session.edit, before)
+        session.redo()
+        XCTAssertEqual(session.edit, expected)
+        session.update { $0.manual[.exposure] = 0.000001 }
+        session.preview(0)
+        session.apply()
+        XCTAssertEqual(session.current, 0)
+    }
+
     func testRAWLibraryExposureMigration() throws {
         let frame = Frame(id: "old", name: "Old RAW", file: "source.3fr", width: 120, height: 90,
                           anchor: 1.5, example: false, defaultAutoExposure: nil, cameraEV: 0.75)

@@ -145,6 +145,29 @@ class RawExposure(unittest.TestCase):
         self.assertEqual(render(base['settings'])[1], original)
         self.assertEqual(render(dict(cfg, one_light=True))[0]['photo']['anchor_ev'], 0)
 
+    @patch('filmcomputer.metal.available', return_value=False)
+    def test_metered_sample_cache_keeps_the_selected_raw_mode(self, _):
+        home = self.source.parent
+        sample = home / 'FilmComputerPublicRAWs' / 'p02.raf'
+        sample.parent.mkdir()
+        sample.write_bytes(self.source.read_bytes())
+        cache = home / '.work' / 'cache'
+        cache.mkdir(parents=True)
+        cached = photo.load(sample, auto_exposure=True)
+        (cache / 'sources.json').write_text(json.dumps(
+            {'p02': {'path': str(sample), 'sha256': cached.digest}}))
+        with patch('research.library.HOME', home), patch('research.library.cached', return_value=cached):
+            desk = Workspace(home)
+            for mode in ('linear', 'camera'):
+                request = dict(source=str(sample), mode='current', linear_surface=True,
+                               settings=dict(material='reversal', auto_exposure=True, raw_exposure=mode, assist=False))
+                result = desk.execute(request)
+                self.assertEqual(result['settings']['raw_exposure'], mode)
+                self.assertTrue(result['settings']['auto_exposure'])
+                replay = desk.execute(dict(request, frozen=result['frozen']))
+                self.assertEqual(replay['settings'], result['settings'])
+        self.assertEqual(cached.info['raw_exposure'], 'camera')
+
     def test_cli_exports_and_replays_both_modes(self):
         for auto in (False, True):
             target = self.source.with_name(f'{auto}.png')

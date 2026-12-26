@@ -283,11 +283,16 @@ private struct Precision: View {
     let axis: Control
     @Environment(\.dismiss) private var dismiss
     @State private var entry = ""
+    @State private var entered = false
+    @State private var compensation: Double?
+    // ToolPanel can move the controls into a scroll view as details expand.
+    // Keep the disclosure open across that layout change.
+    @State private var showingRAWDetails = false
 
     var numeric: Double? {
         guard let n = Double(entry.replacingOccurrences(of: ",", with: ".")), n.isFinite else { return nil }
-        // Opening a locked reading must not round the underlying Lab total.
-        if n == Double(String(format: "%.2f", session.current)) { return session.current }
+        // Keep a precise pinned value on open, but honor an explicit Zero.
+        if !entered { return session.current }
         guard n >= min(-axis.limit, session.current), n <= max(axis.limit, session.current) else { return nil }
         return n
     }
@@ -304,7 +309,7 @@ private struct Precision: View {
                 }
                 HStack {
                     step(-1)
-                    TextField("Offset", text: $entry)
+                    TextField("Offset", text: Binding(get: { entry }, set: { entered = true; entry = $0 }))
                         .font(.system(size: 34, weight: .medium, design: .monospaced))
                         .multilineTextAlignment(.center)
                         .keyboardType(.numbersAndPunctuation)
@@ -331,15 +336,23 @@ private struct Precision: View {
                     }
                     .disabled(numeric != session.current || (session.edit.assisted && session.stock.decision == nil))
                     Spacer()
-                    Text("Step  0.01").monospacedDigit().foregroundStyle(Color.silver)
+                    if axis == .exposure && session.frame.raw {
+                        Button("Reset exposure") {
+                            session.resetRAWExposure()
+                            dismiss()
+                        }.frame(minHeight: 44)
+                            .accessibilityHint("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
+                    } else {
+                        Text("Step  0.01").monospacedDigit().foregroundStyle(Color.silver)
+                    }
                 }.font(.system(size: 14))
                 if axis == .paper {
                     Text("More exposure darkens the print.").font(.caption).foregroundStyle(Color.silver)
                 }
             }.padding(20)
         }
-        .onAppear { set(session.current) }
-        .onChange(of: entry) { _, _ in
+        .onAppear { entry = String(format: "%.2f", session.current) }
+        .onChange(of: numeric) { _, _ in
             session.preview(numeric == session.current ? nil : numeric)
         }
         .onDisappear { session.preview(nil) }
@@ -349,15 +362,6 @@ private struct Precision: View {
         let automatic = session.edit.autoExposure == true
         let mode = session.edit.rawExposure ?? .camera
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                PanelHeading(title: "Auto exposure")
-                PanelSwitch(label: "Auto exposure", enabled: Binding(get: {
-                    session.edit.autoExposure == true
-                }, set: { enabled in
-                    session.update { $0.autoExposure = enabled }
-                    session.preview(numeric == session.current ? nil : numeric)
-                }))
-            }
             HStack(spacing: 0) {
                 ForEach(RAWExposure.allCases, id: \.self) { option in
                     PanelOption(title: option.title, selected: mode == option) {
@@ -368,13 +372,35 @@ private struct Precision: View {
             }
             .disabled(automatic)
             .opacity(automatic ? 0.5 : 1)
+            HStack {
+                PanelHeading(title: "Auto exposure")
+                PanelSwitch(label: "Auto exposure", enabled: Binding(get: {
+                    session.edit.autoExposure == true
+                }, set: { enabled in
+                    session.update { $0.autoExposure = enabled }
+                    session.preview(numeric == session.current ? nil : numeric)
+                }))
+            }
             Text(mode.caption(auto: automatic, cameraEV: session.frame.cameraExposureEV))
                 .font(.footnote).foregroundStyle(Color.silver)
                 .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup("RAW details", isExpanded: $showingRAWDetails) {
+                Text(mode.details(auto: automatic, cameraEV: session.frame.cameraExposureEV, compensation: compensation))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .task(id: session.frame.url) {
+                        compensation = nil
+                        let value = await RAWExposure.compensation(at: session.frame.url)
+                        if !Task.isCancelled { compensation = value }
+                    }
+            }.font(.footnote)
         }
     }
 
-    private func set(_ n: Double) { entry = String(format: "%.2f", n) }
+    private func set(_ n: Double) {
+        entered = true
+        entry = String(format: "%.2f", n)
+    }
 
     private func apply() {
         guard let numeric else { return }

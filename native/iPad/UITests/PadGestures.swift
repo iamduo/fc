@@ -280,6 +280,11 @@ import XCTest
         try XCTSkipUnless(camera.waitForExistence(timeout: 3), "Use a RAW example for the exposure controls")
         XCTAssertTrue(camera.isSelected)
         XCTAssertTrue(app.buttons["Auto exposure off"].isSelected)
+        let details = app.buttons["RAW details"]
+        details.tap()
+        let gain = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'RAW profile gain'")).firstMatch
+        XCTAssertTrue(gain.waitForExistence(timeout: 3))
+        details.tap()
         linear.tap()
         XCTAssertTrue(linear.isSelected)
         app.buttons["Auto exposure on"].tap()
@@ -289,6 +294,23 @@ import XCTest
         camera.tap()
         XCTAssertTrue(camera.isSelected)
         app.buttons["Apply"].tap()
+        app.buttons["Increase Exposure"].tap()
+        XCTAssertTrue(exposure.label.contains("0.50"))
+        exposure.tap()
+        linear.tap()
+        app.buttons["Auto exposure on"].tap()
+        app.buttons["Reset exposure"].tap()
+        XCTAssertTrue(exposure.label.contains("0.00"))
+        exposure.tap()
+        XCTAssertTrue(camera.isSelected)
+        XCTAssertTrue(app.buttons["Auto exposure off"].isSelected)
+        app.buttons["Apply"].tap()
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(exposure.label.contains("0.50"))
+        exposure.tap()
+        XCTAssertTrue(linear.isSelected)
+        XCTAssertTrue(app.buttons["Auto exposure on"].isSelected)
+        app.buttons["Reset exposure"].tap()
     }
 
     func testInspect() throws {
