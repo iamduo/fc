@@ -101,6 +101,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     val edit = vm.editFor(frame)
     val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
     val roll = vm.index.rollFor(frame.id)
+    val diverged = roll != null &&
+        (edit.individualStock || edit.virtual != null || edit.index != catalog.indexOfStock(roll.stockId))
     val posInScope = scopeIds.indexOf(frameId).coerceAtLeast(0)
 
     var sheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -432,7 +434,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     modifier = Modifier
                                         .size(width = 82.dp, height = 108.dp)
                                         .background(FcColors.Panel)
-                                        .border(if (id == frameId) 2.dp else 0.5.dp, if (id == frameId) FcColors.Marker else FcColors.Rule),
+                                        .proofBorder(id == frameId),
                                 ) {
                                     bmp?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                                 }
@@ -527,7 +529,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     .weight(1f)
                                     .aspectRatio(1.18f)
                                     .background(FcColors.Panel)
-                                    .border(if (isCurrent) 2.dp else 0.5.dp, if (isCurrent) FcColors.Marker else FcColors.Rule)
+                                    .proofBorder(isCurrent)
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         vm.updateEdit(frame) { it.copy(manual = it.manual + (axis to stopVal)) }
@@ -538,7 +540,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         }
                     }
 
-                    // 3. Calibrated 41-tick precision ruler + orange diamond ◆
+                    // 3. Calibrated 41-tick precision ruler
                     DarkroomRuler(
                         axis = axis,
                         stops = stops,
@@ -571,14 +573,14 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 Spacer(Modifier.height(4.dp))
                 HairlineDivider()
 
-                // 5. Signature Film Computer Deck Row (Stock + vertical orange bar | Lab Tech readout)
+                // 5. Film stock and Lab Tech readout
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Left: Stock badge (exact Deck.swift visual signature!)
+                    // Left: Stock badge
                     Row(
                         modifier = Modifier
                             .weight(1.08f)
@@ -592,7 +594,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             modifier = Modifier
                                 .width(3.5.dp)
                                 .height(40.dp)
-                                .background(FcColors.Marker),
+                                .background(if (diverged) FcColors.Marker else FcColors.Silver, CircleShape),
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -611,7 +613,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 stockSpec,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = FcColors.SilverDim,
+                                color = if (diverged) FcColors.Marker else FcColors.SilverDim,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

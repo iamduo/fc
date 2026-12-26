@@ -160,7 +160,7 @@ struct FieldCamera: View {
     var header: some View {
         ZStack {
             HStack(spacing: 10) {
-                Mark().frame(width: 30, height: 19)
+                FilmMark(width: 30, monochrome: true).accessibilityHidden(true)
                 Text("Film Computer").font(.system(size: 19, weight: .semibold)).tracking(-0.65)
                 Spacer()
                 Button { focused = true } label: {

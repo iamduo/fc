@@ -76,7 +76,8 @@ struct Deck: View {
     var stock: some View {
         Button { films = true } label: {
             HStack(spacing: 11) {
-                Rectangle().fill(Color.marker).frame(width: 3.5, height: layout.compact ? 43 : 54)
+                let diverged = library.editorRoll.map { !$0.follows(session) } == true
+                StockRule(diverged: diverged).frame(height: layout.compact ? 43 : 54)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
                         Text(session.filmName)
@@ -84,7 +85,6 @@ struct Deck: View {
                             .tracking(-0.55)
                         Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
                     }
-                    let diverged = library.editorRoll.map { !$0.follows(session) } == true
                     Text(stockDetail)
                         .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
                         .foregroundStyle(diverged ? Color.marker : Color.silver)
@@ -177,9 +177,6 @@ struct Deck: View {
                 .font(.system(size: layout.compact ? 12 : max(14, layout.type * 0.99),
                               weight: total ? .semibold : .regular, design: .monospaced))
                 .lineLimit(1).minimumScaleFactor(0.78)
-                .overlay(alignment: .bottom) {
-                    if total { Rectangle().fill(Color.marker).frame(height: 2.5).offset(y: 7) }
-                }
         }
     }
 }
@@ -296,8 +293,8 @@ private struct FilmPanel: View {
             ToolPanel(width: 416) {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
-                        PanelOption(title: "Film stock", selected: !showFinish) { showFinish = false }
-                        PanelOption(title: "Film finish", selected: showFinish) { showFinish = true }
+                        PanelOption(title: "Film stock", selected: !showFinish, navigation: true) { showFinish = false }
+                        PanelOption(title: "Film finish", selected: showFinish, navigation: true) { showFinish = true }
                             .overlay(alignment: .topTrailing) {
                                 if hasActiveFinish && !showFinish {
                                     Circle().fill(Color.marker).frame(width: 6, height: 6)
@@ -347,8 +344,8 @@ struct StockList: View {
                     PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
                                  caption: !changingRoll && batch.isEmpty ? session.filmName : activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
                     HStack(spacing: 0) {
-                        PanelOption(title: "Frame", selected: !detail) { detail = false }
-                        PanelOption(title: "Detail", selected: detail) { detail = true }
+                        PanelOption(title: "Frame", selected: !detail, navigation: true) { detail = false }
+                        PanelOption(title: "Detail", selected: detail, navigation: true) { detail = true }
                             .accessibilityIdentifier("stock-detail")
                     }.frame(width: 152)
                 }
@@ -548,7 +545,7 @@ struct StockList: View {
         return print.aspectRatio(detail ? size.width / max(1, size.height) : print.aspect, contentMode: .fit)
             .frame(width: size.width, height: size.height).clipped()
             .background(Color.surround)
-            .overlay { if active { Rectangle().strokeBorder(Color.marker, lineWidth: 2) } }
+            .overlay { if active { ProofOutline() } }
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 

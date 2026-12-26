@@ -318,9 +318,10 @@ struct Gallery: View {
     }
     func tabButton(_ value: Int, _ title: String) -> some View {
         Button { tab = value; done() } label: {
-            Text(title).foregroundStyle(tab == value ? .white : silver).frame(height: 40)
-                .overlay(alignment: .bottom) { if tab == value { Rectangle().fill(accent).frame(height: 2) } }
-        }
+            Text(title).fontWeight(tab == value ? .semibold : .regular)
+                .foregroundStyle(tab == value ? .white : silver).frame(height: 40)
+                .overlay(alignment: .bottom) { if tab == value { NavigationRule() } }
+        }.accessibilityAddTraits(tab == value ? .isSelected : [])
     }
     func card(_ frame: MacFrame) -> some View {
         let id = frame.id
@@ -384,9 +385,11 @@ struct Filmstrip: View {
                     ForEach(m.currentRoll?.frames ?? [], id: \.self) { id in
                         if let frame = m.library.frames[id] {
                             Button { m.develop(id) } label: {
-                                PrintCard(frame: frame, picked: m.library.index.picks.contains(id), selected: m.currentID == id)
+                                PrintCard(frame: frame, picked: m.library.index.picks.contains(id), selected: false)
                                     .frame(width: 164, height: 116)
+                                    .overlay { if m.currentID == id { ProofOutline() } }
                             }.buttonStyle(.plain).help(frame.url.lastPathComponent).id(id)
+                                .accessibilityAddTraits(m.currentID == id ? .isSelected : [])
                         }
                     }
                 }.padding(.horizontal, 24)

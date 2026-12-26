@@ -134,8 +134,8 @@ fun StockAndFinishSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                PanelOption("Film stock", tab == 0, Modifier.weight(1f)) { tab = 0 }
-                PanelOption("Film finish", tab == 1, Modifier.weight(1f)) { tab = 1 }
+                PanelOption("Film stock", tab == 0, Modifier.weight(1f), isTab = true) { tab = 0 }
+                PanelOption("Film finish", tab == 1, Modifier.weight(1f), isTab = true) { tab = 1 }
             }
 
             if (tab == 0) {
@@ -578,7 +578,7 @@ fun StockLabSheet(
                     ) {
                         Box(
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(FcColors.Surround)
-                                .border(if (isSel) 2.dp else 0.5.dp, if (isSel) FcColors.Marker else FcColors.Rule),
+                                .proofBorder(isSel),
                         ) {
                             v.bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }

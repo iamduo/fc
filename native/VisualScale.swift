@@ -232,7 +232,7 @@ struct VisualStrip: View {
                             let isSelected = fullDrag
                                 ? (item.metadata["value"].map { abs($0 - activeValue) < 0.005 } ?? false)
                                 : (scale.hover == nil && item.metadata["delta"] == 0)
-                            if scale.hover == item.id || isSelected { Rectangle().strokeBorder(accent, lineWidth: 1.5) }
+                            if scale.hover == item.id || isSelected { ProofOutline(preview: !isSelected) }
                         }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .onHover { inside in
@@ -311,14 +311,14 @@ struct VisualStrip: View {
                 let major = i % 8 == 0
                 let endStop = (i == 0 && !hasMoreLeft) || (i == 32 && !hasMoreRight)
                 let h = major ? 12.0 : (i % 4 == 0 ? 9.0 : 5.5)
-                ctx.fill(Path(CGRect(x: endStop ? x - 0.5 : x, y: 7, width: endStop ? 2 : 1, height: h)),
+                ctx.fill(Path(CGRect(x: x - (endStop ? 1 : 0.5), y: 7, width: endStop ? 2 : 1, height: h)),
                          with: .color(.white.opacity(major ? 0.92 : 0.48)))
                 if major {
                     let stopValue = steps[i / 8]
                     let active = abs(stopValue - current) < 0.005
                     let text = tickLabel(stopValue, end: i == 32)
                     let label = Text(text).font(.system(size: width < 600 ? 11 : 12.5, weight: active ? .semibold : .regular).monospacedDigit())
-                        .foregroundStyle(active ? accent : .white.opacity(0.84))
+                        .foregroundStyle(active ? .white : .white.opacity(0.84))
                     ctx.draw(label, at: CGPoint(x: x, y: 30))
                 }
             }
@@ -326,13 +326,7 @@ struct VisualStrip: View {
             if span > 1e-8 {
                 let t = min(1, max(0, (current - steps[0]) / span))
                 let x = left + t * travel
-                var indicator = Path()
-                indicator.move(to: .init(x: x, y: 0))
-                indicator.addLine(to: .init(x: x + 4.5, y: 9))
-                indicator.addLine(to: .init(x: x, y: 16))
-                indicator.addLine(to: .init(x: x - 4.5, y: 9))
-                indicator.closeSubpath()
-                ctx.fill(indicator, with: .color(accent))
+                FilmIdentity.drawIndex(in: &ctx, x: x)
             }
         }
         .frame(width: width, height: 40)

@@ -3,7 +3,7 @@ import UIKit
 
 extension Color {
     static let surround = Color(white: 0.062)
-    static let marker = Color(red: 1, green: 0.422, blue: 0.08)
+    static let marker = FilmIdentity.signal
     static let silver = Color(white: 0.76)
     static let rule = Color.white.opacity(0.21)
 }

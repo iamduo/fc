@@ -15,7 +15,7 @@ tar -xzf "$archive" -C "$root"
 # Render the full-bleed iPad mark before compiling the asset catalog.
 icons="$root/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"
-xcrun --sdk macosx swift native/iPad/Icon.swift "$icons/FilmComputer.png"
+bash native/build-icon.sh --ipad "$icons/FilmComputer.png"
 cat > "$icons/Contents.json" <<'JSON'
 {
   "images": [

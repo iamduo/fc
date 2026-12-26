@@ -204,7 +204,7 @@ struct Studio: View {
                         .padding(.horizontal, 6)
                         .frame(height: 46).contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
-                            if selected { Rectangle().fill(Color.marker).frame(height: 3).padding(.horizontal, 6) }
+                            if selected { NavigationRule().padding(.horizontal, 6) }
                         }
                 }.accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -216,20 +216,5 @@ struct Studio: View {
             Image(systemName: name).font(.system(size: 19, weight: .regular))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel(label).disabled(!enabled).opacity(enabled ? 1 : 0.48)
-    }
-}
-
-struct Mark: View {
-    var body: some View {
-        Canvas { context, size in
-            for i in 0..<3 {
-                let x = CGFloat(i) * 8
-                var path = Path()
-                path.addLines([CGPoint(x: x, y: 18), CGPoint(x: x + 8, y: 0),
-                               CGPoint(x: x + 13.5, y: 0), CGPoint(x: x + 5.5, y: 18)])
-                path.closeSubpath()
-                context.fill(path, with: .color(i == 2 ? .marker : .white))
-            }
-        }.frame(width: 30, height: 18).accessibilityHidden(true)
     }
 }

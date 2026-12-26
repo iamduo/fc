@@ -89,7 +89,7 @@ struct LibraryBrowser: View {
 
     private var emptyLibrary: some View {
         VStack(spacing: 18) {
-            HStack { Mark(); Text("Film Computer").font(.title2.weight(.semibold)) }
+            Text("Photographs").font(.title2.weight(.semibold))
             Text("Open a photograph or select several to start a roll.")
                 .foregroundStyle(Color.silver).multilineTextAlignment(.center)
             ImportSources()
@@ -124,8 +124,9 @@ struct LibraryBrowser: View {
                             ToolPanel(width: 348) { RenameRollPanel(roll: roll) }
                         }
                     } else {
-                        Mark()
-                        if layout.width > 950 || layout.compact && layout.width > 420 {
+                        let showName = layout.width > 950 || layout.compact && layout.width > 420
+                        FilmMark().accessibilityHidden(showName)
+                        if showName {
                             Text("Film Computer").font(.system(size: 21, weight: .semibold)).tracking(-0.65)
                         }
                     }
@@ -183,7 +184,7 @@ struct LibraryBrowser: View {
             }
             .foregroundStyle(selected ? .white : Color.silver)
             .padding(.horizontal, 8).frame(height: 48).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if selected { Rectangle().fill(Color.marker).frame(height: 2.5) } }
+            .overlay(alignment: .bottom) { if selected { NavigationRule() } }
         }.accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
     }
 

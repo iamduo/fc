@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30dp"
+    android:height="26dp"
+    android:viewportWidth="30"
+    android:viewportHeight="26">
+    <!-- Center the original five strokes from experiments/light-path/cinema.html. -->
+    <group android:translateX="1">
+        <path
+            android:pathData="M1,24 L14,2"
+            android:strokeColor="#9E89FF"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.7" />
+        <path
+            android:pathData="M7,24 L18,5"
+            android:strokeColor="#5EBDFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.7" />
+        <path
+            android:pathData="M13,24 L21,10"
+            android:strokeColor="#74E7BF"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.7" />
+        <path
+            android:pathData="M19,24 L24,15"
+            android:strokeColor="#FFCF7A"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.7" />
+        <path
+            android:pathData="M25,24 L27,20"
+            android:strokeColor="@color/fc_marker"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.7" />
+    </group>
+</vector>

@@ -236,9 +236,9 @@ struct StockLab: View {
                         .fontWeight(lab.view == i ? .semibold : .regular)
                         .frame(height: 40).contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
-                            if lab.view == i { Rectangle().fill(accent).frame(height: 3) }
+                            if lab.view == i { NavigationRule() }
                         }
-                }
+                }.accessibilityAddTraits(lab.view == i ? .isSelected : [])
             }
             Spacer()
             Button { lab.undo() } label: { Image(systemName: "arrow.uturn.backward") }
@@ -547,8 +547,9 @@ struct StockLab: View {
         let crop = LinkedCrop(image: p.frames[i], point: point)
             .frame(width: (layout.middle - 8) / 5, height: layout.strip)
         return Button { lab.set(value) } label: {
-            crop.overlay { if selected { Rectangle().strokeBorder(accent, lineWidth: 2) } }.contentShape(Rectangle())
+            crop.overlay { if selected { ProofOutline() } }.contentShape(Rectangle())
         }.accessibilityIdentifier("lab-choice-\(i)").accessibilityLabel(Text(axis.text(value))).buttonStyle(.plain).disabled(!lab.ready)
+            .accessibilityAddTraits(p.selected == i ? .isSelected : [])
             .onHover { over in
                 if over && lab.ready { lab.hover = i }
                 else if lab.hover == i { lab.hover = nil }
@@ -565,7 +566,7 @@ struct StockLab: View {
                 for j in 0...50 {
                     let x = size.width*CGFloat(j)/50
                     let major = j%10 == 5
-                    let rect = CGRect(x: x,y: 1,width: 1,height: major ? 14 : j%5 == 0 ? 9 : 5)
+                    let rect = CGRect(x: x - 0.5,y: 1,width: 1,height: major ? 14 : j%5 == 0 ? 9 : 5)
                     c.fill(Path(rect),with: .color(major ? .white : silver.opacity(0.66)))
                 }
                 for i in 0..<5 {
@@ -573,14 +574,7 @@ struct StockLab: View {
                     c.draw(Text(text).font(.system(size: 12)).foregroundColor(i == p.selected ? .white : silver),
                            at: CGPoint(x: size.width*(0.1+Double(i)*0.2),y: 27))
                 }
-                let x = marker*size.width
-                var pointer = Path()
-                pointer.move(to: CGPoint(x: x, y: 0))
-                pointer.addLine(to: CGPoint(x: x+5, y: 8))
-                pointer.addLine(to: CGPoint(x: x, y: 17))
-                pointer.addLine(to: CGPoint(x: x-5, y: 8))
-                pointer.closeSubpath()
-                c.fill(pointer,with: .color(accent))
+                FilmIdentity.drawIndex(in: &c, x: marker * size.width)
             }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in
                 guard p.request.key == lab.key else { return }
                 if lab.drag == nil { lab.drag = lab.request }
@@ -598,7 +592,7 @@ struct StockLab: View {
         return HStack(spacing: 0) {
             VStack(alignment: .leading,spacing: 19) {
                 HStack(spacing: 11) {
-                    Rectangle().fill(accent).frame(width: 4,height: 48)
+                    StockRule().frame(height: 48)
                     VStack(alignment: .leading,spacing: 5) {
                         Text(m.edit.stockName).font(.system(size: layout.font*1.3,weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                         Text("Virtual draft").font(.callout.monospaced()).foregroundStyle(silver)

@@ -17,6 +17,7 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - ../Brand.swift
       - ../FilmModel.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift

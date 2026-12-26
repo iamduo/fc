@@ -39,7 +39,7 @@ Choose the folder or drop a photograph into the window. If a local `.work/Breakw
 
 ## Components
 
-- [Surface](Surface.swift) defines the palette, typography, mark, machined surfaces and cartridge artwork.
+- [Surface](Surface.swift) defines the palette, typography, machined surfaces and cartridge artwork. Field prints the shared [Film Computer mark](../Brand.swift) in dark ink on the alloy case.
 - [Encoder](Encoder.swift) owns the ranges, unit labels, 270° travel, keyboard step sizes and adjustable accessibility value.
 - [Console](Console.swift) binds the stock bay, scale, locks, finish and Lab Tech to the shared edit.
 - [Field camera](FieldCamera.swift) joins the viewfinder, proof modes, inspection, file actions and independent window. [Strips](Strips.swift) links the three magnifiers.
@@ -52,7 +52,7 @@ With the same lab available, run these commands from the root. The [Mac check](.
 ```bash
 mkdir -p .work/swift
 swiftc -swift-version 5 -parse-as-library -D FIELD -D FIELD_TEST \
-  -module-cache-path "$PWD/.work/swift" native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift native/SpectralFilters.swift \
-  native/Concept/*.swift tests/Field.swift -o .work/field-test
+  -module-cache-path "$PWD/.work/swift" native/Brand.swift native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift native/SpectralFilters.swift \
+  native/FilterDataSheet.swift native/Concept/*.swift tests/Field.swift -o .work/field-test
 .work/field-test
 ```

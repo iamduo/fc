@@ -345,9 +345,9 @@ struct FilterDataSheet: View {
                             .fontWeight(view == i ? .semibold : .regular)
                             .frame(height: 44).contentShape(Rectangle())
                             .overlay(alignment: .bottom) {
-                                if view == i { Rectangle().fill(sheetAccent).frame(height: 3) }
+                                if view == i { NavigationRule() }
                             }
-                    }
+                    }.accessibilityAddTraits(view == i ? .isSelected : [])
                 }
             }
 

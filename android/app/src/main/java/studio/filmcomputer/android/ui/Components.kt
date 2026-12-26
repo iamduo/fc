@@ -1,7 +1,9 @@
 package studio.filmcomputer.android.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -35,16 +38,22 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import studio.filmcomputer.android.R
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.LensFilter
 import kotlin.math.abs
@@ -52,32 +61,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * Film Computer signature three-blade slanted mark (`///`), ported directly from
- * native/iPad/Sources/Studio.swift (`Mark`: 30×18 aspect, two white blades + one orange blade).
- */
+/** Size the mark by height at its native 30×26 proportions. */
 @Composable
 fun FilmComputerMark(size: Dp = 18.dp, modifier: Modifier = Modifier) {
-    val width = size * (30f / 18f)
-    Canvas(modifier = modifier.size(width = width, height = size)) {
-        val sx = this.size.width / 30f
-        val sy = this.size.height / 18f
-        for (i in 0 until 3) {
-            val x = i * 8f * sx
-            val blade = Path().apply {
-                moveTo(x, 18f * sy)
-                lineTo(x + 8f * sx, 0f)
-                lineTo(x + 13.5f * sx, 0f)
-                lineTo(x + 5.5f * sx, 18f * sy)
-                close()
-            }
-            drawPath(blade, if (i == 2) FcColors.Marker else FcColors.Ink)
-        }
-    }
+    Image(
+        painter = painterResource(R.drawable.film_computer_mark),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(width = size * (30f / 26f), height = size),
+    )
 }
 
 /**
- * Minimal rangefinder shutter mark for the Library header: fine circular bezel + orange release dot.
+ * Minimal rangefinder shutter mark for the Library header.
  */
 @Composable
 fun DarkroomShutterIcon(size: Dp = 17.dp, modifier: Modifier = Modifier) {
@@ -154,6 +150,7 @@ fun PanelOption(
     modifier: Modifier = Modifier,
     detail: String? = null,
     enabled: Boolean = true,
+    isTab: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
@@ -195,7 +192,14 @@ fun PanelOption(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(if (selected) 2.dp else 0.5.dp)
-                .background(if (selected) FcColors.Marker else FcColors.Rule),
+                .background(
+                    color = when {
+                        !selected -> FcColors.Rule
+                        isTab -> FcColors.Ink
+                        else -> FcColors.Marker
+                    },
+                    shape = if (isTab && selected) CircleShape else RectangleShape,
+                ),
         )
     }
 }
@@ -224,10 +228,28 @@ fun HairlineDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(modifier = modifier, thickness = 0.5.dp, color = FcColors.Rule)
 }
 
-/**
- * Exact Film Computer calibrated ruler (41 ticks + fading edge extensions + orange diamond ◆),
- * ported directly from native/iPad/Sources/Scale.swift.
- */
+internal fun Modifier.proofBorder(current: Boolean): Modifier =
+    if (current) {
+        // The outer white stroke overlays the dark one, leaving a 1dp keyline inside.
+        border(1.5.dp, FcColors.Ink).border(2.5.dp, FcColors.Stage)
+    } else {
+        border(0.5.dp, FcColors.Rule)
+    }
+
+/** The ray leans up to the right, with its lower end and hairline on the exact value. */
+private fun DrawScope.drawScaleIndex(x: Float, y: Float) {
+    val tip = Offset(x, y)
+    drawLine(FcColors.Marker, tip, Offset(x, y + 6.dp.toPx()), strokeWidth = 1.dp.toPx())
+    drawLine(
+        color = FcColors.Marker,
+        start = tip,
+        end = Offset(x + 6.2.dp.toPx(), y - 11.6.dp.toPx()),
+        strokeWidth = 3.4.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+}
+
+/** Calibrated ruler with 41 ticks and fading edge extensions. */
 @Composable
 fun DarkroomRuler(
     axis: Control,
@@ -348,18 +370,7 @@ fun DarkroomRuler(
                     )
                 }
 
-                // Signature orange diamond marker ◆
-                val px = left + travel * stopPosition(value)
-                val dw = 4.5.dp.toPx()
-                val dh = 16.dp.toPx()
-                val diamond = Path().apply {
-                    moveTo(px, 2.dp.toPx())
-                    lineTo(px + dw, 2.dp.toPx() + dh * 0.5f)
-                    lineTo(px, 2.dp.toPx() + dh)
-                    lineTo(px - dw, 2.dp.toPx() + dh * 0.5f)
-                    close()
-                }
-                drawPath(diamond, FcColors.Marker)
+                drawScaleIndex(left + travel * stopPosition(value), topY + 6.dp.toPx())
             }
 
             // Subtle chevron step buttons overlaid at left/right edges
@@ -526,10 +537,7 @@ fun DarkroomRangeTrack(
     }
 }
 
-/**
- * Calibrated precision hairline scale with ticks + center default tick + orange diamond ◆.
- * Replaces generic Material sliders in Camera EV compensation and Film Finish controls.
- */
+/** Calibrated scale for camera EV compensation and Film Finish controls. */
 @Composable
 fun PrecisionScaleTrack(
     value: Float,
@@ -620,18 +628,7 @@ fun PrecisionScaleTrack(
             )
         }
 
-        // Signature orange diamond pointer ◆
-        val dw = 4.dp.toPx()
-        val dh = 13.dp.toPx()
-        val top = midY - dh * 0.55f
-        val diamond = Path().apply {
-            moveTo(curX, top)
-            lineTo(curX + dw, top + dh * 0.5f)
-            lineTo(curX, top + dh)
-            lineTo(curX - dw, top + dh * 0.5f)
-            close()
-        }
-        drawPath(diamond, FcColors.Marker)
+        drawScaleIndex(curX, midY)
     }
 }
 

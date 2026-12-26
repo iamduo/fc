@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -541,7 +542,7 @@ fun CameraScreen(vm: AppViewModel) {
                         drawLine(Color.White.copy(0.26f), center + inner, center + outer, 1.dp.toPx())
                     }
 
-                    // Focus reticle (corner brackets in Film Computer orange)
+                    // Focus reticle
                     focusPoint?.let { fp ->
                         val h = 24.dp.toPx()
                         val a = 7.dp.toPx()
@@ -898,7 +899,7 @@ fun CameraScreen(vm: AppViewModel) {
                         }
                     }
 
-                    // Precision machined rangefinder shutter release (anodized collar + concave silver cap + orange cable socket)
+                    // Machined shutter release with a silver cap and cable socket
                     Box(
                         modifier = Modifier
                             .size(76.dp)
@@ -923,7 +924,7 @@ fun CameraScreen(vm: AppViewModel) {
                                 radius = r,
                                 center = c,
                             )
-                            // Specular hairline rim (lights orange while capturing)
+                            // Specular hairline rim
                             drawCircle(
                                 color = if (isCapturing) FcColors.Marker else Color.White.copy(alpha = 0.28f),
                                 radius = r - 0.8f,
@@ -941,7 +942,11 @@ fun CameraScreen(vm: AppViewModel) {
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = if (isCapturing) {
-                                        listOf(Color(0xFFFF8638), FcColors.Marker, Color(0xFFC24304))
+                                        listOf(
+                                            lerp(FcColors.Marker, Color.White, 0.2f),
+                                            FcColors.Marker,
+                                            lerp(FcColors.Marker, Color.Black, 0.22f),
+                                        )
                                     } else {
                                         listOf(Color(0xFFFCFBF7), Color(0xFFE7E6E0), Color(0xFFC5C4BE))
                                     },
@@ -958,7 +963,7 @@ fun CameraScreen(vm: AppViewModel) {
                                 center = c,
                                 style = Stroke(width = 1f),
                             )
-                            // Threaded cable-release index socket (signature Film Computer orange)
+                            // Threaded cable-release index socket
                             drawCircle(
                                 color = if (isCapturing) Color(0xFF141414) else FcColors.Marker,
                                 radius = r * 0.145f,

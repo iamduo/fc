@@ -6,18 +6,7 @@ struct Wordmark: View {
     let size: CGFloat
     var body: some View {
         HStack(spacing: size * 0.5) {
-            Canvas { context, area in
-                for i in 0..<3 {
-                    let u = area.width / 10, x = CGFloat(i) * 2.65 * u
-                    var path = Path()
-                    path.move(to: CGPoint(x: x, y: area.height))
-                    path.addLine(to: CGPoint(x: x + 2.6 * u, y: 0))
-                    path.addLine(to: CGPoint(x: x + 4.45 * u, y: 0))
-                    path.addLine(to: CGPoint(x: x + 1.85 * u, y: area.height))
-                    path.closeSubpath()
-                    context.fill(path, with: .color(i == 2 ? accent : .white))
-                }
-            }.frame(width: size * 1.55, height: size * 0.86)
+            FilmMark(width: size * 1.5).accessibilityHidden(true)
             Text("Film Computer").font(.system(size: size, weight: .semibold)).tracking(-0.48)
         }
     }
@@ -69,7 +58,7 @@ private struct CommandBar: View {
                 .foregroundStyle(active ? .white : silver)
                 .frame(height: 39).contentShape(Rectangle())
                 .overlay(alignment: .bottom) {
-                    if active { Rectangle().fill(accent).frame(height: 3) }
+                    if active { NavigationRule() }
                 }
         }.accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
     }

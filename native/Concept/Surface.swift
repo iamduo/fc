@@ -55,24 +55,6 @@ struct Engraving: View {
     }
 }
 
-struct Mark: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let unit = size.width / 10
-            for i in 0..<3 {
-                let x = Double(i) * 2.7 * unit
-                var blade = Path()
-                blade.move(to: .init(x: x, y: size.height))
-                blade.addLine(to: .init(x: x + 2.6 * unit, y: 0))
-                blade.addLine(to: .init(x: x + 4.6 * unit, y: 0))
-                blade.addLine(to: .init(x: x + 2 * unit, y: size.height))
-                blade.closeSubpath()
-                ctx.fill(blade, with: .color(i == 2 ? Field.orange : Field.ink))
-            }
-        }.aspectRatio(1.6, contentMode: .fit).accessibilityHidden(true)
-    }
-}
-
 struct Recess: View {
     var radius = Field.radius
     var body: some View {

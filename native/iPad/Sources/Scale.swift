@@ -106,9 +106,7 @@ struct VisualScale: View {
                     .frame(width: layout.tileWidth, height: layout.tileHeight)
                     .clipped()
                     .overlay {
-                        if selected {
-                            Rectangle().strokeBorder(Color.marker, lineWidth: 2)
-                        }
+                        if selected { ProofOutline() }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("proof-\(i)")
@@ -196,15 +194,11 @@ struct VisualScale: View {
                     let text = Text(label)
                         .font(.system(size: layout.compact ? 11 : 12.5, weight: selected ? .semibold : .regular,
                                       design: .monospaced))
-                        .foregroundStyle(selected ? Color.marker : .silver)
+                        .foregroundStyle(selected ? Color.white : .silver)
                     ctx.draw(text, at: CGPoint(x: position, y: layout.short ? 30 : 32))
                 }
             }
-            var diamond = Path()
-            diamond.addLines([CGPoint(x: x, y: 0), CGPoint(x: x + 5, y: 9.5),
-                              CGPoint(x: x, y: 18.5), CGPoint(x: x - 5, y: 9.5)])
-            diamond.closeSubpath()
-            ctx.fill(diamond, with: .color(.marker))
+            FilmIdentity.drawIndex(in: &ctx, x: x)
         }
         .frame(height: rulerHeight)
         .contentShape(Rectangle())

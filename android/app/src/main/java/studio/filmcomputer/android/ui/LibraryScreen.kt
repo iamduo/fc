@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -210,7 +211,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FilmComputerMark(size = 16.dp)
+                    FilmComputerMark(size = 23.dp)
                     Text(
                         "Film Computer",
                         fontSize = 20.sp,
@@ -328,6 +329,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     title = tab.label,
                     selected = filter == tab,
                     modifier = Modifier.weight(1f),
+                    isTab = true,
                 ) { filter = tab }
             }
         }
@@ -663,8 +665,8 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
         }
 
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            PanelOption("All (${roll.frames.size})", !picksOnly, Modifier.weight(1f)) { picksOnly = false }
-            PanelOption("Picks", picksOnly, Modifier.weight(1f)) { picksOnly = true }
+            PanelOption("All (${roll.frames.size})", !picksOnly, Modifier.weight(1f), isTab = true) { picksOnly = false }
+            PanelOption("Picks", picksOnly, Modifier.weight(1f), isTab = true) { picksOnly = true }
         }
 
         LazyVerticalGrid(
@@ -803,23 +805,19 @@ private fun EmptyLibraryState(
     onImportFiles: () -> Unit,
     onImportPhotos: () -> Unit,
 ) {
+    val hasRecovery = recoverableCount > 0
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FilmComputerMark(size = 20.dp)
-            Text("Film Computer", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.55).sp, color = FcColors.Ink)
-        }
+        Text("Photographs", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.55).sp, color = FcColors.Ink)
         Spacer(Modifier.height(10.dp))
         Text(
-            "Shoot directly in native spectral simulation (65:24 or 4:3 RAW + HEIC), or open a photograph to start a roll.",
+            "Shoot a frame or import photographs to start a roll.",
             fontSize = 13.sp,
             color = FcColors.Silver,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(26.dp))
         Row(
@@ -842,17 +840,17 @@ private fun EmptyLibraryState(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
-                .background(FcColors.PanelElevated)
-                .border(0.8.dp, FcColors.Marker.copy(alpha = 0.7f))
+                .background(if (hasRecovery) FcColors.PanelElevated else FcColors.Stage)
+                .border(0.8.dp, if (hasRecovery) FcColors.Marker.copy(alpha = 0.7f) else FcColors.Rule)
                 .clickable(onClick = onRestore)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Default.CloudDone, contentDescription = null, tint = FcColors.Marker, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.CloudDone, contentDescription = null, tint = if (hasRecovery) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (recoverableCount > 0) "Restore $recoverableCount previous photo(s)" else "Restore from Film Computer folder",
+                if (hasRecovery) "Restore $recoverableCount previous photo(s)" else "Restore from Film Computer folder",
                 color = FcColors.Ink,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,

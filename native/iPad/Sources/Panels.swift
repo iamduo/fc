@@ -38,6 +38,7 @@ struct PanelOption: View {
     let title: String
     let selected: Bool
     var detail: String? = nil
+    var navigation = false
     var action: () -> Void
 
     var body: some View {
@@ -53,7 +54,11 @@ struct PanelOption: View {
             .frame(maxWidth: .infinity).frame(height: detail == nil ? 44 : 56)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
-                Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
+                if navigation && selected {
+                    NavigationRule()
+                } else {
+                    Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
+                }
             }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -83,7 +88,7 @@ struct PrintThumbnail: View {
     var body: some View {
         print.aspectRatio(print.aspect, contentMode: .fill)
             .frame(width: width, height: height).clipped()
-            .overlay { if selected { Rectangle().strokeBorder(Color.marker, lineWidth: 2) } }
+            .overlay { if selected { ProofOutline() } }
             .accessibilityHidden(true)
             .allowsHitTesting(false)
     }

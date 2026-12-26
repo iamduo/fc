@@ -8,7 +8,7 @@ contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" .work/swift
 bash native/build-faces.sh
 swiftc -swift-version 5 -parse-as-library -D FIELD -module-cache-path "$PWD/.work/swift" \
-    native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/Concept/*.swift -o .work/Field
+    native/Brand.swift native/FilmModel.swift native/MacLibrary.swift native/Engine.swift native/Studio.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/Concept/*.swift -o .work/Field
 cp .work/Field "$contents/MacOS/Field.new"
 mv "$contents/MacOS/Field.new" "$contents/MacOS/Field"
 cp native/Info.plist "$contents/Info.plist"
@@ -17,7 +17,7 @@ plutil -replace CFBundleIdentifier -string local.filmcomputer.field "$contents/I
 for key in CFBundleName CFBundleDisplayName; do
     plutil -replace "$key" -string "Film Computer Field" "$contents/Info.plist"
 done
-cp native/Icon.icns "$contents/Resources/Icon.icns"
+bash native/build-icon.sh --field "$contents/Resources/Icon.icns"
 # A linked checkout can be far from the lab. Keep its location local to the build.
 printf '%s' "$FC_LAB" > "$contents/Resources/FieldLab.txt"
 codesign --force --sign - "$app"

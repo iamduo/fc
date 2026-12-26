@@ -639,7 +639,7 @@ struct FrameTray: View {
                                         VStack(spacing: 5) {
                                             ContactImage(session: s, fill: true).frame(height: h)
                                                 .overlay {
-                                                    if id == session.id { Rectangle().strokeBorder(Color.marker, lineWidth: 2) }
+                                                    if id == session.id { ProofOutline() }
                                                 }
                                             HStack(spacing: 4) {
                                                 FrameLabel(session: s, number: i, roll: roll)

@@ -12,7 +12,7 @@ struct InstrumentGuide: View {
 
     var header: some View {
         HStack(spacing: 10) {
-            Mark().frame(width: 32, height: 20)
+            FilmMark(width: 32, monochrome: true).accessibilityHidden(true)
             Text("Film Computer").font(Field.title).tracking(-0.5)
             Spacer()
             Picker("Guide page", selection: $system) {

@@ -85,6 +85,8 @@ import XCTest
         app.buttons["open-stock-lab"].tap()
         let variation = app.buttons["lab-choice-0"]
         XCTAssertTrue(variation.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Layers"].isSelected)
+        XCTAssertTrue(app.buttons["lab-choice-2"].isSelected)
         capture("Layers")
         XCUIDevice.shared.orientation = .portrait
         capture("Layers portrait")
@@ -137,6 +139,8 @@ import XCTest
         app.buttons["ektachrome100"].tap()
         counter.tap()
         XCTAssertTrue(app.buttons["Frame 2"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Frame 1"].isSelected)
+        XCTAssertFalse(app.buttons["Frame 2"].isSelected)
         capture("Filmstrip")
         app.buttons["Frame 2"].tap()
         XCTAssertTrue(app.buttons["Previous frame"].isEnabled)
@@ -192,6 +196,7 @@ import XCTest
         app.launch()
         XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["Photos"].exists)
+        XCTAssertTrue(app.staticTexts["Photographs"].exists)
         capture("Import")
     }
 
@@ -321,6 +326,8 @@ import XCTest
         let photo = app.descendants(matching: .any)["photo"]
         XCTAssertTrue(photo.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["proof-2"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Develop"].isSelected)
+        XCTAssertTrue(app.buttons["proof-2"].isSelected)
         capture("Touch")
         let exposure = app.buttons["film_ev"]
         let undo = app.buttons["Undo"]

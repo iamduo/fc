@@ -16,7 +16,7 @@ object FcColors {
     val StagePure = Color(0xFF000000)     // Pure black for Camera viewfinder & LightTable matte
     val Panel = Color(0xFF171717)         // Matches ToolPanel Color(white: 0.09)
     val PanelElevated = Color(0xFF1E1E20)
-    val Marker = Color(0xFFFF6B14)        // Exact Photograph.swift (1.0, 0.422, 0.08)
+    val Marker = Color(0xFFFF815D)        // Warm ray of the Film Computer mark (@color/fc_marker)
     val Silver = Color(0xFFC2C2C2)        // Exact Color(white: 0.76)
     val SilverDim = Color(0xFF828287)
     val Rule = Color(0x36FFFFFF)          // Exact Color.white.opacity(0.21)

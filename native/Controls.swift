@@ -1,6 +1,6 @@
 import SwiftUI
 
-let accent = Color(.sRGB, red: 1, green: 0.42, blue: 0.045)
+let accent = FilmIdentity.signal
 let graphite = Color(.sRGB, red: 0.067, green: 0.069, blue: 0.073)
 let silver = Color(white: 0.77)
 let hairline = Color.white.opacity(0.26)
@@ -143,11 +143,11 @@ struct FilmControl: View {
                                                     else { Image(nsImage: proofs[i]).resizable().scaledToFit() }
                                                 }
                                             }.frame(height: 76)
-                                                .overlay { if active { Rectangle().strokeBorder(accent, lineWidth: 2) } }
+                                                .overlay { if active { ProofOutline() } }
                                             Text(choice.1).font(.caption).lineLimit(1).minimumScaleFactor(0.82)
                                                 .foregroundStyle(active ? accent : .white)
                                         }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
                                 }
                             }
                         }
@@ -283,7 +283,7 @@ struct FilmControl: View {
     var body: some View {
         Button { show.toggle() } label: {
             HStack(spacing: 12) {
-                Rectangle().fill(accent).frame(width: 4, height: layout.font * 3.35)
+                StockRule(diverged: diverged).frame(height: layout.font * 3.35)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
                         Text(name).font(.system(size: layout.font * 1.4, weight: .semibold)).tracking(-0.45)
@@ -370,9 +370,6 @@ struct LabReadout: View {
             Rectangle().fill(hairline).frame(height: 0.5)
             Text(value).font(.system(size: layout.font, weight: emphasis ? .semibold : .regular, design: .monospaced))
                 .lineLimit(1).minimumScaleFactor(0.82)
-                .overlay(alignment: .bottom) {
-                    if emphasis { Rectangle().fill(accent).frame(height: 3).offset(y: 8) }
-                }
         }.fixedSize(horizontal: true, vertical: false)
     }
     var body: some View {
