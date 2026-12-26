@@ -24,6 +24,8 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**Zoom and pan** use the current proof while you move and refine the visible area when you pause. On iPad, native inspection of large RAWs now converts one tile at a time and releases temporary graphics buffers on return to Fit. After a memory warning, moving the view or changing the edit resumes refinement. Mac inspection, stock settings, export and recipe replay are unchanged. The Mac checks and iPad simulator tests covered native crops, pixel agreement, split-view gestures and buffer release. The Release app installed and launched on the paired iPad. Peak memory and touch interactions on physical hardware remain unverified.
+
 **RAW exposure** starts at the camera exposure on new imports and resets. **Auto exposure** and **Lab Tech** both start off. Click the **Exposure** number on Mac or tap the active **Exposure** control on iPad to turn on automatic metering for that photograph. **Auto** beside the value indicates that metering is active. The number is still your manual offset. Earlier RAW edits keep automatic metering and their previous Lab Tech setting. Turn off Auto exposure to remove the input correction from an older edit without resetting your other adjustments.
 
 The Mac and iPad checks cover both exposure modes, undo and recipe replay. The Python and C++ renderers agreed across 33 stocks. The Release build installed and launched on the paired iPad. Android unit tests and the debug build passed. Touch interactions on physical iPad and Android devices remain unverified.

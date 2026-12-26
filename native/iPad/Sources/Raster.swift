@@ -160,23 +160,27 @@ final class Raster {
         }
     }
 
-    static func readRegion(_ url: URL, x: Int, y: Int, width: Int, height: Int,
-                           anchor: Double?, daylightGate: Bool, cancelToken: UInt64) throws -> Raster {
-        var pixels: UnsafeMutablePointer<Float>?
+    // The decoder and its large-image lock must stay on this thread, and
+    // must be released even if the tile is cancelled or Metal throws.
+    static func withZoomRaw<T>(_ url: URL, width: Int, height: Int, anchor: Double?,
+                               daylightGate: Bool, cancelToken: UInt64,
+                               _ body: (OpaquePointer, [Double]?) throws -> T) throws -> T {
+        var source: OpaquePointer?
         var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
-        var nw: Int32 = 0, nh: Int32 = 0
         var wb: [Double] = [.nan, .nan, .nan]
-        let status = pad_raw_region(url.path, daylightGate ? 1 : 0,
-                                    Int32(x), Int32(y), Int32(width), Int32(height),
-                                    cancelToken, &pixels, &w, &h, &nw, &nh, &meter, &wb)
-        guard status == 0, let pixels else {
+        let status = pad_zoom_open(url.path, daylightGate ? 1 : 0, cancelToken,
+                                   &source, &w, &h, &meter, &wb)
+        guard status == 0, let source else {
             if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
             let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
             if Int(status) == PAD_RAW_MEMORY { throw RawMemoryFailure(message: "Could not develop the RAW. \(reason)") }
             throw Failure("Could not develop the RAW. \(reason)")
         }
-        let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
-        return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)), sceneWB: ratio)
+        defer { pad_zoom_close(source) }
+        guard w == width, h == height else {
+            throw Failure("Decoded dimensions differ from the imported photograph.")
+        }
+        return try body(source, wb.allSatisfy(\.isFinite) ? wb : nil)
     }
 
     func scaled(_ edge: Int) -> Raster {

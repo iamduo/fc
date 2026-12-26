@@ -491,6 +491,69 @@ import XCTest
         XCTAssertEqual(a as Data, b as Data)
     }
 
+    func testZoomRequests() {
+        let frame = Frame(id: "zoom", name: "zoom", file: "zoom.dng", width: 12000, height: 9000, anchor: 0, example: false)
+        let key = PrintKey(frame, Edit(index: 0, assisted: false), .native)
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let wide = NativeRequest(key: key, visible: unit, pixels: frame.size)
+        let view = CGRect(x: 0.35, y: 0.35, width: 0.22, height: 0.2)
+        let close = NativeRequest(key: key, visible: view, pixels: frame.size)
+        let edge = Darkroom.nativeTileEdge
+        XCTAssertEqual(wide.region, unit)
+        XCTAssertTrue(close.region.contains(view))
+        XCTAssertLessThanOrEqual(max(close.region.width * frame.size.width,
+                                     close.region.height * frame.size.height), CGFloat(edge))
+        XCTAssertFalse(close.canReuse(wide, coverage: unit, tileEdge: edge, visible: view))
+        XCTAssertTrue(close.canReuse(close, coverage: close.region, tileEdge: edge, visible: view))
+        XCTAssertFalse(close.canReuse(close, coverage: close.region, tileEdge: edge, visible: unit))
+
+        let stale = pad_zoom_begin(0), detail = pad_zoom_begin(1), current = pad_zoom_begin(0)
+        pad_zoom_cancel_token(stale)
+        XCTAssertEqual(pad_zoom_is_cancelled(stale), 1)
+        XCTAssertEqual(pad_zoom_is_cancelled(current), 0)
+        pad_zoom_cancel_token(current)
+        XCTAssertEqual(pad_zoom_is_cancelled(current), 1)
+        XCTAssertEqual(pad_zoom_is_cancelled(detail), 0)
+        pad_zoom_cancel_token(detail)
+        XCTAssertEqual(pad_zoom_is_cancelled(0), 0)
+    }
+
+    func testStreamedZoomMatchesNativeRAW() throws {
+        guard let folder = Bundle(for: Self.self).url(forResource: "Reference", withExtension: nil)
+        else { throw XCTSkip("Run verify.py --raw to include a local reference.") }
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let file = try XCTUnwrap(files.first { Catalog.shared.raw.contains($0.pathExtension.lowercased()) })
+        let stock = try XCTUnwrap(pad_stock(Catalog.folder.appendingPathComponent("ektachrome100.fcp").path))
+        defer { pad_close(stock); pad_gpu_trim() }
+        let rgb = try Raster.read(file, anchor: 0.5)
+        let w = Int32(rgb.w), h = Int32(rgb.h)
+        let controls = [0.1, 0, 0, 0, 1.1, 1, 1, 36, 1]
+        let token = pad_zoom_begin(0)
+        try Raster.withZoomRaw(file, width: rgb.w, height: rgb.h, anchor: rgb.anchor,
+                               daylightGate: false, cancelToken: token) { source, wb in
+            XCTAssertEqual(wb, rgb.sceneWB)
+            // Include a single tile and a reduced view spanning several tiles.
+            for size: Int32 in [192, 1600] {
+                let width = min(size, w), height = min(size, h)
+                let x = w - width, y = (h - height) / 2
+                let dw = min(width, 320), dh = min(height, 320)
+                var ref = [UInt16](repeating: 0, count: Int(dw * dh) * 4)
+                var result = ref
+                XCTAssertEqual(pad_gpu_render_region(rgb.data, w, h, 1, x, y, width, height, dw, dh,
+                                                     stock, 0, controls, 123, 0, &ref), 1)
+                XCTAssertEqual(pad_gpu_render_subregion(nil, source, w, h, 0, x, y, width, height, dw, dh,
+                                                        stock, 0, controls, 123, 0, token, &result), 1)
+                XCTAssertTrue(result == ref)
+                XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
+            }
+            pad_zoom_cancel_token(token)
+            var pixel = [UInt16](repeating: 0, count: 4)
+            XCTAssertEqual(pad_gpu_render_subregion(nil, source, w, h, 0, 0, 0, 1, 1, 1, 1,
+                                                    stock, 0, controls, 123, 0, token, &pixel), 2)
+            XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
+        }
+    }
+
     func testRepeatedZoomMemoryStability() async throws {
         let frame = try await fixture()
         let edit = Edit(index: 0, assisted: false)
@@ -509,7 +572,9 @@ import XCTest
                 XCTAssertLessThanOrEqual(max(tile.width, tile.height), 2880)
                 XCTAssertTrue(covered.insetBy(dx: -0.02, dy: -0.02).contains(rect))
             }
+            XCTAssertGreaterThan(pad_gpu_zoom_scratch_bytes(), 0)
             await room.trimNativeScratch()
+            XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
         }
     }
 

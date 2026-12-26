@@ -213,6 +213,8 @@ struct Library: View {
             } catch { library.issue = error.localizedDescription }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            // Interrupt both panes before waiting for the render queues to drain.
+            pad_zoom_cancel()
             Task {
                 await ContactCache.shared.discard()
                 await Darkroom.shared.discard()

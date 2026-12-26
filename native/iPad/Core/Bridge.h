@@ -38,14 +38,23 @@ int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourc
                           int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                           void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                           uint16_t *outRGBA);
-int pad_gpu_region_pad(void *stock, int fullW, int fullH, const double *controls);
+// A synchronous zoom pass owns one developed 16-bit RAW. Open and close
+// on the same thread. Never retain the source between requests.
+typedef struct PadZoomRaw PadZoomRaw;
+int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
+                  PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
+int pad_zoom_copy(const PadZoomRaw *raw, int x, int y, int w, int h, float *dst);
+void pad_zoom_close(PadZoomRaw *raw);
 // Returns 1 on success, 2 if cancelled by cancelToken, 0 on failure.
-int pad_gpu_render_subregion(const float *rgb, int bufW, int bufH, int bufX, int bufY,
+int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
                              int fullW, int fullH, uint64_t sourceToken,
                              int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                              void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                              uint64_t cancelToken, uint16_t *outRGBA);
 void pad_gpu_trim(void);
+uint64_t pad_gpu_zoom_scratch_bytes(void);
+uint64_t pad_zoom_begin(int pane);
+void pad_zoom_cancel_token(uint64_t token);
 uint64_t pad_zoom_cancel_begin(void);
 void pad_zoom_cancel(void);
 int pad_zoom_is_cancelled(uint64_t token);

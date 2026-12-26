@@ -100,12 +100,9 @@ struct TileEngine {
         halPlateTable = nil;
     }
 
-    void resetScratch() {
-        w = h = 0;
-        capacity = 0;
-        input = exposure = density = temp = boxes = grain = halBuf = nil;
-        grainShared = false;
-        invalidate();
+    uint64_t tileBytes() const {
+        return input.length + exposure.length + density.length + temp.length +
+               boxes.length + grain.length + halBuf.length;
     }
 
     void ensureTile(int width, int height, bool allocateInput) {
@@ -117,7 +114,7 @@ struct TileEngine {
         }
         if (pixels > capacity) {
             capacity = pixels;
-            if (allocateInput) input = buffer(capacity * 12);
+            if (allocateInput) input = nil;
             exposure = nil;
             density = nil;
             temp = nil;
@@ -126,7 +123,8 @@ struct TileEngine {
             halBuf = nil;
             grainShared = false;
             invalidatePixels();
-        } else if (allocateInput && !input) {
+        }
+        if (allocateInput && !input) {
             input = buffer(capacity * 12);
         }
     }
@@ -486,15 +484,23 @@ struct RegionState {
     uint64_t cachedStockToken = 0;
     int cachedLeft = -1, cachedTop = -1, cachedW = 0, cachedH = 0;
 
-    void trim() {
-        std::lock_guard<std::mutex> lock(mtx);
-        if (engine) engine->resetScratch();
+    void resetLocked() {
         engine.reset();
         tileOutput = nil;
         cachedToken = 0;
         cachedStockToken = 0;
         cachedLeft = cachedTop = -1;
         cachedW = cachedH = 0;
+    }
+
+    void trim() {
+        std::lock_guard<std::mutex> lock(mtx);
+        resetLocked();
+    }
+
+    uint64_t scratchBytes() {
+        std::lock_guard<std::mutex> lock(mtx);
+        return tileOutput.length + (engine ? engine->tileBytes() : 0);
     }
 
     static int computePad(const Material &m, int fullW, int fullH, const double *x) {
@@ -533,17 +539,26 @@ struct RegionState {
         return pad;
     }
 
-    int render(const float *rgb, int bufW, int bufH, int bufX, int bufY,
+    int render(const float *rgb, const PadZoomRaw *raw,
                int fullW, int fullH, uint64_t sourceToken,
                int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                Material &m, uint64_t stockToken, const double *x, uint32_t seed, int filter,
                uint64_t cancelToken, uint16_t *outRGBA) {
+        std::lock_guard<std::mutex> lock(mtx);
+        // Retain only a completed, reusable single tile. Release every buffer
+        // under the lock on cancellation, allocation failure or a RAW pass.
+        struct ScratchGuard {
+            RegionState &state;
+            bool keep = false;
+            ~ScratchGuard() { if (!keep) state.resetLocked(); }
+        } scratch{*this};
         if (pad_zoom_is_cancelled(cancelToken)) return 2;
+        if ((rgb == nullptr) == (raw == nullptr) || !outRGBA || !x) return 0;
+        if (raw) sourceToken = 0;
         const Kernels &k = sharedKernels();
-        if (!k.ready() || fullW <= 0 || fullH <= 0 || bufW <= 0 || bufH <= 0 ||
+        if (!k.ready() || fullW <= 0 || fullH <= 0 ||
             regionW <= 0 || regionH <= 0 || dstW <= 0 || dstH <= 0) return 0;
-        if (x0 < 0 || y0 < 0 || x0 + regionW > fullW || y0 + regionH > fullH) return 0;
-        if (bufX < 0 || bufY < 0 || bufX + bufW > fullW || bufY + bufH > fullH) return 0;
+        if (x0 < 0 || y0 < 0 || x0 > fullW - regionW || y0 > fullH - regionH) return 0;
         if (dstW > regionW || dstH > regionH) return 0;
 
         double pitch = x[7] * 1000.0 / max(fullW, fullH);
@@ -558,7 +573,6 @@ struct RegionState {
 
         int fullLeft = max(0, x0 - pad), fullTop = max(0, y0 - pad);
         int fullRight = min(fullW, x0 + regionW + pad), fullBottom = min(fullH, y0 + regionH + pad);
-        if (fullLeft < bufX || fullTop < bufY || fullRight > bufX + bufW || fullBottom > bufY + bufH) return 0;
         size_t singlePixels = size_t(fullRight - fullLeft) * size_t(fullBottom - fullTop);
         const bool multiTile = singlePixels > kMaxTilePixels;
 
@@ -581,9 +595,17 @@ struct RegionState {
                 if (dStepW >= dStepH && dStepW > 32) dStepW = max(32, dStepW * 3 / 4);
                 else if (dStepH > 32) dStepH = max(32, dStepH * 3 / 4);
             }
+            // Very wide optical halos can exceed the normal tile budget.
+            // Keep full support or decline this pass before allocating it.
+            const size_t largestTile = tileArea(dStepW, dStepH);
+            if (largestTile > kMaxTilePixels) {
+                resetLocked();
+                constexpr uint64_t bytesPerPixel = 12 + 8 + 6 * 16;
+                const uint64_t available = pad_available_memory();
+                if (available && largestTile * bytesPerPixel + (64ULL << 20) > available) return 0;
+            }
         }
 
-        std::lock_guard<std::mutex> lock(mtx);
         if (!engine) engine = std::make_unique<TileEngine>(k);
         if (stockToken == 0 || cachedStockToken != stockToken) {
             engine->invalidate();
@@ -598,14 +620,7 @@ struct RegionState {
             int bottom = min(fullH, sy1 + pad);
             int tileH = bottom - top;
             for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) @autoreleasepool {
-                if (pad_zoom_is_cancelled(cancelToken)) {
-                    engine->resetScratch();
-                    tileOutput = nil;
-                    cachedToken = 0;
-                    cachedLeft = cachedTop = -1;
-                    cachedW = cachedH = 0;
-                    return 2;
-                }
+                if (pad_zoom_is_cancelled(cancelToken)) return 2;
                 int dx1 = min(dstW, dx0 + dStepW);
                 int sx0 = downsample ? (x0 + int(floor(dx0 * scaleX))) : (x0 + dx0);
                 int sx1 = downsample ? min(x0 + regionW, x0 + int(ceil(dx1 * scaleX))) : (x0 + dx1);
@@ -620,28 +635,32 @@ struct RegionState {
                 engine->ensureTile(tileW, tileH, true);
                 size_t outBytes = size_t(tileW) * tileH * 8;
                 if (!tileOutput || tileOutput.length < outBytes) {
+                    tileOutput = nil;
                     tileOutput = engine->buffer(outBytes);
                 }
                 if (!inputHit) {
                     auto *dst = static_cast<float *>(engine->input.contents);
-                    for (int row = 0; row < tileH; row++) {
-                        const float *srcRow = rgb + (size_t(top + row - bufY) * bufW + (left - bufX)) * 3;
-                        memcpy(dst + size_t(row) * tileW * 3, srcRow, size_t(tileW) * 12);
+                    if (raw) {
+                        if (!pad_zoom_copy(raw, left, top, tileW, tileH, dst))
+                            return pad_zoom_is_cancelled(cancelToken) ? 2 : 0;
+                    } else {
+                        for (int row = 0; row < tileH; row++) {
+                            const float *srcRow = rgb + (size_t(top + row) * fullW + left) * 3;
+                            memcpy(dst + size_t(row) * tileW * 3, srcRow, size_t(tileW) * 12);
+                        }
                     }
+                    if (pad_zoom_is_cancelled(cancelToken)) return 2;
                     engine->invalidatePixels();
                     cachedToken = multiTile ? 0 : sourceToken;
                     cachedLeft = left; cachedTop = top;
                     cachedW = tileW; cachedH = tileH;
                 }
 
-                if (!engine->renderInto(m, x, seed, m.filtered.empty() ? 0 : filter,
-                                        pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
-                                        false, tileOutput)) {
-                    engine->resetScratch();
-                    tileOutput = nil;
-                    cachedToken = 0;
-                    return 0;
-                }
+                bool rendered = engine->renderInto(m, x, seed, m.filtered.empty() ? 0 : filter,
+                                                   pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
+                                                   false, tileOutput);
+                if (pad_zoom_is_cancelled(cancelToken)) return 2;
+                if (!rendered) return 0;
 
                 const auto *src = static_cast<const uint16_t *>(tileOutput.contents);
                 if (!downsample) {
@@ -677,14 +696,8 @@ struct RegionState {
                 }
             }
         }
-        // Release scratch immediately after multi-tile passes since stage caches cannot hit across tiles.
-        if (multiTile) {
-            engine->resetScratch();
-            tileOutput = nil;
-            cachedToken = 0;
-            cachedLeft = cachedTop = -1;
-            cachedW = cachedH = 0;
-        }
+        if (pad_zoom_is_cancelled(cancelToken)) return 2;
+        scratch.keep = !multiTile && sourceToken != 0;
         return 1;
     }
 };
@@ -727,28 +740,22 @@ extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uin
     }
 }
 
-extern "C" int pad_gpu_region_pad(void *stock, int fullW, int fullH, const double *controls) {
-    try {
-        if (!stock || !controls) return -1;
-        return pad::RegionState::computePad(*static_cast<const pad::Material *>(stock), fullW, fullH, controls);
-    } catch (...) { return -1; }
-}
-
-extern "C" int pad_gpu_render_subregion(const float *rgb, int bufW, int bufH, int bufX, int bufY,
+extern "C" int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
                                         int fullW, int fullH, uint64_t sourceToken,
                                         int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                                         void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                                         uint64_t cancelToken, uint16_t *outRGBA) {
     @autoreleasepool {
         try {
+            if (!stock) {
+                pad::sharedRegion().trim();
+                return 0;
+            }
             auto &m = *static_cast<pad::Material *>(stock);
-            return pad::sharedRegion().render(rgb, bufW, bufH, bufX, bufY, fullW, fullH, sourceToken,
+            return pad::sharedRegion().render(rgb, raw, fullW, fullH, sourceToken,
                                               x0, y0, regionW, regionH, dstW, dstH,
                                               m, stockToken, controls, seed, filter, cancelToken, outRGBA);
-        } catch (...) {
-            pad::sharedRegion().trim();
-            return 0;
-        }
+        } catch (...) { return 0; }
     }
 }
 
@@ -756,7 +763,7 @@ extern "C" int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uin
                                      int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                                      void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                                      uint16_t *outRGBA) {
-    return pad_gpu_render_subregion(rgb, fullW, fullH, 0, 0, fullW, fullH, sourceToken,
+    return pad_gpu_render_subregion(rgb, nullptr, fullW, fullH, sourceToken,
                                     x0, y0, regionW, regionH, dstW, dstH,
                                     stock, stockToken, controls, seed, filter, 0, outRGBA) == 1 ? 1 : 0;
 }
@@ -765,4 +772,8 @@ extern "C" void pad_gpu_trim(void) {
     @autoreleasepool {
         pad::sharedRegion().trim();
     }
+}
+
+extern "C" uint64_t pad_gpu_zoom_scratch_bytes(void) {
+    return pad::sharedRegion().scratchBytes();
 }

@@ -17,18 +17,42 @@ private struct RenderedSurface: Equatable {
     }
 }
 
-private struct NativeRequest: Hashable {
+struct NativeRequest: Hashable {
     let key: PrintKey
-    let x: Int
-    let y: Int
-    let w: Int
-    let h: Int
+    private static let grid: CGFloat = 4096
+    private let x, y, w, h, sourceEdge: Int
     var region: CGRect {
-        CGRect(x: CGFloat(x) / 64, y: CGFloat(y) / 64, width: CGFloat(w) / 64, height: CGFloat(h) / 64)
+        CGRect(x: CGFloat(x) / Self.grid, y: CGFloat(y) / Self.grid,
+               width: CGFloat(w) / Self.grid, height: CGFloat(h) / Self.grid)
+    }
+
+    init(key: PrintKey, visible: CGRect, pixels: CGSize) {
+        self.key = key
+        // Keep a pan margin only where it fits at native resolution. A
+        // zoomed-out view already exceeds the tile budget without overscan.
+        let grid = Self.grid
+        let edge = max(1, max(visible.width * pixels.width, visible.height * pixels.height))
+        let rounding = 2 * (1 + max(pixels.width, pixels.height) / grid)
+        let margin = min(0.15, max(0, ((CGFloat(Darkroom.nativeTileEdge) - rounding) / edge - 1) / 2))
+        let expanded = visible.insetBy(dx: -visible.width * margin, dy: -visible.height * margin)
+        x = Int(floor(max(0, expanded.minX) * grid))
+        y = Int(floor(max(0, expanded.minY) * grid))
+        w = Int(ceil(min(1, expanded.maxX) * grid)) - x
+        h = Int(ceil(min(1, expanded.maxY) * grid)) - y
+        sourceEdge = Int(ceil(max(CGFloat(w) * pixels.width, CGFloat(h) * pixels.height) / grid))
+    }
+
+    func canReuse(_ previous: NativeRequest, coverage: CGRect, tileEdge: Int, visible: CGRect) -> Bool {
+        guard previous.key == key, coverage.insetBy(dx: -0.000001, dy: -0.000001).contains(visible) else { return false }
+        // A reduced whole-frame image may cover a closer view without
+        // containing enough detail. Keep it visible while the sharper tile loads.
+        return previous.sourceEdge <= tileEdge || sourceEdge >= previous.sourceEdge
     }
 }
 
 struct PrintView: View {
+    enum Pane: Int32 { case main, detail }
+
     let frame: Frame
     var edit: Edit
     var crop = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -36,8 +60,11 @@ struct PrintView: View {
     var resolution: Resolution = .proof
     var secondary = false
     var revealLens = false
+    var pane: Pane?
+    var moving = false
     @State private var image: CGImage?
-    @State private var nativeTile: (PrintKey, CGRect, CGImage)?
+    @State private var nativeTile: (NativeRequest, CGRect, CGImage)?
+    @State private var paused = false
     @State private var error: String?
     @State private var refining = false
     var aspect: CGFloat {
@@ -69,29 +96,30 @@ struct PrintView: View {
         PrintKey(frame, edit, resolution == .interactive ? .interactive : .proof)
     }
     private var nativeKey: PrintKey { PrintKey(frame, edit, .native) }
+    private var warmKey: PrintKey? {
+        guard pane == .main, resolution == .proof, !moving, !paused,
+              image != nil, !Session.testing else { return nil }
+        return proofKey
+    }
 
     private var nativeRequest: NativeRequest? {
-        guard resolution == .native, let image,
+        guard resolution == .native, !moving, !paused, let image,
               frame.width > image.width || frame.height > image.height else { return nil }
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
         let clamped = crop.intersection(unit)
         let base = clamped.isEmpty ? unit : clamped
-        if let tile = nativeTile, tile.0 == nativeKey,
-           tile.1.insetBy(dx: -0.001, dy: -0.001).contains(base) {
-            return nil
-        }
-        let expanded = base.insetBy(dx: -base.width * 0.15, dy: -base.height * 0.15).intersection(unit)
-        let x0 = max(0, min(63, Int(floor(expanded.minX * 64))))
-        let y0 = max(0, min(63, Int(floor(expanded.minY * 64))))
-        let x1 = max(x0 + 1, min(64, Int(ceil(expanded.maxX * 64))))
-        let y1 = max(y0 + 1, min(64, Int(ceil(expanded.maxY * 64))))
-        return NativeRequest(key: nativeKey, x: x0, y: y0, w: x1 - x0, h: y1 - y0)
+        let request = NativeRequest(key: nativeKey, visible: base, pixels: Framing(edit.crop).pixels(frame.size).size)
+        if let tile = nativeTile, request.canReuse(tile.0, coverage: tile.1,
+             tileEdge: max(tile.2.width, tile.2.height), visible: base) { return nil }
+        return request
     }
 
     var body: some View {
+        let pending = nativeRequest
+        let warm = warmKey
         ZStack {
             if let image {
-                let tile = (resolution == .native && nativeTile?.0 == nativeKey) ? nativeTile : nil
+                let tile = (resolution == .native && nativeTile?.0.key == nativeKey) ? nativeTile : nil
                 let rendered = RenderedSurface(base: image, tileRect: tile?.1, tile: tile?.2)
                 if revealLens {
                     LensReveal(image: rendered, edit: edit, source: frame.id) { surface($0) }
@@ -115,7 +143,7 @@ struct PrintView: View {
                 if secondary, let hit = await Darkroom.shared.cachedProof(frame, edit, resolution: first) {
                     try Task.checkCancellation()
                     image = hit
-                    if nativeTile?.0 != nativeKey { nativeTile = nil }
+                    if nativeTile?.0.key != nativeKey { nativeTile = nil }
                     return
                 }
                 // Leave the queue open for the active picture during loads and edits.
@@ -123,27 +151,23 @@ struct PrintView: View {
                 let proof = try await Darkroom.shared.develop(frame, edit, resolution: first)
                 try Task.checkCancellation()
                 image = proof
-                if nativeTile?.0 != nativeKey { nativeTile = nil }
-                if !secondary && resolution == .proof && !Session.testing {
-                    try await Task.sleep(for: .milliseconds(700))
-                    try Task.checkCancellation()
-                    await Darkroom.shared.warmNative(frame, edit)
-                }
+                if nativeTile?.0.key != nativeKey { nativeTile = nil }
             } catch is CancellationError {
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
             }
         }
-        .task(id: nativeRequest, priority: .userInitiated) {
-            guard let request = nativeRequest else {
-                refining = false
-                if resolution != .native {
-                    if !secondary { pad_zoom_cancel() }
-                    nativeTile = nil
-                    if !secondary { await Darkroom.shared.trimNativeScratch() }
-                }
-                return
-            }
+        // Fit and zoom share the same proof, but only the idle main canvas
+        // should prewarm a native negative. Zoom cancels this wait.
+        .task(id: warm, priority: .utility) {
+            guard warm != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+            guard !Task.isCancelled, !paused else { return }
+            await Darkroom.shared.warmNative(frame, edit)
+        }
+        .task(id: pending, priority: .userInitiated) {
+            refining = false
+            guard let request = pending, let pane else { return }
             do {
                 error = nil
                 // Wait past the zoom transition and rapid zoom-in/out bounces before
@@ -151,40 +175,49 @@ struct PrintView: View {
                 try await Task.sleep(for: .milliseconds(260))
                 try Task.checkCancellation()
                 refining = true
-                let token = secondary ? 0 : pad_zoom_cancel_begin()
+                let token = pad_zoom_begin(pane.rawValue)
                 let (covered, tile) = try await withTaskCancellationHandler {
                     try await Darkroom.shared.developRegion(frame, edit, visible: request.region, cancelToken: token)
                 } onCancel: {
-                    if !secondary { pad_zoom_cancel() }
+                    pad_zoom_cancel_token(token)
                 }
                 try Task.checkCancellation()
-                nativeTile = (request.key, covered, tile)
+                guard !paused else { return }
+                nativeTile = (request, covered, tile)
                 refining = false
             } catch is CancellationError {
-                refining = false
+                if !Task.isCancelled { refining = false }
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription; refining = false }
             }
         }
-        .onChange(of: resolution) { old, next in
-            if next != .native {
-                if !secondary { pad_zoom_cancel() }
+        .onChange(of: key) { old, next in
+            if paused { paused = false }
+            // A covered tile and Fit both have a nil pending request. Release
+            // scratch on the actual transition, even when the task ID is unchanged.
+            if old.resolution == .native && next.resolution != .native {
                 nativeTile = nil
-                if old == .native { error = nil }
+                error = nil
                 refining = false
+                Task { await Darkroom.shared.trimNativeScratch() }
             }
         }
+        .onChange(of: crop) { if paused { paused = false } }
         .onDisappear {
             let hadTile = nativeTile != nil
             nativeTile = nil
             error = nil
             image = nil
-            if !secondary && (hadTile || resolution == .native) {
-                pad_zoom_cancel()
+            if pane != nil && (hadTile || resolution == .native) {
                 Task { await Darkroom.shared.trimNativeScratch() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            guard pane != nil else { return }
+            // Clearing the tile alone makes the same region eligible again.
+            // Wait for new framing or an edit before requesting native pixels.
+            paused = true
+            refining = false
             nativeTile = nil
         }
     }
@@ -193,7 +226,7 @@ struct PrintView: View {
 extension Session {
     func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false,
                    revealLens: Bool = false, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
-                   destRect: CGRect? = nil) -> PrintView {
+                   destRect: CGRect? = nil, pane: PrintView.Pane? = nil, moving: Bool = false) -> PrintView {
         var value = custom ?? live
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
             value.virtual = nil
@@ -202,7 +235,8 @@ extension Session {
             value.frozen = nil
         }
         return PrintView(frame: frame, edit: value, crop: crop, destRect: destRect,
-                         resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof), revealLens: revealLens)
+                         resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof),
+                         revealLens: revealLens, pane: pane, moving: moving || adjusting)
     }
     func variant(_ value: Double, axis: Control) -> PrintView {
         var trial = edit
@@ -365,7 +399,7 @@ private struct DetailView: View {
             GeometryReader { area in
                 let size = area.size
                 let crop = main.detailCrop(session.point, size: size, power: level)
-                session.printView(native: power > 3, crop: crop)
+                session.printView(native: power > 3, crop: crop, pane: .detail, moving: dragging || pinch != 1)
                     .aspectRatio(crop.width * main.aspect / max(0.0001, crop.height), contentMode: .fit)
                     .frame(width: size.width, height: size.height)
                     .clipped().contentShape(Rectangle())
@@ -468,6 +502,7 @@ private struct ZoomCanvas: View, Animatable {
     let crop: CGRect
     let immersive: Bool
     let native: Bool
+    let moving: Bool
     var factor: CGFloat
     var offsetX: CGFloat
     var offsetY: CGFloat
@@ -487,7 +522,7 @@ private struct ZoomCanvas: View, Animatable {
         let region = visible.isEmpty ? CGRect(x: 0, y: 0, width: 1, height: 1) : visible.relative(to: rect)
         // Keep the PrintView Canvas fixed at the viewport size and draw directly into
         // `rect` so CoreAnimation never stretches a stale backing store during zoom.
-        session.printView(native: native, revealLens: true, crop: region, destRect: rect)
+        session.printView(native: native, revealLens: true, crop: region, destRect: rect, pane: .main, moving: moving)
             .frame(width: port.size.width, height: port.size.height)
             .overlay(alignment: .topLeading) {
                 if !immersive && !visible.isEmpty {
@@ -535,6 +570,7 @@ struct Photograph: View {
             if !visible.isEmpty {
                 ZoomCanvas(session: session, port: port, crop: crop, immersive: immersive,
                            native: zoom.showingPixels || zoom.factor > 1 || immersive,
+                           moving: pinch != nil || motion != .zero,
                            factor: current.factor, offsetX: offset.width, offsetY: offset.height)
                     .contentShape(Rectangle())
                     .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
