@@ -17,6 +17,7 @@ struct Studio: View {
     @State private var immersive = false
     @State private var cropping = false
     @State private var scanning = false
+    @State private var showingProofs = false
     @State private var share = false
     @State private var viewport: CGSize = .zero
     @State private var problem: String?
@@ -35,16 +36,35 @@ struct Studio: View {
                 }
                 switch mode {
                 case .develop:
-                    LightTable(session: session, layout: layout,
-                               immersive: immersive, zoom: $zoom)
-                        .id(session.id)
-                        .background(GeometryReader { canvas in
-                            Color.clear.onChange(of: canvas.size, initial: true) { _, size in
-                                viewport = size
-                            }
-                        })
-                        .padding(.horizontal, immersive ? 0 : layout.margin)
-                        .padding(.vertical, immersive ? 0 : (layout.short ? 8 : 16))
+                    Group {
+                        if let pinned = session.pinnedProof {
+                            PinnedCompareView(
+                                workingFrame: session.frame,
+                                workingEdit: session.live,
+                                workingTitle: "Working · \(session.frame.name)",
+                                workingSubtitle: "\(session.filmName) · \(session.edit.outputCaption)",
+                                pinnedRef: pinned,
+                                proofStore: session.proofStore,
+                                framesByID: Dictionary(uniqueKeysWithValues: library.sessions.map { ($0.id, $0.frame) }),
+                                adjusting: session.adjusting,
+                                layoutMode: Binding(get: { session.pinnedLayout }, set: { session.pinnedLayout = $0 }),
+                                linkedView: Binding(get: { session.pinnedLinkedView }, set: { session.pinnedLinkedView = $0 }),
+                                workingZoom: $zoom,
+                                onUnpin: { session.unpinProof() }
+                            )
+                        } else {
+                            LightTable(session: session, layout: layout,
+                                       immersive: immersive, zoom: $zoom)
+                                .id(session.id)
+                        }
+                    }
+                    .background(GeometryReader { canvas in
+                        Color.clear.onChange(of: canvas.size, initial: true) { _, size in
+                            viewport = size
+                        }
+                    })
+                    .padding(.horizontal, immersive ? 0 : layout.margin)
+                    .padding(.vertical, immersive ? 0 : (layout.short ? 8 : 16))
                     if !immersive {
                         Rectangle().fill(Color.rule).frame(height: 0.5).padding(.horizontal, layout.margin)
                         Deck(showFrames: { frames = true }, session: session, layout: layout,
@@ -73,6 +93,12 @@ struct Studio: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .sheet(item: $grouping) { GroupPanel(request: $0) }
+        .sheet(isPresented: $showingProofs) {
+            ProofsHistorySheet(
+                session: session,
+                otherSessions: library.sessions.filter { $0.id != session.id }
+            )
+        }
         .onChange(of: mode) { if mode != .develop { frames = false } }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -133,9 +159,10 @@ struct Studio: View {
                             .keyboardShortcut("z", modifiers: [.command, .shift])
                         PickButton(session: session).keyboardShortcut("p", modifiers: [])
                         if layout.width > 900 { Rectangle().fill(Color.rule).frame(width: 1, height: 21).padding(.horizontal, 7) }
+                        proofsButton(layout)
                         scanButton(layout)
                             .fullScreenCover(isPresented: $scanning) {
-                                ScanDeck(session: session)
+                                ScanDeck(session: session, presetStore: library.presetStore)
                             }
                         if mode == .develop {
                             symbol("arrow.up.left.and.arrow.down.right", "Hide tools") { immersive = true }
@@ -263,6 +290,49 @@ struct Studio: View {
         .padding(.horizontal, layout.margin)
         .padding(.vertical, 6)
         .background(Color.marker.opacity(0.11))
+    }
+
+    func proofsButton(_ layout: Layout) -> some View {
+        let count = session.historyRecord.proofs.count
+        let pinned = session.pinnedProof != nil
+        return Button { showingProofs = true } label: {
+            Group {
+                if layout.width > 940 {
+                    HStack(spacing: 5) {
+                        Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
+                            .font(.system(size: 14, weight: .regular))
+                        Text("Proofs").font(.system(size: 14, weight: pinned ? .semibold : .medium))
+                        if count > 0 {
+                            Text("\(count)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(pinned ? Color.marker : Color.silver)
+                        }
+                    }
+                    .foregroundStyle(pinned ? Color.marker : .white)
+                    .padding(.horizontal, 9)
+                    .frame(height: 34)
+                    .background(pinned ? Color.marker.opacity(0.16) : Color.white.opacity(0.07),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(pinned ? Color.marker.opacity(0.55) : Color.rule, lineWidth: 0.75))
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 3)
+                } else {
+                    Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(pinned ? Color.marker : .white)
+                        .frame(width: 44, height: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if pinned || count > 0 {
+                                Circle().fill(Color.marker).frame(width: 6, height: 6).offset(x: -9, y: 10)
+                            }
+                        }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("open-proofs-history")
+        .accessibilityLabel(pinned ? "Proofs and History, comparison pinned" : "Proofs and History")
     }
 
     func scanButton(_ layout: Layout) -> some View {

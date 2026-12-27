@@ -57,6 +57,12 @@ final class ScanSession: ObservableObject {
     @Published var busy = false
     @Published var error = ""
     @Published var confirmLeave = false
+    @Published var activePreset: FinishPreset? = nil
+    @Published var presetStrength: Double = 1.0
+    @Published var includePresetOutput = false
+    @Published var showPresetsSheet = false
+    @Published var personalDefaultNotice: String? = nil
+    @Published var showPinnedComparison = false
 
     let entryFinish: ScanFinish
     let entryOutputCode: String
@@ -72,6 +78,8 @@ final class ScanSession: ObservableObject {
     private var profileEntry: ScanFinish
     private var colorEntry: ScanFinish
     private var macroEntry: ScanFinish
+    private var presetEntry: ScanFinish
+    private var presetEntryOutputCode: String
     private var past: [ScanFinish] = []
     private var future: [ScanFinish] = []
     private var dragRecorded = false
@@ -82,30 +90,105 @@ final class ScanSession: ObservableObject {
     private var loupeTask: Task<Void, Never>?
 
     init(studio: Studio, initialDraft: ScanFinish? = nil) {
-        let existing = initialDraft ?? studio.edit.scanForScanWorkspace()
-        self.entryFinish = studio.edit.scanForScanWorkspace()
-        self.draft = existing
-        self.profileEntry = existing
-        self.colorEntry = existing
-        self.macroEntry = existing
+        let existing = studio.edit.scanForScanWorkspace()
+        let outCode = studio.edit.scanOutputID
+        var startDraft = initialDraft ?? existing
+        var appliedDefault: FinishPreset? = nil
+        if initialDraft == nil && existing.isIdentity,
+           let def = studio.presetLibrary.personalDefault,
+           def.supportsOutput(studio.edit.material == "reversal" ? "lab_scan" : outCode) {
+            startDraft = def.apply(to: .identity, strength: 1.0)
+            appliedDefault = def
+        }
+        self.entryFinish = existing
+        self.draft = startDraft
+        self.profileEntry = startDraft
+        self.colorEntry = startDraft
+        self.macroEntry = startDraft
+        self.presetEntry = existing
+        self.presetEntryOutputCode = outCode
+        self.activePreset = appliedDefault
+        self.personalDefaultNotice = appliedDefault?.name
         self.isReversal = studio.edit.material == "reversal"
         self.isNegative = studio.edit.material == "negative"
         self.stockDisplayName = studio.edit.stockName
         self.nativeOutputCode = studio.edit.defaultPaper ?? "endura"
-        self.entryOutputCode = studio.edit.scanOutputID
-        self.draftOutputCode = studio.edit.scanOutputID
+        self.entryOutputCode = outCode
+        self.draftOutputCode = outCode
         var map: [String: ScanFinish] = [:]
         if isNegative {
             let prefix = "\(studio.edit.scanStockKey)::"
             for (k, v) in (studio.edit.scans ?? [:]) where k.hasPrefix(prefix) {
                 map[String(k.dropFirst(prefix.count))] = v
             }
-            if !existing.isIdentity { map[studio.edit.scanOutputID] = existing }
+            if !startDraft.isIdentity { map[outCode] = startDraft }
         }
         self.draftPerOutput = map
         for c in ScanControl.allCases {
-            windowCenters[c] = c.alignCenter(c.resetValue, for: existing.value(for: c))
+            windowCenters[c] = c.alignCenter(c.resetValue, for: startDraft.value(for: c))
         }
+    }
+
+    var isActivePresetModified: Bool {
+        guard let p = activePreset else { return false }
+        return p.isModified(in: draft, relativeTo: presetEntry, strength: presetStrength)
+    }
+
+    func selectFinishPreset(_ preset: FinishPreset, studio: Studio) {
+        if activePreset == nil {
+            presetEntry = draft
+            presetEntryOutputCode = draftOutputCode
+        }
+        activePreset = preset
+        presetStrength = 1.0
+        includePresetOutput = false
+        personalDefaultNotice = nil
+        applyDraftTransition(preset.apply(to: presetEntry, strength: 1.0), grouped: false)
+    }
+
+    func setPresetStrength(_ strength: Double, grouped: Bool = true) {
+        guard let preset = activePreset else { return }
+        presetStrength = max(0.0, min(1.0, strength))
+        applyDraftTransition(preset.apply(to: presetEntry, strength: presetStrength), grouped: grouped)
+    }
+
+    func setIncludePresetOutput(_ include: Bool, studio: Studio) {
+        guard let preset = activePreset, isNegative else { return }
+        includePresetOutput = include
+        let targetOutput = include ? (preset.preferred_output ?? presetEntryOutputCode) : presetEntryOutputCode
+        if targetOutput != draftOutputCode {
+            draftOutputCode = targetOutput
+            refreshMain(studio: studio)
+            refreshStrip(studio: studio)
+        }
+    }
+
+    func reloadActivePreset() {
+        guard let preset = activePreset else { return }
+        applyDraftTransition(preset.apply(to: presetEntry, strength: presetStrength), grouped: false)
+    }
+
+    func syncUpdatedPreset(_ preset: FinishPreset) {
+        activePreset = preset
+        presetEntry = draft
+        presetStrength = 1.0
+    }
+
+    func clearActivePreset() {
+        guard activePreset != nil else { return }
+        let restored = presetEntry
+        activePreset = nil
+        presetStrength = 1.0
+        includePresetOutput = false
+        personalDefaultNotice = nil
+        applyDraftTransition(restored, grouped: false)
+    }
+
+    func detachActivePresetWithoutReverting() {
+        activePreset = nil
+        presetStrength = 1.0
+        includePresetOutput = false
+        personalDefaultNotice = nil
     }
 
     func selectNegativeOutput(_ code: String, studio: Studio) {
@@ -640,6 +723,12 @@ struct ScanStudio: View {
         .sheet(isPresented: $s.showSuggestSheet) {
             suggestedBalanceSheet
         }
+        .sheet(isPresented: $s.showPresetsSheet) {
+            ScanPresetsSheet(m: m, s: s)
+        }
+        .sheet(isPresented: $m.showProofsSheet) {
+            ProofsHistorySheet(m: m)
+        }
         .onChange(of: s.inspecting1to1) { _, on in
             if on { s.refreshDetail(studio: m, point: primaryPoint, viewport: canvasPixels) }
         }
@@ -672,12 +761,24 @@ struct ScanStudio: View {
                     }
                 }
                 if s.isNegative {
-                    Button { s.showOutputsGrid.toggle() } label: {
+                    Button { s.showOutputsGrid.toggle(); if s.showOutputsGrid { s.showPinnedComparison = false } } label: {
                         Text("4 Outputs")
                             .font(.system(size: 12, weight: s.showOutputsGrid ? .semibold : .regular))
                             .foregroundStyle(s.showOutputsGrid ? .white : silver)
                             .frame(height: 39)
                             .overlay(alignment: .bottom) { if s.showOutputsGrid { NavigationRule() } }
+                    }
+                }
+                if m.pinnedProof != nil {
+                    Button { s.showPinnedComparison.toggle(); if s.showPinnedComparison { s.showOutputsGrid = false } } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(accent)
+                            Text("Pinned")
+                                .font(.system(size: 12, weight: s.showPinnedComparison ? .semibold : .regular))
+                                .foregroundStyle(s.showPinnedComparison ? .white : silver)
+                        }
+                        .frame(height: 39)
+                        .overlay(alignment: .bottom) { if s.showPinnedComparison { NavigationRule() } }
                     }
                 }
             }
@@ -763,6 +864,8 @@ struct ScanStudio: View {
             ZStack {
                 if s.showOutputsGrid && s.isNegative {
                     negativeOutputsGrid
+                } else if s.showPinnedComparison, let pinned = m.pinnedProof, let working = displayedImage {
+                    PinnedComparisonStage(m: m, workingImage: working, pinnedRef: pinned)
                 } else if s.inspecting1to1, let tile = s.detailImage {
                     Image(nsImage: tile)
                         .interpolation(.none)
@@ -922,21 +1025,53 @@ struct ScanStudio: View {
                     inspectOptionsBar
                 }
                 Spacer(minLength: 8)
-                if s.tab == .tone {
-                    clippingReadoutBar
-                } else if s.tab == .color {
-                    colorActionBar
-                } else {
-                    Button { s.showScopes.toggle() } label: {
-                        Label(s.showScopes ? "Hide scopes" : "Scopes", systemImage: "waveform.path.ecg")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(s.showScopes ? accent : .white)
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(s.showScopes ? accent.opacity(0.18) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                HStack(spacing: 6) {
+                    if s.tab == .tone {
+                        clippingReadoutBar
+                    } else if s.tab == .color {
+                        colorActionBar
+                    } else {
+                        Button { s.showScopes.toggle() } label: {
+                            Label(s.showScopes ? "Hide scopes" : "Scopes", systemImage: "waveform.path.ecg")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(s.showScopes ? accent : .white)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(s.showScopes ? accent.opacity(0.18) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                        }
                     }
+                    Button { s.showPresetsSheet = true } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.below.square.filled.and.square").font(.system(size: 10))
+                            Text(s.activePreset != nil ? (s.isActivePresetModified ? "Presets · Mod" : "Presets") : "Presets")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(s.activePreset != nil ? accent : .white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(s.activePreset != nil ? accent.opacity(0.18) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .help("Finish presets (reusable Scan values with strength preview and portable .fcpreset.json import/export)")
+
+                    Button { m.showProofsSheet = true } label: {
+                        Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
+                            .font(.system(size: 11))
+                            .foregroundStyle(m.pinnedProof != nil ? accent : silver)
+                            .padding(.horizontal, 7).padding(.vertical, 4)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .help("Named proofs, persistent edit history, and Pin & Compare")
                 }
             }
             .padding(.horizontal, 24).padding(.top, 8)
+            if let defName = s.personalDefaultNotice {
+                HStack(spacing: 8) {
+                    Text("Personal default applied: \(defName) (opt-in, stock defaults unchanged)")
+                        .font(.system(size: 10)).foregroundStyle(silver)
+                    Spacer()
+                    Button("Reset to neutral") { s.clearActivePreset() }
+                        .font(.system(size: 10)).foregroundStyle(accent)
+                }
+                .padding(.horizontal, 24)
+            }
 
             if s.tab == .tone {
                 toneControlsBar(current: current)

@@ -21,6 +21,8 @@ targets:
       - ../FilmModel.swift
       - ../ScanModel.swift
       - ../ScanScopes.swift
+      - ../ScanPresets.swift
+      - ../ScanHistory.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift

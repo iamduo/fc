@@ -489,8 +489,19 @@ struct Inspection {
     }
 
     let libraryURL: URL?
+    let proofHistoryURL: URL?
+    let presetLibraryURL: URL?
     var readOnly = false
     @Published var library = MacLibrary()
+    @Published var proofHistory = ProofHistoryStore()
+    @Published var presetLibrary = ScanPresetLibrary()
+    @Published var pinnedProof: PinnedProofRef? = nil
+    @Published var pinnedProofImage: NSImage? = nil
+    @Published var pinnedProofError: String? = nil
+    @Published var pinnedLayout: ProofCompareLayout = .sideBySide
+    @Published var pinnedLinkedView = true
+    @Published var pinnedWipeSplit: Double = 0.5
+    @Published var showProofsSheet = false
     @Published var libraryIssue = ""
     @Published var importing = false
 
@@ -516,8 +527,18 @@ struct Inspection {
 
     static var onPreviewRendered: ((MacFrame, NSImage) -> Void)?
 
-    init(libraryURL: URL? = nil) {
+    init(libraryURL: URL? = nil, proofHistoryURL: URL? = nil, presetLibraryURL: URL? = nil) {
         self.libraryURL = libraryURL
+        let defaultHistory = libraryURL != nil ? ProofHistoryStore.defaultURL(appFolder: "Film Computer") : nil
+        let defaultPresets = libraryURL != nil ? ScanPresetLibrary.defaultURL(appFolder: "Film Computer") : nil
+        self.proofHistoryURL = proofHistoryURL ?? defaultHistory
+        self.presetLibraryURL = presetLibraryURL ?? defaultPresets
+        if let hURL = self.proofHistoryURL {
+            self.proofHistory = ProofHistoryStore.load(from: hURL)
+        }
+        if let pURL = self.presetLibraryURL {
+            self.presetLibrary = ScanPresetLibrary.load(from: pURL)
+        }
         guard let libraryURL else { return }
         browsing = true
         let transport = engine
@@ -618,10 +639,13 @@ struct Inspection {
         gesture += 1
         grouping = dragging
         recordedDrag = false
-        if !dragging { persist() }
+        if !dragging {
+            persist()
+            persistProofHistory()
+        }
         if finishPreview { update() }
     }
-    private func remember(frozen: Object? = nil) {
+    private func remember(frozen: Object? = nil, label: String? = nil, coalesceKey: String? = nil) {
         guard edit != active.edit || frozen != nil else { return }
         if !grouping || !recordedDrag {
             past.append(active)
@@ -632,6 +656,360 @@ struct Inspection {
         let changedStock = active.edit.stockID != edit.stockID || active.edit.virtual != edit.virtual
         active = Snapshot(edit: edit, frozen: frozen, individual: active.individual || (changedStock && currentRoll != nil))
         storeActive()
+        recordPersistentHistory(label: label ?? inferHistoryLabel(changedStock: changedStock),
+                                coalesceKey: coalesceKey ?? (grouping ? "drag:\(active.edit.stockID):\(active.edit.scanOutputID)" : nil))
+    }
+
+    private func inferHistoryLabel(changedStock: Bool) -> String {
+        if changedStock { return "Stock · \(edit.stockName)" }
+        if edit.activeScan != nil { return "Scan · \(edit.stockName) (\(edit.outputCaption))" }
+        return "Develop · \(edit.stockName)"
+    }
+
+    var currentFrameKey: String? { source?.path }
+
+    var currentHistoryRecord: FrameHistoryRecord {
+        guard let key = currentFrameKey else { return FrameHistoryRecord() }
+        return proofHistory.record(for: key)
+    }
+
+    func persistProofHistory() {
+        guard let url = proofHistoryURL, !readOnly else { return }
+        do { try proofHistory.save(to: url) }
+        catch { libraryIssue = "Could not save proof history. " + error.localizedDescription }
+    }
+
+    func persistPresetLibrary() {
+        guard let url = presetLibraryURL, !readOnly else { return }
+        do { try presetLibrary.save(to: url) }
+        catch { libraryIssue = "Could not save finish presets. " + error.localizedDescription }
+    }
+
+    func reloadPersistentStores() {
+        if let hURL = proofHistoryURL { proofHistory = ProofHistoryStore.load(from: hURL) }
+        if let pURL = presetLibraryURL { presetLibrary = ScanPresetLibrary.load(from: pURL) }
+    }
+
+    private func recordPersistentHistory(label: String, coalesceKey: String?) {
+        guard let key = currentFrameKey,
+              let editData = try? JSONEncoder().encode(active.edit) else { return }
+        let decData = active.frozen.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let entry = FrameHistoryEntry(
+            label: label,
+            coalesceKey: coalesceKey,
+            stockID: active.edit.stockID,
+            stockName: active.edit.stockName,
+            outputID: active.edit.scanOutputID,
+            outputLabel: active.edit.outputCaption,
+            hasScan: active.edit.activeScan != nil,
+            variantID: active.edit.stock_variant,
+            virtualFingerprint: active.edit.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        proofHistory.appendHistory(frameID: key, entry: entry)
+        if !grouping { persistProofHistory() }
+    }
+
+    private static let knownStockIDs: Set<String> = {
+        var ids = Set(selectableStocks.map(\.0))
+        ids.formUnion(["portra400", "fp100c", "negative", "reversal", "instant", "original", "neutral"])
+        return ids
+    }()
+
+    func availability(for proof: NamedProof, framePath: String? = nil) -> ProofAvailability {
+        let path = framePath ?? currentFrameKey ?? ""
+        let exists = !path.isEmpty && FileManager.default.fileExists(atPath: path)
+        let variants = Set(e100Variants.map(\.id))
+        return proof.availability(originalExists: exists, knownStockIDs: Self.knownStockIDs, availableVariants: variants)
+    }
+
+    func availability(for entry: FrameHistoryEntry, framePath: String? = nil) -> ProofAvailability {
+        let path = framePath ?? currentFrameKey ?? ""
+        let exists = !path.isEmpty && FileManager.default.fileExists(atPath: path)
+        let variants = Set(e100Variants.map(\.id))
+        return entry.availability(originalExists: exists, knownStockIDs: Self.knownStockIDs, availableVariants: variants)
+    }
+
+    @discardableResult
+    func saveNamedProof(name: String) -> NamedProof? {
+        guard let key = currentFrameKey,
+              let editData = try? JSONEncoder().encode(active.edit) else { return nil }
+        let decData = active.frozen.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let proof = NamedProof(
+            name: name,
+            schemaVersion: active.edit.activeScan != nil ? 2 : 1,
+            sourceName: self.name,
+            stockID: active.edit.stockID,
+            stockName: active.edit.stockName,
+            outputID: active.edit.scanOutputID,
+            outputLabel: active.edit.outputCaption,
+            hasScan: active.edit.activeScan != nil,
+            variantID: active.edit.stock_variant,
+            virtualFingerprint: active.edit.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        let saved = proofHistory.saveProof(frameID: key, proof: proof)
+        persistProofHistory()
+        return saved
+    }
+
+    func renameNamedProof(id: String, to newName: String) {
+        guard let key = currentFrameKey else { return }
+        proofHistory.renameProof(frameID: key, id: id, to: newName)
+        persistProofHistory()
+    }
+
+    @discardableResult
+    func duplicateNamedProof(id: String) -> NamedProof? {
+        guard let key = currentFrameKey else { return nil }
+        let dup = proofHistory.duplicateProof(frameID: key, id: id)
+        persistProofHistory()
+        return dup
+    }
+
+    func deleteNamedProof(id: String) {
+        guard let key = currentFrameKey else { return }
+        proofHistory.deleteProof(frameID: key, id: id)
+        persistProofHistory()
+    }
+
+    /// Restore a saved proof as a NEW undoable edit, preserving the current working edit on the undo stack.
+    func restoreNamedProof(_ proof: NamedProof) throws {
+        let avail = availability(for: proof)
+        if case .unavailable(let reason) = avail { throw Problem(reason) }
+        try restoreSnapshotData(editData: proof.editData, decisionData: proof.decisionData,
+                                label: "Restore proof · \(proof.name)")
+    }
+
+    /// Restore a history step as a NEW undoable edit, preserving the current working edit on the undo stack.
+    func restoreHistoryEntry(_ entry: FrameHistoryEntry) throws {
+        let avail = availability(for: entry)
+        if case .unavailable(let reason) = avail { throw Problem(reason) }
+        try restoreSnapshotData(editData: entry.editData, decisionData: entry.decisionData,
+                                label: "Restore · \(entry.label)")
+    }
+
+    private func restoreSnapshotData(editData: Data, decisionData: Data?, label: String) throws {
+        let decoded = try JSONDecoder().decode(Edit.self, from: editData)
+        let frozen = decisionData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? Object }
+        groupDrag(false)
+        edit = decoded
+        remember(frozen: frozen, label: label)
+        session += 1
+        fileSaved = nil
+        picking = false
+        mode = "current"
+        update(extra: ["resolve": frozen == nil])
+    }
+
+    // MARK: - Pin & Compare (never overwrites pinned proof or active export)
+
+    private var pinnedTask: Task<Void, Never>?
+
+    func pinNamedProof(_ proof: NamedProof) {
+        guard let key = currentFrameKey else { return }
+        let avail = availability(for: proof, framePath: key)
+        if case .unavailable(let reason) = avail {
+            pinnedProofError = reason
+            return
+        }
+        let decoded = try? JSONDecoder().decode(Edit.self, from: proof.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "proof:\(proof.id)",
+            kind: .namedProof,
+            frameID: key,
+            title: proof.name,
+            subtitle: "\(proof.stockName) · \(proof.outputLabel)",
+            editData: proof.editData,
+            decisionData: proof.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinHistoryEntry(_ entry: FrameHistoryEntry) {
+        guard let key = currentFrameKey else { return }
+        let avail = availability(for: entry, framePath: key)
+        if case .unavailable(let reason) = avail {
+            pinnedProofError = reason
+            return
+        }
+        let decoded = try? JSONDecoder().decode(Edit.self, from: entry.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "history:\(entry.id)",
+            kind: .historyStep,
+            frameID: key,
+            title: entry.label,
+            subtitle: "\(entry.stockName) · \(entry.outputLabel)",
+            editData: entry.editData,
+            decisionData: entry.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinOtherFrame(_ frameID: String) {
+        guard let frame = library.frames[frameID],
+              let editData = try? JSONEncoder().encode(frame.edit) else {
+            pinnedProofError = "Selected frame is no longer in the library."
+            return
+        }
+        guard FileManager.default.fileExists(atPath: frame.url.path) else {
+            pinnedProofError = "Original photograph ‘\(frame.url.lastPathComponent)’ is missing."
+            return
+        }
+        let ref = PinnedProofRef(
+            id: "frame:\(frameID)",
+            kind: .otherFrame,
+            frameID: frame.url.path,
+            title: frame.url.lastPathComponent,
+            subtitle: "\(frame.edit.stockName) · \(frame.edit.outputCaption)",
+            editData: editData,
+            decisionData: frame.decision,
+            sameComposition: false
+        )
+        installPinnedProof(ref)
+    }
+
+    func unpinProof() {
+        pinnedTask?.cancel()
+        pinnedTask = nil
+        pinnedProof = nil
+        pinnedProofImage = nil
+        pinnedProofError = nil
+    }
+
+    private func installPinnedProof(_ ref: PinnedProofRef) {
+        pinnedProof = ref
+        pinnedLinkedView = ref.sameComposition
+        pinnedProofError = nil
+        pinnedProofImage = nil
+        renderPinnedProof(ref)
+    }
+
+    /// Render the pinned reference directly from its frozen Edit & Decision without mutating active state.
+    func renderPinnedProof(_ ref: PinnedProofRef) {
+        pinnedTask?.cancel()
+        pinnedTask = Task {
+            do {
+                guard FileManager.default.fileExists(atPath: ref.frameID) else {
+                    if !Task.isCancelled { pinnedProofError = "Pinned original file is unavailable." }
+                    return
+                }
+                let pinnedEdit = try JSONDecoder().decode(Edit.self, from: ref.editData)
+                var req: Object = [
+                    "source": ref.frameID, "linear_surface": true,
+                    "settings": pinnedEdit.json, "mode": "current", "edge": 1160,
+                    "scan_preview": true,
+                ]
+                if let d = ref.decisionData,
+                   let frozen = try? JSONSerialization.jsonObject(with: d) as? Object {
+                    req["frozen"] = frozen
+                }
+                let (reply, frames) = try await requestFrames(req)
+                guard !Task.isCancelled else { return }
+                pinnedProofImage = try proofImages(frames, reply: reply).first
+            } catch {
+                if !Task.isCancelled { pinnedProofError = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: - Reusable Finish Presets
+
+    @discardableResult
+    func createFinishPreset(
+        name: String,
+        group: String = "General",
+        from finish: ScanFinish,
+        groups: Set<ScanFieldGroup>,
+        extraFields: Set<String> = [],
+        compatibleOutputs: [String] = ScanFieldGroup.validOutputs,
+        preferredOutput: String? = nil
+    ) throws -> (preset: FinishPreset, renamed: Bool) {
+        let preset = try FinishPreset.create(
+            name: name, group: group, from: finish,
+            groups: groups, extraFields: extraFields,
+            compatibleOutputs: compatibleOutputs, preferredOutput: preferredOutput
+        )
+        let added = presetLibrary.add(preset, renameOnConflict: true)
+        persistPresetLibrary()
+        return added
+    }
+
+    func updateFinishPreset(_ preset: FinishPreset, from finish: ScanFinish) {
+        let updated = preset.updated(from: finish)
+        presetLibrary.update(updated)
+        persistPresetLibrary()
+    }
+
+    @discardableResult
+    func saveAsFinishPreset(name: String, group: String, basedOn preset: FinishPreset, from finish: ScanFinish) throws -> (preset: FinishPreset, renamed: Bool) {
+        let created = try FinishPreset.create(
+            name: name, group: group, from: finish,
+            fields: preset.fields,
+            compatibleOutputs: preset.compatible_outputs,
+            preferredOutput: preset.preferred_output
+        )
+        let added = presetLibrary.add(created, renameOnConflict: true)
+        persistPresetLibrary()
+        return added
+    }
+
+    func renameFinishPreset(id: String, to newName: String) {
+        presetLibrary.rename(id: id, to: newName)
+        persistPresetLibrary()
+    }
+
+    func deleteFinishPreset(id: String) {
+        presetLibrary.delete(id: id)
+        persistPresetLibrary()
+    }
+
+    func setPersonalDefaultPreset(id: String?) {
+        presetLibrary.personalDefaultID = id
+        persistPresetLibrary()
+    }
+
+    @discardableResult
+    func importFinishPreset(from data: Data) throws -> (preset: FinishPreset, renamed: Bool) {
+        let imported = try presetLibrary.importData(data)
+        persistPresetLibrary()
+        return imported
+    }
+
+    func exportFinishPresetPanel(_ preset: FinishPreset) {
+        let panel = NSSavePanel()
+        panel.title = "Export Finish Preset"
+        panel.allowedContentTypes = [.json]
+        let safe = preset.name.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(safe).\(FinishPreset.fileExtension)"
+        if panel.runModal() == .OK, let out = panel.url {
+            do {
+                try preset.exportJSON().write(to: out, options: .atomic)
+            } catch {
+                libraryIssue = "Could not export preset: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func importFinishPresetPanel() -> (preset: FinishPreset, renamed: Bool)? {
+        let panel = NSOpenPanel()
+        panel.title = "Import Finish Preset"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        do {
+            let data = try Data(contentsOf: url)
+            return try importFinishPreset(from: data)
+        } catch {
+            libraryIssue = error.localizedDescription
+            return nil
+        }
     }
     func undo(_ redo: Bool = false) {
         guard !exporting, !inStockLab, let target = redo ? future.popLast() : past.popLast() else { return }
@@ -672,7 +1050,8 @@ struct Inspection {
         groupDrag(false)
         edit = revised
         // Preserve proofed Lab Tech totals on commit (fresh Lab Tech evaluation is offered separately).
-        remember(frozen: active.frozen)
+        let label = draft.isIdentity ? "Clear Scan · \(revised.outputCaption)" : "Scan · \(revised.outputCaption)"
+        remember(frozen: active.frozen, label: label)
         inScan = false
         session += 1
         fileSaved = nil

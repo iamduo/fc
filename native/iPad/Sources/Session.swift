@@ -362,6 +362,12 @@ struct Edit: Codable, Hashable {
         if parentStock.paper { return parentStock.effectivePaper(paper) ?? "endura" }
         return scanMaterial
     }
+    var outputCaption: String {
+        if parentStock.slide { return slideViewName }
+        if parentStock.paper { return ScanOutputLabels.title(for: scanOutputID) }
+        if parentStock.instant { return "Instant print" }
+        return parentStock.name
+    }
     var scanStockKey: String {
         if let virtual { return "virtual:\(virtual.fingerprint)" }
         if let stockVariant { return "\(parentStock.id):variant:\(stockVariant)" }
@@ -502,15 +508,23 @@ extension Edit {
 
 @Observable final class Session: Identifiable {
     let frame: Frame
+    let proofStore: ProofStore
     var id: String { frame.id }
     private(set) var edit = Edit()
     private var previous: [Edit] = []
     private var future: [Edit] = []
+    private var activeDragKey: String?
+    private var dragRecordedUndo = false
+    private var dragRecordedHistory = false
     var axis: Control = .exposure
     var point: CGPoint
     var detailVisible: Bool?
     var pendingLabTechReEvaluation = false
     var canReEvaluateLabTech: Bool { edit.assisted && edit.frozen != nil }
+    var pinnedProof: PinnedProofRef?
+    var pinnedLayout: ProofCompareLayout = .sideBySide
+    var pinnedLinkedView: Bool = true
+    var pinnedError: String?
     private(set) var audition: Double?
     var finishPreview: Finish?
     var adjusting: Bool { audition != nil || finishPreview != nil }
@@ -554,7 +568,7 @@ extension Edit {
 
     func commitFinish() {
         guard let finishPreview else { return }
-        update { $0.finish = finishPreview }
+        update(historyLabel: "Film finish", coalesceKey: "develop:finish") { $0.finish = finishPreview }
     }
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !future.isEmpty }
@@ -568,11 +582,12 @@ extension Edit {
         return copy
     }
     convenience init(_ frame: Frame) {
-        self.init(frame, savedData: Self.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey))
+        self.init(frame, savedData: Self.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey), proofStore: .shared)
     }
 
-    init(_ frame: Frame, savedData: Data?) {
+    init(_ frame: Frame, savedData: Data?, proofStore: ProofStore = .shared) {
         self.frame = frame
+        self.proofStore = proofStore
         var initial = Edit.fresh(for: frame)
         initial.crop = frame.initialCrop
         edit = initial
@@ -623,7 +638,9 @@ extension Edit {
         saveEdit()
         if !stock.controls.contains(axis) { axis = .exposure }
     }
-    func update(replay: Bool = false, preserveFrozen: Bool = false, manageScan: Bool = true, _ change: (inout Edit) -> Void) {
+    func update(replay: Bool = false, preserveFrozen: Bool = false, manageScan: Bool = true,
+                historyLabel: String? = nil, coalesceKey: String? = nil,
+                _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
         if !replay && manageScan && (copy.scanStorageKey != edit.scanStorageKey || copy.supportsScan != edit.supportsScan) {
@@ -647,10 +664,275 @@ extension Edit {
         audition = nil
         finishPreview = nil
         guard copy != edit else { return }
-        previous.append(edit)
-        if previous.count > 80 { previous.removeFirst() }
-        future.removeAll()
+        let changedStock = copy.index != edit.index || copy.virtual != edit.virtual || copy.stockVariant != edit.stockVariant
+        if activeDragKey == nil || !dragRecordedUndo {
+            previous.append(edit)
+            if previous.count > 80 { previous.removeFirst() }
+            future.removeAll()
+            dragRecordedUndo = activeDragKey != nil
+        }
         restore(copy)
+        let resolvedLabel = historyLabel ?? inferHistoryLabel(changedStock: changedStock, edit: copy)
+        recordHistory(label: resolvedLabel, coalesceKey: coalesceKey ?? activeDragKey)
+    }
+
+    private func inferHistoryLabel(changedStock: Bool, edit: Edit) -> String {
+        if changedStock { return "Stock · \(edit.stockName)" }
+        if edit.activeScan != nil { return "Scan · \(edit.stockName) (\(edit.outputCaption))" }
+        return "Develop · \(edit.stockName)"
+    }
+
+    func beginDrag(coalesceKey: String) {
+        activeDragKey = coalesceKey
+        dragRecordedUndo = false
+        dragRecordedHistory = false
+    }
+
+    func endDrag() {
+        let hadDrag = activeDragKey != nil
+        activeDragKey = nil
+        dragRecordedUndo = false
+        dragRecordedHistory = false
+        if hadDrag { proofStore.persist() }
+    }
+
+    var historyRecord: FrameHistoryRecord {
+        proofStore.record(for: frame.id)
+    }
+
+    func effectiveDecisionForSnapshot(override: Decision? = nil) -> Decision? {
+        override ?? edit.frozen ?? stock.decision
+    }
+
+    func recordHistory(label: String, coalesceKey: String? = nil, timestamp: Date = Date(),
+                       editOverride: Edit? = nil, decisionOverride: Decision? = nil) {
+        var snapshot = editOverride ?? edit
+        let dec = decisionOverride ?? (editOverride == nil ? effectiveDecisionForSnapshot() : snapshot.frozen)
+        if snapshot.assisted, let dec {
+            snapshot.frozen = dec
+        }
+        guard let editData = try? ProofCoding.encodeEdit(snapshot) else { return }
+        let decData = dec.flatMap { try? ProofCoding.encodeDecision($0) }
+        let key = coalesceKey ?? activeDragKey
+        let entry = FrameHistoryEntry(
+            timestamp: timestamp,
+            label: label,
+            coalesceKey: key,
+            stockID: snapshot.parentStock.id,
+            stockName: snapshot.stockName,
+            outputID: snapshot.scanOutputID,
+            outputLabel: snapshot.outputCaption,
+            hasScan: snapshot.activeScan != nil,
+            variantID: snapshot.stockVariant,
+            virtualFingerprint: snapshot.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        proofStore.appendHistory(
+            frameID: frame.id,
+            entry: entry,
+            persistNow: activeDragKey == nil,
+            forceCoalesce: activeDragKey != nil && dragRecordedHistory
+        )
+        if activeDragKey != nil { dragRecordedHistory = true }
+    }
+
+    func availability(
+        for proof: NamedProof,
+        originalExistsOverride: Bool? = nil,
+        knownStockIDsOverride: Set<String>? = nil,
+        availableVariantsOverride: Set<String>? = nil
+    ) -> ProofAvailability {
+        proofStore.availability(
+            for: proof,
+            frame: frame,
+            originalExistsOverride: originalExistsOverride,
+            knownStockIDsOverride: knownStockIDsOverride,
+            availableVariantsOverride: availableVariantsOverride
+        )
+    }
+
+    func availability(
+        for entry: FrameHistoryEntry,
+        originalExistsOverride: Bool? = nil,
+        knownStockIDsOverride: Set<String>? = nil,
+        availableVariantsOverride: Set<String>? = nil
+    ) -> ProofAvailability {
+        proofStore.availability(
+            for: entry,
+            frame: frame,
+            originalExistsOverride: originalExistsOverride,
+            knownStockIDsOverride: knownStockIDsOverride,
+            availableVariantsOverride: availableVariantsOverride
+        )
+    }
+
+    @discardableResult
+    func saveNamedProof(name: String, editOverride: Edit? = nil, decisionOverride: Decision? = nil) -> NamedProof? {
+        var snapshot = editOverride ?? edit
+        let dec = decisionOverride ?? (editOverride == nil ? effectiveDecisionForSnapshot() : snapshot.frozen)
+        if snapshot.assisted, let dec {
+            snapshot.frozen = dec
+        }
+        guard let editData = try? ProofCoding.encodeEdit(snapshot) else { return nil }
+        let decData = dec.flatMap { try? ProofCoding.encodeDecision($0) }
+        let proof = NamedProof(
+            name: name,
+            schemaVersion: snapshot.activeScan != nil ? 2 : 1,
+            sourceName: frame.name,
+            stockID: snapshot.parentStock.id,
+            stockName: snapshot.stockName,
+            outputID: snapshot.scanOutputID,
+            outputLabel: snapshot.outputCaption,
+            hasScan: snapshot.activeScan != nil,
+            variantID: snapshot.stockVariant,
+            virtualFingerprint: snapshot.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        return proofStore.saveProof(frameID: frame.id, proof: proof)
+    }
+
+    func renameNamedProof(id: String, to newName: String) {
+        proofStore.renameProof(frameID: frame.id, id: id, to: newName)
+    }
+
+    @discardableResult
+    func duplicateNamedProof(id: String) -> NamedProof? {
+        proofStore.duplicateProof(frameID: frame.id, id: id)
+    }
+
+    func deleteNamedProof(id: String) {
+        proofStore.deleteProof(frameID: frame.id, id: id)
+    }
+
+    /// Restores a Named Proof as a NEW undoable edit, keeping the working version on the undo stack.
+    func restoreNamedProof(_ proof: NamedProof) throws {
+        let avail = availability(for: proof)
+        if case .unavailable(let reason) = avail { throw Failure(reason) }
+        try restoreSnapshotData(editData: proof.editData, decisionData: proof.decisionData,
+                                label: "Restore proof · \(proof.name)")
+    }
+
+    /// Restores a history step as a NEW undoable edit, keeping the working version on the undo stack.
+    func restoreHistoryEntry(_ entry: FrameHistoryEntry) throws {
+        let avail = availability(for: entry)
+        if case .unavailable(let reason) = avail { throw Failure(reason) }
+        try restoreSnapshotData(editData: entry.editData, decisionData: entry.decisionData,
+                                label: "Restore · \(entry.label)")
+    }
+
+    private func restoreSnapshotData(editData: Data, decisionData: Data?, label: String) throws {
+        var decoded = try ProofCoding.decodeEdit(editData)
+        if decoded.assisted, let decisionData, let frozen = try? ProofCoding.decodeDecision(decisionData) {
+            decoded.frozen = frozen
+        }
+        endDrag()
+        update(replay: true, preserveFrozen: true, manageScan: false,
+               historyLabel: label, coalesceKey: nil) { $0 = decoded }
+    }
+
+    // MARK: - Pin & Compare (read-only; never modifies active edit or export)
+
+    func pinNamedProof(_ proof: NamedProof) {
+        let avail = availability(for: proof)
+        if case .unavailable(let reason) = avail {
+            pinnedError = reason
+            return
+        }
+        let decoded = try? ProofCoding.decodeEdit(proof.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "proof:\(proof.id)",
+            kind: .namedProof,
+            frameID: frame.id,
+            title: proof.name,
+            subtitle: "\(proof.stockName) · \(proof.outputLabel)",
+            editData: proof.editData,
+            decisionData: proof.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinHistoryEntry(_ entry: FrameHistoryEntry) {
+        let avail = availability(for: entry)
+        if case .unavailable(let reason) = avail {
+            pinnedError = reason
+            return
+        }
+        let decoded = try? ProofCoding.decodeEdit(entry.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "history:\(entry.id)",
+            kind: .historyStep,
+            frameID: frame.id,
+            title: entry.label,
+            subtitle: "\(entry.stockName) · \(entry.outputLabel)",
+            editData: entry.editData,
+            decisionData: entry.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinOtherFrame(_ other: Session) {
+        pinOtherFrame(frame: other.frame, edit: other.edit, decision: other.effectiveDecisionForSnapshot())
+    }
+
+    func pinOtherFrame(frame otherFrame: Frame, edit otherEdit: Edit, decision otherDecision: Decision? = nil) {
+        guard FileManager.default.fileExists(atPath: otherFrame.url.path) else {
+            pinnedError = "Original photograph ‘\(otherFrame.name)’ is missing or unreachable."
+            return
+        }
+        var snapshot = otherEdit
+        if snapshot.assisted, let otherDecision {
+            snapshot.frozen = otherDecision
+        }
+        guard let editData = try? ProofCoding.encodeEdit(snapshot) else {
+            pinnedError = "Could not freeze comparison snapshot for ‘\(otherFrame.name)’."
+            return
+        }
+        let decData = otherDecision.flatMap { try? ProofCoding.encodeDecision($0) }
+        let ref = PinnedProofRef(
+            id: "frame:\(otherFrame.id)",
+            kind: .otherFrame,
+            frameID: otherFrame.id,
+            title: otherFrame.name,
+            subtitle: "\(snapshot.stockName) · \(snapshot.outputCaption)",
+            editData: editData,
+            decisionData: decData,
+            sameComposition: false
+        )
+        installPinnedProof(ref)
+    }
+
+    func unpinProof() {
+        pinnedProof = nil
+        pinnedError = nil
+    }
+
+    private func installPinnedProof(_ ref: PinnedProofRef) {
+        pinnedProof = ref
+        pinnedLinkedView = ref.sameComposition
+        pinnedError = nil
+    }
+
+    func renderPinnedProof(
+        using darkroom: Darkroom = .shared,
+        framesByID: [String: Frame] = [:],
+        resolution: Resolution = .proof
+    ) async throws -> CGImage {
+        guard let ref = pinnedProof else {
+            throw Failure("No proof is currently pinned.")
+        }
+        return try await proofStore.renderPinned(
+            ref,
+            using: darkroom,
+            fallbackFrame: frame,
+            framesByID: framesByID,
+            resolution: resolution
+        )
     }
     /// Commits a Scan workspace draft (and optional negative output paper switch) as one
     /// undoable edit while preserving proofed Lab Tech totals by default.
@@ -658,7 +940,11 @@ extension Edit {
         let prevOutput = edit.scanOutputID
         let prevDecision = frozenDecision ?? edit.frozen ?? stock.decision
         let outputChanged = edit.parentStock.paper && outputPaper != nil && outputPaper != prevOutput
-        update(preserveFrozen: true, manageScan: false) { copy in
+        let targetOutputLabel = outputPaper.map(ScanOutputLabels.title(for:)) ?? edit.outputCaption
+        let label = outputChanged
+            ? "Scan · \(edit.stockName) (\(targetOutputLabel))"
+            : (finish.isIdentity ? "Scan · Reset (\(targetOutputLabel))" : "Scan · \(edit.stockName) (\(targetOutputLabel))")
+        update(preserveFrozen: true, manageScan: false, historyLabel: label, coalesceKey: nil) { copy in
             if copy.parentStock.slide {
                 copy.preserveScanIfSupported()
                 copy.slideView = "lab_scan"
@@ -681,7 +967,7 @@ extension Edit {
     func reEvaluateLabTechForCurrentOutput() {
         pendingLabTechReEvaluation = false
         guard edit.assisted, edit.frozen != nil else { return }
-        update(preserveFrozen: true, manageScan: false) { $0.frozen = nil }
+        update(preserveFrozen: true, manageScan: false, historyLabel: "Re-evaluate Lab Tech") { $0.frozen = nil }
     }
     func activate(_ newAxis: Control) {
         guard stock.controls.contains(newAxis) else { return }
@@ -709,7 +995,8 @@ extension Edit {
             return
         }
         if recenter { stripCenters[axis] = axis.center(around: value) }
-        update { $0.manual[axis] = value }
+        update(historyLabel: "\(axis.name) \(axis.shortLabel(value, unit: axis.ev))",
+               coalesceKey: "develop:\(axis.rawValue)") { $0.manual[axis] = value }
     }
     func nudge(_ amount: Double) {
         preview(current + amount)

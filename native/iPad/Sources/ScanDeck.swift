@@ -39,6 +39,8 @@ private struct OutputsGridTaskKey: Equatable {
 
 struct ScanDeck: View {
     let session: Session
+    let presetStore: PresetStore
+    @Environment(PhotoLibrary.self) private var library: PhotoLibrary?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -82,6 +84,18 @@ struct ScanDeck: View {
     @State private var loupeEnabled = false
     @State private var loupePoint: CGPoint
     @State private var loupePower: CGFloat = 1.0
+
+    // Milestone 6: Finish Presets & Proofs/History sheets
+    @State private var showingPresets = false
+    @State private var showingProofs = false
+    @State private var activePreset: FinishPreset?
+    @State private var activePresetEntry: ScanFinish?
+    @State private var activePresetStrength: Double = 1.0
+    @State private var personalDefaultApplied: FinishPreset?
+    @State private var showingInlineSaveAs = false
+    @State private var inlineSaveAsName = ""
+    @State private var inlineSaveAsGroup = "General"
+    @State private var presetInlineError: String?
 
     // Milestone 2: Tone Profiles (non-cumulative relative to profileEntry)
     @State private var selectedProfile: ScanToneProfile?
@@ -137,8 +151,9 @@ struct ScanDeck: View {
     @State private var accessibleBypass = false
     @GestureState private var holdingBypass = false
 
-    init(session: Session) {
+    init(session: Session, presetStore: PresetStore = .shared) {
         self.session = session
+        self.presetStore = presetStore
         let entry = session.edit
         var base = entry
         if base.parentStock.slide {
@@ -153,6 +168,11 @@ struct ScanDeck: View {
         let neg = base.material == "negative"
         let nativeOut = base.parentStock.defaultPaper ?? "endura"
         let startOut = base.scanOutputID
+        let isFreshUntouched = start.isIdentity && base.scans[base.scanStorageKey] == nil
+        let resolvedInitial = isFreshUntouched
+            ? presetStore.resolveInitialScan(forOutput: startOut, existing: nil)
+            : (finish: start, appliedDefault: nil)
+        let workingStart = resolvedInitial.finish
         var savedMap: [String: ScanFinish] = [:]
         if neg {
             let stockKey = base.scanStockKey
@@ -162,8 +182,8 @@ struct ScanDeck: View {
                     savedMap[code.rawValue] = saved
                 }
             }
-            if !start.isIdentity {
-                savedMap[startOut] = start
+            if !workingStart.isIdentity {
+                savedMap[startOut] = workingStart
             } else {
                 savedMap.removeValue(forKey: startOut)
             }
@@ -178,10 +198,14 @@ struct ScanDeck: View {
         _frozenDecision = State(initialValue: base.frozen)
         _draftOutput = State(initialValue: startOut)
         _draftPerOutput = State(initialValue: savedMap)
-        _draft = State(initialValue: start)
+        _draft = State(initialValue: workingStart)
+        _activePreset = State(initialValue: resolvedInitial.appliedDefault)
+        _activePresetEntry = State(initialValue: resolvedInitial.appliedDefault != nil ? .identity : nil)
+        _activePresetStrength = State(initialValue: 1.0)
+        _personalDefaultApplied = State(initialValue: resolvedInitial.appliedDefault)
         var centers: [ScanControl: Double] = [:]
         for c in ScanControl.allCases {
-            centers[c] = c.alignCenter(c.resetValue, for: start.value(for: c))
+            centers[c] = c.alignCenter(c.resetValue, for: workingStart.value(for: c))
         }
         _stripCenters = State(initialValue: centers)
         _primaryPoint = State(initialValue: session.point)
@@ -371,6 +395,7 @@ struct ScanDeck: View {
         case colorTreatment
         case colorTool
         case detailPreset
+        case finishPreset
         case resetTone
         case resetColor
         case resetDetail
@@ -415,7 +440,7 @@ struct ScanDeck: View {
             colorTreatmentRefined = false
         case .colorTool:
             if selectedColorTreatment != nil { colorTreatmentRefined = true }
-        case .detailPreset, .resetDetail:
+        case .detailPreset, .resetDetail, .finishPreset:
             break
         case .resetTone:
             selectedProfile = nil
@@ -457,6 +482,10 @@ struct ScanDeck: View {
             balanceSuggestion = nil
             suggestError = nil
             tonalMaskZone = nil
+            activePreset = nil
+            activePresetEntry = nil
+            activePresetStrength = 1.0
+            personalDefaultApplied = nil
         }
         if next == draft {
             if recenter { alignCenters(for: draft, recenterActive: true) }
@@ -512,6 +541,10 @@ struct ScanDeck: View {
         balanceSuggestion = nil
         suggestError = nil
         tonalMaskZone = nil
+        activePreset = nil
+        activePresetEntry = nil
+        activePresetStrength = 1.0
+        personalDefaultApplied = nil
         alignCenters(for: restored, recenterActive: false)
     }
 
@@ -885,6 +918,79 @@ struct ScanDeck: View {
         }
     }
 
+    // MARK: - Milestone 6: Finish Preset actions (non-cumulative relative to activePresetEntry)
+
+    private var isActivePresetModified: Bool {
+        guard let preset = activePreset, let entry = activePresetEntry else { return false }
+        return preset.isModified(in: liveDraft, relativeTo: entry, strength: activePresetStrength)
+    }
+
+    private func editForPresetPreview(_ finish: ScanFinish, outputOverride: String?) -> Edit {
+        var copy = editFor(scan: finish)
+        if isNegative, let out = outputOverride, NegativeOutputCode(rawValue: out) != nil {
+            copy.paper = (out == nativeOutput) ? nil : out
+        }
+        return copy
+    }
+
+    private func applyFinishPreset(_ preset: FinishPreset, strength: Double, includeOutput: Bool) {
+        if includeOutput, let pref = preset.preferred_output, isNegative,
+           let code = NegativeOutputCode(rawValue: pref), pref != draftOutput {
+            selectNegativeOutput(code)
+        }
+        let clamped = (max(0.0, min(1.0, strength)) * 100.0).rounded() / 100.0
+        let entry = draft
+        activePreset = preset
+        activePresetEntry = entry
+        activePresetStrength = clamped
+        personalDefaultApplied = nil
+        let blended = preset.apply(to: entry, strength: clamped)
+        commit(blended, recenter: false, source: .finishPreset)
+    }
+
+    private func previewActivePresetStrength(_ strength: Double) {
+        let clamped = (max(0.0, min(1.0, strength)) * 100.0).rounded() / 100.0
+        activePresetStrength = clamped
+        guard let preset = activePreset, let entry = activePresetEntry else { return }
+        macroAudition = preset.apply(to: entry, strength: clamped)
+    }
+
+    private func commitActivePresetStrength() {
+        guard let preset = activePreset, let entry = activePresetEntry else {
+            macroAudition = nil
+            return
+        }
+        let resolved = preset.apply(to: entry, strength: activePresetStrength)
+        commit(resolved, recenter: false, source: .finishPreset)
+    }
+
+    private func reloadActivePreset() {
+        guard let current = activePreset, let entry = activePresetEntry else { return }
+        let latest = presetStore.presets.first { $0.id == current.id } ?? current
+        activePreset = latest
+        commit(latest.apply(to: entry, strength: activePresetStrength), recenter: false, source: .finishPreset)
+    }
+
+    private func updateActivePreset() {
+        guard let current = activePreset else { return }
+        presetStore.updatePreset(current, from: draft)
+        activePreset = presetStore.presets.first { $0.id == current.id } ?? current.updated(from: draft)
+        activePresetEntry = draft
+        activePresetStrength = 1.0
+    }
+
+    private func saveAsActivePreset(name: String, group: String) {
+        guard let current = activePreset else { return }
+        do {
+            let saved = try presetStore.saveAsPreset(name: name, group: group, basedOn: current, from: draft)
+            activePreset = saved.preset
+            activePresetEntry = draft
+            activePresetStrength = 1.0
+        } catch {
+            presetInlineError = error.localizedDescription
+        }
+    }
+
     private func applyAndDismiss() {
         session.point = primaryPoint
         session.applyScanDraft(draft,
@@ -1033,6 +1139,60 @@ struct ScanDeck: View {
                 onReset: { resetControl(control) }
             )
         }
+        .sheet(isPresented: $showingPresets) {
+            FinishPresetsSheet(
+                frame: session.frame,
+                currentOutputID: draftOutput,
+                isNegative: isNegative,
+                entryFinish: draft,
+                currentFinish: liveDraft,
+                activePreset: activePreset,
+                activePresetModified: isActivePresetModified,
+                presetStore: presetStore,
+                editForPreview: { finish, out in editForPresetPreview(finish, outputOverride: out) },
+                onApplyPreset: { preset, strength, includeOutput in
+                    applyFinishPreset(preset, strength: strength, includeOutput: includeOutput)
+                },
+                onReloadActive: { reloadActivePreset() },
+                onUpdateActive: { updateActivePreset() },
+                onSaveAsActive: { name, group in saveAsActivePreset(name: name, group: group) }
+            )
+        }
+        .sheet(isPresented: $showingProofs) {
+            ProofsHistorySheet(
+                session: session,
+                otherSessions: (library?.sessions ?? []).filter { $0.id != session.id },
+                draftEdit: adjustedEdit,
+                draftDecision: frozenDecision ?? session.stock.decision,
+                onRestored: { dismiss() }
+            )
+        }
+        .onChange(of: presetStore.presets) { _, updated in
+            if let active = activePreset {
+                if let latest = updated.first(where: { $0.id == active.id }) {
+                    activePreset = latest
+                } else {
+                    // Deleting a preset never alters the active working Scan draft.
+                    activePreset = nil
+                    activePresetEntry = nil
+                    personalDefaultApplied = nil
+                }
+            }
+        }
+        .alert("Save As Finish Preset", isPresented: $showingInlineSaveAs) {
+            TextField("Preset name", text: $inlineSaveAsName)
+            TextField("Group", text: $inlineSaveAsGroup)
+            Button("Save As") { saveAsActivePreset(name: inlineSaveAsName, group: inlineSaveAsGroup) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Finish Preset", isPresented: Binding(
+            get: { presetInlineError != nil },
+            set: { if !$0 { presetInlineError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(presetInlineError ?? "")
+        }
     }
 
     private func tileAspect(for stripWidth: CGFloat) -> CGFloat {
@@ -1103,6 +1263,8 @@ struct ScanDeck: View {
 
                 clippingButton(compact: compact)
                 bypassButton(compact: compact)
+                presetsButton(compact: compact)
+                proofsButton(compact: compact)
 
                 Button { applyAndDismiss() } label: {
                     Text("Apply")
@@ -1196,6 +1358,57 @@ struct ScanDeck: View {
         .accessibilityAction { accessibleBypass.toggle() }
     }
 
+    private func presetsButton(compact: Bool) -> some View {
+        let hasActive = activePreset != nil
+        let modified = isActivePresetModified
+        return Button { showingPresets = true } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "slider.horizontal.below.square.filled.and.square")
+                    .font(.system(size: 13.5, weight: .medium))
+                if !compact {
+                    Text(modified ? "Presets*" : "Presets")
+                        .font(.system(size: 13, weight: hasActive ? .semibold : .medium))
+                }
+            }
+            .foregroundStyle(modified ? Color.orange : (hasActive ? Color.marker : .white))
+            .padding(.horizontal, compact ? 9 : 11)
+            .frame(height: 36)
+            .background(hasActive ? Color.marker.opacity(0.14) : Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(modified ? Color.orange.opacity(0.7) : (hasActive ? Color.marker.opacity(0.6) : Color.rule),
+                              lineWidth: 0.75))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("scan-open-presets")
+        .accessibilityLabel(modified ? "Finish Presets, active preset modified" : "Finish Presets")
+    }
+
+    private func proofsButton(compact: Bool) -> some View {
+        let pinned = session.pinnedProof != nil
+        return Button { showingProofs = true } label: {
+            HStack(spacing: 5) {
+                Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
+                    .font(.system(size: 13.5, weight: .medium))
+                if !compact {
+                    Text("Proofs").font(.system(size: 13, weight: pinned ? .semibold : .medium))
+                }
+            }
+            .foregroundStyle(pinned ? Color.marker : .white)
+            .padding(.horizontal, compact ? 9 : 11)
+            .frame(height: 36)
+            .background(pinned ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(pinned ? Color.marker.opacity(0.6) : Color.rule, lineWidth: 0.75))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("scan-open-proofs")
+        .accessibilityLabel(pinned ? "Proofs and History, comparison pinned" : "Proofs and History")
+    }
+
     private func comparisonBar(compact: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(comparisonModes) { item in
@@ -1281,6 +1494,25 @@ struct ScanDeck: View {
     private func canvasSection(tileAspect: CGFloat) -> some View {
         if isNegative && showingOutputs {
             outputsGridSection
+        } else if let pinned = session.pinnedProof {
+            PinnedCompareView(
+                workingFrame: session.frame,
+                workingEdit: bypassing ? unadjustedEdit : adjustedEdit,
+                workingTitle: "Working · \(outputTitle)",
+                workingSubtitle: session.filmName,
+                pinnedRef: pinned,
+                proofStore: session.proofStore,
+                framesByID: Dictionary(uniqueKeysWithValues: (library?.sessions ?? []).map { ($0.id, $0.frame) }),
+                surround: surround,
+                adjusting: isAdjusting,
+                clippingOverlay: showingClipping,
+                tonalMaskZone: (!showingClipping && !bypassing) ? tonalMaskZone : nil,
+                tonalMaskFinish: liveDraft,
+                layoutMode: Binding(get: { session.pinnedLayout }, set: { session.pinnedLayout = $0 }),
+                linkedView: Binding(get: { session.pinnedLinkedView }, set: { session.pinnedLinkedView = $0 }),
+                workingZoom: $zoom,
+                onUnpin: { session.unpinProof() }
+            )
         } else {
             ScanCanvas(
                 frame: session.frame,
@@ -1680,6 +1912,11 @@ struct ScanDeck: View {
 
                 Rectangle().fill(Color.rule).frame(height: 0.5)
 
+                if personalDefaultApplied != nil || activePreset != nil {
+                    activeFinishPresetBanner(compact: false)
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                }
+
                 if activeTab != .inspect {
                     scaleSection(stripWidth: stripWidth, compact: false)
                     Rectangle().fill(Color.rule).frame(height: 0.5)
@@ -1796,6 +2033,10 @@ struct ScanDeck: View {
             if !deckCollapsed {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        if personalDefaultApplied != nil || activePreset != nil {
+                            activeFinishPresetBanner(compact: compact)
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                        }
                         if activeTab != .inspect {
                             scaleSection(stripWidth: stripWidth, compact: compact)
                             Rectangle().fill(Color.rule).frame(height: 0.5)
@@ -1833,6 +2074,105 @@ struct ScanDeck: View {
                 Spacer().frame(height: 10)
             }
         }
+    }
+
+    // MARK: - Active Finish Preset & Personal Default Inline Bar
+
+    @ViewBuilder
+    private func activeFinishPresetBanner(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let def = personalDefaultApplied {
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.marker)
+                    Text("Personal default · \(def.name)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Use neutral") {
+                        resetAllScan()
+                    }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.marker)
+                    .accessibilityIdentifier("scan-clear-personal-default")
+                }
+            }
+
+            if let preset = activePreset {
+                let modified = isActivePresetModified
+                HStack(spacing: 6) {
+                    Text("Finish preset: \(preset.name)")
+                        .font(.system(size: compact ? 12 : 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if modified {
+                        Text("Modified")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
+                            .accessibilityIdentifier("scan-active-preset-modified")
+                    }
+                    Spacer()
+                    Text("\(Int((activePresetStrength * 100).rounded()))%")
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.marker)
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { activePresetStrength },
+                        set: { previewActivePresetStrength($0) }
+                    ),
+                    in: 0.0...1.0,
+                    step: 0.01,
+                    onEditingChanged: { editing in
+                        if !editing { commitActivePresetStrength() }
+                    }
+                )
+                .accessibilityIdentifier("scan-active-preset-strength")
+                .accessibilityLabel("Finish preset strength")
+
+                HStack(spacing: 6) {
+                    Button("Reload") { reloadActivePreset() }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("scan-preset-reload")
+
+                    Button("Update") { updateActivePreset() }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(modified ? .black : .white)
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(modified ? Color.marker : Color.white.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("scan-preset-update")
+
+                    Button("Save As…") {
+                        inlineSaveAsName = "\(preset.name) Copy"
+                        inlineSaveAsGroup = preset.group
+                        showingInlineSaveAs = true
+                    }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8).frame(height: 26)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityIdentifier("scan-preset-save-as")
+
+                    Spacer()
+
+                    Button("Presets…") { showingPresets = true }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.marker)
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.65))
     }
 
     // MARK: - Primary 5-Control Visual Scale

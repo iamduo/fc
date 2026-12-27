@@ -3358,4 +3358,477 @@ import XCTest
         XCTAssertEqual(pixelsBefore, pixelsAfter, "Surround, Loupe, and Scopes must never alter exported pixels")
         XCTAssertEqual(sidecarBefore, sidecarAfter, "Surround, Loupe, and Scopes must never alter recipe sidecar")
     }
+
+    func testScanMilestone6HistoryProofsAndPresets() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let ids = frame.stocks.map(\.id)
+        let e100Index = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+        let proviaIndex = try XCTUnwrap(ids.firstIndex(of: "provia100f"))
+        let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
+
+        func readPixels16(_ img: CGImage) -> [UInt16] {
+            let w = img.width, h = img.height
+            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            buf.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16,
+                                       bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.interpolationQuality = .none
+                    ctx.setBlendMode(.copy)
+                    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            return buf
+        }
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let bufA = readPixels16(a)
+            let bufB = readPixels16(b)
+            var worst = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        // Verify test isolation of default persistent URLs under Frame.root
+        XCTAssertTrue(Session.testing)
+        XCTAssertTrue(ProofStore.defaultURL.path.hasPrefix(Frame.root.path))
+        XCTAssertTrue(PresetStore.defaultURL.path.hasPrefix(Frame.root.path))
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-m6-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let historyURL = tempDir.appendingPathComponent("proof-history-v1.json")
+        let presetsURL = tempDir.appendingPathComponent("scan-presets-v1.json")
+        let proofStore = ProofStore(fileURL: historyURL)
+        let presetStore = PresetStore(fileURL: presetsURL)
+
+        // MARK: (a) Tone-only preset + non-cumulative strength + delete + recipe replay
+        let toneSource = ScanFinish(exposure: 0.6, contrast: 24.0)
+        let createdTone = try presetStore.createPreset(
+            name: "Bright Punch Tone",
+            group: "Portrait",
+            from: toneSource,
+            groups: [.tone]
+        )
+        XCTAssertFalse(createdTone.renamed)
+        let tonePreset = createdTone.preset
+        XCTAssertEqual(Set(tonePreset.fields), Set(ScanFieldGroup.tone.fields))
+        XCTAssertFalse(tonePreset.includedFieldSet.contains("warmth"))
+        XCTAssertFalse(tonePreset.includedFieldSet.contains("sharpen_amount"))
+        XCTAssertNil(tonePreset.preferred_output)
+
+        // Verify exported preset JSON is portable and free of source-bound keys
+        let exportedPresetJSON = try presetStore.exportJSON(for: tonePreset)
+        let rawPresetObj = try XCTUnwrap(JSONSerialization.jsonObject(with: exportedPresetJSON) as? [String: Any])
+        XCTAssertEqual(rawPresetObj["schema"] as? String, FinishPreset.currentSchema)
+        XCTAssertTrue(Set(rawPresetObj.keys).isDisjoint(with: ScanFieldGroup.forbiddenSourceKeys))
+
+        // Photograph already has non-zero color (warmth +0.12) & detail (sharpen 30)
+        let entryFinish = ScanFinish(warmth: 0.12, sharpen_amount: 30.0)
+
+        // Repeated non-cumulative drags (100% -> 25% -> 50% -> 0% -> 50%) relative to entryFinish
+        let at100 = tonePreset.apply(to: entryFinish, strength: 1.0)
+        let at25 = tonePreset.apply(to: entryFinish, strength: 0.25)
+        let at50 = tonePreset.apply(to: entryFinish, strength: 0.50)
+        let at0 = tonePreset.apply(to: entryFinish, strength: 0.0)
+        let at50Again = tonePreset.apply(to: entryFinish, strength: 0.50)
+
+        XCTAssertEqual(at100.exposure, 0.60, accuracy: 1e-6)
+        XCTAssertEqual(at100.contrast, 24.0, accuracy: 1e-6)
+        XCTAssertEqual(at25.exposure, 0.15, accuracy: 1e-6)
+        XCTAssertEqual(at25.contrast, 6.0, accuracy: 1e-6)
+        XCTAssertEqual(at50.exposure, 0.30, accuracy: 1e-6)
+        XCTAssertEqual(at50.contrast, 12.0, accuracy: 1e-6)
+        XCTAssertEqual(at50.warmth, 0.12, accuracy: 1e-9, "Tone-only preset must leave warmth untouched")
+        XCTAssertEqual(at50.sharpen_amount, 30.0, accuracy: 1e-9, "Tone-only preset must leave detail sharpen untouched")
+        XCTAssertEqual(at0, entryFinish, "0% strength must return exact entry finish")
+        XCTAssertEqual(at50, at50Again, "Strength evaluation must be strictly non-cumulative")
+
+        // Verify Modified detection, Update, Rename, Save As
+        XCTAssertFalse(tonePreset.isModified(in: at50, relativeTo: entryFinish, strength: 0.50))
+        var tweaked = at50
+        tweaked.contrast = 32.0
+        XCTAssertTrue(tonePreset.isModified(in: tweaked, relativeTo: entryFinish, strength: 0.50))
+
+        let sessionA = Session(frame, savedData: nil, proofStore: proofStore)
+        sessionA.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lab_scan"
+            $0.assisted = false
+            $0.finish = Finish(grain: 0.8, halation: 0.6, diffusion: 0.5, gate_mm: 36.0, seed: 137)
+        }
+        sessionA.applyScanDraft(at50)
+        let editBeforePresetDelete = sessionA.edit
+        let expectedExportPixels = try await cpu.develop(frame, editBeforePresetDelete, resolution: .native)
+        let exportedV2 = try await cpu.export(frame, editBeforePresetDelete, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: exportedV2[0].deletingLastPathComponent()) }
+        let exportedObj = try XCTUnwrap(JSONSerialization.jsonObject(with: try Data(contentsOf: exportedV2[1])) as? [String: Any])
+        XCTAssertEqual(exportedObj["schema"] as? String, ScanFinish.schemaV2)
+
+        // Delete preset and reload store from disk -> working edit & recipe replay must stay bit-exact!
+        presetStore.deletePreset(id: tonePreset.id)
+        XCTAssertFalse(presetStore.presets.contains(where: { $0.id == tonePreset.id }))
+        let reloadedPresetsAfterDelete = PresetStore(fileURL: presetsURL)
+        XCTAssertTrue(reloadedPresetsAfterDelete.presets.isEmpty)
+        XCTAssertEqual(sessionA.edit, editBeforePresetDelete, "Deleting a preset must never alter saved edits")
+
+        let replayedV2 = try await cpu.readRecipe(exportedV2[1], for: frame)
+        let replayedScan = try XCTUnwrap(replayedV2.activeScan)
+        XCTAssertEqual(replayedScan.exposure, 0.30, accuracy: 1e-6)
+        XCTAssertEqual(replayedScan.contrast, 12.0, accuracy: 1e-6)
+        XCTAssertEqual(replayedScan.warmth, 0.12, accuracy: 1e-6)
+        XCTAssertEqual(replayedScan.sharpen_amount, 30.0, accuracy: 1e-6)
+        let replayedPixels = try await cpu.develop(frame, replayedV2, resolution: .native)
+        XCTAssertEqual(maxChannelDiff(expectedExportPixels, replayedPixels), 0,
+                       "Recipe replay after deleting source preset must match exported pixels bit-for-bit")
+
+        // MARK: (b) Invalid/unsupported preset rejection & duplicate name rename on conflict
+        let importedGood = try presetStore.importData(exportedPresetJSON)
+        XCTAssertFalse(importedGood.renamed)
+        XCTAssertEqual(importedGood.preset.name, "Bright Punch Tone")
+        let importedDup = try presetStore.importData(exportedPresetJSON)
+        XCTAssertTrue(importedDup.renamed, "Importing duplicate preset name must create renamed copy")
+        XCTAssertEqual(importedDup.preset.name, "Bright Punch Tone (2)")
+        XCTAssertEqual(presetStore.presets.count, 2)
+
+        let presetsSnapshot = presetStore.presets
+        let workingEditSnapshot = sessionA.edit
+
+        // 1. Unsupported schema filmcomputer.preset.99
+        let badSchemaJSON = """
+        {
+          "schema": "filmcomputer.preset.99",
+          "id": "bad-schema",
+          "name": "Future Preset",
+          "group": "General",
+          "fields": ["exposure"],
+          "values": {"exposure": 0.5},
+          "compatible_outputs": ["lab_scan"],
+          "scan_version": 1
+        }
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try presetStore.importData(badSchemaJSON)) { err in
+            XCTAssertEqual(err as? FinishPresetError, .unsupportedSchema("filmcomputer.preset.99"))
+        }
+
+        // 2. Source-bound polluted preset containing source / crop / seed
+        let pollutedJSON = """
+        {
+          "schema": "filmcomputer.preset.1",
+          "id": "polluted",
+          "name": "Polluted",
+          "group": "General",
+          "fields": ["exposure"],
+          "values": {"exposure": 0.5},
+          "compatible_outputs": ["lab_scan"],
+          "scan_version": 1,
+          "source": "portrait.raf",
+          "crop": [0.1, 0.1, 0.8, 0.8],
+          "seed": 137
+        }
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try presetStore.importData(pollutedJSON)) { err in
+            XCTAssertEqual(err as? FinishPresetError, .forbiddenSourceData(["crop", "seed", "source"]))
+        }
+
+        // 3. Inverted bounds preset (shadow_end >= highlight_start)
+        let invertedJSON = """
+        {
+          "schema": "filmcomputer.preset.1",
+          "id": "inverted",
+          "name": "Inverted",
+          "group": "General",
+          "fields": ["shadow_end", "highlight_start"],
+          "values": {"shadow_end": 0.55, "highlight_start": 0.45},
+          "compatible_outputs": ["lab_scan"],
+          "scan_version": 1
+        }
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try presetStore.importData(invertedJSON)) { err in
+            guard case .invertedBounds = err as? FinishPresetError else {
+                XCTFail("Expected FinishPresetError.invertedBounds, got \(err)")
+                return
+            }
+        }
+
+        // 4. Invalid JSON
+        XCTAssertThrowsError(try presetStore.importData(Data("{broken".utf8))) { err in
+            XCTAssertEqual(err as? FinishPresetError, .invalidJSON)
+        }
+
+        XCTAssertEqual(presetStore.presets, presetsSnapshot, "Rejected presets must leave preset store 100% intact")
+        XCTAssertEqual(sessionA.edit, workingEditSnapshot, "Rejected presets must leave working edit 100% intact")
+
+        // MARK: (c) Named proof persistence across stock/output change, preset removal & restart
+        let portraitFinish = ScanFinish(exposure: 0.40, midtones: 16.0, contrast: 14.0, warmth: 0.08, tint: -0.02)
+        let sourcePresetForProof = try presetStore.createPreset(
+            name: "Portrait E100 Base",
+            group: "Portrait",
+            from: portraitFinish,
+            groups: [.tone, .color],
+            preferredOutput: "lab_scan"
+        ).preset
+
+        let sessionC = Session(frame, savedData: nil, proofStore: proofStore)
+        sessionC.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lab_scan"
+            $0.assisted = true
+            $0.manual = [.exposure: 0.15]
+            $0.finish = Finish(grain: 0.85, halation: 0.7, diffusion: 0.6, gate_mm: 36.0, seed: 137)
+        }
+        try await sessionC.meter()
+        let meteredDecision = try XCTUnwrap(sessionC.stock.decision)
+        let appliedPortraitFinish = sourcePresetForProof.apply(to: .identity, strength: 1.0)
+        sessionC.applyScanDraft(appliedPortraitFinish, frozenDecision: meteredDecision)
+
+        let baselineProofEdit = sessionC.edit
+        let baselineProofImg = try await cpu.develop(frame, baselineProofEdit)
+
+        let savedProof = try XCTUnwrap(sessionC.saveNamedProof(name: "Portrait E100 Lab Scan"))
+        XCTAssertEqual(savedProof.stockID, "ektachrome100")
+        XCTAssertEqual(savedProof.outputID, "lab_scan")
+        XCTAssertEqual(savedProof.schemaVersion, 2)
+        XCTAssertTrue(savedProof.hasScan)
+        XCTAssertNotNil(savedProof.decisionData)
+
+        // Rename, duplicate, and delete duplicate on Named Proofs
+        sessionC.renameNamedProof(id: savedProof.id, to: "Portrait E100 Approved")
+        XCTAssertEqual(sessionC.historyRecord.proofs.first(where: { $0.id == savedProof.id })?.name, "Portrait E100 Approved")
+        let duplicated = try XCTUnwrap(sessionC.duplicateNamedProof(id: savedProof.id))
+        XCTAssertEqual(duplicated.name, "Portrait E100 Approved copy")
+        sessionC.deleteNamedProof(id: duplicated.id)
+        XCTAssertEqual(sessionC.historyRecord.proofs.count, 1)
+
+        // Pin the Named Proof before switching stock & output
+        let approvedProof = try XCTUnwrap(sessionC.historyRecord.proofs.first(where: { $0.id == savedProof.id }))
+        sessionC.pinNamedProof(approvedProof)
+        let pinnedBeforeEdits = try XCTUnwrap(sessionC.pinnedProof)
+        XCTAssertTrue(pinnedBeforeEdits.sameComposition)
+        XCTAssertTrue(sessionC.pinnedLinkedView)
+        let pinnedImgBeforeEdits = try await sessionC.renderPinnedProof(using: cpu)
+        XCTAssertEqual(maxChannelDiff(baselineProofImg, pinnedImgBeforeEdits), 0,
+                       "Pinned proof must render identically to baseline E100 Lab Scan proof")
+
+        // Change working frame stock & output (Provia Lightbox -> Portra 400 Endura) & delete source preset
+        sessionC.update {
+            $0.selectStock(proviaIndex)
+            $0.slideView = "lightbox"
+            $0.manual = [.exposure: -0.40]
+        }
+        sessionC.update {
+            $0.selectStock(portraIndex)
+            $0.paper = nil // Endura
+            $0.assisted = false
+            $0.manual = [.exposure: -0.20, .paper: 0.25]
+        }
+        sessionC.applyScanDraft(ScanFinish(exposure: -0.35, contrast: -15.0, saturation: 85.0))
+        presetStore.deletePreset(id: sourcePresetForProof.id)
+
+        // Verify pinned proof was NEVER overwritten during edits and still renders identically
+        XCTAssertEqual(sessionC.pinnedProof, pinnedBeforeEdits, "Editing working frame must NEVER overwrite pinned proof")
+        let pinnedImgAfterEdits = try await sessionC.renderPinnedProof(using: cpu)
+        XCTAssertEqual(maxChannelDiff(baselineProofImg, pinnedImgAfterEdits), 0,
+                       "Pinned proof pixels must remain identical after changing stock/output and deleting preset")
+
+        // Simulate app restart by reloading ProofHistoryStore from disk
+        let reloadedHistoryStore = ProofHistoryStore.load(from: historyURL)
+        let reloadedProofStore = ProofStore(fileURL: historyURL)
+        XCTAssertEqual(reloadedHistoryStore, reloadedProofStore.store)
+        let reloadedProof = try XCTUnwrap(reloadedProofStore.record(for: frame.id).proofs.first(where: { $0.id == savedProof.id }))
+        XCTAssertEqual(reloadedProof.name, "Portrait E100 Approved")
+        XCTAssertTrue(reloadedProofStore.availability(for: reloadedProof, frame: frame).isAvailable)
+
+        let decodedProofEdit = try ProofCoding.decodeEdit(reloadedProof.editData)
+        let decodedProofDecision = try ProofCoding.decodeDecision(try XCTUnwrap(reloadedProof.decisionData))
+        XCTAssertEqual(decodedProofEdit.parentStock.id, "ektachrome100")
+        XCTAssertEqual(decodedProofEdit.scanOutputID, "lab_scan")
+        XCTAssertEqual(decodedProofEdit.activeScan, appliedPortraitFinish)
+        XCTAssertEqual(decodedProofDecision, meteredDecision)
+        let restartedRender = try await cpu.develop(frame, decodedProofEdit)
+        XCTAssertEqual(maxChannelDiff(baselineProofImg, restartedRender), 0,
+                       "Reloaded Named Proof must render identically from original + frozen decision after restart")
+
+        // Restore proof as a NEW undoable edit, then Undo -> verify intervening Portra 400 Endura edit returns!
+        let interveningEdit = sessionC.edit
+        XCTAssertEqual(interveningEdit.parentStock.id, "negative")
+        try sessionC.restoreNamedProof(reloadedProof)
+        XCTAssertEqual(sessionC.edit.parentStock.id, "ektachrome100")
+        XCTAssertEqual(sessionC.edit.scanOutputID, "lab_scan")
+        XCTAssertEqual(sessionC.edit.activeScan, appliedPortraitFinish)
+        XCTAssertEqual(sessionC.edit.frozen, meteredDecision)
+        let restoredImg = try await cpu.develop(frame, sessionC.edit)
+        XCTAssertEqual(maxChannelDiff(baselineProofImg, restoredImg), 0)
+
+        XCTAssertTrue(sessionC.canUndo)
+        sessionC.undo()
+        XCTAssertEqual(sessionC.edit, interveningEdit, "Undo after restoring Named Proof must return the intervening working edit")
+        sessionC.redo()
+        XCTAssertEqual(sessionC.edit.parentStock.id, "ektachrome100")
+        XCTAssertEqual(sessionC.edit.activeScan, appliedPortraitFinish)
+
+        // MARK: (d) History drag coalescing, persistence, ProofAvailability, and active-export invariance
+        let dragHistoryURL = tempDir.appendingPathComponent("drag-history-v1.json")
+        let dragProofStore = ProofStore(fileURL: dragHistoryURL)
+        let sessionD = Session(frame, savedData: nil, proofStore: dragProofStore)
+
+        // 1. Explicit drag session collapses multiple continuous updates into ONE undo + ONE history entry
+        sessionD.beginDrag(coalesceKey: "develop:film_ev")
+        for step in 1...8 {
+            let ev = Double(step) * 0.1
+            sessionD.update(historyLabel: "Exposure \(String(format: "%+.2f", ev))", coalesceKey: "develop:film_ev") {
+                $0.manual[.exposure] = ev
+            }
+        }
+        sessionD.endDrag()
+        XCTAssertEqual(sessionD.historyRecord.entries.count, 1, "Continuous drag session must collapse into 1 history entry")
+        XCTAssertEqual(sessionD.edit.offset(.exposure), 0.8, accuracy: 1e-6)
+
+        // 2. Time-window drag coalescing via recordHistory(label:coalesceKey:timestamp:)
+        let t0 = Date()
+        for step in 1...4 {
+            var e = sessionD.edit
+            e.manual[.warmth] = Double(step) * 0.05
+            sessionD.recordHistory(
+                label: "Warmth +\(step)",
+                coalesceKey: "develop:warmth",
+                timestamp: t0.addingTimeInterval(Double(step) * 0.4),
+                editOverride: e
+            )
+        }
+        XCTAssertEqual(sessionD.historyRecord.entries.count, 2, "Updates within dragCoalesceWindow must collapse to 1 entry")
+        // Update past dragCoalesceWindow (> 2.5s) creates a new entry
+        var laterEdit = sessionD.edit
+        laterEdit.manual[.warmth] = 0.30
+        sessionD.recordHistory(
+            label: "Warmth later",
+            coalesceKey: "develop:warmth",
+            timestamp: t0.addingTimeInterval(10.0),
+            editOverride: laterEdit
+        )
+        XCTAssertEqual(sessionD.historyRecord.entries.count, 3)
+
+        // Persist & reload across simulated restart
+        let reloadedDragStore = ProofStore(fileURL: dragHistoryURL)
+        XCTAssertEqual(reloadedDragStore.record(for: frame.id).entries.count, 3)
+
+        // 3. ProofAvailability diagnostics (missing original, missing stock, missing variant, incompatible virtual)
+        let availProof = try XCTUnwrap(sessionD.saveNamedProof(name: "Avail Test"))
+        let missingOrig = sessionD.availability(for: availProof, originalExistsOverride: false)
+        XCTAssertFalse(missingOrig.isAvailable)
+        XCTAssertNotNil(missingOrig.reason)
+
+        let missingStock = sessionD.availability(for: availProof, knownStockIDsOverride: [])
+        XCTAssertFalse(missingStock.isAvailable)
+        XCTAssertNotNil(missingStock.reason)
+
+        var missingVariantProof = availProof
+        missingVariantProof.variantID = "e100_nonexistent_pack_v99"
+        let missingVariant = sessionD.availability(for: missingVariantProof)
+        XCTAssertFalse(missingVariant.isAvailable)
+        XCTAssertTrue(missingVariant.reason?.contains("e100_nonexistent_pack_v99") == true)
+
+        // Attempting to restore an unavailable proof throws cleanly without altering working edit
+        let editBeforeFailedRestore = sessionD.edit
+        XCTAssertThrowsError(try sessionD.restoreNamedProof(missingVariantProof))
+        XCTAssertEqual(sessionD.edit, editBeforeFailedRestore, "Unavailable proof restore must leave working edit intact")
+
+        // 4. Pinning/viewing a history step or another frame leaves active edit & export untouched
+        let activeEditBeforeCompare = sessionD.edit
+        let activePixelsBeforeCompare = try await cpu.develop(frame, activeEditBeforeCompare, resolution: .native)
+        let activeExportBefore = try await cpu.export(frame, activeEditBeforeCompare, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: activeExportBefore[0].deletingLastPathComponent()) }
+        let activeSidecarBefore = try Data(contentsOf: activeExportBefore[1])
+
+        // Pin a history step and cycle all ProofCompareLayout options
+        let historyStep = try XCTUnwrap(sessionD.historyRecord.entries.last)
+        sessionD.pinHistoryEntry(historyStep)
+        XCTAssertEqual(sessionD.pinnedProof?.kind, .historyStep)
+        _ = try await sessionD.renderPinnedProof(using: cpu)
+        for layoutOption in ProofCompareLayout.allCases {
+            sessionD.pinnedLayout = layoutOption
+        }
+        sessionD.pinnedLinkedView = false
+
+        // Pin another frame (different composition -> independent view)
+        let otherFrame: Frame
+        if let sample = Catalog.shared.examples.first(where: { $0.id != frame.id }) {
+            otherFrame = sample
+        } else {
+            let otherURL = tempDir.appendingPathComponent("other-frame.png")
+            let chart = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 72)).pngData { ctx in
+                UIColor(red: 0.35, green: 0.55, blue: 0.72, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 96, height: 72))
+            }
+            try chart.write(to: otherURL)
+            otherFrame = try await Darkroom.shared.importPhoto(otherURL)
+        }
+        let otherEdit = Edit(slideView: "lightbox", index: proviaIndex, assisted: false)
+        sessionD.pinOtherFrame(frame: otherFrame, edit: otherEdit)
+        XCTAssertEqual(sessionD.pinnedProof?.kind, .otherFrame)
+        XCTAssertEqual(sessionD.pinnedProof?.sameComposition, false)
+        XCTAssertFalse(sessionD.pinnedLinkedView)
+        let otherRendered = try await sessionD.renderPinnedProof(
+            using: cpu,
+            framesByID: [otherFrame.id: otherFrame]
+        )
+        XCTAssertGreaterThan(otherRendered.width, 0)
+
+        // Confirm active edit, native pixels, and exported sidecar are 100% untouched
+        XCTAssertEqual(sessionD.edit, activeEditBeforeCompare)
+        let activePixelsAfterCompare = try await cpu.develop(frame, sessionD.edit, resolution: .native)
+        XCTAssertEqual(maxChannelDiff(activePixelsBeforeCompare, activePixelsAfterCompare), 0)
+        let activeExportAfter = try await cpu.export(frame, sessionD.edit, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: activeExportAfter[0].deletingLastPathComponent()) }
+        let activeSidecarAfter = try Data(contentsOf: activeExportAfter[1])
+        XCTAssertEqual(activeSidecarBefore, activeSidecarAfter,
+                       "Viewing or pinning another frame or history step must leave active export untouched")
+
+        // MARK: (e) Personal default opt-in & reversibility
+        let stockDefaultBefore = Edit.fresh(for: frame)
+        let identityBefore = ScanFinish.identity
+        let existingSavedScan = ScanFinish(exposure: -0.25, contrast: 10.0)
+
+        let defaultPreset = try presetStore.createPreset(
+            name: "Gentle Lab Start",
+            group: "Defaults",
+            from: ScanFinish(midtones: 8.0, contrast: 6.0),
+            groups: [.tone]
+        ).preset
+        presetStore.setPersonalDefault(id: defaultPreset.id)
+        XCTAssertEqual(presetStore.personalDefaultID, defaultPreset.id)
+
+        // Reload PresetStore from disk to confirm persistence of personal default
+        let reloadedDefaultStore = PresetStore(fileURL: presetsURL)
+        XCTAssertEqual(reloadedDefaultStore.personalDefaultID, defaultPreset.id)
+
+        // Stock defaults & existing edits must remain completely untouched
+        XCTAssertEqual(Edit.fresh(for: frame), stockDefaultBefore, "Personal default must never alter stock defaults")
+        XCTAssertEqual(ScanFinish.identity, identityBefore, "Personal default must never alter ScanFinish.identity")
+        let existingResolved = reloadedDefaultStore.resolveInitialScan(forOutput: "lab_scan", existing: existingSavedScan)
+        XCTAssertEqual(existingResolved.finish, existingSavedScan, "Personal default must never alter existing Scan edits")
+        XCTAssertNil(existingResolved.appliedDefault)
+
+        // Future fresh untouched scan receives personal default
+        let freshResolved = reloadedDefaultStore.resolveInitialScan(forOutput: "lab_scan", existing: nil)
+        XCTAssertEqual(freshResolved.appliedDefault?.id, defaultPreset.id)
+        XCTAssertEqual(freshResolved.finish.midtones, 8.0, accuracy: 1e-6)
+        XCTAssertEqual(freshResolved.finish.contrast, 6.0, accuracy: 1e-6)
+
+        // Clearing personal default restores exact identity
+        reloadedDefaultStore.setPersonalDefault(id: nil)
+        XCTAssertNil(reloadedDefaultStore.personalDefaultID)
+        let clearedResolved = reloadedDefaultStore.resolveInitialScan(forOutput: "lab_scan", existing: nil)
+        XCTAssertEqual(clearedResolved.finish, .identity, "Clearing personal default must restore exact identity")
+        XCTAssertNil(clearedResolved.appliedDefault)
+    }
 }

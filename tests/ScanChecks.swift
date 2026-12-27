@@ -224,6 +224,124 @@ import SwiftUI
             precondition(!ScanSupport.disabledReason(material: unsupported).isEmpty)
         }
 
-        print("Mac Scan Milestone 1 checks passed · E100, Provia, Lightbox dormancy, undo/redo, v2 export & reload.")
+        // 10. Milestone 6: Persistent history, Named Proofs, Pin & Compare, Reusable Finish Presets
+        let m6Dir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-scan-m6-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: m6Dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: m6Dir) }
+        let histURL = m6Dir.appendingPathComponent("history.json")
+        let presetURL = m6Dir.appendingPathComponent("presets.json")
+
+        let m6Studio = Studio(libraryURL: nil, proofHistoryURL: histURL, presetLibraryURL: presetURL)
+        m6Studio.load(url)
+        do {
+            let deadline = Date().addingTimeInterval(45)
+            repeat {
+                pump(0.05)
+                if !m6Studio.error.isEmpty { throw Problem(m6Studio.error) }
+                if Date() > deadline { throw Problem("Timeout m6-open") }
+            } while m6Studio.waiting || !m6Studio.settled
+        }
+
+        // Create a tone-only Finish Preset, export .fcpreset.json, and check strict validation
+        let toneSrc = ScanFinish(exposure: 0.60, midtones: 16.0, contrast: 24.0, shadows: 12.0, highlights: -10.0,
+                                 warmth: 0.22, sharpen_amount: 45.0)
+        let (tonePreset, wasRenamed) = try m6Studio.createFinishPreset(
+            name: "Portrait Tone", group: "Portraits", from: toneSrc, groups: [.tone]
+        )
+        precondition(!wasRenamed)
+        let exportedPresetData = try tonePreset.exportJSON()
+        let exportedObj = try JSONSerialization.jsonObject(with: exportedPresetData) as! [String: Any]
+        precondition(exportedObj["schema"] as? String == FinishPreset.currentSchema)
+        precondition(exportedObj["source"] == nil && exportedObj["crop"] == nil && exportedObj["seed"] == nil)
+
+        // Duplicate import creates a renamed copy; unsupported/polluted files fail cleanly
+        let (dupPreset, dupRenamed) = try m6Studio.importFinishPreset(from: exportedPresetData)
+        precondition(dupRenamed && dupPreset.name == "Portrait Tone (2)")
+        let badSchemaData = "{\"schema\":\"filmcomputer.preset.99\",\"name\":\"Future\",\"fields\":[\"exposure\"],\"values\":{\"exposure\":0.2},\"compatible_outputs\":[\"lab_scan\"],\"scan_version\":1}".data(using: .utf8)!
+        var rejectedUnsupported = false
+        do { _ = try m6Studio.importFinishPreset(from: badSchemaData) } catch { rejectedUnsupported = true }
+        precondition(rejectedUnsupported)
+
+        // Apply tone-only preset at 50% over existing non-zero color + detail (non-cumulative)
+        m6Studio.edit.setStock("ektachrome100")
+        m6Studio.changed()
+        let baseFinish = ScanFinish(exposure: 0.0, contrast: 0.0, warmth: 0.12, sharpen_amount: 30.0)
+        m6Studio.applyScanDraft(baseFinish)
+        let m6Scan = ScanSession(studio: m6Studio)
+        m6Scan.selectFinishPreset(tonePreset, studio: m6Studio)
+        m6Scan.setPresetStrength(1.0, grouped: false)
+        m6Scan.setPresetStrength(0.25, grouped: false)
+        m6Scan.setPresetStrength(0.5, grouped: false)
+        precondition(abs(m6Scan.draft.exposure - 0.30) < 1e-4)
+        precondition(abs(m6Scan.draft.contrast - 12.0) < 1e-4)
+        precondition(abs(m6Scan.draft.warmth - 0.12) < 1e-6)
+        precondition(abs(m6Scan.draft.sharpen_amount - 30.0) < 1e-6)
+        m6Studio.applyScanDraft(m6Scan.draft)
+
+        // Save Named Proof, pin it, change stock/output, delete preset, and simulate restart
+        let savedProof = m6Studio.saveNamedProof(name: "Warm Portrait")!
+        m6Studio.pinNamedProof(savedProof)
+        do {
+            let deadline = Date().addingTimeInterval(30)
+            while m6Studio.pinnedProofImage == nil && m6Studio.pinnedProofError == nil && Date() < deadline {
+                pump(0.05)
+            }
+        }
+        precondition(m6Studio.pinnedProofImage != nil && m6Studio.pinnedProofError == nil)
+        let pinnedRefBeforeEdit = m6Studio.pinnedProof
+
+        // Delete preset; change working stock to Portra 400 Endura
+        m6Studio.deleteFinishPreset(id: tonePreset.id)
+        m6Studio.edit.setStock("negative")
+        m6Studio.changed()
+        precondition(m6Studio.pinnedProof == pinnedRefBeforeEdit) // Pinned proof never overwritten!
+        let interveningStock = m6Studio.edit.stockID
+        precondition(interveningStock == "negative")
+
+        // Visual capture of Pinned Comparison + Scan Presets bar
+        let pinView = PinnedComparisonStage(m: m6Studio,
+                                            workingImage: m6Studio.pinnedProofImage!,
+                                            pinnedRef: savedProof.id.isEmpty ? pinnedRefBeforeEdit! : pinnedRefBeforeEdit!)
+            .padding(16).background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+            .frame(width: 1280, height: 760)
+        let pinHost = NSHostingView(rootView: pinView)
+        pinHost.frame = NSRect(x: 0, y: 0, width: 1280, height: 760)
+        window.contentView = pinHost
+        window.setContentSize(NSSize(width: 1280, height: 760))
+        pump(0.25)
+        if let rep = pinHost.bitmapImageRepForCachingDisplay(in: pinHost.bounds) {
+            pinHost.cacheDisplay(in: pinHost.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.work/scan-m6-mac.png"))
+            }
+        }
+
+        // Simulate restart: reload ProofHistoryStore from disk
+        let restarted = Studio(libraryURL: nil, proofHistoryURL: histURL, presetLibraryURL: presetURL)
+        restarted.load(url)
+        do {
+            let deadline = Date().addingTimeInterval(45)
+            repeat {
+                pump(0.05)
+                if !restarted.error.isEmpty { throw Problem(restarted.error) }
+                if Date() > deadline { throw Problem("Timeout m6-restart") }
+            } while restarted.waiting || !restarted.settled
+        }
+        let reloadedProof = restarted.currentHistoryRecord.proofs.first(where: { $0.id == savedProof.id })!
+        precondition(restarted.availability(for: reloadedProof).isAvailable)
+        // Change working stock to Portra 400, then restore saved E100 proof as a NEW undoable edit
+        restarted.edit.setStock("negative")
+        restarted.changed()
+        try restarted.restoreNamedProof(reloadedProof)
+        precondition(restarted.edit.stockID == "ektachrome100")
+        precondition(abs((restarted.edit.activeScan?.exposure ?? 0) - 0.30) < 1e-4)
+        precondition(abs((restarted.edit.activeScan?.warmth ?? 0) - 0.12) < 1e-6)
+        // Undo brings back the intervening Portra 400 edit!
+        restarted.undo()
+        precondition(restarted.edit.stockID == "negative")
+        // Unavailable proof check (missing original path)
+        precondition(!restarted.availability(for: reloadedProof, framePath: "/nonexistent/missing.raf").isAvailable)
+
+        print("Mac Scan Milestone 1–6 checks passed · E100, Provia, Lightbox dormancy, Presets, Named Proofs, History & Pin/Compare.")
     }
 }

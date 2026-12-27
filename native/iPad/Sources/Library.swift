@@ -22,9 +22,15 @@ extension FilmRoll {
     var onlyPicks = false { didSet { returnTo = nil } }
     var issue: String?
     private let file: URL
+    let proofStore: ProofStore
+    let presetStore: PresetStore
 
-    init(file: URL = Frame.root.appendingPathComponent("library-v1.json")) {
+    init(file: URL = Frame.root.appendingPathComponent("library-v1.json"),
+         proofStore: ProofStore = .shared,
+         presetStore: PresetStore = .shared) {
         self.file = file
+        self.proofStore = proofStore
+        self.presetStore = presetStore
     }
 
     var rolls: [FilmRoll] { index.rolls }
@@ -53,7 +59,11 @@ extension FilmRoll {
                 issue = "The roll index couldn’t be read. A backup was kept. Your photographs and edits are available in Singles."
             }
         }
-        sessions = frames.map(Session.init)
+        sessions = frames.map { frame in
+            Session(frame,
+                    savedData: Session.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey),
+                    proofStore: proofStore)
+        }
         byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         next.reconcile(Set(byID.keys))
         install(next)
@@ -199,6 +209,7 @@ extension FilmRoll {
         do {
             try FileManager.default.removeItem(at: s.frame.folder)
             UserDefaults.standard.removeObject(forKey: s.frame.editKey)
+            proofStore.removeFrame(frameID: s.id)
             sessions.removeAll { $0.id == s.id }
             byID[s.id] = nil
             var next = index
