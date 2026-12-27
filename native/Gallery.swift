@@ -157,6 +157,7 @@ struct Gallery: View {
     @ViewState private var removal: [String] = []
     @ViewState private var copySyncSheetMode: ScanBatchActionKind? = nil
     @ViewState private var showAdjustSheet = false
+    @ViewState private var showLightingGroupsSheet = false
     @ViewState private var activeProposal: BatchProposal? = nil
     @ViewState private var lastProposalBuilder: (() -> BatchProposal?)? = nil
     @ViewState private var matchIncludeOutput = false
@@ -351,6 +352,8 @@ struct Gallery: View {
                             }
                             Button("Adjust selection (relative)…") { showAdjustSheet = true }
                                 .disabled(targetIDs.isEmpty)
+                            Button("Lighting groups (opt-in)…") { showLightingGroupsSheet = true }
+                                .disabled(frames.isEmpty)
                             if m.pinnedReference != nil {
                                 Divider()
                                 Button("Match reference finish…") {
@@ -480,6 +483,10 @@ struct Gallery: View {
                 lastProposalBuilder = { prop }
                 activeProposal = prop
             }
+        }
+        .sheet(isPresented: $showLightingGroupsSheet) {
+            let targets = selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs
+            MacLightingGroupsSheet(m: m, frameIDs: targets)
         }
         .sheet(isPresented: Binding(get: { activeProposal != nil }, set: { if !$0 { activeProposal = nil } })) {
             if let prop = activeProposal {

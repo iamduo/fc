@@ -1500,6 +1500,79 @@ actor Darkroom {
         return ScanBalanceSuggestion(withheld: withheld, reason: reason, confidence: confidence, candidates: candidates)
     }
 
+    /// Measure read-only scene lighting evidence (`Core/Scene.hpp`) + pre-scan neutral balance
+    /// (`pad_scan_suggest_balance`) for one frame without mutating active edits or Lab Tech decisions.
+    func measureLightEvidence(
+        frame: Frame,
+        edit: Edit,
+        decision: Decision? = nil,
+        isProtected: Bool = false,
+        isIndividualOverride: Bool = false
+    ) async throws -> FrameLightEvidence {
+        try Task.checkCancellation()
+        let (_, item) = try await entry(frame, edit)
+        let rgb = item.raster
+        try Task.checkCancellation()
+
+        var sceneOut = [Double](repeating: 0, count: 11)
+        let ok: Int32
+        if let subject = edit.subject, subject.count == 4 {
+            ok = subject.withUnsafeBufferPointer { ptr in
+                pad_measure_scene_evidence(rgb.data, Int32(rgb.w), Int32(rgb.h), ptr.baseAddress, &sceneOut)
+            }
+        } else {
+            ok = pad_measure_scene_evidence(rgb.data, Int32(rgb.w), Int32(rgb.h), nil, &sceneOut)
+        }
+        guard ok == 1 else { throw Failure("Could not measure scene lighting evidence.") }
+
+        var suggestedWarmth = 0.0
+        var suggestedTint = 0.0
+        var suggestReliable = false
+        if edit.supportsScan {
+            var evalEdit = edit
+            if evalEdit.assisted, let decision {
+                evalEdit.frozen = decision
+            }
+            let suggestion = try await suggestBalance(frame, evalEdit)
+            let neutral = suggestion.candidates.first { $0.id == "neutral" }
+            suggestedWarmth = neutral?.warmth ?? 0.0
+            suggestedTint = neutral?.tint ?? 0.0
+            suggestReliable = !suggestion.withheld
+        }
+
+        let currentScan = edit.activeScan ?? .identity
+        return FrameLightEvidence(
+            frame_id: frame.id,
+            title: frame.name,
+            material: edit.scanMaterial,
+            stock_id: edit.parentStock.id,
+            stock_name: edit.stockName,
+            output_id: edit.scanOutputID,
+            output_label: edit.outputCaption,
+            scene_warmth: sceneOut[0],
+            scene_tint: sceneOut[1],
+            confidence: sceneOut[2],
+            support: sceneOut[3],
+            spread: sceneOut[4],
+            regional_disagreement: sceneOut[5],
+            edge_disagreement: sceneOut[6],
+            mixed: sceneOut[7] > 0.5,
+            dark_fraction: sceneOut[8],
+            highlight_fraction: sceneOut[9],
+            ev_p50: sceneOut[10],
+            suggested_warmth: suggestedWarmth,
+            suggested_tint: suggestedTint,
+            suggest_reliable: suggestReliable,
+            current_warmth: currentScan.warmth,
+            current_tint: currentScan.tint,
+            intent: edit.intent.rawValue,
+            locks: edit.pins.map(\.id).sorted(),
+            is_protected: isProtected,
+            is_virtual: edit.virtual != nil,
+            is_individual_override: isIndividualOverride
+        )
+    }
+
     /// Renders all four negative outputs (Endura, Crystal Archive, Kodak 2383, Lab Scan M)
     /// from the exact same frozen working negative, exposure anchor, stock version,
     /// developed film, grain seed, crop, Lab Tech decision/totals, and locks without

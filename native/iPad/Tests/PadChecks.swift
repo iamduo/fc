@@ -4355,4 +4355,417 @@ import XCTest
         XCTAssertEqual(maxChannelDiff(expectedNativePixels, replayedPixels), 0,
                        "Separated member must export and reproduce bit-for-bit identically without the roll")
     }
+
+    /// Milestone 8 acceptance check: on-device scene evidence + pre-scan cast measurement,
+    /// lighting-group clustering independent of roll stock, sudden scene-change & exception
+    /// detection (Apply / Hold / Abstain), manual Split/Merge/Exclude, balance source switching
+    /// + strength + bounded per-frame refinement, explicit acceptance preserving local exposure/
+    /// density/Lab Tech, immutability across later group edits, and single-step group Undo/Redo.
+    func testScanMilestone8LightingGroups() async throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("fc-m8-\(UUID().uuidString)")
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let cpu = Darkroom(backend: .cpu)
+        let portraIndex = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "negative" })
+        let e100Index = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "ektachrome100" })
+        let portraStock = Catalog.shared.stocks[portraIndex]
+
+        // MARK: (a) On-device Darkroom.measureLightEvidence on real sample frame (read-only)
+        let sampleFrame = try await fixture()
+        let sampleSession = Session(sampleFrame)
+        let frozenDecision = Decision(
+            delta: ["film_ev": 0.15, "print_ev": -0.08, "warmth": -0.02, "tint": 0.01],
+            reason: "Sample frozen Lab Tech decision",
+            status: "apply"
+        )
+        sampleSession.update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.assisted = true
+            $0.frozen = frozenDecision
+            $0.manual = [.exposure: 0.25, .paper: -0.10]
+            $0.storeScan(ScanFinish(midtones: 6.0, warmth: -0.03, tint: 0.01))
+        }
+        let sampleEditBefore = sampleSession.edit
+        let sampleDecisionBefore = sampleSession.activeDecision
+
+        let measured = try await cpu.measureLightEvidence(
+            frame: sampleSession.frame,
+            edit: sampleSession.edit,
+            decision: sampleSession.activeDecision
+        )
+        XCTAssertEqual(measured.frame_id, sampleFrame.id)
+        XCTAssertEqual(measured.material, "negative")
+        XCTAssertEqual(measured.output_id, "endura")
+        XCTAssertTrue(measured.scene_warmth.isFinite)
+        XCTAssertTrue(measured.scene_tint.isFinite)
+        XCTAssertTrue(measured.confidence.isFinite && measured.confidence >= 0 && measured.confidence <= 1)
+        XCTAssertTrue(measured.support.isFinite && measured.support >= 0 && measured.support <= 1)
+        XCTAssertTrue(measured.spread.isFinite && measured.spread >= 0)
+        XCTAssertTrue(measured.regional_disagreement.isFinite && measured.regional_disagreement >= 0)
+        XCTAssertTrue(measured.edge_disagreement.isFinite && measured.edge_disagreement >= 0)
+        XCTAssertTrue(measured.dark_fraction.isFinite && measured.dark_fraction >= 0 && measured.dark_fraction <= 1)
+        XCTAssertTrue(measured.highlight_fraction.isFinite && measured.highlight_fraction >= 0 && measured.highlight_fraction <= 1)
+        XCTAssertTrue(measured.ev_p50.isFinite)
+        XCTAssertTrue(measured.suggested_warmth.isFinite && abs(measured.suggested_warmth) <= 0.60 + 1e-6)
+        XCTAssertTrue(measured.suggested_tint.isFinite && abs(measured.suggested_tint) <= 0.45 + 1e-6)
+        XCTAssertEqual(measured.current_warmth, -0.03, accuracy: 1e-6)
+        XCTAssertEqual(measured.current_tint, 0.01, accuracy: 1e-6)
+        XCTAssertEqual(sampleSession.edit, sampleEditBefore, "measureLightEvidence must not mutate active edits")
+        XCTAssertEqual(sampleSession.activeDecision, sampleDecisionBefore, "measureLightEvidence must not mutate Lab Tech decisions")
+
+        // Verify untouched Reversal Lightbox produces non-reliable pre-scan cast & Abstain (.unsupportedOutput)
+        var lightboxEdit = Edit.fresh(for: sampleFrame)
+        lightboxEdit.selectStock(e100Index)
+        lightboxEdit.slideView = "lightbox"
+        lightboxEdit.assisted = false
+        let lightboxEvidence = try await cpu.measureLightEvidence(frame: sampleFrame, edit: lightboxEdit)
+        XCTAssertEqual(lightboxEvidence.material, "reversal")
+        XCTAssertEqual(lightboxEvidence.output_id, "lightbox")
+        XCTAssertFalse(lightboxEvidence.suggest_reliable)
+        XCTAssertEqual(lightboxEvidence.suggested_warmth, 0.0, accuracy: 1e-9)
+        XCTAssertEqual(lightboxEvidence.suggested_tint, 0.0, accuracy: 1e-9)
+        let lightboxRes = LightingGroupAnalyzer.analyze(frames: [lightboxEvidence])
+        XCTAssertEqual(lightboxRes.proposals.first?.status, .abstain)
+        XCTAssertTrue(lightboxRes.proposals.first?.exceptions.contains(.unsupportedOutput) == true)
+
+        // MARK: (b) Clustering independent of roll stock + sudden scene jump + all exception flags
+        func makeEvidence(
+            id: String,
+            title: String,
+            material: String = "negative",
+            outputID: String = "endura",
+            sceneW: Double,
+            sceneT: Double = 0.0,
+            conf: Double = 0.78,
+            support: Double = 0.28,
+            spread: Double = 0.06,
+            regional: Double = 0.05,
+            mixed: Bool = false,
+            darkFrac: Double = 0.05,
+            highFrac: Double = 0.02,
+            evP50: Double = 0.0,
+            sugW: Double = -0.10,
+            sugT: Double = 0.02,
+            sugRel: Bool = true,
+            curW: Double = 0.0,
+            curT: Double = 0.0,
+            intent: String = "auto",
+            locks: [String] = [],
+            isProtected: Bool = false,
+            isVirtual: Bool = false,
+            isOverride: Bool = false
+        ) -> FrameLightEvidence {
+            FrameLightEvidence(
+                frame_id: id,
+                title: title,
+                material: material,
+                stock_id: "negative",
+                stock_name: "Portra 400",
+                output_id: outputID,
+                output_label: ScanOutputLabels.title(for: outputID),
+                scene_warmth: sceneW,
+                scene_tint: sceneT,
+                confidence: conf,
+                support: support,
+                spread: spread,
+                regional_disagreement: regional,
+                edge_disagreement: 0.04,
+                mixed: mixed,
+                dark_fraction: darkFrac,
+                highlight_fraction: highFrac,
+                ev_p50: evP50,
+                suggested_warmth: sugW,
+                suggested_tint: sugT,
+                suggest_reliable: sugRel,
+                current_warmth: curW,
+                current_tint: curT,
+                intent: intent,
+                locks: locks,
+                is_protected: isProtected,
+                is_virtual: isVirtual,
+                is_individual_override: isOverride
+            )
+        }
+
+        // Every frame shares the EXACT same roll stock ("negative" / Portra 400)
+        let rollEvidence: [FrameLightEvidence] = [
+            makeEvidence(id: "day-1", title: "Daylight 1", sceneW: 0.01, sceneT: 0.00, conf: 0.78, evP50: 0.0, sugW: -0.10, sugT: 0.02),
+            makeEvidence(id: "day-2", title: "Daylight 2", sceneW: -0.01, sceneT: 0.01, conf: 0.82, evP50: 0.1, sugW: -0.12, sugT: 0.02),
+            makeEvidence(id: "day-3", title: "Daylight 3", sceneW: 0.02, sceneT: -0.01, conf: 0.74, evP50: -0.1, sugW: -0.25, sugT: 0.03, curW: 0.02),
+            // Sudden chroma + EV jump into Tungsten sequence on the same roll stock
+            makeEvidence(id: "tung-1", title: "Tungsten 1", sceneW: 0.33, sceneT: 0.03, conf: 0.76, evP50: -2.4, sugW: -0.34, sugT: 0.05),
+            makeEvidence(id: "tung-2", title: "Tungsten 2", sceneW: 0.35, sceneT: 0.02, conf: 0.80, evP50: -2.3, sugW: -0.38, sugT: 0.05),
+            makeEvidence(id: "tung-3", title: "Tungsten 3", sceneW: 0.34, sceneT: 0.04, conf: 0.72, evP50: -2.5, sugW: -0.36, sugT: 0.04),
+            // Exceptions sharing the same roll stock
+            makeEvidence(id: "mixed", title: "Mixed Light", sceneW: 0.01, conf: 0.0, spread: 0.22, regional: 0.24, mixed: true, sugW: -0.05, sugRel: false),
+            makeEvidence(id: "low-neutrals", title: "Low Neutrals", sceneW: 0.00, conf: 0.08, support: 0.01, sugW: 0.0, sugRel: false),
+            makeEvidence(id: "diff-output", title: "Crystal Archive", outputID: "crystal_archive", sceneW: 0.01, conf: 0.76, sugW: -0.11, sugT: 0.02),
+            makeEvidence(id: "clipped", title: "Clipped Highs", sceneW: 0.01, conf: 0.65, highFrac: 0.26, sugW: -0.10, sugT: 0.01),
+            makeEvidence(id: "locked", title: "Locked Edit", sceneW: 0.01, conf: 0.75, sugW: -0.11, locks: ["film_ev"]),
+            makeEvidence(id: "preserve", title: "Preserve Intent", sceneW: 0.01, conf: 0.75, sugW: -0.11, intent: "preserve"),
+            makeEvidence(id: "silhouette", title: "Silhouette Intent", sceneW: 0.01, conf: 0.75, sugW: -0.11, intent: "silhouette"),
+        ]
+
+        let analyzed = LightingGroupAnalyzer.analyze(frames: rollEvidence)
+        let propByID = Dictionary(uniqueKeysWithValues: analyzed.proposals.map { ($0.frameID, $0) })
+
+        // Daylight and Tungsten must separate into distinct lighting groups despite identical roll stock
+        let dayGroup = try XCTUnwrap(analyzed.groups.first { $0.memberIDs.contains("day-1") })
+        let tungGroup = try XCTUnwrap(analyzed.groups.first { $0.memberIDs.contains("tung-1") })
+        let diffOutGroup = try XCTUnwrap(analyzed.groups.first { $0.memberIDs.contains("diff-output") })
+        XCTAssertNotEqual(dayGroup.id, tungGroup.id, "Daylight and Tungsten must cluster separately even on one roll stock")
+        XCTAssertNotEqual(dayGroup.id, diffOutGroup.id, "Different outputs must not auto-cluster together")
+        XCTAssertEqual(Set(dayGroup.contributorIDs), Set(["day-1", "day-2", "day-3"]))
+        XCTAssertEqual(Set(tungGroup.contributorIDs), Set(["tung-1", "tung-2", "tung-3"]))
+
+        // Sudden scene change detected at Tungsten boundary
+        XCTAssertTrue(analyzed.suddenBoundaries.contains("tung-1"))
+        XCTAssertTrue(propByID["tung-1"]?.exceptions.contains(.suddenSceneChange) == true)
+
+        // Check Apply / Hold / Abstain & exception flags
+        for id in ["day-1", "day-2", "day-3", "tung-1", "tung-2", "tung-3"] {
+            XCTAssertEqual(propByID[id]?.status, .apply, "\(id) should Apply")
+        }
+        XCTAssertEqual(dayGroup.groupWarmth, -0.12 * 0.80, accuracy: 1e-6)
+        XCTAssertEqual(dayGroup.groupTint, 0.02 * 0.80, accuracy: 1e-6)
+        XCTAssertEqual(tungGroup.groupWarmth, -0.36 * 0.80, accuracy: 1e-6)
+
+        XCTAssertEqual(propByID["mixed"]?.status, .abstain)
+        XCTAssertTrue(propByID["mixed"]?.exceptions.contains(.mixedLight) == true)
+        XCTAssertFalse(dayGroup.contributorIDs.contains("mixed"))
+
+        XCTAssertTrue(propByID["low-neutrals"]?.exceptions.contains(.insufficientNeutrals) == true)
+        XCTAssertFalse(dayGroup.contributorIDs.contains("low-neutrals"))
+
+        XCTAssertEqual(propByID["diff-output"]?.status, .abstain)
+
+        XCTAssertEqual(propByID["clipped"]?.status, .abstain)
+        XCTAssertTrue(propByID["clipped"]?.exceptions.contains(.clippedSamples) == true)
+        XCTAssertFalse(dayGroup.contributorIDs.contains("clipped"))
+
+        XCTAssertEqual(propByID["locked"]?.status, .hold)
+        XCTAssertTrue(propByID["locked"]?.exceptions.contains(.lockedEdit) == true)
+        XCTAssertFalse(dayGroup.contributorIDs.contains("locked"))
+
+        XCTAssertEqual(propByID["preserve"]?.status, .hold)
+        XCTAssertTrue(propByID["preserve"]?.exceptions.contains(.protectedIntent) == true)
+        XCTAssertFalse(dayGroup.contributorIDs.contains("preserve"))
+
+        XCTAssertEqual(propByID["silhouette"]?.status, .hold)
+        XCTAssertTrue(propByID["silhouette"]?.exceptions.contains(.protectedIntent) == true)
+        XCTAssertFalse(dayGroup.contributorIDs.contains("silhouette"))
+
+        // MARK: (c) Manual Split, Merge, Exclude + Source Modes + Strength + Per-frame Refinement
+        let basePartitions = analyzed.groups.map(\.memberIDs)
+
+        // Manual Split: move day-3 into its own group -> solo group abstains, remaining daylight group re-evaluates
+        let splitPartitions = LightingGroupAnalyzer.splitGroups(basePartitions, moving: Set(["day-3"]))
+        XCTAssertEqual(splitPartitions.count, basePartitions.count + 1)
+        let splitRes = LightingGroupAnalyzer.analyze(frames: rollEvidence, manualGroups: splitPartitions)
+        let splitProps = Dictionary(uniqueKeysWithValues: splitRes.proposals.map { ($0.frameID, $0) })
+        let splitDayGroup = try XCTUnwrap(splitRes.groups.first { $0.memberIDs.contains("day-1") })
+        XCTAssertTrue(splitDayGroup.isManual)
+        XCTAssertEqual(Set(splitDayGroup.contributorIDs), Set(["day-1", "day-2"]))
+        XCTAssertEqual(splitProps["day-3"]?.status, .abstain, "Single split-out frame needs >= 2 agreeing frames for group consensus")
+
+        // Manual Merge: merge diff-output (Crystal Archive) into Endura daylight group -> flagged .differentOutput + .abstain
+        let dayIdx = try XCTUnwrap(analyzed.groups.firstIndex { $0.id == dayGroup.id })
+        let diffIdx = try XCTUnwrap(analyzed.groups.firstIndex { $0.id == diffOutGroup.id })
+        let mergedPartitions = LightingGroupAnalyzer.mergeGroups(basePartitions, indices: Set([dayIdx, diffIdx]))
+        XCTAssertEqual(mergedPartitions.count, basePartitions.count - 1)
+        let mergedRes = LightingGroupAnalyzer.analyze(frames: rollEvidence, manualGroups: mergedPartitions)
+        let mergedProps = Dictionary(uniqueKeysWithValues: mergedRes.proposals.map { ($0.frameID, $0) })
+        XCTAssertEqual(mergedProps["diff-output"]?.status, .abstain)
+        XCTAssertTrue(mergedProps["diff-output"]?.exceptions.contains(.differentOutput) == true)
+
+        // Manual Exclude: exclude day-2 -> becomes Hold and group median re-evaluates from day-1 & day-3 only
+        let exclRes = LightingGroupAnalyzer.analyze(frames: rollEvidence, excludedIDs: Set(["day-2"]))
+        let exclProps = Dictionary(uniqueKeysWithValues: exclRes.proposals.map { ($0.frameID, $0) })
+        let exclDayGroup = try XCTUnwrap(exclRes.groups.first { $0.memberIDs.contains("day-1") })
+        XCTAssertEqual(exclProps["day-2"]?.status, .hold)
+        XCTAssertTrue(exclProps["day-2"]?.excluded == true)
+        XCTAssertEqual(Set(exclDayGroup.contributorIDs), Set(["day-1", "day-3"]))
+        XCTAssertEqual(exclDayGroup.groupWarmth, -0.10 * 0.80, accuracy: 1e-6, "Excluding day-2 must re-evaluate group balance cleanly")
+
+        // Source Mode: This frame (individual neutral suggestion; low-neutrals abstains)
+        let thisFrameRes = LightingGroupAnalyzer.analyze(frames: rollEvidence, sourceMode: .thisFrame)
+        let thisProps = Dictionary(uniqueKeysWithValues: thisFrameRes.proposals.map { ($0.frameID, $0) })
+        XCTAssertEqual(thisProps["day-3"]?.status, .apply)
+        XCTAssertEqual(thisProps["day-3"]?.targetWarmth ?? 0, -0.25 * 0.80, accuracy: 1e-6)
+        XCTAssertEqual(thisProps["low-neutrals"]?.status, .abstain, "This-frame mode must abstain when neutral evidence is insufficient")
+
+        // Source Mode: Reference frame (uses reference's saved W/T; incompatible material abstains)
+        let refFrames = [
+            makeEvidence(id: "ref-neg", title: "Ref Negative", sceneW: 0.0, curW: -0.15, curT: 0.04),
+            makeEvidence(id: "target-neg", title: "Target Negative", sceneW: 0.0, curW: 0.00, curT: 0.00),
+            makeEvidence(id: "target-slide", title: "Target Slide", material: "reversal", outputID: "lab_scan", sceneW: 0.0, curW: 0.00, curT: 0.00),
+        ]
+        let refRes = LightingGroupAnalyzer.analyze(frames: refFrames, sourceMode: .referenceFrame, referenceID: "ref-neg", strength: 1.0)
+        let refProps = Dictionary(uniqueKeysWithValues: refRes.proposals.map { ($0.frameID, $0) })
+        XCTAssertEqual(refProps["target-neg"]?.status, .apply)
+        XCTAssertEqual(refProps["target-neg"]?.targetWarmth ?? 0, -0.15, accuracy: 1e-6)
+        XCTAssertEqual(refProps["target-neg"]?.targetTint ?? 0, 0.04, accuracy: 1e-6)
+        XCTAssertEqual(refProps["target-slide"]?.status, .abstain, "Reference mode must abstain across incompatible material families")
+
+        // Strength 50% vs 100% + Per-frame Refinement
+        let halfRes = LightingGroupAnalyzer.analyze(frames: rollEvidence, sourceMode: .lightingGroup, strength: 0.5)
+        let halfProps = Dictionary(uniqueKeysWithValues: halfRes.proposals.map { ($0.frameID, $0) })
+        let fullDay1W = try XCTUnwrap(propByID["day-1"]?.targetWarmth)
+        let halfDay1W = try XCTUnwrap(halfProps["day-1"]?.targetWarmth)
+        XCTAssertEqual(halfDay1W, 0.5 * fullDay1W, accuracy: 1e-6, "50% strength must move halfway from current to 100% group target")
+
+        let refinedRes = LightingGroupAnalyzer.analyze(frames: rollEvidence, sourceMode: .lightingGroup, strength: 1.0, allowRefinement: true)
+        let refinedProps = Dictionary(uniqueKeysWithValues: refinedRes.proposals.map { ($0.frameID, $0) })
+        let baseDay3W = try XCTUnwrap(propByID["day-3"]?.targetWarmth)
+        let refinedDay3W = try XCTUnwrap(refinedProps["day-3"]?.targetWarmth)
+        XCTAssertLessThan(refinedDay3W, baseDay3W, "Per-frame refinement should nudge high-confidence day-3 toward its cooler individual suggestion")
+        XCTAssertLessThanOrEqual(abs(refinedDay3W - baseDay3W), LightingGroupAnalyzer.maxRefinementStep + 1e-6)
+
+        // MARK: (d) Explicit Acceptance via commitBatchProposal, Immutability & Single-Step Undo/Redo
+        func makeLocalFrame(name: String, r: CGFloat, g: CGFloat, b: CGFloat) async throws -> Frame {
+            let url = tempDir.appendingPathComponent("\(name)-\(UUID().uuidString).png")
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 48)).pngData { ctx in
+                UIColor(red: r, green: g, blue: b, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 72, height: 48))
+                UIColor(red: min(1, r + 0.15), green: min(1, g + 0.12), blue: min(1, b + 0.10), alpha: 1).setFill()
+                ctx.fill(CGRect(x: 14, y: 10, width: 44, height: 28))
+            }
+            try data.write(to: url)
+            return try await Darkroom.shared.importPhoto(url, name: name)
+        }
+
+        let liveFrames: [Frame] = [
+            try await makeLocalFrame(name: "Day A", r: 0.45, g: 0.47, b: 0.50),
+            try await makeLocalFrame(name: "Day B", r: 0.46, g: 0.48, b: 0.50),
+            try await makeLocalFrame(name: "Tung A", r: 0.62, g: 0.46, b: 0.30),
+            try await makeLocalFrame(name: "Tung B", r: 0.64, g: 0.45, b: 0.29),
+            try await makeLocalFrame(name: "Locked Frame", r: 0.48, g: 0.48, b: 0.48),
+            try await makeLocalFrame(name: "Preserve Frame", r: 0.50, g: 0.49, b: 0.47),
+            try await makeLocalFrame(name: "Silhouette Frame", r: 0.12, g: 0.12, b: 0.12),
+        ]
+        defer {
+            for f in liveFrames where !f.example && Session.testing {
+                try? fm.removeItem(at: f.folder)
+            }
+        }
+
+        let libraryFile = tempDir.appendingPathComponent("library-m8.json")
+        let proofStore = ProofStore(fileURL: tempDir.appendingPathComponent("proof-history-m8.json"))
+        let presetStore = PresetStore(fileURL: tempDir.appendingPathComponent("scan-presets-m8.json"))
+        let library = PhotoLibrary(file: libraryFile, proofStore: proofStore, presetStore: presetStore)
+        try library.load(liveFrames)
+
+        library.group(library.sessions, name: "M8 Mixed Roll", stockID: portraStock.id, fresh: Set(library.sessions.map(\.id)))
+        let roll = try XCTUnwrap(library.sheet)
+        let s = library.sessions
+
+        // Configure distinct local exposure, paper density, Lab Tech decisions, and non-color Scan values
+        for i in 0..<4 {
+            let dec = Decision(delta: ["film_ev": 0.08 * Double(i + 1), "print_ev": -0.05 * Double(i + 1)],
+                               reason: "Frame \(i) local Lab Tech", status: "apply")
+            s[i].update(preserveFrozen: true) {
+                $0.selectStock(portraIndex)
+                $0.paper = nil
+                $0.assisted = true
+                $0.frozen = dec
+                $0.manual = [.exposure: 0.30 - 0.15 * Double(i), .paper: -0.10 + 0.08 * Double(i)]
+                $0.crop = [0.05, 0.05, 0.90, 0.90]
+                $0.finish.seed = UInt32(500 + i)
+                $0.storeScan(ScanFinish(exposure: 0.15 * Double(i), midtones: 5.0 * Double(i + 1), contrast: 8.0))
+            }
+        }
+        s[4].update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.assisted = true
+            $0.pins = [.exposure]
+            $0.manual = [.exposure: 0.40]
+            $0.storeScan(ScanFinish(warmth: 0.05))
+        }
+        s[5].update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.intent = .preserve
+            $0.assisted = false
+            $0.storeScan(ScanFinish(warmth: 0.12))
+        }
+        s[6].update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.intent = .silhouette
+            $0.assisted = false
+            $0.storeScan(ScanFinish(contrast: 15.0))
+        }
+
+        let editsBeforeAll = s.map(\.edit)
+        let decisionsBeforeAll = s.map(\.activeDecision)
+
+        // End-to-end on-device PhotoLibrary.measureLightingEvidence must be strictly read-only
+        let liveMeasured = try await library.measureLightingEvidence(for: roll.frames, using: cpu)
+        XCTAssertEqual(liveMeasured.count, 7)
+        XCTAssertTrue(liveMeasured.allSatisfy { $0.scene_warmth.isFinite && $0.ev_p50.isFinite })
+        XCTAssertEqual(s.map(\.edit), editsBeforeAll, "Measuring lighting evidence must never modify any session edit")
+        XCTAssertEqual(s.map(\.activeDecision), decisionsBeforeAll, "Measuring lighting evidence must never modify Lab Tech")
+
+        // Build deterministic evidence mapped to these real library frame IDs for exact commit assertions
+        let commitEvidence: [FrameLightEvidence] = [
+            makeEvidence(id: s[0].id, title: s[0].frame.name, sceneW: 0.01, conf: 0.80, evP50: 0.0, sugW: -0.10, sugT: 0.02),
+            makeEvidence(id: s[1].id, title: s[1].frame.name, sceneW: 0.00, conf: 0.82, evP50: 0.1, sugW: -0.12, sugT: 0.02),
+            makeEvidence(id: s[2].id, title: s[2].frame.name, sceneW: 0.34, conf: 0.78, evP50: -2.3, sugW: -0.35, sugT: 0.05),
+            makeEvidence(id: s[3].id, title: s[3].frame.name, sceneW: 0.36, conf: 0.76, evP50: -2.4, sugW: -0.37, sugT: 0.05),
+            makeEvidence(id: s[4].id, title: s[4].frame.name, sceneW: 0.01, conf: 0.75, sugW: -0.10, curW: 0.05, locks: ["film_ev"]),
+            makeEvidence(id: s[5].id, title: s[5].frame.name, sceneW: 0.01, conf: 0.75, sugW: -0.10, curW: 0.12, intent: "preserve"),
+            makeEvidence(id: s[6].id, title: s[6].frame.name, sceneW: 0.01, conf: 0.75, sugW: -0.10, intent: "silhouette"),
+        ]
+
+        // Preview & Cancel leaves every frame untouched
+        let previewAnalysis = LightingGroupAnalyzer.analyze(frames: commitEvidence, sourceMode: .lightingGroup, strength: 1.0)
+        XCTAssertEqual(previewAnalysis.applyCount, 4)
+        XCTAssertEqual(previewAnalysis.holdCount, 3)
+        XCTAssertEqual(s.map(\.edit), editsBeforeAll, "Previewing/Canceling lighting groups must leave every frame unchanged")
+
+        // Explicit Accept & Apply commits resolved warmth & tint per frame in ONE batch operation
+        let op = try XCTUnwrap(try library.commitLightingGroupAnalysis(previewAnalysis, evidence: commitEvidence))
+        XCTAssertEqual(op.deltas.count, 4)
+
+        let expectedByID = Dictionary(uniqueKeysWithValues: previewAnalysis.proposals.map { ($0.frameID, $0) })
+        // Weighted median of (-0.12 w=0.82, -0.10 w=0.80): sorted (-0.12, 0.82) >= 0.81 -> -0.12
+        XCTAssertEqual(expectedByID[s[0].id]?.targetWarmth ?? 0, -0.12 * 0.80, accuracy: 1e-6)
+
+        for i in 0..<4 {
+            let prop = try XCTUnwrap(expectedByID[s[i].id])
+            XCTAssertEqual(s[i].edit.activeScan?.warmth ?? 0, prop.targetWarmth, accuracy: 1e-6)
+            XCTAssertEqual(s[i].edit.activeScan?.tint ?? 0, prop.targetTint, accuracy: 1e-6)
+            // Local exposure, paper density, Lab Tech, crop, seed, and non-color Scan controls MUST stay untouched
+            XCTAssertEqual(s[i].edit.offset(.exposure), editsBeforeAll[i].offset(.exposure), accuracy: 1e-9)
+            XCTAssertEqual(s[i].edit.offset(.paper), editsBeforeAll[i].offset(.paper), accuracy: 1e-9)
+            XCTAssertEqual(s[i].activeDecision, decisionsBeforeAll[i])
+            XCTAssertEqual(s[i].edit.crop, editsBeforeAll[i].crop)
+            XCTAssertEqual(s[i].edit.finish.seed, editsBeforeAll[i].finish.seed)
+            XCTAssertEqual(s[i].edit.activeScan?.exposure ?? 0, editsBeforeAll[i].activeScan?.exposure ?? 0, accuracy: 1e-9)
+            XCTAssertEqual(s[i].edit.activeScan?.midtones ?? 0, editsBeforeAll[i].activeScan?.midtones ?? 0, accuracy: 1e-9)
+            XCTAssertEqual(s[i].edit.activeScan?.contrast ?? 0, editsBeforeAll[i].activeScan?.contrast ?? 0, accuracy: 1e-9)
+        }
+        // Locked, Preserve, and Silhouette frames remain 100% untouched
+        XCTAssertEqual(s[4].edit, editsBeforeAll[4])
+        XCTAssertEqual(s[5].edit, editsBeforeAll[5])
+        XCTAssertEqual(s[6].edit, editsBeforeAll[6])
+
+        // Later edits to group membership (split / merge / exclude) CANNOT alter already-accepted frames!
+        let acceptedEditsSnapshot = s.map(\.edit)
+        let laterSplit = LightingGroupAnalyzer.splitGroups(previewAnalysis.groups.map(\.memberIDs), moving: Set([s[0].id]))
+        _ = LightingGroupAnalyzer.analyze(frames: commitEvidence, manualGroups: laterSplit, excludedIDs: Set([s[2].id]))
+        XCTAssertEqual(s.map(\.edit), acceptedEditsSnapshot, "Later edits to group membership must never mutate accepted frames")
+
+        // Single-step Group Undo reverts ALL 4 accepted frames in ONE step
+        let undoRes = library.undoLastBatch()
+        XCTAssertEqual(undoRes.undone, 4)
+        XCTAssertTrue(undoRes.preservedNewer.isEmpty)
+        XCTAssertEqual(s.map(\.edit), editsBeforeAll, "undoLastBatch must revert all accepted lighting-group frames in one step")
+
+        // Single-step Group Redo restores ALL 4 accepted frames cleanly
+        let redoRes = library.redoLastBatch()
+        XCTAssertEqual(redoRes.redone, 4)
+        XCTAssertTrue(redoRes.preservedNewer.isEmpty)
+        XCTAssertEqual(s.map(\.edit), acceptedEditsSnapshot, "redoLastBatch must restore all accepted lighting-group frames in one step")
+    }
 }

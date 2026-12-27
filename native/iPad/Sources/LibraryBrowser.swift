@@ -19,6 +19,7 @@ struct LibraryBrowser: View {
     @State private var showingAdjustSheet = false
     @State private var showingMatchSheet = false
     @State private var batchReview: BatchReviewSession?
+    @State private var showingLightingGroupsSheet = false
     @State private var showingProtectionSheet = false
     @State private var protectionFocusID: String?
     @State private var batchNotice: String?
@@ -133,6 +134,11 @@ struct LibraryBrowser: View {
         }
         .sheet(item: $batchReview) { review in
             BatchPreviewSheet(review: review) { op in
+                batchNotice = "Applied: \(op.label)"
+            }
+        }
+        .sheet(isPresented: $showingLightingGroupsSheet) {
+            LightingGroupsSheet(frameIDs: orderedTargetIDs) { op in
                 batchNotice = "Applied: \(op.label)"
             }
         }
@@ -867,6 +873,13 @@ struct LibraryBrowser: View {
                     Label("Pin primary as reference finish", systemImage: "pin")
                 }
             }
+            Divider()
+            Button {
+                showingLightingGroupsSheet = true
+            } label: {
+                Label("Lighting Groups…", systemImage: "sun.max")
+            }
+            .disabled(targets.isEmpty)
             Divider()
             Button {
                 protectionFocusID = primary?.id

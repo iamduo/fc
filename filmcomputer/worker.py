@@ -169,6 +169,23 @@ class Workspace:
                     metadata=camera_metadata(path)
                     if metadata is not None:crops[name]=metadata
             return dict(ok=True,framing=crops)
+        if mode=='lighting_groups':
+            from . import lighting_groups
+            items=request.get('frames') or []
+            evidence_rows=[]
+            for item in items:
+                ev=lighting_groups.measure_frame_evidence(
+                    frame_id=str(item['id']),
+                    title=str(item.get('title') or Path(item['source']).name),
+                    source_path=str(item['source']),
+                    settings_dict=dict(item.get('settings') or {}),
+                    frozen=item.get('frozen'),
+                    is_protected=bool(item.get('protected', False)),
+                    is_individual_override=bool(item.get('individual', False)),
+                    edge=int(request.get('edge', 320)),
+                )
+                evidence_rows.append(ev.as_dict())
+            return dict(ok=True,mode='lighting_groups',evidence=evidence_rows,seconds=time.monotonic()-start)
         if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes'):
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS

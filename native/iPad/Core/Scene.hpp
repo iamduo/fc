@@ -34,6 +34,9 @@ struct Scene {
     vector<Mask> masks;
     Bias cast{};
     double confidence=0;
+    double support=0,spread=0,regionalDisagreement=0,edgeDisagreement=0;
+    double darkFraction=0,highlightFraction=0,evP50=0;
+    bool mixed=false;
     bool silhouette=false,outside=false;
     string caution;
 
@@ -100,7 +103,7 @@ struct Scene {
     double x(int i) const { return (i%w+.5)/w; }
     double y(int i) const { return (i/w+.5)/h; }
 
-    void illuminant(const vector<Bias> &ch) {
+    void illuminant(const vector<Bias> &ch,bool fullEvidence=false) {
         vector<Bias> selected,low,high,regions[16];
         int diversity=0;
         neutrals.resize(n);
@@ -114,14 +117,22 @@ struct Scene {
             regions[int(x(i)*4)+4*int(y(i)*4)].push_back(ch[i]);
             neutrals[i]=1;
         }
-        if (selected.size()<16) return;
+        support=double(selected.size())/double(max(1,n));
+        if (selected.size()<16) {
+            mixed=true;
+            return;
+        }
         cast=median(selected);
         Series dist,regional;
         for (auto b:selected) dist.push_back(distance(b,cast));
         for (auto &r:regions) if (r.size()>=max(4,n/800)) regional.push_back(distance(median(r),cast));
-        double spread=percentile(dist), disagree=regional.empty()?1:percentile(regional,.8);
+        double spreadVal=percentile(dist), disagree=regional.empty()?1:percentile(regional,.8);
         double tonal=min(low.size(),high.size())>16?distance(median(low),median(high)):0;
-        if (disagree>.17 || tonal>.19 || spread>.19 || distance(cast)>.34) return;
+        spread=spreadVal;
+        regionalDisagreement=disagree;
+        mixed=(disagree>.17 || tonal>.19 || spreadVal>.19);
+        bool reject=(mixed || distance(cast)>.34);
+        if (reject && !fullEvidence) return;
         vector<V> d(n);
         for (int c=0;c<3;c++) {
             Series a(n);
@@ -131,11 +142,14 @@ struct Scene {
         }
         Series edges[3];
         for (int i=0;i<n;i++) {
-            if (distance(ch[i],cast)>=max(.035,1.7*spread)) neutrals[i]=0;
+            if (distance(ch[i],cast)>=max(.035,1.7*spreadVal)) neutrals[i]=0;
             if (viable(i) && distance(ch[i])<.65 && *max_element(d[i].begin(),d[i].end())>.0004)
                 for (int c=0;c<3;c++) edges[c].push_back(d[i][c]);
         }
-        if (edges[0].size()<16) return;
+        if (edges[0].size()<16) {
+            edgeDisagreement=1.;
+            return;
+        }
         V mean{};
         for (int c=0;c<3;c++) {
             double ceiling=percentile(edges[c],.95);
@@ -143,11 +157,13 @@ struct Scene {
             mean[c]/=edges[c].size();
         }
         double error=distance(chroma(mean),cast);
+        edgeDisagreement=error;
+        if (reject) return;
         confidence=min({selected.size()/(n*.14),regional.size()/8.,diversity/(n*.08),1.})
-                  *unit(1-max({spread/.31,disagree/.31,error/.44,tonal/.34}));
+                  *unit(1-max({spreadVal/.31,disagree/.31,error/.44,tonal/.34}));
     }
 
-    Scene(const float *src,int width,int height,const double *boxes,int count) {
+    Scene(const float *src,int width,int height,const double *boxes,int count,bool fullEvidence=false) {
         double scale=min(1.,224./max(width,height));
         w=max(1,int(lrint(width*scale))); h=max(1,int(lrint(height*scale))); n=w*h;
         int samples=min(6,int(ceil(1/scale)));
@@ -176,7 +192,7 @@ struct Scene {
             double t=sqrt(max(0.,second[i]-sq(mu[i])));
             detail[i]=unit((t-.015)/.15)*unit((1.25-t)/.75);
         }
-        illuminant(ch);
+        illuminant(ch,fullEvidence);
         for (int j=0;j<abs(count) && masks.size()<5;j++) {
             const double *b=boxes+j*5;
             if (count>0 && (b[4]<.65 || min(b[2]*w,b[3]*h)<4)) continue;
@@ -207,6 +223,9 @@ struct Scene {
             masks.push_back(std::move(m));
         }
         double q01=percentile(ev,.01),q05=percentile(ev,.05),q50=percentile(ev),q99=percentile(ev,.99);
+        darkFraction=double(dark)/double(max(1,n));
+        highlightFraction=double(bright)/double(max(1,n));
+        evP50=q50;
         silhouette=percentile(central.empty()?ev:central)<-1.9 && bright>.019*n && dark>.12*n && q99-q05>5.3;
         outside=q99<-6 || q01>5;
         if (q99-q01<1.9) caution="The tonal range is narrow. Keep the existing atmosphere.";

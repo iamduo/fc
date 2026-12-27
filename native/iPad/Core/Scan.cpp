@@ -1,4 +1,5 @@
 #include "Material.hpp"
+#include "Scene.hpp"
 #include "../../../filmcomputer/ScanKernel.hpp"
 
 #include <algorithm>
@@ -965,6 +966,54 @@ extern "C" int pad_scan_suggest_balance(const float *pregamut_rgb, int w, int h,
         out6[4] = float(baseT);
         out6[5] = float(confidence);
         *withheld_code = code;
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+// Reuses pad::Scene (Core/Scene.hpp) on decoded linear Rec.2020 preview RGB
+// to extract read-only scene lighting evidence matching filmcomputer/scene.py.
+// out11: [scene_warmth, scene_tint, confidence, support, spread,
+//         regional_disagreement, edge_disagreement, mixed_flag,
+//         dark_fraction, highlight_fraction, ev_p50].
+extern "C" int pad_measure_scene_evidence(const float *rgb, int w, int h,
+                                          const double *subject4, double *out11) {
+    try {
+        if (!rgb || !out11 || w <= 0 || h <= 0) return 0;
+        const size_t total = size_t(w) * size_t(h) * 3;
+        for (size_t i = 0; i < total; ++i) {
+            if (!std::isfinite(rgb[i])) return 0;
+        }
+        double box[5] = {0.0, 0.0, 0.0, 0.0, 1.0};
+        const double *boxes = nullptr;
+        int count = 0;
+        if (subject4) {
+            bool valid = true;
+            for (int k = 0; k < 4; ++k) {
+                if (!std::isfinite(subject4[k])) valid = false;
+                box[k] = subject4[k];
+            }
+            if (valid && box[2] > 0.0 && box[3] > 0.0) {
+                boxes = box;
+                count = -1;
+            }
+        }
+        pad::Scene sc(rgb, w, h, boxes, count, true);
+        out11[0] = sc.cast[0];
+        out11[1] = sc.cast[1];
+        out11[2] = sc.confidence;
+        out11[3] = sc.support;
+        out11[4] = sc.spread;
+        out11[5] = sc.regionalDisagreement;
+        out11[6] = sc.edgeDisagreement;
+        out11[7] = sc.mixed ? 1.0 : 0.0;
+        out11[8] = sc.darkFraction;
+        out11[9] = sc.highlightFraction;
+        out11[10] = sc.evP50;
+        for (int i = 0; i < 11; ++i) {
+            if (!std::isfinite(out11[i])) out11[i] = 0.0;
+        }
         return 1;
     } catch (...) {
         return 0;

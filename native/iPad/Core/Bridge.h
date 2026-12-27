@@ -49,6 +49,12 @@ void pad_scan_clipping_overlay(uint16_t *rgba16, int count);
 int pad_scan_sample_neutral(const float *pregamut_rgb, int w, int h, float x, float y, float radius,
                             float *out11, int *status);
 int pad_scan_suggest_balance(const float *pregamut_rgb, int w, int h, float *out6, int *withheld_code);
+// Measure read-only scene lighting evidence via pad::Scene (mirrors scene.py).
+// out11: [scene_warmth, scene_tint, confidence, support, spread,
+//         regional_disagreement, edge_disagreement, mixed_flag,
+//         dark_fraction, highlight_fraction, ev_p50].
+int pad_measure_scene_evidence(const float *rgb, int w, int h,
+                               const double *subject4, double *out11);
 void pad_scan_tonal_mask(uint16_t *rgba16, int count, float sh_end, float hi_start, float feather, int zone);
 // A preview owns one immutable input. The returned shared Metal buffer
 // stays alive independently until Core Graphics releases its provider.

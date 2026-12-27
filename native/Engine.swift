@@ -1310,7 +1310,7 @@ struct Inspection {
         return tile
     }
 
-    private func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
+    func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
         let transport = engine, id = UUID().uuidString
         func send(_ message: Object) async throws -> (Object, [Data]) {
             try await withCheckedThrowingContinuation { continuation in

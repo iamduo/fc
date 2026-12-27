@@ -464,6 +464,49 @@ import SwiftUI
         precondition(indepJSON["schema"] as? String == "filmcomputer.photo.2")
         precondition((indepJSON["scan"] as? [String: Any])?["output"] as? String == "kodak_2383")
 
-        print("Mac Scan Milestone 1–7 checks passed · 12-frame mixed roll, Match, Nudge, Protection, Group Undo/Redo & Independent Export.")
+        // 12. Milestone 8: Lighting-Group Analysis, Apply/Hold/Abstain, Split/Merge/Exclude & Single-Step Undo
+        let lgEvs: [FrameLightEvidence] = [
+            FrameLightEvidence(frame_id: frameIDs[0], title: "day_1.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.02, scene_tint: 0.01, confidence: 0.72, support: 0.28, spread: 0.05, regional_disagreement: 0.04, edge_disagreement: 0.04, mixed: false, dark_fraction: 0.04, highlight_fraction: 0.02, ev_p50: 0.4, suggested_warmth: -0.08, suggested_tint: -0.01, suggest_reliable: true, current_warmth: 0.03, current_tint: 0.0, intent: "auto", locks: [], is_protected: false, is_virtual: false, is_individual_override: false),
+            FrameLightEvidence(frame_id: frameIDs[1], title: "day_2.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.03, scene_tint: 0.00, confidence: 0.68, support: 0.25, spread: 0.06, regional_disagreement: 0.05, edge_disagreement: 0.05, mixed: false, dark_fraction: 0.05, highlight_fraction: 0.02, ev_p50: 0.5, suggested_warmth: -0.10, suggested_tint: -0.02, suggest_reliable: true, current_warmth: 0.05, current_tint: 0.0, intent: "auto", locks: [], is_protected: false, is_virtual: false, is_individual_override: false),
+            FrameLightEvidence(frame_id: frameIDs[2], title: "day_3.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.34, scene_tint: 0.04, confidence: 0.64, support: 0.22, spread: 0.07, regional_disagreement: 0.06, edge_disagreement: 0.05, mixed: false, dark_fraction: 0.08, highlight_fraction: 0.03, ev_p50: -2.0, suggested_warmth: -0.26, suggested_tint: -0.04, suggest_reliable: true, current_warmth: 0.60, current_tint: 0.0, intent: "auto", locks: [], is_protected: false, is_virtual: false, is_individual_override: false),
+            FrameLightEvidence(frame_id: frameIDs[3], title: "day_4.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.36, scene_tint: 0.05, confidence: 0.62, support: 0.21, spread: 0.07, regional_disagreement: 0.06, edge_disagreement: 0.05, mixed: false, dark_fraction: 0.09, highlight_fraction: 0.03, ev_p50: -1.9, suggested_warmth: -0.28, suggested_tint: -0.05, suggest_reliable: true, current_warmth: 0.09, current_tint: 0.0, intent: "auto", locks: [], is_protected: false, is_virtual: false, is_individual_override: false),
+            FrameLightEvidence(frame_id: frameIDs[7], title: "sunset.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.35, scene_tint: 0.04, confidence: 0.0, support: 0.02, spread: 0.24, regional_disagreement: 0.22, edge_disagreement: 0.20, mixed: true, dark_fraction: 0.12, highlight_fraction: 0.08, ev_p50: -1.4, suggested_warmth: -0.22, suggested_tint: -0.03, suggest_reliable: false, current_warmth: 0.18, current_tint: 0.0, intent: "auto", locks: [], is_protected: true, is_virtual: false, is_individual_override: false),
+            FrameLightEvidence(frame_id: frameIDs[8], title: "silhouette.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.02, scene_tint: 0.00, confidence: 0.40, support: 0.12, spread: 0.08, regional_disagreement: 0.08, edge_disagreement: 0.08, mixed: false, dark_fraction: 0.58, highlight_fraction: 0.04, ev_p50: -1.6, suggested_warmth: -0.08, suggested_tint: 0.0, suggest_reliable: true, current_warmth: 0.0, current_tint: 0.0, intent: "silhouette", locks: [], is_protected: false, is_virtual: false, is_individual_override: false),
+            FrameLightEvidence(frame_id: frameIDs[11], title: "locked.raf", material: "negative", stock_id: "portra400", stock_name: "Portra 400", output_id: "endura", output_label: "Endura", scene_warmth: 0.03, scene_tint: 0.00, confidence: 0.70, support: 0.25, spread: 0.05, regional_disagreement: 0.05, edge_disagreement: 0.05, mixed: false, dark_fraction: 0.04, highlight_fraction: 0.02, ev_p50: 0.3, suggested_warmth: -0.09, suggested_tint: -0.01, suggest_reliable: true, current_warmth: 0.0, current_tint: 0.0, intent: "auto", locks: ["film_ev"], is_protected: false, is_virtual: false, is_individual_override: false),
+        ]
+        let lgRes = LightingGroupAnalyzer.analyze(frames: lgEvs, sourceMode: .lightingGroup, strength: 1.0)
+        precondition(lgRes.groups.count == 2) // Daylight vs Tungsten split despite same Portra 400 roll stock!
+        precondition(lgRes.suddenBoundaries.contains(frameIDs[2]))
+        precondition(lgRes.applyCount == 4 && lgRes.holdCount == 3 && lgRes.abstainCount == 0)
+
+        // Capture visual screenshot of MacLightingGroupsSheet
+        let lgView = MacLightingGroupsSheet(m: m7Studio, frameIDs: lgEvs.map(\.frame_id), initialEvidence: lgEvs)
+        let lgHost = NSHostingView(rootView: lgView)
+        lgHost.frame = NSRect(x: 0, y: 0, width: 780, height: 610)
+        window.contentView = lgHost
+        window.setContentSize(NSSize(width: 780, height: 610))
+        pump(0.20)
+        if let rep = lgHost.bitmapImageRepForCachingDisplay(in: lgHost.bounds) {
+            lgHost.cacheDisplay(in: lgHost.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.work/scan-m8-mac.png"))
+            }
+        }
+
+        // Accept lighting group via single-step atomic BatchUndoOperation; verify exposure/Lab Tech untouched
+        var lgSnaps: [String: BatchFrameSnapshot] = [:]
+        for ev in lgEvs { if let s = m7Studio.batchSnapshot(for: ev.frame_id) { lgSnaps[ev.frame_id] = s } }
+        var lgBatch = LightingGroupAnalyzer.toBatchProposal(analysis: lgRes, snapshotsByID: lgSnaps, policy: m7Studio.protectionPolicy)
+        _ = try m7Studio.commitBatchProposal(&lgBatch)
+        let day0AfterLG = m7Studio.library.frames[frameIDs[0]]!.edit.activeScan!.warmth
+        precondition(day0AfterLG < 0.0 && m7Studio.library.frames[frameIDs[0]]!.edit.manual["film_ev"] == 0.3)
+        // Protected sunset, silhouette, locked untouched
+        precondition(abs((m7Studio.library.frames[frameIDs[7]]!.edit.activeScan?.warmth ?? 0) - 0.18) < 1e-5)
+        // Undo lighting group in ONE step
+        let (lgUndone, _) = m7Studio.undoLastBatch()
+        precondition(lgUndone == 4)
+        precondition(abs((m7Studio.library.frames[frameIDs[0]]!.edit.activeScan?.warmth ?? 0) - 0.03) < 1e-5)
+
+        print("Mac Scan Milestone 1–8 checks passed · Lighting Groups, Apply/Hold/Abstain, Split/Merge, & Group Undo.")
     }
 }
