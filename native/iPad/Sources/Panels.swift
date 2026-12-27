@@ -12,7 +12,7 @@ struct ToolPanel<Content: View>: View {
             ScrollView { content }
         }
         .frame(idealWidth: width)
-        .presentationBackground(Color(white: 0.09))
+        .presentationBackground(FilmIdentity.panel)
         .presentationCompactAdaptation(.popover)
         .buttonStyle(.plain)
         .foregroundStyle(.white)

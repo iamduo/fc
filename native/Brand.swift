@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
 enum FilmIdentity {
     // Original artwork from Through the Emulsion, in a 30 × 26 box.
@@ -10,6 +15,12 @@ enum FilmIdentity {
 
     private static let coral = ink(0xff815d)
     static let signal = Color(cgColor: coral)
+    static let signalCG = coral
+    static let surround = Color(white: 0.062)
+    static let panel = Color(white: 0.09)
+    static let silver = Color(white: 0.76)
+    static let rule = Color.white.opacity(0.21)
+
     private static let rays: [(CGFloat, CGFloat, CGFloat, CGColor)] = [
         (1, 14, 2, ink(0x9e89ff)),
         (7, 18, 5, ink(0x5ebdff)),
@@ -36,14 +47,26 @@ enum FilmIdentity {
         }
     }
 
-    // Only the handle leans. The hairline stays exactly on the measured value.
-    static func drawIndex(in context: inout GraphicsContext, x: CGFloat) {
+    // Optically centered index needle: symmetric chevron cap feeding a hairline
+    // directly on the measured value.
+    static func drawIndex(in context: inout GraphicsContext, x: CGFloat, top: CGFloat = 1.5, height: CGFloat = 18.5) {
         let ink = GraphicsContext.Shading.color(signal)
-        context.fill(Path(CGRect(x: x - 0.5, y: 12, width: 1, height: 6)), with: ink)
-        var ray = Path()
-        ray.move(to: CGPoint(x: x, y: 12))
-        ray.addLine(to: CGPoint(x: x + 5.8, y: 1.8))
-        context.stroke(ray, with: ink, style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
+        var cap = Path()
+        cap.move(to: CGPoint(x: x - 4, y: top))
+        cap.addLine(to: CGPoint(x: x + 4, y: top))
+        cap.addLine(to: CGPoint(x: x, y: top + 5.2))
+        cap.closeSubpath()
+        context.fill(cap, with: ink)
+        context.fill(Path(CGRect(x: x - 0.75, y: top + 4, width: 1.5, height: max(4, height - 4))), with: ink)
+    }
+
+    @MainActor static func detentHaptic(reduceMotion: Bool) {
+        guard !reduceMotion else { return }
+        #if os(macOS)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        #elseif os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
     }
 }
 
@@ -77,6 +100,15 @@ struct StockRule: View {
     }
 }
 
+struct Hairline: View {
+    var vertical = false
+
+    var body: some View {
+        Rectangle().fill(FilmIdentity.rule)
+            .frame(width: vertical ? 0.5 : nil, height: vertical ? nil : 0.5)
+    }
+}
+
 // The light and dark edges keep the selection legible on snow and in shadows.
 struct ProofOutline: View {
     var preview = false
@@ -88,5 +120,475 @@ struct ProofOutline: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+#if os(macOS)
+// Observes trackpad/mouse scroll-wheel events over the hosting SwiftUI region
+// without intercepting clicks, drags or hover states on child views.
+struct ScrollWheelCatcher: NSViewRepresentable {
+    let onBegin: () -> Void
+    let onDelta: (_ pixels: CGFloat, _ fine: Bool) -> Void
+    let onEnd: () -> Void
+
+    final class AnchorView: NSView {
+        var monitor: Any?
+        var callbacks: ScrollWheelCatcher
+        var active = false
+        var endWork: DispatchWorkItem?
+
+        init(_ callbacks: ScrollWheelCatcher) {
+            self.callbacks = callbacks
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { installMonitor() }
+            else { removeMonitor() }
+        }
+
+        private func installMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, let win = self.window, event.window === win,
+                      !self.isHiddenOrHasHiddenAncestor else { return event }
+                let local = self.convert(event.locationInWindow, from: nil)
+                guard self.bounds.contains(local) else { return event }
+                // Ignore inertial momentum so the tape stops cleanly where fingers lift.
+                if !event.momentumPhase.isEmpty { return nil }
+                if event.phase == .ended || event.phase == .cancelled {
+                    self.finish()
+                    return nil
+                }
+                let dx = event.scrollingDeltaX
+                let dy = event.scrollingDeltaY
+                let primary: CGFloat = abs(dx) >= abs(dy) ? -dx : dy
+                guard abs(primary) > 1e-4 else {
+                    if event.phase == .began { self.begin() }
+                    return nil
+                }
+                if !self.active { self.begin() }
+                let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1.0 : 12.0
+                self.callbacks.onDelta(primary * scale, event.modifierFlags.contains(.shift))
+                if event.phase.isEmpty {
+                    // Discrete mouse wheel has no .ended phase; group quick ticks.
+                    self.endWork?.cancel()
+                    let work = DispatchWorkItem { [weak self] in self?.finish() }
+                    self.endWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
+                }
+                return nil
+            }
+        }
+
+        private func begin() {
+            endWork?.cancel()
+            endWork = nil
+            if !active {
+                active = true
+                callbacks.onBegin()
+            }
+        }
+
+        private func finish() {
+            endWork?.cancel()
+            endWork = nil
+            if active {
+                active = false
+                callbacks.onEnd()
+            }
+        }
+
+        private func removeMonitor() {
+            finish()
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+    }
+
+    func makeNSView(context: Context) -> AnchorView { AnchorView(self) }
+    func updateNSView(_ nsView: AnchorView, context: Context) { nsView.callbacks = self }
+}
+#endif
+
+// Unified continuous Vernier tape ruler: fixed centered coral index needle,
+// 10 decimal subdivisions per fine step, unclamped smooth drag across the full
+// domain, tap-to-tick, flanking non-overlapping step buttons, and Mac trackpad/
+// scroll-wheel support.
+struct VernierTape: View {
+    let value: Double
+    let domain: ClosedRange<Double>
+    let step: Double
+    var subdivisions = 10
+    var precision = 0.01
+    var compact = false
+    var height: CGFloat = 42
+    var canDecrement = true
+    var canIncrement = true
+    var decrementLabel = "Decrease"
+    var incrementLabel = "Increase"
+    var decrementHelp = ""
+    var incrementHelp = ""
+    var accessibilityLabel = ""
+    var accessibilityValue = ""
+    var accessibilityId = "ruler"
+    let label: (Double) -> String
+    let onBegin: () -> Void
+    let onChange: (Double) -> Void
+    let onCommit: (Double) -> Void
+    let onStep: (Int) -> Void
+    var onAdjust: ((Int) -> Void)? = nil
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @SwiftUI.State private var dragStart: Double?
+    @SwiftUI.State private var didDrag = false
+    @SwiftUI.State private var lastDragValue: Double?
+    @SwiftUI.State private var lastCrossedStop: Int?
+
+    private func snap(_ raw: Double) -> Double {
+        let clamped = min(domain.upperBound, max(domain.lowerBound, raw))
+        guard precision > 0 else { return clamped }
+        let snapped = (clamped / precision).rounded() * precision
+        return min(domain.upperBound, max(domain.lowerBound, (snapped * 10000).rounded() / 10000))
+    }
+
+    private func fireDetentIfNeeded(from oldVal: Double, to newVal: Double) {
+        let stopIndex = Int((newVal / max(1e-8, step)).rounded())
+        let crossedZero = (oldVal < -1e-8 && newVal >= 0) || (oldVal > 1e-8 && newVal <= 0)
+        let hitEnd = (newVal <= domain.lowerBound + 1e-8 && oldVal > domain.lowerBound + 1e-8) ||
+            (newVal >= domain.upperBound - 1e-8 && oldVal < domain.upperBound - 1e-8)
+        let crossedMajor = lastCrossedStop != nil && stopIndex != lastCrossedStop && abs(newVal - Double(stopIndex) * step) < precision * 1.5
+        if crossedZero || hitEnd || crossedMajor {
+            FilmIdentity.detentHaptic(reduceMotion: reduceMotion)
+        }
+        lastCrossedStop = stopIndex
+    }
+
+    private func chevron(_ direction: Int) -> some View {
+        let enabled = direction < 0 ? canDecrement : canIncrement
+        #if os(iOS)
+        let w: CGFloat = 44
+        #else
+        let w: CGFloat = 30
+        #endif
+        return Button {
+            onStep(direction)
+            FilmIdentity.detentHaptic(reduceMotion: reduceMotion)
+        } label: {
+            Image(systemName: direction > 0 ? "chevron.right" : "chevron.left")
+                .font(.system(size: compact ? 11 : 12.5, weight: .medium))
+                .foregroundStyle(enabled ? FilmIdentity.silver : FilmIdentity.silver.opacity(0.24))
+                .frame(width: w, height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        #if os(iOS)
+        .keyboardShortcut(direction > 0 ? .rightArrow : .leftArrow, modifiers: .option)
+        #endif
+        .accessibilityLabel(direction > 0 ? incrementLabel : decrementLabel)
+        .help(direction > 0 ? incrementHelp : decrementHelp)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            chevron(-1)
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let midX = w / 2
+                let stepPx = max(48, min(92, w / 5.2))
+                let minorStep = step / Double(max(1, subdivisions))
+                let labelY = height - (compact ? 9.5 : 10.5)
+                let tickTop: CGFloat = 7.5
+
+                Canvas { ctx, size in
+                    let halfSpan = Double(midX / stepPx) * step
+                    let visLo = max(domain.lowerBound, value - halfSpan - minorStep)
+                    let visHi = min(domain.upperBound, value + halfSpan + minorStep)
+                    let kMin = Int(ceil((visLo - 1e-9) / minorStep))
+                    let kMax = Int(floor((visHi + 1e-9) / minorStep))
+                    let fontSize: CGFloat = compact ? 10.5 : 12
+
+                    if kMin <= kMax {
+                        for k in kMin...kMax {
+                            let v = Double(k) * minorStep
+                            if v < domain.lowerBound - 1e-7 || v > domain.upperBound + 1e-7 { continue }
+                            let x = midX + CGFloat((v - value) / step) * stepPx
+                            if x < -24 || x > size.width + 24 { continue }
+                            let edgeDist = min(x, size.width - x)
+                            let fade = min(1, max(0, edgeDist / 24))
+                            let major = k % subdivisions == 0
+                            let half = !major && (subdivisions % 2 == 0) && (k % (subdivisions / 2) == 0)
+                            let isZero = k == 0
+                            let isEnd = abs(v - domain.lowerBound) < minorStep * 0.45 || abs(v - domain.upperBound) < minorStep * 0.45
+                            let tickH: CGFloat = isEnd ? 13 : (major ? 11.5 : (half ? 8 : 4.5))
+                            let tickW: CGFloat = isEnd ? 2 : (isZero ? 1.5 : 1)
+                            let alpha = (isEnd || major ? 0.92 : (half ? 0.56 : 0.34)) * fade
+                            if alpha > 0.01 {
+                                ctx.fill(
+                                    Path(CGRect(x: x - tickW / 2, y: tickTop, width: tickW, height: tickH)),
+                                    with: .color(.white.opacity(alpha))
+                                )
+                            }
+                            if major && fade > 0.14 {
+                                let nearCenter = abs(v - value) < step * 0.12
+                                let text = Text(label(v))
+                                    .font(.system(size: fontSize, weight: nearCenter ? .semibold : .regular).monospacedDigit())
+                                    .foregroundStyle((nearCenter ? Color.white : FilmIdentity.silver).opacity(fade))
+                                ctx.draw(text, at: CGPoint(x: x, y: labelY))
+                            }
+                        }
+                    }
+
+                    // Draw hard end stops when the domain boundary isn't on a minor tick.
+                    for end in [domain.lowerBound, domain.upperBound] {
+                        let ex = midX + CGFloat((end - value) / step) * stepPx
+                        guard ex >= 0, ex <= size.width else { continue }
+                        let fade = min(1, max(0, min(ex, size.width - ex) / 24))
+                        ctx.fill(Path(CGRect(x: ex - 1, y: tickTop, width: 2, height: 13)),
+                                 with: .color(.white.opacity(0.92 * fade)))
+                    }
+
+                    // Fixed centered index needle.
+                    FilmIdentity.drawIndex(in: &ctx, x: midX, top: 1.5, height: 18)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { event in
+                            if dragStart == nil {
+                                dragStart = value
+                                lastDragValue = value
+                                lastCrossedStop = Int((value / max(1e-8, step)).rounded())
+                                didDrag = false
+                                onBegin()
+                            }
+                            guard let start = dragStart else { return }
+                            if abs(event.translation.width) >= 3 { didDrag = true }
+                            if didDrag {
+                                // Dragging the tape left moves higher values under the center index.
+                                let raw = start - Double(event.translation.width / stepPx) * step
+                                let next = snap(raw)
+                                let prev = lastDragValue ?? start
+                                if abs(next - prev) > 1e-10 {
+                                    fireDetentIfNeeded(from: prev, to: next)
+                                    lastDragValue = next
+                                    onChange(next)
+                                }
+                            }
+                        }
+                        .onEnded { event in
+                            let start = dragStart ?? value
+                            var finalValue = lastDragValue ?? start
+                            if !didDrag {
+                                // Tapping a visible mark on the tape jumps straight to it.
+                                let raw = start + Double((event.location.x - midX) / stepPx) * step
+                                let nearestMajor = (raw / step).rounded() * step
+                                let majorX = midX + CGFloat((nearestMajor - start) / step) * stepPx
+                                let target: Double
+                                if abs(event.location.x - majorX) <= 13 && domain.contains(nearestMajor) {
+                                    target = snap(nearestMajor)
+                                } else {
+                                    target = snap(raw)
+                                }
+                                finalValue = target
+                                onChange(target)
+                                FilmIdentity.detentHaptic(reduceMotion: reduceMotion)
+                            }
+                            dragStart = nil
+                            lastDragValue = nil
+                            lastCrossedStop = nil
+                            didDrag = false
+                            onCommit(finalValue)
+                        }
+                )
+            }
+            .frame(height: height)
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier(accessibilityId)
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(accessibilityValue)
+            .accessibilityAdjustableAction { direction in
+                let delta = direction == .increment ? 1 : -1
+                if let onAdjust { onAdjust(delta) } else { onStep(delta) }
+            }
+            chevron(1)
+        }
+        .frame(height: height)
+    }
+}
+
+// Slim read-only full-range overview indicator beneath the Vernier tape.
+struct VernierRangeBar: View {
+    let value: Double
+    let domain: ClosedRange<Double>
+    let window: ClosedRange<Double>
+    let leftLabel: String
+    let rightLabel: String
+    var compact = false
+
+    var body: some View {
+        let span = max(1e-8, domain.upperBound - domain.lowerBound)
+        Canvas { ctx, size in
+            let midY = size.height * 0.5
+            let inset = min(52, max(36, size.width * 0.08))
+            let railWidth = max(40, size.width - 2 * inset)
+            let pos: (Double) -> CGFloat = { v in
+                inset + CGFloat(min(1, max(0, (v - domain.lowerBound) / span))) * railWidth
+            }
+            let font = Font.system(size: compact ? 9.5 : 10, design: .monospaced)
+            let endInk = FilmIdentity.silver.opacity(0.68)
+            ctx.draw(Text(leftLabel).font(font).foregroundStyle(endInk),
+                     at: CGPoint(x: inset - 7, y: midY), anchor: .trailing)
+            ctx.draw(Text(rightLabel).font(font).foregroundStyle(endInk),
+                     at: CGPoint(x: size.width - inset + 7, y: midY), anchor: .leading)
+
+            // Baseline rail.
+            ctx.fill(Path(CGRect(x: inset, y: midY - 0.5, width: railWidth, height: 1)),
+                     with: .color(.white.opacity(0.18)))
+
+            // Zero mark if inside domain.
+            if domain.contains(0) {
+                let zx = pos(0)
+                ctx.fill(Path(CGRect(x: zx - 0.5, y: midY - 3, width: 1, height: 6)),
+                         with: .color(.white.opacity(0.42)))
+            }
+
+            // Soft window band for the 5 linked proof crops.
+            let x0 = pos(window.lowerBound), x1 = pos(window.upperBound)
+            let band = CGRect(x: x0, y: midY - 2, width: max(4, x1 - x0), height: 4)
+            ctx.fill(Path(roundedRect: band, cornerRadius: 2), with: .color(.white.opacity(0.22)))
+
+            // Current value pip.
+            let mx = pos(value)
+            ctx.fill(Path(roundedRect: CGRect(x: mx - 1.25, y: midY - 4.5, width: 2.5, height: 9), cornerRadius: 1),
+                     with: .color(FilmIdentity.signal))
+        }
+        .frame(height: 15)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// Calibrated 41-tick precision track shared by Film Finish (Mac & iPad) and
+// FilterDataSheet color-temperature control.
+struct CalibratedScale: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let defaultValue: Double
+    var step = 0.05
+    var majorCount = 4
+    var minorPerMajor = 10
+    var gradient: Gradient? = nil
+    var height: CGFloat = 34
+    let onPreview: (Double) -> Void
+    let onCommit: () -> Void
+    var onCancel: () -> Void = {}
+
+    @GestureState private var dragging = false
+    @SwiftUI.State private var cursor = ScrollCursor()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private final class ScrollCursor {
+        var value: Double?
+        var remainder = 0.0
+    }
+
+    private var span: Double { max(1e-8, range.upperBound - range.lowerBound) }
+
+    private func snap(_ raw: Double, fine: Bool = false) -> Double {
+        let clamped = min(range.upperBound, max(range.lowerBound, raw))
+        let s = fine ? min(step, 0.01) : step
+        guard s > 0 else { return clamped }
+        let rounded = (clamped / s).rounded() * s
+        return min(range.upperBound, max(range.lowerBound, (rounded * 1000).rounded() / 1000))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let pad: CGFloat = 6
+            let length = max(1, geo.size.width - pad * 2)
+            let totalTicks = max(1, majorCount * minorPerMajor)
+            let norm: (Double) -> CGFloat = { v in CGFloat(min(1, max(0, (v - range.lowerBound) / span))) }
+            let curX = pad + length * norm(value)
+            let defX = pad + length * norm(defaultValue)
+
+            Canvas { ctx, size in
+                let midY = size.height * 0.54
+                if let gradient {
+                    let bar = CGRect(x: pad, y: midY - 1.5, width: length, height: 3)
+                    ctx.fill(Path(roundedRect: bar, cornerRadius: 1.5),
+                             with: .linearGradient(gradient, startPoint: CGPoint(x: pad, y: 0), endPoint: CGPoint(x: pad + length, y: 0)))
+                }
+                for i in 0...totalTicks {
+                    let t = CGFloat(i) / CGFloat(totalTicks)
+                    let x = pad + length * t
+                    let major = i.isMultiple(of: minorPerMajor)
+                    let mid = !major && minorPerMajor.isMultiple(of: 2) && i.isMultiple(of: minorPerMajor / 2)
+                    let h: CGFloat = major ? 13 : (mid ? 9 : 5.5)
+                    let activeFill = gradient == nil && t <= norm(value) + 1e-4
+                    ctx.fill(Path(CGRect(x: x - 0.5, y: midY - h / 2, width: 1, height: h)),
+                             with: .color(.white.opacity(activeFill ? 0.84 : (major ? 0.52 : 0.30))))
+                }
+                // Subtle dot marking the default baseline.
+                ctx.fill(Path(ellipseIn: CGRect(x: defX - 1.5, y: size.height - 4.5, width: 3, height: 3)),
+                         with: .color(FilmIdentity.silver))
+                FilmIdentity.drawIndex(in: &ctx, x: curX, top: max(1, midY - 14), height: 22)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($dragging) { _, active, _ in active = true }
+                    .onChanged { gesture in
+                        let t = Double((gesture.location.x - pad) / length)
+                        let next = snap(range.lowerBound + t * span)
+                        if abs(next - value) > 1e-8 {
+                            if abs(next - defaultValue) < 1e-6 { FilmIdentity.detentHaptic(reduceMotion: reduceMotion) }
+                            onPreview(next)
+                        }
+                    }
+                    .onEnded { _ in onCommit() }
+            )
+            .onChange(of: dragging) { _, active in if !active { onCancel() } }
+            #if os(macOS)
+            .background(
+                ScrollWheelCatcher(
+                    onBegin: { cursor.value = value; cursor.remainder = 0 },
+                    onDelta: { px, fine in
+                        let current = cursor.value ?? value
+                        let delta = Double(px / length) * span * (fine ? 0.25 : 0.65)
+                        let raw = current + cursor.remainder + delta
+                        let next = snap(raw, fine: fine)
+                        cursor.remainder = raw - next
+                        cursor.value = next
+                        if abs(next - current) > 1e-8 {
+                            if abs(next - defaultValue) < 1e-6 { FilmIdentity.detentHaptic(reduceMotion: reduceMotion) }
+                            onPreview(next)
+                        }
+                    },
+                    onEnd: {
+                        cursor.value = nil
+                        cursor.remainder = 0
+                        onCommit()
+                    }
+                )
+            )
+            #endif
+        }
+        .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue(String(format: "%.2f", value))
+        .accessibilityAdjustableAction { direction in
+            onPreview(snap(value + (direction == .increment ? step : -step)))
+            onCommit()
+        }
     }
 }

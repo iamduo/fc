@@ -60,7 +60,7 @@ struct FinishPanel: View {
                     let port = Viewport(size: .zero, aspect: session.aspect)
                     session.printView(crop: port.crop(point: session.point, tileAspect: 1))
                 }
-                Divider()
+                Hairline()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Lab balance")
@@ -116,7 +116,7 @@ struct FinishPanel: View {
                 }.frame(height: 86)
                 VStack(spacing: 3) {
                     HStack {
-                        Text("Film long edge")
+                        Text("Film format")
                         Spacer()
                         Text(String(format: "%g mm", value.gate_mm))
                             .font(.system(.subheadline, design: .monospaced)).foregroundStyle(Color.marker)
@@ -174,60 +174,28 @@ struct FinishPanel: View {
                     .foregroundStyle(changed ? Color.marker : .silver)
                 }.accessibilityLabel("Reset " + title)
             }
-            FinishScale(amount: amount, standard: standard) { next in
-                var draft = value
-                draft[keyPath: path] = next
-                session.finishPreview = draft
-            } commit: {
-                session.commitFinish()
-            } cancel: {
-                session.finishPreview = nil
-            }
+            CalibratedScale(
+                value: amount,
+                range: 0...2,
+                defaultValue: standard,
+                step: 0.05,
+                majorCount: 4,
+                minorPerMajor: 10,
+                height: 44,
+                onPreview: { next in
+                    var draft = value
+                    draft[keyPath: path] = next
+                    session.finishPreview = draft
+                },
+                onCommit: {
+                    session.commitFinish()
+                },
+                onCancel: {
+                    session.finishPreview = nil
+                }
+            )
             .accessibilityLabel(title + " amount")
             .accessibilityIdentifier("finish-" + title)
-        }
-    }
-}
-
-private struct FinishScale: View {
-    let amount: Double
-    let standard: Double
-    let preview: (Double) -> Void
-    let commit: () -> Void
-    let cancel: () -> Void
-    @GestureState private var dragging = false
-
-    var body: some View {
-        GeometryReader { geo in
-            let length = max(1, geo.size.width - 12)
-            Canvas { ctx, _ in
-                for i in 0...40 {
-                    let x = 6 + length * CGFloat(i) / 40
-                    let h: CGFloat = i.isMultiple(of: 10) ? 17 : i.isMultiple(of: 5) ? 12 : 7
-                    ctx.fill(Path(CGRect(x: x - 0.5, y: 21 - h / 2, width: 1, height: h)),
-                             with: .color(.white.opacity(Double(i) <= amount * 20 ? 0.86 : 0.35)))
-                }
-                let reference = 6 + length * standard / 2
-                ctx.fill(Path(ellipseIn: CGRect(x: reference - 1.5, y: 34, width: 3, height: 3)), with: .color(.silver))
-                let x = 6 + length * amount / 2
-                ctx.fill(Path(CGRect(x: x - 1.5, y: 7, width: 3, height: 28)), with: .color(.marker))
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .updating($dragging) { _, active, _ in active = true }
-                .onChanged { gesture in
-                    let n = (40 * (gesture.location.x - 6) / length).rounded() / 20
-                    preview(min(2, max(0, n)))
-                }
-                .onEnded { _ in commit() })
-            .onChange(of: dragging) { _, active in if !active { cancel() } }
-        }
-        .frame(height: 44)
-        .accessibilityElement(children: .ignore)
-        .accessibilityValue(String(format: "%.2f", amount))
-        .accessibilityAdjustableAction { direction in
-            preview(min(2, max(0, amount + (direction == .increment ? 0.05 : -0.05))))
-            commit()
         }
     }
 }

@@ -56,14 +56,14 @@ struct LibraryBrowser: View {
             let height = geo.size.height - (layout.compact ? 206 : 150) - (hasContextBar ? 50 : 0)
             VStack(spacing: 0) {
                 AnyView(header(layout)).padding(.horizontal, margin)
-                Divider()
+                Hairline()
                 if hasContextBar {
                     AnyView(contactSheetBar(layout)).padding(.horizontal, margin)
-                    Divider()
+                    Hairline()
                 }
                 if let batchNotice {
                     AnyView(batchNoticeBar(batchNotice)).padding(.horizontal, margin)
-                    Divider()
+                    Hairline()
                 }
                 if library.sessions.isEmpty {
                     AnyView(emptyLibrary)
@@ -76,7 +76,7 @@ struct LibraryBrowser: View {
                     AnyView(grid(width: width, height: height, layout: layout))
                 }
                 if !home && !library.sessions.isEmpty {
-                    Divider()
+                    Hairline()
                     AnyView(footer(layout)).padding(.horizontal, margin)
                 }
             }.frame(width: geo.size.width, height: geo.size.height)
@@ -203,6 +203,7 @@ struct LibraryBrowser: View {
     private func done() { selecting = false; library.selectedIDs.removeAll() }
     private func header(_ layout: Layout) -> some View {
         @Bindable var intake = intake
+        let twoRowTabs = layout.compact || (library.sheet != nil && layout.width < 920)
         return VStack(spacing: 0) {
             ZStack {
                 HStack(spacing: layout.stacked ? 8 : 14) {
@@ -213,7 +214,7 @@ struct LibraryBrowser: View {
                                 if !layout.compact { Text("Library") }
                             }.frame(minWidth: 36, minHeight: 44)
                         }.accessibilityLabel("Library")
-                        Divider().frame(height: 22)
+                        Hairline(vertical: true).frame(height: 22)
                         Button { renamingHeader = true } label: {
                             HStack(spacing: 6) {
                                 Text(roll.name).font(.system(size: layout.stacked ? 18 : 20, weight: .semibold))
@@ -221,7 +222,7 @@ struct LibraryBrowser: View {
                                 Image(systemName: "pencil").font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(Color.silver.opacity(0.75))
                             }
-                            .frame(maxWidth: layout.stacked ? 140 : 265, minHeight: 44, alignment: .leading)
+                            .frame(maxWidth: twoRowTabs ? 260 : 265, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }.accessibilityLabel("Rename roll").accessibilityValue(roll.name)
                         .popover(isPresented: $renamingHeader) {
@@ -258,7 +259,7 @@ struct LibraryBrowser: View {
                                 selecting = true
                             }
                         }.frame(minHeight: 44).foregroundStyle(selecting ? Color.marker : .white)
-                        if !selecting { Divider().frame(height: 22) }
+                        if !selecting { Hairline(vertical: true).frame(height: 22) }
                     }
                     if !selecting {
                         Button {
@@ -275,9 +276,9 @@ struct LibraryBrowser: View {
                         .popover(isPresented: $intake.showChoices) { ImportOptions() }
                     }
                 }.font(.system(size: 16, weight: .medium))
-                if !layout.compact { tabs }
-            }.frame(height: layout.compact ? 54 : 67)
-            if layout.compact { tabs }
+                if !twoRowTabs { tabs }
+            }.frame(height: twoRowTabs ? 54 : 67)
+            if twoRowTabs { tabs }
         }
     }
 
@@ -331,25 +332,22 @@ struct LibraryBrowser: View {
                         heading("Singles", singles.count, create: library.rolls.isEmpty)
                         LazyVGrid(columns: columns, spacing: 16) {
                             ForEach(singles) { s in
-                                Button { library.open(s) } label: {
-                                    VStack(spacing: 10) {
+                                VStack(spacing: 6) {
+                                    Button { library.open(s) } label: {
                                         ContactImage(session: s, fill: true)
                                             .frame(height: width / CGFloat(count) * 0.59)
-                                            .overlay(alignment: .bottomTrailing) {
-                                                if library.index.picks.contains(s.id) {
-                                                    Image(systemName: "flag.fill").padding(12).shadow(radius: 3)
-                                                }
-                                            }
-                                        HStack {
-                                            Text(s.frame.name).font(.system(size: 16, weight: .medium))
-                                            Spacer(minLength: 0)
-                                            if width > 900 { Text(s.filmName).font(.caption.monospaced()).foregroundStyle(Color.silver) }
-                                        }.lineLimit(1)
-                                    }.contentShape(Rectangle())
+                                            .contentShape(Rectangle())
+                                    }
+                                    .accessibilityLabel(s.frame.name)
+                                    .accessibilityIdentifier("single-" + s.id)
+                                    .contextMenu { actions(s) }
+                                    HStack(spacing: 8) {
+                                        Text(s.frame.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                        Spacer(minLength: 0)
+                                        if width > 900 { Text(s.filmName).font(.caption.monospaced()).foregroundStyle(Color.silver).lineLimit(1) }
+                                        PickButton(session: s, small: true)
+                                    }
                                 }
-                                .accessibilityLabel(s.frame.name)
-                                .accessibilityIdentifier("single-" + s.id)
-                                .contextMenu { actions(s) }
                             }
                         }
                     }
@@ -803,7 +801,7 @@ struct LibraryBrowser: View {
                 let exceptions = library.members(roll).filter { !roll.follows($0) }
                 Button { showingStocks = true } label: {
                     HStack(spacing: 12) {
-                        Rectangle().fill(Color.marker).frame(width: 3, height: 44)
+                        StockRule(diverged: false).frame(height: 44)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text(roll.stockName).font(.system(size: 19, weight: .semibold))
@@ -981,7 +979,7 @@ private struct RollCover: View {
                         .font(.subheadline).foregroundStyle(Color.silver)
                 }
                 Spacer(minLength: 0)
-                Rectangle().fill(Color.marker).frame(width: 3, height: 16)
+                StockRule(diverged: false).frame(height: 16)
                 Text(roll.stockName).font(.subheadline).foregroundStyle(Color.silver)
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
             }.lineLimit(1).minimumScaleFactor(0.75)

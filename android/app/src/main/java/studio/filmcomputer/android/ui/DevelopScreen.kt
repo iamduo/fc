@@ -186,8 +186,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     val axis = vm.activeAxis
     val currentVal = edit.offset(axis)
     val displayVal = auditionVal ?: currentVal
-    val center = axis.alignCenter(vm.stripCenters[axis], displayVal)
-    val stops = axis.stops(center, displayVal)
+    val center = axis.alignCenter(vm.stripCenters[axis], currentVal)
+    val stops = axis.stops(center, currentVal)
 
     LaunchedEffect(frame.id, edit.crop) {
         transform = StageTransform()
@@ -740,14 +740,20 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         }
                     }
 
-                    // 3. Calibrated 41-tick precision ruler
+                    // 3. Continuous scrollable Vernier tape ruler (Option A)
                     DarkroomRuler(
                         axis = axis,
                         stops = stops,
                         value = displayVal,
-                        onPreview = { v -> auditionVal = v },
+                        onPreview = { v ->
+                            auditionVal = v
+                            vm.scheduleDevelopRender(frame, edit.copy(manual = edit.manual + (axis to v)), delayMs = 16L)
+                        },
                         onCommit = { v ->
                             auditionVal = null
+                            if (v < stops.first() - 1e-8 || v > stops.last() + 1e-8) {
+                                vm.stripCenters[axis] = axis.center(v)
+                            }
                             vm.updateEdit(frame) { it.copy(manual = it.manual + (axis to v)) }
                         },
                         onStep = { dir ->
@@ -756,17 +762,11 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         },
                     )
 
-                    // 4. Full-range rail showing active 5-crop window
+                    // 4. Slim read-only full-range position indicator
                     DarkroomRangeTrack(
                         axis = axis,
                         stops = stops,
                         value = displayVal,
-                        onPreview = { v -> auditionVal = v },
-                        onCommit = { v ->
-                            auditionVal = null
-                            vm.stripCenters[axis] = axis.center(v)
-                            vm.updateEdit(frame) { it.copy(manual = it.manual + (axis to v)) }
-                        },
                     )
                 }
 
@@ -792,9 +792,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(3.5.dp)
+                                .width(3.dp)
                                 .height(40.dp)
-                                .background(if (diverged) FcColors.Marker else FcColors.Silver, CircleShape),
+                                .background(if (diverged) FcColors.Marker else Color.White.copy(alpha = 0.55f), CircleShape),
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -849,9 +849,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         val labDelta = edit.contribution(axis, vm.activeDecision)
                         val total = displayVal + labDelta
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            DeckFigure("MAN", axis.label(displayVal), false)
-                            DeckFigure("LAB", axis.label(labDelta), false)
-                            DeckFigure("TOT", axis.label(total), true)
+                            DeckFigure("Manual", axis.label(displayVal), false)
+                            DeckFigure("Lab", axis.label(labDelta), false)
+                            DeckFigure("Total", axis.label(total), true)
                         }
                     }
                 }
@@ -958,7 +958,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 @Composable
 private fun DeckFigure(label: String, value: String, emphasized: Boolean) {
     Column {
-        Text(label, fontSize = 8.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.6.sp, color = FcColors.SilverDim)
+        Text(label, fontSize = 9.sp, color = FcColors.SilverDim)
         Text(
             value,
             fontSize = 11.sp,

@@ -307,7 +307,7 @@ let underReviewStocks: Set<String> = [
     "natura1600", "reala100", "pro160s", "pro160c", "eterna500", "eterna_vivid500",
     "agfa_vista100", "vericolor3", "exr_100t", "eastman_5247"
 ]
-let intents = [("auto","Read the scene"),("portrait","Portrait"),("low-key","Low key"),("high-key","High key"),("silhouette","Silhouette"),("preserve","Preserve as metered")]
+let intents = [("auto","Auto"),("preserve","Preserve"),("portrait","Portrait"),("low-key","Low Key"),("high-key","High Key"),("silhouette","Silhouette")]
 
 /// Offer a comparison when the final metering samples still have deep subject
 /// shadows and bright highlights. Manual edits invalidate those measurements.
@@ -1266,6 +1266,22 @@ struct Inspection {
         if edit.stockID != prevID { edit.paper = nil }
         edit.resetStockVersion()
         edit.virtual = stock
+        changed()
+    }
+    func deleteStock(_ stock: VirtualStock, storage: UserDefaults = .standard) {
+        myStocks = VirtualStock.remove(stock, from: storage)
+        if edit.virtual == stock {
+            edit.virtual = nil
+            changed()
+        }
+    }
+    func spotMeterScalePoint() {
+        let p = scalePoint ?? CGPoint(x: 0.5, y: 0.5)
+        let w = 0.16, h = 0.16
+        edit.subject = Framing(edit.crop).source(CGRect(x: min(max(p.x - w / 2, 0), 1 - w),
+                                                        y: min(max(p.y - h / 2, 0), 1 - h), width: w, height: h))
+        picking = false
+        edit.assist = true
         changed()
     }
 

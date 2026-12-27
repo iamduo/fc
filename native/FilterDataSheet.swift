@@ -6,10 +6,10 @@ private let sheetGround = Field.glass
 private let sheetSilver = Field.silver
 private let sheetRule = Color.white.opacity(0.24)
 #else
-private let sheetAccent = accent
-private let sheetGround = graphite
-private let sheetSilver = silver
-private let sheetRule = hairline
+private let sheetAccent = FilmIdentity.signal
+private let sheetGround = FilmIdentity.surround
+private let sheetSilver = FilmIdentity.silver
+private let sheetRule = FilmIdentity.rule
 #endif
 
 // Mirrors StockFigures.swift colors and spectrum stops so Field (-D FIELD),
@@ -284,28 +284,31 @@ struct FilterDataSheet: View {
     private var spec: FilterSpec { FilterSpec.of(selected) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    selectorStrip
-                    summaryBand
-                    switch view {
-                    case 0: curveSection
-                    case 1: pathSection
-                    default: dataSection
+        GeometryReader { geo in
+            let narrow = geo.size.width < 600
+            VStack(spacing: 0) {
+                header(narrow: narrow)
+                Hairline()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        selectorStrip
+                        summaryBand(narrow: narrow)
+                        switch view {
+                        case 0: curveSection(narrow: narrow)
+                        case 1: pathSection(narrow: narrow)
+                        default: dataSection(narrow: narrow)
+                        }
+                        Hairline()
+                        HStack {
+                            Text("FC-OPT-\(selected.rawValue)  ·  \(spec.series)")
+                            Spacer()
+                            Text("Modeled · Wratten 2 reference")
+                        }
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(sheetSilver)
                     }
-                    Divider()
-                    HStack {
-                        Text("FC-OPT-\(selected.rawValue)  ·  \(spec.series)")
-                        Spacer()
-                        Text("Modeled · Wratten 2 reference")
-                    }
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(sheetSilver)
+                    .padding(narrow ? 16 : 22)
                 }
-                .padding(22)
             }
         }
         .background(sheetGround)
@@ -321,58 +324,70 @@ struct FilterDataSheet: View {
         #endif
     }
 
-    // MARK: - Header (matches StockLab.swift:209)
+    // MARK: - Header (matches StockLab.swift)
 
-    private var header: some View {
-        let isMounted = mounted == selected
-        return HStack(spacing: 16) {
-            Button { dismiss() } label: {
-                Label("Done", systemImage: "chevron.left")
+    private var headerTabs: some View {
+        HStack(spacing: 18) {
+            ForEach(0..<3, id: \.self) { i in
+                Button { view = i } label: {
+                    Text(["Curve", "Optical path", "Data"][i])
+                        .foregroundStyle(view == i ? .white : sheetSilver)
+                        .fontWeight(view == i ? .semibold : .regular)
+                        .frame(height: 44).contentShape(Rectangle())
+                        .overlay(alignment: .bottom) {
+                            if view == i { NavigationRule() }
+                        }
+                }.accessibilityAddTraits(view == i ? .isSelected : [])
             }
-            .keyboardShortcut(.cancelAction)
-
-            Text("Spectral filters")
-                .font(.system(size: 17, weight: .semibold))
-                .lineLimit(1)
-
-            Spacer()
-
-            HStack(spacing: 18) {
-                ForEach(0..<3, id: \.self) { i in
-                    Button { view = i } label: {
-                        Text(["Curve", "Optical path", "Data"][i])
-                            .foregroundStyle(view == i ? .white : sheetSilver)
-                            .fontWeight(view == i ? .semibold : .regular)
-                            .frame(height: 44).contentShape(Rectangle())
-                            .overlay(alignment: .bottom) {
-                                if view == i { NavigationRule() }
-                            }
-                    }.accessibilityAddTraits(view == i ? .isSelected : [])
-                }
-            }
-
-            Spacer()
-
-            Button {
-                mounted = isMounted ? nil : selected
-            } label: {
-                if isMounted {
-                    Text("Remove")
-                        .fontWeight(.medium)
-                        .foregroundStyle(sheetAccent)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                } else {
-                    Text("Mount")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .background(sheetAccent, in: RoundedRectangle(cornerRadius: 6))
-                }
-            }
-            .help(isMounted ? "Remove filter from lens" : "Mount \(selected.rawValue) on lens")
         }
-        .padding(.horizontal, 22)
-        .frame(height: 54)
+    }
+
+    private func header(narrow: Bool) -> some View {
+        let isMounted = mounted == selected
+        return VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Button { dismiss() } label: {
+                    Label("Done", systemImage: "chevron.left")
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Text("Spectral filters")
+                    .font(.system(size: narrow ? 16 : 17, weight: .semibold))
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                if !narrow {
+                    headerTabs
+                    Spacer(minLength: 8)
+                }
+
+                Button {
+                    mounted = isMounted ? nil : selected
+                } label: {
+                    if isMounted {
+                        Text("Remove")
+                            .fontWeight(.medium)
+                            .foregroundStyle(sheetAccent)
+                            .padding(.horizontal, 10).frame(minHeight: 34)
+                    } else {
+                        Text("Mount")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 14).frame(minHeight: 32)
+                            .background(sheetAccent, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+                .help(isMounted ? "Remove filter from lens" : "Mount \(selected.rawValue) on lens")
+            }
+            .padding(.horizontal, narrow ? 16 : 22)
+            .frame(height: 54)
+            if narrow {
+                headerTabs.frame(maxWidth: .infinity).padding(.horizontal, 16)
+            }
+        }
         .font(.system(size: 14))
     }
 
@@ -408,7 +423,7 @@ struct FilterDataSheet: View {
         }
     }
 
-    private var summaryBand: some View {
+    private func summaryBand(narrow: Bool) -> some View {
         let cctText = spec.cct5500 > 20000 ? "5500 → >20,000 K" : "5500 → \(spec.cct5500) K"
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 16) {
@@ -425,13 +440,22 @@ struct FilterDataSheet: View {
                 Spacer(minLength: 8)
             }
 
-            Divider()
+            Hairline()
 
-            HStack(alignment: .top, spacing: 20) {
-                metricColumn("COMPENSATION", selected.compensation, String(format: "%.2f× · applied once", spec.factor))
-                metricColumn("LUMINOUS T", String(format: "%.1f%%", spec.lumT), String(format: "%.2f EV raw loss", spec.lumStops))
-                metricColumn("SHIFT (D55)", "\(OpticalInk.signed(spec.miredD55, decimals: 1)) MK⁻¹", cctText)
-                metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
+            if narrow {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 12) {
+                    metricColumn("COMPENSATION", selected.compensation, String(format: "%.2f× · applied once", spec.factor))
+                    metricColumn("LUMINOUS T", String(format: "%.1f%%", spec.lumT), String(format: "%.2f EV raw loss", spec.lumStops))
+                    metricColumn("SHIFT (D55)", "\(OpticalInk.signed(spec.miredD55, decimals: 1)) MK⁻¹", cctText)
+                    metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
+                }
+            } else {
+                HStack(alignment: .top, spacing: 20) {
+                    metricColumn("COMPENSATION", selected.compensation, String(format: "%.2f× · applied once", spec.factor))
+                    metricColumn("LUMINOUS T", String(format: "%.1f%%", spec.lumT), String(format: "%.2f EV raw loss", spec.lumStops))
+                    metricColumn("SHIFT (D55)", "\(OpticalInk.signed(spec.miredD55, decimals: 1)) MK⁻¹", cctText)
+                    metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
+                }
             }
         }
     }
@@ -456,48 +480,69 @@ struct FilterDataSheet: View {
 
     // MARK: - Curve Tab (matches StockLab + StockPlot)
 
-    private var curveSection: some View {
+    private func curveSection(narrow: Bool) -> some View {
         let nm = 400 + probeIndex * 10
         let target = overlayStock ?? activeStock
-        return VStack(alignment: .leading, spacing: 14) {
+        let overlayMenu = Menu {
+            Button("None") { overlayStock = nil }
             Divider()
-
-            // Inline underlined options (no rounded chips)
-            HStack(spacing: 18) {
-                inlineChoice("Transmittance", active: !showDensity) { showDensity = false }
-                inlineChoice("Density (D)", active: showDensity) { showDensity = true }
-                Divider().frame(height: 14)
-                inlineChoice("Raw", active: !compensated) { compensated = false }
-                inlineChoice("Compensated", active: compensated) { compensated = true }
-                Divider().frame(height: 14)
-                inlineChoice("All 6", active: compareAll) { compareAll.toggle() }
-                Spacer()
-                Menu {
-                    Button("None") { overlayStock = nil }
-                    Divider()
-                    ForEach(ReferenceStock.allCases) { s in
-                        Button {
-                            overlayStock = s
-                            activeStock = s
-                        } label: {
-                            if overlayStock == s { Label(s.rawValue, systemImage: "checkmark") }
-                            else { Text(s.rawValue) }
-                        }
-                    }
+            ForEach(ReferenceStock.allCases) { s in
+                Button {
+                    overlayStock = s
+                    activeStock = s
                 } label: {
-                    HStack(spacing: 5) {
-                        Text(overlayStock?.rawValue ?? "No overlay")
-                            .foregroundStyle(overlayStock == nil ? sheetSilver : .white)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 10))
-                            .foregroundStyle(sheetSilver)
-                    }
-                    .font(.system(size: 13))
+                    if overlayStock == s { Label(s.rawValue, systemImage: "checkmark") }
+                    else { Text(s.rawValue) }
                 }
-                #if os(macOS)
-                .menuStyle(.borderlessButton)
-                #endif
-                .fixedSize()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(overlayStock?.rawValue ?? "No overlay")
+                    .foregroundStyle(overlayStock == nil ? sheetSilver : .white)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10))
+                    .foregroundStyle(sheetSilver)
+            }
+            .font(.system(size: 13))
+            #if os(iOS)
+            .frame(minHeight: 40).contentShape(Rectangle())
+            #endif
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        #endif
+        .fixedSize()
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Hairline()
+
+            if narrow {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 14) {
+                        inlineChoice("Transmittance", active: !showDensity) { showDensity = false }
+                        inlineChoice("Density (D)", active: showDensity) { showDensity = true }
+                        Spacer()
+                        overlayMenu
+                    }
+                    HStack(spacing: 14) {
+                        inlineChoice("Raw", active: !compensated) { compensated = false }
+                        inlineChoice("Compensated", active: compensated) { compensated = true }
+                        Hairline(vertical: true).frame(height: 14)
+                        inlineChoice("All 7", active: compareAll) { compareAll.toggle() }
+                    }
+                }
+            } else {
+                HStack(spacing: 16) {
+                    inlineChoice("Transmittance", active: !showDensity) { showDensity = false }
+                    inlineChoice("Density (D)", active: showDensity) { showDensity = true }
+                    Hairline(vertical: true).frame(height: 14)
+                    inlineChoice("Raw", active: !compensated) { compensated = false }
+                    inlineChoice("Compensated", active: compensated) { compensated = true }
+                    Hairline(vertical: true).frame(height: 14)
+                    inlineChoice("All 7", active: compareAll) { compareAll.toggle() }
+                    Spacer()
+                    overlayMenu
+                }
             }
 
             HStack {
@@ -530,7 +575,7 @@ struct FilterDataSheet: View {
             .foregroundStyle(sheetSilver)
             .monospacedDigit()
 
-            Divider()
+            Hairline()
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -544,7 +589,7 @@ struct FilterDataSheet: View {
                     .frame(height: 112)
             }
 
-            Divider()
+            Hairline()
 
             Text(spec.curveNote)
                 .font(.system(size: 13))
@@ -558,22 +603,76 @@ struct FilterDataSheet: View {
             Text(title)
                 .font(.system(size: 13, weight: active ? .semibold : .regular))
                 .foregroundStyle(active ? .white : sheetSilver)
-                .underline(active, color: sheetAccent)
+                #if os(iOS)
+                .frame(minHeight: 40)
+                #else
+                .frame(minHeight: 28)
+                #endif
+                .contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(active ? sheetAccent : Color.clear)
+                        .frame(height: 2)
+                }
         }
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     // MARK: - Optical Path Tab (matches FilmStack in StockFigures.swift)
 
-    private var pathSection: some View {
+    private func pathSection(narrow: Bool) -> some View {
         let inMired = 1_000_000.0 / kelvin
         let outMired = inMired + spec.miredD55
         let outK = outMired > 18 ? (1_000_000.0 / outMired) : 99_999
         let inColor = OpticalInk.kelvinColor(kelvin)
         let outColor = outK > 20_000 ? Color(.sRGB, red: 0.57, green: 0.73, blue: 1.0) : OpticalInk.kelvinColor(outK)
         let info = stageExplanation(for: stage)
+        let kelvinGrad = Gradient(colors: [
+            OpticalInk.kelvinColor(2800),
+            OpticalInk.kelvinColor(4000),
+            OpticalInk.kelvinColor(5500),
+            OpticalInk.kelvinColor(7000),
+            OpticalInk.kelvinColor(8000)
+        ])
+
+        let kelvinControl = VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Scene light").font(.system(size: 13, weight: .medium))
+                Spacer()
+                HStack(spacing: 6) {
+                    Circle().fill(inColor).frame(width: 8, height: 8)
+                    Text("\(Int(kelvin)) K → \(outK > 20_000 ? ">20,000 K" : "\(Int(outK.rounded())) K")")
+                    Circle().fill(outColor).frame(width: 8, height: 8)
+                }
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(sheetSilver)
+            }
+            CalibratedScale(
+                value: kelvin,
+                range: 2800...8000,
+                defaultValue: 5500,
+                step: 100,
+                majorCount: 4,
+                minorPerMajor: 5,
+                gradient: kelvinGrad,
+                height: 34,
+                onPreview: { kelvin = $0 },
+                onCommit: {}
+            )
+            .accessibilityLabel("Scene color temperature in Kelvin")
+        }
+
+        let stockPicker = HStack(spacing: 14) {
+            ForEach(ReferenceStock.allCases) { s in
+                inlineChoice(s.rawValue, active: activeStock == s) {
+                    activeStock = s
+                    if overlayStock != nil { overlayStock = s }
+                }
+            }
+        }
 
         return VStack(alignment: .leading, spacing: 14) {
-            Divider()
+            Hairline()
 
             FilterStackView(
                 spec: spec,
@@ -588,40 +687,21 @@ struct FilterDataSheet: View {
             )
             .frame(height: 310)
 
-            Divider()
+            Hairline()
 
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Scene light").font(.system(size: 13, weight: .medium))
-                        Spacer()
-                        HStack(spacing: 6) {
-                            Circle().fill(inColor).frame(width: 8, height: 8)
-                            Text("\(Int(kelvin)) K → \(outK > 20_000 ? ">20,000 K" : "\(Int(outK.rounded())) K")")
-                            Circle().fill(outColor).frame(width: 8, height: 8)
-                        }
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(sheetSilver)
-                    }
-                    Slider(value: $kelvin, in: 2800...8000, step: 100)
-                        .tint(Color(white: 0.8))
-                        #if os(macOS)
-                        .controlSize(.small)
-                        #endif
+            if narrow {
+                VStack(alignment: .leading, spacing: 10) {
+                    kelvinControl
+                    stockPicker
                 }
-                .frame(maxWidth: .infinity)
-
-                HStack(spacing: 14) {
-                    ForEach(ReferenceStock.allCases) { s in
-                        inlineChoice(s.rawValue, active: activeStock == s) {
-                            activeStock = s
-                            if overlayStock != nil { overlayStock = s }
-                        }
-                    }
+            } else {
+                HStack(spacing: 18) {
+                    kelvinControl.frame(maxWidth: .infinity)
+                    stockPicker
                 }
             }
 
-            Divider()
+            Hairline()
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -666,22 +746,24 @@ struct FilterDataSheet: View {
 
     // MARK: - Data Tab (flat hairline-ruled tables + left accent bar)
 
-    private var dataSection: some View {
+    private func dataSection(narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("ALL SEVEN FILTERS")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .tracking(0.8).foregroundStyle(sheetSilver)
 
-                Divider()
+                Hairline()
                 HStack {
                     Spacer().frame(width: 11)
-                    Text("Code").frame(width: 60, alignment: .leading)
-                    Text("Name").frame(width: 132, alignment: .leading)
-                    Text("Comp").frame(width: 66, alignment: .leading)
-                    Text("Lum T").frame(width: 58, alignment: .trailing)
-                    Text("Δ Mired").frame(width: 64, alignment: .trailing)
-                    Text("Typical use").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14)
+                    Text("Code").frame(width: 58, alignment: .leading)
+                    Text("Name").frame(maxWidth: narrow ? .infinity : 132, alignment: .leading)
+                    Text("Comp").frame(width: 64, alignment: .leading)
+                    Text("Lum T").frame(width: 56, alignment: .trailing)
+                    Text("Δ Mired").frame(width: 62, alignment: .trailing)
+                    if !narrow {
+                        Text("Typical use").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14)
+                    }
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(sheetSilver)
@@ -689,23 +771,34 @@ struct FilterDataSheet: View {
                 ForEach(LensFilter.allCases, id: \.self) { lens in
                     let fs = FilterSpec.of(lens)
                     let on = lens == selected
-                    Divider()
+                    Hairline()
                     Button { selected = lens } label: {
                         HStack {
-                            Rectangle().fill(on ? sheetAccent : .clear).frame(width: 3, height: 18)
+                            Capsule().fill(on ? sheetAccent : .clear).frame(width: 3, height: 18)
                             HStack(spacing: 6) {
                                 Circle().fill(lens.glass).frame(width: 8, height: 8)
                                 Text(lens.rawValue).fontWeight(on ? .semibold : .regular)
-                            }.frame(width: 60, alignment: .leading)
-                            Text(lens.finish.name).frame(width: 132, alignment: .leading).lineLimit(1)
-                            Text(lens.compensation).frame(width: 66, alignment: .leading)
-                            Text(String(format: "%.1f%%", fs.lumT)).frame(width: 58, alignment: .trailing)
-                            Text(OpticalInk.signed(fs.miredD55, decimals: 1)).frame(width: 64, alignment: .trailing)
-                            Text(fs.typicalUse).foregroundStyle(sheetSilver)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14).lineLimit(1)
+                            }.frame(width: 58, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(lens.finish.name).lineLimit(1)
+                                if narrow {
+                                    Text(fs.typicalUse).font(.system(size: 11)).foregroundStyle(sheetSilver).lineLimit(1)
+                                }
+                            }.frame(maxWidth: narrow ? .infinity : 132, alignment: .leading)
+                            Text(lens.compensation).frame(width: 64, alignment: .leading)
+                            Text(String(format: "%.1f%%", fs.lumT)).frame(width: 56, alignment: .trailing)
+                            Text(OpticalInk.signed(fs.miredD55, decimals: 1)).frame(width: 62, alignment: .trailing)
+                            if !narrow {
+                                Text(fs.typicalUse).foregroundStyle(sheetSilver)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14).lineLimit(1)
+                            }
                         }
                         .font(.system(size: 12.5, design: .monospaced))
+                        #if os(iOS)
+                        .frame(minHeight: 40)
+                        #else
                         .padding(.vertical, 3)
+                        #endif
                         .contentShape(Rectangle())
                     }
                 }
@@ -723,14 +816,16 @@ struct FilterDataSheet: View {
                     }
                 }
 
-                Divider()
+                Hairline()
                 HStack {
-                    Text("λ (nm)").frame(width: 58, alignment: .leading)
-                    Text("Band").frame(width: 68, alignment: .leading)
-                    Text("Density").frame(width: 68, alignment: .trailing)
-                    Text("Raw T").frame(width: 68, alignment: .trailing)
-                    Text("Comp T").frame(width: 72, alignment: .trailing)
-                    Text("Transmission").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16)
+                    Text("λ (nm)").frame(width: 52, alignment: .leading)
+                    Text("Band").frame(width: 62, alignment: .leading)
+                    Text("Density").frame(width: 62, alignment: .trailing)
+                    Text("Raw T").frame(width: 62, alignment: .trailing)
+                    Text("Comp T").frame(width: 66, alignment: .trailing)
+                    if !narrow {
+                        Text("Transmission").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 16)
+                    }
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(sheetSilver)
@@ -740,27 +835,29 @@ struct FilterDataSheet: View {
                     let rt = spec.rawT(i)
                     Rectangle().fill(OpticalInk.grid).frame(height: 0.5)
                     HStack {
-                        Text("\(nm)").frame(width: 58, alignment: .leading)
-                        Text(OpticalInk.waveName(nm)).foregroundStyle(sheetSilver).frame(width: 68, alignment: .leading)
-                        Text(String(format: "%.3f", spec.rawD(i))).frame(width: 68, alignment: .trailing)
-                        Text(String(format: "%.1f%%", rt)).frame(width: 68, alignment: .trailing)
-                        Text(String(format: "%.1f%%", spec.compT(i))).foregroundStyle(sheetSilver).frame(width: 72, alignment: .trailing)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Rectangle().fill(OpticalInk.grid).frame(height: 1)
-                                Rectangle().fill(OpticalInk.transmission)
-                                    .frame(width: geo.size.width * min(1, rt / 100), height: 2.5)
+                        Text("\(nm)").frame(width: 52, alignment: .leading)
+                        Text(OpticalInk.waveName(nm)).foregroundStyle(sheetSilver).frame(width: 62, alignment: .leading)
+                        Text(String(format: "%.3f", spec.rawD(i))).frame(width: 62, alignment: .trailing)
+                        Text(String(format: "%.1f%%", rt)).frame(width: 62, alignment: .trailing)
+                        Text(String(format: "%.1f%%", spec.compT(i))).foregroundStyle(sheetSilver).frame(width: 66, alignment: .trailing)
+                        if !narrow {
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Rectangle().fill(OpticalInk.grid).frame(height: 1)
+                                    Rectangle().fill(OpticalInk.transmission)
+                                        .frame(width: geo.size.width * min(1, rt / 100), height: 2.5)
+                                }
+                                .frame(maxHeight: .infinity)
                             }
-                            .frame(maxHeight: .infinity)
+                            .frame(height: 12).padding(.leading, 16)
                         }
-                        .frame(height: 12).padding(.leading, 16)
                     }
                     .font(.system(size: 12, design: .monospaced))
                     .padding(.vertical, 1)
                 }
             }
 
-            Divider()
+            Hairline()
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("Model & provenance").font(.headline)

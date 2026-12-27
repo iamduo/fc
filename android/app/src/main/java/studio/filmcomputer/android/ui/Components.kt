@@ -47,8 +47,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -236,20 +239,29 @@ internal fun Modifier.proofBorder(current: Boolean): Modifier =
         border(0.5.dp, FcColors.Rule)
     }
 
-/** The ray leans up to the right, with its lower end and hairline on the exact value. */
-private fun DrawScope.drawScaleIndex(x: Float, y: Float) {
-    val tip = Offset(x, y)
-    drawLine(FcColors.Marker, tip, Offset(x, y + 6.dp.toPx()), strokeWidth = 1.dp.toPx())
-    drawLine(
+/** Optically centered coral index needle matching native/Brand.swift FilmIdentity.drawIndex. */
+private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float) {
+    val capHalf = 4.dp.toPx()
+    val capH = 5.2.dp.toPx()
+    val cap = Path().apply {
+        moveTo(x - capHalf, top)
+        lineTo(x + capHalf, top)
+        lineTo(x, top + capH)
+        close()
+    }
+    drawPath(cap, color = FcColors.Marker)
+    drawRect(
         color = FcColors.Marker,
-        start = tip,
-        end = Offset(x + 6.2.dp.toPx(), y - 11.6.dp.toPx()),
-        strokeWidth = 3.4.dp.toPx(),
-        cap = StrokeCap.Round,
+        topLeft = Offset(x - 0.75.dp.toPx(), top + 4.dp.toPx()),
+        size = Size(1.5.dp.toPx(), max(4.dp.toPx(), height - 4.dp.toPx())),
     )
 }
 
-/** Calibrated ruler with 41 ticks and fading edge extensions. */
+/**
+ * Continuous scrollable Vernier tape ruler (Option A): fixed centered coral index,
+ * 10 decimal subdivisions per fine step, unclamped drag across the full domain,
+ * tap-to-tick, and flanking non-overlapping step buttons.
+ */
 @Composable
 fun DarkroomRuler(
     axis: Control,
@@ -261,269 +273,268 @@ fun DarkroomRuler(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
-    var lastHapticTick by remember { mutableIntStateOf(Int.MIN_VALUE) }
     val lowDomain = min(-axis.limit, value)
     val highDomain = max(axis.limit, value)
-    val hasMoreLeft = stops.first() > lowDomain + 1e-8
-    val hasMoreRight = stops.last() < highDomain - 1e-8
-
-    fun stopPosition(v: Double): Float {
-        val i = stops.indexOfFirst { it >= v }
-        if (i < 0) return 1f
-        if (i == 0) return 0f
-        val frac = (v - stops[i - 1]) / (stops[i] - stops[i - 1]).coerceAtLeast(1e-9)
-        return ((i - 1 + frac) / (stops.size - 1)).toFloat().coerceIn(0f, 1f)
-    }
-
-    fun valueAtFraction(f: Float): Double {
-        val x = f.coerceIn(0f, 1f) * (stops.size - 1)
-        val idx = min(x.toInt(), stops.size - 2)
-        val raw = stops[idx] + (stops[idx + 1] - stops[idx]) * (x - idx)
-        return axis.bounded(raw, value)
-    }
-
     val canDec = abs(axis.bounded(value - axis.step, value) - value) > 1e-5
     val canInc = abs(axis.bounded(value + axis.step, value) - value) > 1e-5
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.fillMaxWidth().height(34.dp)) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .pointerInput(axis, stops) {
-                        detectTapGestures { pt ->
-                            val left = size.width * 0.10f
-                            val travel = (size.width - left * 2f).coerceAtLeast(1f)
-                            val v = valueAtFraction((pt.x - left) / travel)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onCommit(v)
+    fun clampSnap(raw: Double): Double {
+        val clamped = raw.coerceIn(lowDomain, highDomain)
+        return axis.round2(clamped).coerceIn(lowDomain, highDomain)
+    }
+
+    val currentValState = androidx.compose.runtime.rememberUpdatedState(value)
+    val onPreviewState = androidx.compose.runtime.rememberUpdatedState(onPreview)
+    val onCommitState = androidx.compose.runtime.rememberUpdatedState(onCommit)
+
+    Row(
+        modifier = modifier.fillMaxWidth().height(46.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 38.dp, height = 46.dp)
+                .clickable(enabled = canDec) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStep(-1)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.ChevronLeft,
+                contentDescription = "Decrease ${axis.displayName}",
+                tint = if (canDec) FcColors.Silver else FcColors.Silver.copy(alpha = 0.24f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        val textMeasurer = rememberTextMeasurer()
+
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .pointerInput(axis, lowDomain, highDomain) {
+                    detectTapGestures { pt ->
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val midX = w / 2f
+                        val stepPx = (w / 5.2f).coerceIn(48.dp.toPx(), 92.dp.toPx())
+                        val cur = currentValState.value
+                        val raw = cur + ((pt.x - midX) / stepPx) * axis.step
+                        val nearestMajor = kotlin.math.round(raw / axis.step) * axis.step
+                        val majorX = midX + (((nearestMajor - cur) / axis.step) * stepPx).toFloat()
+                        val target = if (abs(pt.x - majorX) <= 13.dp.toPx() && nearestMajor in lowDomain..highDomain) {
+                            clampSnap(nearestMajor)
+                        } else {
+                            clampSnap(raw)
                         }
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCommitState.value(target)
                     }
-                    .pointerInput(axis, stops) {
-                        var live = value
-                        detectHorizontalDragGestures(
-                            onDragStart = { lastHapticTick = Int.MIN_VALUE },
-                            onHorizontalDrag = { change, _ ->
-                                val left = size.width * 0.10f
-                                val travel = (size.width - left * 2f).coerceAtLeast(1f)
-                                val frac = ((change.position.x - left) / travel).coerceIn(0f, 1f)
-                                live = valueAtFraction(frac)
-                                val tick = (frac * 20f).roundToInt()
-                                if (tick != lastHapticTick) {
-                                    lastHapticTick = tick
+                }
+                .pointerInput(axis, lowDomain, highDomain) {
+                    var startVal = currentValState.value
+                    var liveVal = startVal
+                    var accumDx = 0f
+                    var lastStop = (startVal / axis.step).roundToInt()
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            startVal = currentValState.value
+                            liveVal = startVal
+                            accumDx = 0f
+                            lastStop = (startVal / axis.step).roundToInt()
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            accumDx += dragAmount
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val stepPx = (w / 5.2f).coerceIn(48.dp.toPx(), 92.dp.toPx())
+                            // Dragging the tape left brings higher values under the centered needle.
+                            val raw = startVal - (accumDx / stepPx) * axis.step
+                            val next = clampSnap(raw)
+                            if (abs(next - liveVal) > 1e-8) {
+                                val stopIdx = (next / axis.step).roundToInt()
+                                val crossedZero = (liveVal < -1e-8 && next >= 0.0) || (liveVal > 1e-8 && next <= 0.0)
+                                val hitEnd = (next <= lowDomain + 1e-8 && liveVal > lowDomain + 1e-8) ||
+                                    (next >= highDomain - 1e-8 && liveVal < highDomain - 1e-8)
+                                val crossedMajor = stopIdx != lastStop && abs(next - stopIdx * axis.step) < 0.015
+                                if (crossedZero || hitEnd || crossedMajor) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                                onPreview(live)
-                            },
-                            onDragEnd = { onCommit(live) },
-                        )
-                    },
-            ) {
-                val left = size.width * 0.10f
-                val travel = (size.width - left * 2f).coerceAtLeast(1f)
-                val minor = travel / 40f
-                val topY = 10.dp.toPx()
+                                lastStop = stopIdx
+                                liveVal = next
+                                onPreviewState.value(liveVal)
+                            }
+                        },
+                        onDragEnd = { onCommitState.value(liveVal) },
+                        onDragCancel = { onCommitState.value(startVal) },
+                    )
+                },
+        ) {
+            val w = size.width
+            val midX = w / 2f
+            val stepPx = (w / 5.2f).coerceIn(48.dp.toPx(), 92.dp.toPx())
+            val subdivisions = 10
+            val minorStep = axis.step / subdivisions
+            val tickTop = 8.dp.toPx()
+            val fadePx = 22.dp.toPx()
 
-                // Fading continuation ticks outside the 5-stop window
-                if (hasMoreLeft) {
-                    for (j in 1..2) {
-                        val cx = left - j * minor * 2f
-                        if (cx > 26.dp.toPx()) {
-                            drawRect(
-                                color = Color.White.copy(alpha = if (j == 1) 0.34f else 0.16f),
-                                topLeft = Offset(cx - 0.5f, topY),
-                                size = Size(1.dp.toPx(), 5.5.dp.toPx()),
-                            )
-                        }
-                    }
-                }
-                if (hasMoreRight) {
-                    for (j in 1..2) {
-                        val cx = left + travel + j * minor * 2f
-                        if (cx < size.width - 26.dp.toPx()) {
-                            drawRect(
-                                color = Color.White.copy(alpha = if (j == 1) 0.34f else 0.16f),
-                                topLeft = Offset(cx - 0.5f, topY),
-                                size = Size(1.dp.toPx(), 5.5.dp.toPx()),
-                            )
-                        }
-                    }
-                }
+            val halfSpan = (midX / stepPx) * axis.step
+            val visLo = max(lowDomain, value - halfSpan - minorStep)
+            val visHi = min(highDomain, value + halfSpan + minorStep)
+            val kMin = kotlin.math.ceil((visLo - 1e-9) / minorStep).toInt()
+            val kMax = kotlin.math.floor((visHi + 1e-9) / minorStep).toInt()
 
-                // 41 precision ticks
-                for (i in 0..40) {
-                    val x = left + travel * (i / 40f)
-                    val major = (i % 10) == 0
-                    val mid = (i % 5) == 0
-                    val endStop = (i == 0 && !hasMoreLeft) || (i == 40 && !hasMoreRight)
-                    val tickH = when {
-                        major -> 12.dp.toPx()
-                        mid -> 8.dp.toPx()
-                        else -> 4.5.dp.toPx()
-                    }
-                    val tickW = if (endStop) 2.dp.toPx() else 1.dp.toPx()
+            for (k in kMin..kMax) {
+                val v = k * minorStep
+                if (v < lowDomain - 1e-7 || v > highDomain + 1e-7) continue
+                val x = midX + (((v - value) / axis.step) * stepPx).toFloat()
+                if (x < -20f || x > w + 20f) continue
+                val edgeDist = min(x, w - x)
+                val fade = (edgeDist / fadePx).coerceIn(0f, 1f)
+                val major = (k % subdivisions) == 0
+                val half = !major && (k % (subdivisions / 2) == 0)
+                val isZero = k == 0
+                val isEnd = abs(v - lowDomain) < minorStep * 0.45 || abs(v - highDomain) < minorStep * 0.45
+                val tickH = when {
+                    isEnd -> 13.dp.toPx()
+                    major -> 11.5.dp.toPx()
+                    half -> 8.dp.toPx()
+                    else -> 4.5.dp.toPx()
+                }
+                val tickW = when {
+                    isEnd -> 2.dp.toPx()
+                    isZero -> 1.5.dp.toPx()
+                    else -> 1.dp.toPx()
+                }
+                val alpha = (if (isEnd || major) 0.92f else if (half) 0.56f else 0.34f) * fade
+                if (alpha > 0.01f) {
                     drawRect(
-                        color = Color.White.copy(alpha = if (major) 0.92f else 0.42f),
-                        topLeft = Offset(x - tickW / 2f, topY),
+                        color = Color.White.copy(alpha = alpha),
+                        topLeft = Offset(x - tickW / 2f, tickTop),
                         size = Size(tickW, tickH),
                     )
                 }
-
-                drawScaleIndex(left + travel * stopPosition(value), topY + 6.dp.toPx())
-            }
-
-            // Subtle chevron step buttons overlaid at left/right edges
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(width = 30.dp, height = 34.dp)
-                    .clickable(enabled = canDec) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onStep(-1)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.ChevronLeft,
-                    contentDescription = "Step down",
-                    tint = if (canDec) FcColors.Silver else FcColors.Silver.copy(alpha = 0.22f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .size(width = 30.dp, height = 34.dp)
-                    .clickable(enabled = canInc) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onStep(1)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = "Step up",
-                    tint = if (canInc) FcColors.Silver else FcColors.Silver.copy(alpha = 0.22f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-
-        // Five monospace stop readouts directly beneath major ticks
-        Row(modifier = Modifier.fillMaxWidth()) {
-            stops.forEach { stop ->
-                val active = abs(stop - value) < 0.005
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = axis.label(stop),
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) FcColors.Marker else FcColors.SilverDim,
+                if (major && fade > 0.16f) {
+                    val nearCenter = abs(v - value) < axis.step * 0.12
+                    val textLayout = textMeasurer.measure(
+                        text = axis.shortLabel(v, unit = false),
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = if (nearCenter) FontWeight.SemiBold else FontWeight.Normal,
+                            color = (if (nearCenter) FcColors.Ink else FcColors.Silver).copy(alpha = fade),
+                        ),
+                    )
+                    drawText(
+                        textLayoutResult = textLayout,
+                        topLeft = Offset(x - textLayout.size.width / 2f, size.height - textLayout.size.height - 2.dp.toPx()),
                     )
                 }
             }
+
+            // Explicit end-stop ticks if bounds aren't aligned to minor ticks.
+            for (end in listOf(lowDomain, highDomain)) {
+                val ex = midX + (((end - value) / axis.step) * stepPx).toFloat()
+                if (ex in 0f..w) {
+                    val fade = (min(ex, w - ex) / fadePx).coerceIn(0f, 1f)
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.92f * fade),
+                        topLeft = Offset(ex - 1.dp.toPx(), tickTop),
+                        size = Size(2.dp.toPx(), 13.dp.toPx()),
+                    )
+                }
+            }
+
+            // Fixed centered index needle.
+            drawScaleIndex(midX, 1.5.dp.toPx(), 18.dp.toPx())
+        }
+
+        Box(
+            modifier = Modifier
+                .size(width = 38.dp, height = 46.dp)
+                .clickable(enabled = canInc) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStep(1)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = "Increase ${axis.displayName}",
+                tint = if (canInc) FcColors.Silver else FcColors.Silver.copy(alpha = 0.24f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
 
 /**
- * Full-range rail directly below the calibrated ruler (ported from Scale.swift rangeTrack).
- * Shows the entire domain, the active 5-crop window bracket, and allows jumping anywhere.
+ * Slim read-only full-range overview indicator directly beneath the Vernier tape.
  */
 @Composable
 fun DarkroomRangeTrack(
     axis: Control,
     stops: List<Double>,
     value: Double,
-    onPreview: (Double) -> Unit,
-    onCommit: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val low = min(-axis.limit, value)
     val high = max(axis.limit, value)
     val span = (high - low).coerceAtLeast(1e-8)
-    var scrubbing by remember { mutableStateOf(false) }
 
     Row(
-        modifier = modifier.fillMaxWidth().height(22.dp),
+        modifier = modifier.fillMaxWidth().height(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = axis.shortLabel(low, unit = false),
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
-            color = FcColors.SilverDim,
+            color = FcColors.Silver.copy(alpha = 0.68f),
             modifier = Modifier.width(30.dp),
         )
 
         Canvas(
             modifier = Modifier
                 .weight(1f)
-                .height(22.dp)
-                .pointerInput(axis, low, high) {
-                    detectTapGestures { pt ->
-                        val f = (pt.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        onCommit(axis.bounded(low + f * span, value))
-                    }
-                }
-                .pointerInput(axis, low, high) {
-                    var live = value
-                    detectHorizontalDragGestures(
-                        onDragStart = { scrubbing = true },
-                        onHorizontalDrag = { change, _ ->
-                            val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            live = axis.bounded(low + f * span, value)
-                            onPreview(live)
-                        },
-                        onDragEnd = {
-                            scrubbing = false
-                            onCommit(live)
-                        },
-                        onDragCancel = { scrubbing = false },
-                    )
-                },
+                .height(16.dp),
         ) {
             val midY = size.height * 0.5f
             fun pos(v: Double): Float = (((v - low) / span).coerceIn(0.0, 1.0) * size.width).toFloat()
 
-            // Base hairline rail
             drawLine(
-                color = Color.White.copy(alpha = if (scrubbing) 0.32f else 0.18f),
+                color = Color.White.copy(alpha = 0.18f),
                 start = Offset(0f, midY),
                 end = Offset(size.width, midY),
                 strokeWidth = 1.dp.toPx(),
             )
 
-            // Stop ticks + taller zero tick
-            val count = (axis.limit / axis.step).roundToInt()
-            for (i in -count..count) {
-                val x = pos(axis.round2(i * axis.step))
-                val tickH = if (i == 0) 9.dp.toPx() else 4.dp.toPx()
+            if (low <= 0.0 && high >= 0.0) {
+                val zx = pos(0.0)
                 drawLine(
-                    color = Color.White.copy(alpha = if (i == 0) 0.55f else 0.25f),
-                    start = Offset(x, midY - tickH / 2f),
-                    end = Offset(x, midY + tickH / 2f),
+                    color = Color.White.copy(alpha = 0.42f),
+                    start = Offset(zx, midY - 3.dp.toPx()),
+                    end = Offset(zx, midY + 3.dp.toPx()),
                     strokeWidth = 1.dp.toPx(),
                 )
             }
 
-            // Highlighted bracket representing the visible 5-crop window
             val winStart = pos(stops.first())
             val winEnd = pos(stops.last())
-            drawLine(
-                color = FcColors.Marker.copy(alpha = 0.55f),
-                start = Offset(winStart, midY),
-                end = Offset(winEnd, midY),
-                strokeWidth = 2.5.dp.toPx(),
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.22f),
+                topLeft = Offset(winStart, midY - 2.dp.toPx()),
+                size = Size(max(4.dp.toPx(), winEnd - winStart), 4.dp.toPx()),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
             )
 
-            // Current value dot
-            drawCircle(
+            val mx = pos(value)
+            drawRoundRect(
                 color = FcColors.Marker,
-                radius = if (scrubbing) 4.5.dp.toPx() else 3.5.dp.toPx(),
-                center = Offset(pos(value), midY),
+                topLeft = Offset(mx - 1.25.dp.toPx(), midY - 4.5.dp.toPx()),
+                size = Size(2.5.dp.toPx(), 9.dp.toPx()),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
             )
         }
 
@@ -531,7 +542,7 @@ fun DarkroomRangeTrack(
             text = axis.shortLabel(high, unit = axis.ev),
             fontSize = 9.sp,
             fontFamily = FontFamily.Monospace,
-            color = FcColors.SilverDim,
+            color = FcColors.Silver.copy(alpha = 0.68f),
             modifier = Modifier.padding(start = 6.dp),
         )
     }
@@ -628,7 +639,7 @@ fun PrecisionScaleTrack(
             )
         }
 
-        drawScaleIndex(curX, midY)
+        drawScaleIndex(curX, max(1.dp.toPx(), midY - 12.dp.toPx()), 20.dp.toPx())
     }
 }
 

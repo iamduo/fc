@@ -51,11 +51,32 @@ struct SlideViewPicker: View {
     @Binding var selection: String
 
     var body: some View {
+        #if os(iOS)
+        HStack(spacing: 0) {
+            ForEach([("lightbox", "Lightbox"), ("lab_scan", "Lab Scan")], id: \.0) { code, title in
+                let active = selection == code
+                Button { selection = code } label: {
+                    Text(title)
+                        .font(.system(size: 15, weight: active ? .semibold : .regular))
+                        .foregroundStyle(active ? Color.white : FilmIdentity.silver)
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(active ? FilmIdentity.signal : FilmIdentity.rule)
+                                .frame(height: active ? 2 : 0.5)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        #else
         Picker("Slide view", selection: $selection) {
             Text("Lightbox").tag("lightbox")
             Text("Lab Scan").tag("lab_scan")
         }.labelsHidden().pickerStyle(.segmented)
             .help("Lightbox shows the slide against D50 light. Lab Scan balances the clear film base to white. Both show the same developed film.")
+        #endif
     }
 }
 

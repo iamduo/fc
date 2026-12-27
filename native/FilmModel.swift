@@ -60,6 +60,13 @@ struct VirtualStock: Codable, Hashable {
               let stocks = try? JSONDecoder().decode([VirtualStock].self, from: bytes) else { return [] }
         return stocks
     }
+    static func remove(_ stock: VirtualStock, from storage: UserDefaults = .standard) -> [VirtualStock] {
+        let updated = library(storage).filter { $0 != stock }
+        if let encoded = try? JSONEncoder().encode(updated) {
+            storage.set(encoded, forKey: libraryKey)
+        }
+        return updated
+    }
 }
 
 // An independent renderer has a catalog identity of its own. Historical

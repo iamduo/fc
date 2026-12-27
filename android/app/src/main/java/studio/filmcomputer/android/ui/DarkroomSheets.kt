@@ -118,6 +118,7 @@ fun StockAndFinishSheet(
     var tab by remember { mutableIntStateOf(0) } // 0 = Stock, 1 = Finish
     val roll = frame?.let { vm.index.rollFor(it.id) }
     var applyScopeRoll by remember { mutableStateOf(false) }
+    var showUnderReview by remember(stock.id) { mutableStateOf(stock.underReview) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -161,51 +162,76 @@ fun StockAndFinishSheet(
                     }
                 }
 
-                // Stock contact sheet grouped by family
+                // Stock contact sheet grouped by family (Under Review collapsible)
                 catalog.groupedStocks().forEach { (groupTitle, entries) ->
-                    SectionCaption(groupTitle, Modifier.padding(top = 4.dp))
-                    entries.chunked(2).forEach { row ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { (idx, s) ->
-                                val selected = edit.index == idx && edit.virtual == null
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
-                                        .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
-                                        .clickable {
-                                            if (applyScopeRoll && roll != null) {
-                                                vm.setRollStock(roll.id, s.id, applyToAll = false)
-                                            } else {
-                                                onUpdateEdit {
-                                                    it.copy(
-                                                        index = idx,
-                                                        individualStock = roll != null && s.id != roll.stockId,
-                                                        virtual = null,
-                                                        paper = if (it.index == idx && s.paper) it.paper else null,
-                                                        oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
-                                                        frozen = null,
-                                                    )
+                    val isUnderReview = groupTitle == "Under Review"
+                    if (isUnderReview) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showUnderReview = !showUnderReview }
+                                .padding(top = 6.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            SectionCaption("$groupTitle (${entries.size})")
+                            Text(
+                                if (showUnderReview) "Hide" else "Show",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = FcColors.Silver,
+                            )
+                        }
+                    } else {
+                        SectionCaption(groupTitle, Modifier.padding(top = 4.dp))
+                    }
+                    if (!isUnderReview || showUnderReview) {
+                        entries.chunked(2).forEach { row ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { (idx, s) ->
+                                    val selected = edit.index == idx && edit.virtual == null
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
+                                            .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
+                                            .clickable {
+                                                if (applyScopeRoll && roll != null) {
+                                                    vm.setRollStock(roll.id, s.id, applyToAll = false)
+                                                } else {
+                                                    onUpdateEdit {
+                                                        it.copy(
+                                                            index = idx,
+                                                            individualStock = roll != null && s.id != roll.stockId,
+                                                            virtual = null,
+                                                            paper = if (it.index == idx && s.paper) it.paper else null,
+                                                            oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
+                                                            frozen = null,
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(28.dp)
+                                                .background(
+                                                    if (selected) FcColors.Marker else Color.White.copy(alpha = 0.22f),
+                                                    androidx.compose.foundation.shape.CircleShape,
+                                                ),
+                                        )
+                                        Column {
+                                            Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
+                                            Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.dp)
-                                            .height(28.dp)
-                                            .background(if (selected) FcColors.Marker else Color.Transparent),
-                                    )
-                                    Column {
-                                        Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
-                                        Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
                                     }
                                 }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -403,16 +429,18 @@ fun FilterDataSheetModal(
     var selected by remember { mutableStateOf(initialFilter) }
     var compensated by remember { mutableStateOf(false) }
     var showDensity by remember { mutableStateOf(false) }
+    var compareAll by remember { mutableStateOf(false) }
     var probeIdx by remember { mutableIntStateOf(5) } // 450 nm
 
-    val values = List(31) { i ->
+    fun seriesFor(lf: LensFilter): List<Double> = List(31) { i ->
         when {
-            showDensity && compensated -> selected.compDensity(i)
-            showDensity -> selected.density10nm[i]
-            compensated -> selected.compTransmittance(i)
-            else -> selected.rawTransmittance(i)
+            showDensity && compensated -> lf.compDensity(i)
+            showDensity -> lf.density10nm[i]
+            compensated -> lf.compTransmittance(i)
+            else -> lf.rawTransmittance(i)
         }
     }
+    val values = seriesFor(selected)
     val nm = 400 + probeIdx * 10
     val probeVal = values[probeIdx]
 
@@ -429,16 +457,27 @@ fun FilterDataSheetModal(
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PanelOption("Raw", !compensated, Modifier.weight(1f)) { compensated = false }
-                PanelOption("Compensated", compensated, Modifier.weight(1f)) { compensated = true }
+                PanelOption("Comp", compensated, Modifier.weight(1f)) { compensated = true }
                 PanelOption("%T", !showDensity, Modifier.weight(1f)) { showDensity = false }
                 PanelOption("Density", showDensity, Modifier.weight(1f)) { showDensity = true }
+                PanelOption("All 7", compareAll, Modifier.weight(1f)) { compareAll = !compareAll }
             }
 
+            val allCurves = if (compareAll) {
+                LensFilter.entries.filter { it != selected }.map(::seriesFor) + listOf(values)
+            } else {
+                listOf(values)
+            }
+            val curveColors = if (compareAll) {
+                List(LensFilter.entries.size - 1) { FcColors.Silver.copy(alpha = 0.32f) } + listOf(FcColors.CurveAmber)
+            } else {
+                listOf(FcColors.CurveAmber)
+            }
             SpectralCurveCanvas(
-                curves = listOf(values),
-                colors = listOf(FcColors.CurveAmber),
+                curves = allCurves,
+                colors = curveColors,
                 minY = if (showDensity) -0.5 else 0.0,
                 maxY = if (showDensity) 2.0 else 160.0,
                 highlightIndex = probeIdx,
@@ -455,11 +494,15 @@ fun FilterDataSheetModal(
                     fontSize = 13.sp,
                 )
             }
-            Slider(
+            PrecisionScaleTrack(
                 value = probeIdx.toFloat(),
-                onValueChange = { probeIdx = it.roundToInt().coerceIn(0, 30) },
-                valueRange = 0f..30f,
-                colors = SliderDefaults.colors(thumbColor = FcColors.Marker, activeTrackColor = FcColors.Marker),
+                minVal = 0f,
+                maxVal = 30f,
+                defaultVal = 5f,
+                majorCount = 6,
+                minorPerMajor = 5,
+                step = 1f,
+                onChange = { probeIdx = it.roundToInt().coerceIn(0, 30) },
             )
 
             Text(selected.summary, fontSize = 13.sp, color = FcColors.Ink)
@@ -589,14 +632,18 @@ fun StockLabSheet(
 
             if (axis != null) {
                 val cur = changes[axisKey] ?: 0.0
-                Slider(
+                PrecisionScaleTrack(
                     value = cur.toFloat(),
-                    onValueChange = {
+                    minVal = axis.lo.toFloat(),
+                    maxVal = axis.hi.toFloat(),
+                    defaultVal = 0f,
+                    majorCount = 4,
+                    minorPerMajor = 5,
+                    step = axis.step.toFloat(),
+                    onChange = {
                         val snapped = ((it / axis.step).roundToInt() * axis.step).coerceIn(axis.lo, axis.hi)
                         if (abs(snapped) < 1e-6) changes.remove(axisKey) else changes[axisKey] = snapped
                     },
-                    valueRange = axis.lo.toFloat()..axis.hi.toFloat(),
-                    colors = SliderDefaults.colors(thumbColor = FcColors.Marker, activeTrackColor = FcColors.Marker),
                 )
             }
 
@@ -798,7 +845,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(modifier = Modifier.fillMaxSize().background(Color(0xFF101012)).padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxSize().background(FcColors.Surround).padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text("Cancel", color = FcColors.Silver) }
                 Text("Crop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
@@ -807,6 +854,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                     onDismiss()
                 }) { Text("Apply", color = FcColors.Marker, fontWeight = FontWeight.SemiBold) }
             }
+            HairlineDivider()
 
             Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(8.dp), contentAlignment = Alignment.Center) {
                 val bmp = fullBmp
@@ -815,13 +863,131 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                         modifier = Modifier
                             .aspectRatio(aspect.toFloat())
                             .pointerInput(lockedRatio) {
-                                detectDragGestures { change, drag ->
-                                    val dx = drag.x / size.width.coerceAtLeast(1)
-                                    val dy = drag.y / size.height.coerceAtLeast(1)
-                                    val nx = (box.x + dx).coerceIn(0.0, 1.0 - box.w)
-                                    val ny = (box.y + dy).coerceIn(0.0, 1.0 - box.h)
-                                    box = box.copy(x = nx, y = ny)
-                                }
+                                // Active handle: 0..3 = TL/TR/BL/BR corners, 4..7 = L/R/T/B edges, 8 = move interior
+                                var mode = -1
+                                var startBox = box
+                                var accumX = 0f
+                                var accumY = 0f
+                                detectDragGestures(
+                                    onDragStart = { pt ->
+                                        startBox = box
+                                        accumX = 0f
+                                        accumY = 0f
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        val rx = (box.x * w).toFloat()
+                                        val ry = (box.y * h).toFloat()
+                                        val rw = (box.w * w).toFloat()
+                                        val rh = (box.h * h).toFloat()
+                                        val hit = 26.dp.toPx()
+                                        val corners = listOf(
+                                            Offset(rx, ry), Offset(rx + rw, ry),
+                                            Offset(rx, ry + rh), Offset(rx + rw, ry + rh),
+                                        )
+                                        val edges = listOf(
+                                            Offset(rx, ry + rh / 2f), Offset(rx + rw, ry + rh / 2f),
+                                            Offset(rx + rw / 2f, ry), Offset(rx + rw / 2f, ry + rh),
+                                        )
+                                        val bestCorner = corners.indices.minByOrNull { kotlin.math.hypot(pt.x - corners[it].x, pt.y - corners[it].y) }
+                                        val bestEdge = edges.indices.minByOrNull { kotlin.math.hypot(pt.x - edges[it].x, pt.y - edges[it].y) }
+                                        mode = when {
+                                            bestCorner != null && kotlin.math.hypot(pt.x - corners[bestCorner].x, pt.y - corners[bestCorner].y) <= hit -> bestCorner
+                                            bestEdge != null && kotlin.math.hypot(pt.x - edges[bestEdge].x, pt.y - edges[bestEdge].y) <= hit -> 4 + bestEdge
+                                            pt.x in rx..(rx + rw) && pt.y in ry..(ry + rh) -> 8
+                                            else -> 8
+                                        }
+                                    },
+                                    onDrag = { change, drag ->
+                                        change.consume()
+                                        accumX += drag.x
+                                        accumY += drag.y
+                                        val w = size.width.toDouble().coerceAtLeast(1.0)
+                                        val h = size.height.toDouble().coerceAtLeast(1.0)
+                                        val dx = accumX / w
+                                        val dy = accumY / h
+                                        val b = startBox
+                                        if (mode == 8) {
+                                            box = b.copy(
+                                                x = (b.x + dx).coerceIn(0.0, 1.0 - b.w),
+                                                y = (b.y + dy).coerceIn(0.0, 1.0 - b.h),
+                                            )
+                                        } else if (mode in 0..3) {
+                                            val left = mode % 2 == 0
+                                            val top = mode < 2
+                                            val limitX = if (left) b.x + b.w else 1.0 - b.x
+                                            val limitY = if (top) b.y + b.h else 1.0 - b.y
+                                            var nw = (b.w + if (left) -dx else dx).coerceIn(0.04, limitX)
+                                            var nh = (b.h + if (top) -dy else dy).coerceIn(0.04, limitY)
+                                            val r = lockedRatio
+                                            if (r != null) {
+                                                nw = min(limitX, min(limitY * r, if (abs(accumX) >= abs(accumY)) nw else nh * r)).coerceAtLeast(0.04)
+                                                nh = nw / r
+                                            }
+                                            box = NormRect(
+                                                x = if (left) max(0.0, b.x + b.w - nw) else b.x,
+                                                y = if (top) max(0.0, b.y + b.h - nh) else b.y,
+                                                w = nw,
+                                                h = nh,
+                                            )
+                                        } else if (mode in 4..7) {
+                                            val r = lockedRatio
+                                            when (mode) {
+                                                4 -> { // Left edge
+                                                    val maxW = b.x + b.w
+                                                    var nw = (b.w - dx).coerceIn(0.04, maxW)
+                                                    var nh = b.h
+                                                    var ny = b.y
+                                                    if (r != null) {
+                                                        nw = min(nw, 1.0 * r)
+                                                        nh = (nw / r).coerceIn(0.04, 1.0)
+                                                        nw = nh * r
+                                                        ny = (b.y + (b.h - nh) / 2.0).coerceIn(0.0, 1.0 - nh)
+                                                    }
+                                                    box = NormRect(max(0.0, b.x + b.w - nw), ny, nw, nh)
+                                                }
+                                                5 -> { // Right edge
+                                                    val maxW = 1.0 - b.x
+                                                    var nw = (b.w + dx).coerceIn(0.04, maxW)
+                                                    var nh = b.h
+                                                    var ny = b.y
+                                                    if (r != null) {
+                                                        nw = min(nw, 1.0 * r)
+                                                        nh = (nw / r).coerceIn(0.04, 1.0)
+                                                        nw = nh * r
+                                                        ny = (b.y + (b.h - nh) / 2.0).coerceIn(0.0, 1.0 - nh)
+                                                    }
+                                                    box = NormRect(b.x, ny, nw, nh)
+                                                }
+                                                6 -> { // Top edge
+                                                    val maxH = b.y + b.h
+                                                    var nh = (b.h - dy).coerceIn(0.04, maxH)
+                                                    var nw = b.w
+                                                    var nx = b.x
+                                                    if (r != null) {
+                                                        nh = min(nh, 1.0 / r)
+                                                        nw = (nh * r).coerceIn(0.04, 1.0)
+                                                        nh = nw / r
+                                                        nx = (b.x + (b.w - nw) / 2.0).coerceIn(0.0, 1.0 - nw)
+                                                    }
+                                                    box = NormRect(nx, max(0.0, b.y + b.h - nh), nw, nh)
+                                                }
+                                                else -> { // Bottom edge
+                                                    val maxH = 1.0 - b.y
+                                                    var nh = (b.h + dy).coerceIn(0.04, maxH)
+                                                    var nw = b.w
+                                                    var nx = b.x
+                                                    if (r != null) {
+                                                        nh = min(nh, 1.0 / r)
+                                                        nw = (nh * r).coerceIn(0.04, 1.0)
+                                                        nh = nw / r
+                                                        nx = (b.x + (b.w - nw) / 2.0).coerceIn(0.0, 1.0 - nw)
+                                                    }
+                                                    box = NormRect(nx, b.y, nw, nh)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
                             },
                     ) {
                         Image(bmp.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
@@ -836,13 +1002,26 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                 addRect(androidx.compose.ui.geometry.Rect(rx, ry, rx + rw, ry + rh))
                             }
                             drawPath(mask, Color.Black.copy(alpha = 0.65f))
-                            drawRect(Color.White.copy(alpha = 0.9f), Offset(rx, ry), Size(rw, rh), style = Stroke(2f))
+                            drawRect(Color.White.copy(alpha = 0.88f), Offset(rx, ry), Size(rw, rh), style = Stroke(1.5.dp.toPx()))
                             for (i in 1..2) {
                                 val lx = rx + rw * (i / 3f)
                                 val ly = ry + rh * (i / 3f)
                                 drawLine(Color.White.copy(0.35f), Offset(lx, ry), Offset(lx, ry + rh), 1f)
                                 drawLine(Color.White.copy(0.35f), Offset(rx, ly), Offset(rx + rw, ly), 1f)
                             }
+                            // Corner handles
+                            val cr = 5.dp.toPx()
+                            for (pt in listOf(Offset(rx, ry), Offset(rx + rw, ry), Offset(rx, ry + rh), Offset(rx + rw, ry + rh))) {
+                                drawCircle(Color.White, radius = cr, center = pt)
+                                drawCircle(Color.Black.copy(0.45f), radius = cr, center = pt, style = Stroke(1.dp.toPx()))
+                            }
+                            // Side midpoint bars
+                            val barLen = 14.dp.toPx()
+                            val barThick = 2.5.dp.toPx()
+                            drawLine(Color.White, Offset(rx + rw / 2f - barLen / 2f, ry), Offset(rx + rw / 2f + barLen / 2f, ry), barThick)
+                            drawLine(Color.White, Offset(rx + rw / 2f - barLen / 2f, ry + rh), Offset(rx + rw / 2f + barLen / 2f, ry + rh), barThick)
+                            drawLine(Color.White, Offset(rx, ry + rh / 2f - barLen / 2f), Offset(rx, ry + rh / 2f + barLen / 2f), barThick)
+                            drawLine(Color.White, Offset(rx + rw, ry + rh / 2f - barLen / 2f), Offset(rx + rw, ry + rh / 2f + barLen / 2f), barThick)
                         }
                     }
                 } else {
@@ -877,15 +1056,28 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
             }
 
             val px = Framing.pixels(if (box.isFull()) null else box.toList(), frame.width, frame.height)
+            val isSquare = abs(box.w * aspect - box.h) < 0.001
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("${px.w} × ${px.h} px", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver)
                 Row {
-                    IconButton(onClick = {
-                        val flipped = (box.h / (box.w * aspect))
-                        val norm = flipped / aspect
-                        lockedRatio = norm
-                        box = Framing.fitted(norm)
-                    }) { Icon(Icons.Default.SwapHoriz, "Swap", tint = FcColors.Ink) }
+                    IconButton(
+                        enabled = !isSquare,
+                        onClick = {
+                            val flipped = box.h / (box.w * aspect)
+                            val matched = FilmOptions.cropPresets.firstOrNull { (pw, ph) ->
+                                abs(pw.toDouble() / ph.toDouble() - flipped) < 0.0005 ||
+                                    abs(ph.toDouble() / pw.toDouble() - flipped) < 0.0005
+                            }
+                            activePreset = when {
+                                matched != null && abs(matched.first.toDouble() / matched.second.toDouble() - flipped) < 0.0005 -> "${matched.first}:${matched.second}"
+                                matched != null -> "${matched.second}:${matched.first}"
+                                else -> String.format(Locale.US, "%.2f:1", flipped)
+                            }
+                            val norm = flipped / aspect
+                            lockedRatio = norm
+                            box = Framing.fitted(norm)
+                        },
+                    ) { Icon(Icons.Default.SwapHoriz, "Swap", tint = if (isSquare) FcColors.SilverDim.copy(0.4f) else FcColors.Ink) }
                     TextButton(onClick = { box = Framing.FULL; activePreset = "Free"; lockedRatio = null }) {
                         Text("Reset", color = FcColors.Marker)
                     }

@@ -110,14 +110,18 @@ struct Deck: View {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
             } label: {
                 Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }.foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
+            }
+            .keyboardShortcut("0")
+            .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
             Button {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) {
                     zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
                 }
             } label: {
                 Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }.foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
+            }
+            .keyboardShortcut("1")
+            .foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
             if port.split(true) != .none {
                 Button { session.detailVisible = space == .none } label: {
                     Image(systemName: "rectangle.split.2x1")
@@ -139,18 +143,27 @@ struct Deck: View {
         let inline = layout.stacked && !layout.compact
         let arrangement = inline ? AnyLayout(HStackLayout(spacing: 26)) : AnyLayout(VStackLayout(alignment: .leading, spacing: layout.compact ? 0 : 8))
         return arrangement {
-            Button { lab = true } label: {
-                HStack(spacing: 10) {
-                    Text("Lab Tech").font(.system(size: layout.compact ? 14 : max(16, layout.type * 1.1), weight: .semibold))
-                    Circle().fill(session.edit.assisted ? Color.marker : .clear)
-                        .overlay(Circle().strokeBorder(session.edit.assisted ? Color.clear : .silver, lineWidth: 1))
-                        .frame(width: 11, height: 11)
-                    if !session.edit.assisted { Text("Off").font(.caption).foregroundStyle(Color.silver) }
+            HStack(spacing: 4) {
+                Button { lab = true } label: {
+                    HStack(spacing: 8) {
+                        Text("Lab Tech").font(.system(size: layout.compact ? 14 : max(16, layout.type * 1.1), weight: .semibold))
+                        if !session.edit.assisted { Text("Off").font(.caption).foregroundStyle(Color.silver) }
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .frame(minHeight: 44).contentShape(Rectangle())
+                .accessibilityIdentifier("lab")
+                .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                Button {
+                    session.update { $0.assisted.toggle() }
+                } label: {
+                    Circle().fill(session.edit.assisted ? Color.marker : .clear)
+                        .overlay(Circle().strokeBorder(session.edit.assisted ? Color.clear : .silver, lineWidth: 1.5))
+                        .frame(width: 12, height: 12)
+                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Toggle Lab Tech")
+                .accessibilityValue(session.edit.assisted ? "On" : "Off")
             }
-            .accessibilityIdentifier("lab")
-            .accessibilityValue(session.edit.assisted ? "On" : "Off")
             Button { lab = true } label: {
                 let axis = session.axis
                 let values = session.live
@@ -172,8 +185,9 @@ struct Deck: View {
     }
 
     func figure(_ title: String, _ n: Double, _ total: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: layout.compact ? 4 : 7) {
+        VStack(alignment: .leading, spacing: layout.compact ? 3 : 5) {
             Text(title).font(.system(size: layout.compact ? 11 : max(12, layout.type * 0.84))).foregroundStyle(Color.silver)
+            Hairline()
             Text(session.axis.label(n, unit: total && !layout.compact))
                 .font(.system(size: layout.compact ? 12 : max(14, layout.type * 0.99),
                               weight: total ? .semibold : .regular, design: .monospaced))
@@ -351,6 +365,8 @@ struct StockList: View {
     }
     @Environment(\.dismiss) private var dismiss
     @State private var detail = false
+    @State private var showUnderReview = false
+    @State private var savedStocks: [VirtualStock] = VirtualStock.library(.standard)
 
     var body: some View {
         if embedded { content }
@@ -492,20 +508,51 @@ struct StockList: View {
                             .font(.subheadline).foregroundStyle(Color.silver)
                     } else {
                         Button { dismiss(); openLab() } label: {
-                            Label("Open in Stock Lab", systemImage: "waveform.path.ecg")
+                            Label("Open in Stock Lab", systemImage: "square.3.layers.3d")
                                 .frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
                         }.foregroundStyle(Color.marker).disabled(session.stock.axes == nil)
                             .accessibilityIdentifier("open-stock-lab")
                     }
-                    ForEach(VirtualStock.library(.standard), id: \.self) { film in
-                        if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
-                            Button(film.name) {
-                                session.update {
-                                    $0.selectStock(index)
-                                    $0.virtual = film
+                    let validVirtual = savedStocks.filter { film in stocks.contains { film.valid(for: $0) } }
+                    if !validVirtual.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            SectionCaption("My Stocks")
+                            ForEach(validVirtual, id: \.self) { film in
+                                if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
+                                    HStack(spacing: 8) {
+                                        Button {
+                                            session.update {
+                                                $0.selectStock(index)
+                                                $0.virtual = film
+                                            }
+                                            dismiss()
+                                        } label: {
+                                            Text(film.name)
+                                                .foregroundStyle(session.edit.virtual == film ? Color.marker : .white)
+                                                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                                                .contentShape(Rectangle())
+                                        }
+                                        Button {
+                                            savedStocks = VirtualStock.remove(film)
+                                            if session.edit.virtual == film {
+                                                session.update { $0.virtual = nil }
+                                            }
+                                        } label: {
+                                            Image(systemName: "xmark").font(.caption).foregroundStyle(Color.silver)
+                                                .frame(width: 36, height: 40).contentShape(Rectangle())
+                                        }.accessibilityLabel("Delete \(film.name)")
+                                    }
                                 }
-                                dismiss()
-                            }.frame(minHeight: 40)
+                            }
+                        }
+                    }
+                    if let virtual = session.edit.virtual {
+                        HStack {
+                            Text(virtual.name).font(.subheadline).foregroundStyle(Color.marker).lineLimit(1)
+                            Spacer()
+                            Button("Return to parent") {
+                                session.update { $0.virtual = nil }
+                            }.font(.subheadline).foregroundStyle(Color.silver).frame(minHeight: 36)
                         }
                     }
                 }
@@ -521,35 +568,53 @@ struct StockList: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(sections, id: \.0) { title, indices in
+                            let isReview = title == "Under Review"
                             VStack(alignment: .leading, spacing: 8) {
-                                SectionCaption(title)
-                                LazyVGrid(columns: columns, spacing: 13) {
-                                    ForEach(indices, id: \.self) { index in
-                                        let item = stocks[index]
-                                        let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
-                                        Button { choose(index) } label: {
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                GeometryReader { geo in
-                                                    thumbnail(item, size: geo.size, active: active)
-                                                }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
-                                                HStack(spacing: 4) {
-                                                    Text(item.name).font(.system(size: 15, weight: .medium))
-                                                    Spacer(minLength: 0)
-                                                    if active { Image(systemName: "checkmark").font(.caption.bold()) }
-                                                }
-                                                .foregroundStyle(active ? Color.marker : .white)
-                                                .lineLimit(1).minimumScaleFactor(0.75)
-                                            }.contentShape(Rectangle())
+                                if isReview {
+                                    Button { showUnderReview.toggle() } label: {
+                                        HStack {
+                                            SectionCaption("\(title) (\(indices.count))")
+                                            Spacer()
+                                            Image(systemName: showUnderReview ? "chevron.up" : "chevron.down")
+                                                .font(.caption2).foregroundStyle(Color.silver)
+                                        }.frame(minHeight: 36).contentShape(Rectangle())
+                                    }
+                                } else {
+                                    SectionCaption(title)
+                                }
+                                if !isReview || showUnderReview {
+                                    LazyVGrid(columns: columns, spacing: 13) {
+                                        ForEach(indices, id: \.self) { index in
+                                            let item = stocks[index]
+                                            let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
+                                            Button { choose(index) } label: {
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    GeometryReader { geo in
+                                                        thumbnail(item, size: geo.size, active: active)
+                                                    }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
+                                                    HStack(spacing: 4) {
+                                                        Text(item.name).font(.system(size: 15, weight: .medium))
+                                                        Spacer(minLength: 0)
+                                                        if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                                                    }
+                                                    .foregroundStyle(active ? Color.marker : .white)
+                                                    .lineLimit(1).minimumScaleFactor(0.75)
+                                                }.contentShape(Rectangle())
+                                            }
+                                            .accessibilityLabel(item.name + ", " + item.family)
+                                            .accessibilityIdentifier(item.id)
+                                            .accessibilityAddTraits(active ? .isSelected : [])
                                         }
-                                        .accessibilityLabel(item.name + ", " + item.family)
-                                        .accessibilityIdentifier(item.id)
-                                        .accessibilityAddTraits(active ? .isSelected : [])
                                     }
                                 }
                             }
                         }
                     }
                 }.frame(maxHeight: 500)
+                .onAppear {
+                    savedStocks = VirtualStock.library(.standard)
+                    if session.stock.isUnderReview { showUnderReview = true }
+                }
                 if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
                     let active = activeIndex == index
                     Divider()

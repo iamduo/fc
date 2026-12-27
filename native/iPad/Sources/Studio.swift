@@ -191,6 +191,7 @@ struct Studio: View {
                             symbol("plus.square.on.square", "Add to roll") { grouping = GroupRequest(photos: [session]) }
                         }
                         symbol("crop", "Crop") { cropping = true }
+                            .foregroundStyle(session.edit.crop == nil ? .white : Color.marker)
                             .fullScreenCover(isPresented: $cropping) {
                                 CropEditor(size: session.frame.size, current: session.edit.crop, load: {
                                     try await Darkroom.shared.cropProof(session.frame, session.edit)

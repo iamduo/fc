@@ -4,8 +4,8 @@ import CryptoKit
 typealias LabImage = UIImage
 typealias Object = [String: Any]
 typealias ViewState<Value> = SwiftUI.State<Value>
-let hairline = Color.rule
-let accent = Color.marker, silver = Color.silver, graphite = Color.surround
+let hairline = FilmIdentity.rule
+let accent = FilmIdentity.signal, silver = FilmIdentity.silver, graphite = FilmIdentity.surround
 
 extension Image {
     init(nsImage: UIImage) { self.init(uiImage: nsImage) }
@@ -181,14 +181,15 @@ struct PadStockLab: View {
 
 struct DeckLayout {
     let width, height: CGFloat
+    var stacked: Bool { width < 920 }
     var font: CGFloat { width < 1000 ? 13 : 15 }
-    var gap: CGFloat { width < 1000 ? 12 : 20 }
-    var strip: CGFloat { min(88, middle / 8) }
-    var deck: CGFloat { max(176, strip + 118) }
-    var stock: CGFloat { min(225, width*0.19) }
-    var lab: CGFloat { min(260, width*0.24) }
-    var middle: CGFloat { width - stock - lab - 2 * gap - 2 }
-    var aspect: CGFloat { (middle - 8) / (5 * strip) }
+    var gap: CGFloat { width < 650 ? 12 : (width < 1000 ? 16 : 20) }
+    var strip: CGFloat { min(84, max(52, middle / 8.5)) }
+    var deck: CGFloat { stacked ? strip + 158 : max(172, strip + 106) }
+    var stock: CGFloat { min(225, width * 0.19) }
+    var lab: CGFloat { min(260, width * 0.24) }
+    var middle: CGFloat { stacked ? max(160, width - 2 * gap) : max(160, width - stock - lab - 2 * gap - 2) }
+    var aspect: CGFloat { (middle - 8) / max(1, 5 * strip) }
 }
 
 struct LinkedCrop: View {

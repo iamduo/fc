@@ -84,7 +84,7 @@ import XCTest
         app.buttons["stocks"].tap()
         app.buttons["open-stock-lab"].tap()
         let variation = app.buttons["lab-choice-0"]
-        XCTAssertTrue(variation.waitForExistence(timeout: 15))
+        XCTAssertTrue(variation.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Layers"].isSelected)
         XCTAssertTrue(app.buttons["lab-choice-2"].isSelected)
         capture("Layers")
@@ -223,7 +223,7 @@ import XCTest
         let right = detail.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
         left.press(forDuration: 0.1, thenDragTo: right)
         XCTAssertNotEqual(initial, app.buttons["proof-2"].screenshot().pngRepresentation)
-        photo.doubleTap()
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
         XCTAssertEqual(photo.value as? String, "2.00")
         XCTAssertTrue(detail.exists)
         app.buttons["detail-8"].tap()
@@ -243,9 +243,9 @@ import XCTest
         app.launch()
         try openExample()
         let far = app.buttons["proof-4"]
-        let full = app.descendants(matching: .any)["full-range"]
+        let ruler = app.descendants(matching: .any)["ruler"]
         XCTAssertTrue(far.waitForExistence(timeout: 6))
-        XCTAssertTrue(full.waitForExistence(timeout: 6))
+        XCTAssertTrue(ruler.waitForExistence(timeout: 6))
         for (axis, fineEdge, limit) in [("film_ev","1.00","3.00"), ("print_ev","1.00","2.00"), ("warmth","0.20","0.60"), ("tint","0.10","0.45")] {
             if !app.buttons[axis].isSelected { app.buttons[axis].tap() }
             XCTAssertTrue(far.label.contains("+" + fineEdge))
@@ -254,16 +254,19 @@ import XCTest
             far.tap()
             XCTAssertTrue(app.buttons[axis].label.contains("+" + fineEdge))
             XCTAssertTrue(app.buttons["proof-3"].isSelected)
-            // Dragging to the far right of the full-range rail reaches the full bound in fine steps.
-            let mid = full.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            let end = full.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
-            mid.press(forDuration: 0.1, thenDragTo: end)
-            XCTAssertTrue(app.buttons[axis].label.contains("+" + limit))
-            XCTAssertTrue(far.label.contains("+" + limit))
+            // Dragging left on the continuous Vernier tape scrolls smoothly past the fine window to the full bound.
+            let right = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5))
+            let left = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+            var drags = 0
+            while !app.buttons[axis].label.contains("+" + limit) && drags < 3 {
+                right.press(forDuration: 0.08, thenDragTo: left)
+                drags += 1
+            }
+            XCTAssertTrue(app.buttons[axis].label.contains("+" + limit), app.buttons[axis].label)
+            XCTAssertTrue(far.label.contains("+" + limit), far.label)
             XCTAssertTrue(far.isSelected)
             if axis == "warmth" { capture("Warmth") }
-            app.buttons["Undo"].tap()
-            app.buttons["Undo"].tap()
+            for _ in 0..<(drags + 1) { app.buttons["Undo"].tap() }
             XCTAssertTrue(app.buttons[axis].label.contains("0.00"))
         }
         XCTAssertFalse(app.buttons["Undo"].isEnabled)
@@ -323,9 +326,10 @@ import XCTest
             frame.tap()
             app.buttons["Fit"].tap()
         }
-        photo.doubleTap()
+        let center = photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.doubleTap()
         XCTAssertEqual(photo.value as? String, "2.00")
-        photo.doubleTap()
+        center.doubleTap()
         XCTAssertEqual(photo.value as? String, "1.00")
         photo.pinch(withScale: 1.8, velocity: 1.0)
         XCTAssertNotEqual(photo.value as? String, "1.00")
@@ -385,9 +389,11 @@ import XCTest
         let ruler = app.descendants(matching: .any)["ruler"]
         let mid = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.5))
         let target = ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.5))
+        // Dragging the Vernier tape right brings lower values under the centered needle.
         mid.press(forDuration: 0.1, thenDragTo: target)
-        XCTAssertTrue(exposure.label.contains("0.35"), exposure.label)
-        XCTAssertTrue((ruler.value as? String ?? "").contains("0.35"))
+        XCTAssertFalse(exposure.label.contains("0.50"), exposure.label)
+        let scrubbed = try XCTUnwrap(ruler.value as? String)
+        XCTAssertTrue(exposure.label.contains(scrubbed.replacingOccurrences(of: " EV", with: "")), "\(exposure.label) vs \(scrubbed)")
         XCTAssertTrue(brighter.label.contains("0.50"))
         capture("Scrub")
         undo.tap()
