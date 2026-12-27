@@ -13,8 +13,21 @@ mv "$app/MacOS/FilmComputer.new" "$app/MacOS/FilmComputer"
 cp native/Info.plist "$app/Info.plist"
 bash native/prepare-variants.sh
 cp .work/StockVariants.json "$app/Resources/StockVariants.json"
-# A linked checkout may not sit next to the lab. Store only explicit build overrides.
+# A linked checkout or /Applications install may not sit next to the repo or lab.
+printf '%s' "$PWD" > "$app/Resources/Root.txt"
 printf '%s' "${FC_LAB:-}" > "$app/Resources/Lab.txt"
 bash native/build-icon.sh --mac "$app/Resources/Icon.icns"
 /usr/bin/codesign --force --sign - "Film Computer.app"
 /usr/bin/codesign --verify "Film Computer.app"
+if [[ "${1:-}" == "--install" ]]; then
+    dest="/Applications/Film Computer.app"
+    staging="/Applications/.Film Computer.app.new.$$"
+    rm -rf "$staging"
+    ditto "Film Computer.app" "$staging"
+    xattr -dr com.apple.quarantine "$staging" 2>/dev/null || true
+    rm -rf "$dest"
+    mv "$staging" "$dest"
+    /usr/bin/codesign --verify --deep --strict "$dest"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$dest"
+    echo "Installed $dest"
+fi

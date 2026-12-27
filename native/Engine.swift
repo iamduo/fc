@@ -277,13 +277,28 @@ struct Problem: LocalizedError {
     var errorDescription: String? { message }
 }
 
-let root = Bundle.main.bundleURL.deletingLastPathComponent()
+let root: URL = {
+    if let override = ProcessInfo.processInfo.environment["FC_ROOT"], !override.isEmpty {
+        return URL(fileURLWithPath: override)
+    }
+    let adjacent = Bundle.main.bundleURL.deletingLastPathComponent()
+    if FileManager.default.fileExists(atPath: adjacent.appendingPathComponent("native/worker.sh").path) {
+        return adjacent
+    }
+    if let file = Bundle.main.url(forResource: "Root", withExtension: "txt"),
+       let stored = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+       !stored.isEmpty {
+        return URL(fileURLWithPath: stored)
+    }
+    return adjacent
+}()
 let labDirectory: URL = {
     if let lab = ProcessInfo.processInfo.environment["FC_LAB"], !lab.isEmpty {
         return URL(fileURLWithPath: lab)
     }
     if let file = Bundle.main.url(forResource: "Lab", withExtension: "txt"),
-       let lab = try? String(contentsOf: file, encoding: .utf8), !lab.isEmpty {
+       let lab = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+       !lab.isEmpty {
         return URL(fileURLWithPath: lab)
     }
     return root.deletingLastPathComponent().appendingPathComponent("pocketlab/.pocketlab-local")
