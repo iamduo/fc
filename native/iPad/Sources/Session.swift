@@ -403,16 +403,19 @@ struct Edit: Codable, Hashable {
             scans.removeValue(forKey: scanStorageKey)
         }
     }
-    mutating func storeScan(_ finish: ScanFinish?) {
-        let normalized = finish.flatMap { $0.isIdentity ? nil : $0 }
-        scan = supportsScan ? normalized : nil
-        if supportsScan {
-            if let normalized {
-                scans[scanStorageKey] = normalized
-            } else {
-                scans.removeValue(forKey: scanStorageKey)
+    mutating func storeScan(_ finish: ScanFinish?, outputDrafts: [String: ScanFinish]? = nil) {
+        guard supportsScan else { scan = nil; return }
+        // The workspace sends a complete set for this stock. An omitted paper was reset.
+        // Single-output edits leave the other finishes alone.
+        if parentStock.paper, let outputDrafts {
+            let stockKey = scanStockKey
+            for code in NegativeOutputCode.allCases where code.rawValue != scanOutputID {
+                let key = ScanSupport.outputKey(stockKey: stockKey, outputID: code.rawValue)
+                scans[key] = outputDrafts[code.rawValue].flatMap { $0.isIdentity ? nil : $0 }
             }
         }
+        scan = finish.flatMap { $0.isIdentity ? nil : $0 }
+        scans[scanStorageKey] = scan
     }
     mutating func restoreScanForCurrentOutput() {
         guard supportsScan else {
@@ -1030,7 +1033,8 @@ extension Edit {
     }
     /// Commits a Scan workspace draft (and optional negative output paper switch) as one
     /// undoable edit while preserving proofed Lab Tech totals by default.
-    func applyScanDraft(_ finish: ScanFinish, outputPaper: String? = nil, frozenDecision: Decision? = nil) {
+    func applyScanDraft(_ finish: ScanFinish, outputPaper: String? = nil,
+                        outputDrafts: [String: ScanFinish]? = nil, frozenDecision: Decision? = nil) {
         let prevOutput = edit.scanOutputID
         let prevDecision = frozenDecision ?? edit.frozen ?? stock.decision
         let outputChanged = edit.parentStock.paper && outputPaper != nil && outputPaper != prevOutput
@@ -1049,7 +1053,7 @@ extension Edit {
                 copy.paper = (paperCode == defaultPaper) ? nil : paperCode
                 copy.restoreScanForCurrentOutput()
             }
-            copy.storeScan(finish.isIdentity ? nil : finish)
+            copy.storeScan(finish, outputDrafts: outputDrafts)
             if copy.assisted, outputChanged || copy.frozen != nil, let decision = prevDecision {
                 copy.frozen = decision
             }

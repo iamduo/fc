@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan on Mac · Film Computer</title>
+<style>
+:root { color-scheme: light; --ink:#22231f; --secondary:#60635d; --line:#d1d0c7; --paper:#f6f5ef; --signal:#ff825d; --rust:#993f22 }
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.52 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer }
+button:focus-visible,summary:focus-visible { outline:3px solid #36799b; outline-offset:3px }
+button:disabled { opacity:.42; cursor:default }
+main { max-width:1560px; margin:auto; padding:0 clamp(20px,4vw,72px) 30px }
+header,nav,.footer,.tools,.brand,.counter { display:flex; align-items:center }
+header,.footer,.tools { justify-content:space-between; gap:12px }
+header { padding:23px 0 20px; border-bottom:1px solid var(--line) }
+.brand { gap:11px; letter-spacing:-.5px; font-size:18px; font-weight:650 }
+.eyebrow, .small, .number { font:500 12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.065em; text-transform:uppercase }
+.eyebrow { color:var(--secondary) }
+nav { gap:6px; padding:16px 0 24px; flex-wrap:wrap }
+nav button { padding:7px 13px; border-radius:6px; display:flex; align-items:center; gap:8px; font-size:14px; font-weight:540 }
+nav button:hover,.tools button:hover,.back:hover:not(:disabled) { background:#e6e5dd }
+nav button[aria-current=step] { color:#fff; background:var(--ink) }
+nav button[aria-current=step] .number { color:var(--signal) }
+.number { color:#77796f; font-size:11px }
+article { display:grid; grid-template-columns:minmax(0,1fr) clamp(305px,26vw,382px); gap:clamp(24px,3vw,52px); align-items:start }
+figure { margin:0; min-width:0 }
+.screen { display:block; position:relative; width:100%; aspect-ratio:1280/840; background:#111; border-radius:10px; box-shadow:0 12px 25px #25221a1a,0 1px 4px #0002; cursor:zoom-in }
+.screen img { width:100%; height:100%; border-radius:inherit; display:block }
+.mark { position:absolute; border:2px solid #ffe67a; border-radius:5px; box-shadow:0 0 0 2px #241400bf; pointer-events:none }
+.mark b { position:absolute; top:50%; right:calc(100% + 10px); transform:translateY(-50%); display:grid; place-items:center; height:24px; width:24px; border-radius:50%; background:#ffe67a; color:#23231d; font-size:13px; box-shadow:0 1px 6px #0006 }
+.mark b.forward { left:calc(100% + 10px); right:auto }
+.mark b.under { top:calc(100% + 7px); left:50%; transform:translateX(-50%) }
+.mark b.above { top:auto; bottom:calc(100% + 7px); left:50%; transform:translateX(-50%) }
+.tools { padding-top:14px; color:var(--secondary); font-size:13px; flex-wrap:wrap }
+.tools button { padding:5px 8px; border-radius:5px }
+.tools span { font-size:12px }
+.counter { color:var(--rust); gap:12px; padding-top:3px }
+.counter i { width:36px; height:1px; background:var(--rust) }
+h1 { font-size:clamp(31px,2.75vw,45px); letter-spacing:-.045em; line-height:1.08; margin:13px 0 12px; font-weight:650; text-wrap:balance }
+p { margin:0 }
+#intro { color:var(--secondary); font-size:16px; line-height:1.45 }
+#steps { padding:0; margin:20px 0 0; list-style:none; border-bottom:1px solid var(--line) }
+#steps button { display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px; text-align:left; width:100%; border-top:1px solid var(--line); padding:13px 0 }
+#steps button:hover strong { color:var(--rust) }
+#steps b { display:grid; place-items:center; border-radius:50%; width:25px; height:25px; margin-top:1px; background:#e5e4db; font:600 13px/1 ui-monospace,monospace }
+#steps [aria-pressed=true] b { background:#ffe67a; box-shadow:0 0 0 1px var(--ink) }
+#steps [aria-pressed=true] strong { color:var(--rust) }
+#steps strong { display:block; font-size:15px; line-height:1.4; margin:1px 0 4px }
+#steps span { font-size:14px; line-height:1.45; color:#474943 }
+#steps strong { color:var(--ink) }
+.footer { padding-top:18px }
+.next,.back { font-size:14px; padding:10px 16px; font-weight:570; border-radius:7px }
+.next { color:white; background:var(--ink) }
+.next:hover { background:#3b3b34 }
+.next span { color:var(--signal); padding-left:10px }
+aside { margin-top:30px; padding:18px 0; border-top:1px solid var(--line); gap:16px; display:flex; align-items:baseline; color:var(--secondary); font-size:14px }
+aside strong { color:var(--ink); white-space:nowrap }
+dialog { padding:0; border:0; max-width:97vw; max-height:97vh; background:transparent; overflow:visible }
+dialog::backdrop { background:#080806ee }
+#zoomed { position:relative }
+dialog img { display:block; width:min(96vw,134vh); height:auto; border-radius:6px }
+dialog button { display:block; margin:0 0 8px auto; color:white; font-weight:600; padding:4px 10px }
+@media(max-width:1020px) {
+    main { padding-inline:22px }
+    article { gap:22px; grid-template-columns:minmax(0,1fr) 290px }
+    nav { gap:2px }
+    nav button { padding-inline:9px }
+    .tools span { display:none }
+}
+@media(max-width:840px) {
+    article { grid-template-columns:1fr; gap:14px }
+    .tools { padding-top:10px }
+    .tools span { display:inline }
+    nav { padding:12px 0 17px }
+    nav button { padding:6px 9px; gap:4px }
+    header { padding:15px 0 }
+    h1 { margin:7px 0 }
+    #steps { margin-top:14px }
+    #steps button { padding-block:10px }
+    .footer { padding-top:12px }
+    aside { margin-top:20px; flex-wrap:wrap; gap:5px }
+}
+@media(max-width:510px) {
+    main { padding:0 14px 18px }
+    .brand { font-size:16px; gap:7px }
+    .brand svg { width:24px }
+    .eyebrow { font-size:10px }
+    nav { display:grid; grid-template-columns:repeat(4,1fr) }
+    nav button { font-size:13px; padding:6px 4px; justify-content:center }
+    .number,.tools span { display:none }
+    .tools { justify-content:flex-end }
+    .screen { border-radius:6px }
+    .mark b { width:18px; height:18px; font-size:11px }
+    .mark { border-width:1.5px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+    <div class="brand">
+        <svg viewBox="0 0 30 26" width="32" height="28" fill="none" stroke-width="2.7" stroke-linecap="round" aria-hidden="true">
+            <path stroke="#866ae1" d="M1 24L14 2"/><path stroke="#338adc" d="M7 24L18 5"/><path stroke="#3aa17c" d="M13 24L21 10"/><path stroke="#e4a63d" d="M19 24L24 15"/><path stroke="#ed6d48" d="M25 24L27 20"/>
+        </svg>
+        Film Computer
+    </div>
+    <div class="eyebrow">Scan on Mac &nbsp; / &nbsp; Field guide</div>
+</header>
+<nav aria-label="Guide chapters" id="chapters"></nav>
+<article>
+    <figure>
+        <button class="screen" id="enlarge" aria-label="Open full-size screenshot">
+            <img id="shot" alt="">
+            <span class="mark" id="mark" aria-hidden="true"><b id="badge"></b></span>
+        </button>
+        <figcaption class="tools">
+            <span>Choose a numbered instruction to locate it on screen.</span>
+            <button id="zoom">⤢ &nbsp; Enlarge screenshot</button>
+        </figcaption>
+    </figure>
+    <section aria-labelledby="title">
+        <div aria-live="polite">
+            <div class="counter small"><i></i><span id="count"></span></div>
+            <h1 id="title"></h1>
+            <p id="intro"></p>
+        </div>
+        <ol id="steps"></ol>
+        <div class="footer">
+            <button class="back" id="prev">← &nbsp; Back</button>
+            <button class="next" id="next"></button>
+        </div>
+    </section>
+</article>
+<aside><strong id="cue"></strong><p id="note"></p></aside>
+<dialog id="viewer" aria-label="Full-size screenshot"><button autofocus id="close">Close &nbsp; ×</button><div id="zoomed"><img id="large" alt=""><span class="mark" id="zoomMark" aria-hidden="true"><b></b></span></div></dialog>
+<noscript>Enable JavaScript to show the guide. The screenshots and instructions are included locally.</noscript>
+</main>
+<script>
+// Rectangles are in the Mac workspace’s 1280 by 840 point coordinate system.
+const chapters = [
+{
+    label:'Open', file:'develop', title:'Start in Develop',
+    intro:'Scan finishes a developed image. This walkthrough follows one Portra 400 frame from the stock picker to export.',
+    alt:'Develop with Portra 400 selected below the lake scene. Scan is beside Develop in the top bar.',
+    steps:[
+        ['Choose a film','Open a photograph. Click the stock name at the lower left and choose a color negative such as Portra 400, or choose a slide film.',18,685,176,80],
+        ['Open Scan','Click Scan beside Develop. You can try different finishes without changing the developed frame until you click Apply.',556,7,63,40],
+        ['Find Export','After you apply a finish, return here to export the image and its recipe together.',1158,8,104,38]
+    ],
+    cue:'Scan unavailable?',note:'Wait for the preview to finish loading. Neutral, Original 01 and Instant prints do not have a Scan stage. On a slide, Scan opens Lab Scan and keeps Lightbox available for comparison.'
+},
+{
+    label:'Outputs', file:'outputs', title:'Compare four outputs',
+    intro:'Choose how to print or scan the same developed negative. For slide film, go straight to Tone.',
+    alt:'Four previews of one negative. Endura is selected and the alternatives are Crystal Archive, Kodak 2383 and Lab Scan M.',
+    steps:[
+        ['Click 4 Outputs','The orange outline marks the current output. Click a tile to select it, or use the stock and output menu beside Scan.',200,59,80,38],
+        ['Compare like for like','Same settings previews one finish across all four. Saved finishes shows each output with its own edits. Switch on Linked detail to inspect the same crop.',12,112,264,35],
+        ['Return to Adjusted','Click Adjusted for the full frame. Switching outputs brings back the edits you made on that output.',8,59,82,38]
+    ],
+    cue:'What stays fixed',note:'The four previews share the same film development, framing, Lab Tech decision and grain seed. Choosing a tile changes the active output. It does not copy your edits onto the other three.'
+},
+{
+    label:'Tone', file:'tone', title:'Set the brightness',
+    intro:'The example uses −0.50 EV to darken the bright sky. Use the cabin and the trees to judge how much shadow detail remains.',
+    alt:'Tone inspector showing Scan exposure at minus 0.50 EV, a marker on the cabin and five linked detail previews.',
+    steps:[
+        ['Choose a control','Click Scan exposure on the right. Drag its slider for a broad change, or click the number, enter a value and choose Set.',948,199,325,49],
+        ['Move the detail marker','Click or drag on the picture. The white rectangle marks the detail in all five previews. Second detail adds another movable crop.',377,377,95,55],
+        ['Try the five previews','In Adjusted, hover over a crop to preview it. Click to keep that value in your draft. Drag the ruler underneath or use its arrows for finer steps.',12,696,912,137]
+    ],
+    cue:'Working on contrast?',note:'Start with a Profile or move Midtones, Contrast, Shadows and Highlights individually. Expand Advanced tone and scroll for input clipping, black and white levels, roll-off, Fade and Glow. Hold Clipping above the frame to locate lost detail.'
+},
+{
+    label:'Color', file:'color', title:'Balance the color',
+    intro:'Here the cabin and mountain are pinned as two details. A small move toward cool tones changes both crops at once.',
+    alt:'Color inspector with Sample neutral, Suggested, warmth and tint, plus a separate tonal color section.',
+    steps:[
+        ['Start with a neutral','In Color, click Sample neutral, then click something you know should be gray. Compare Current, Half and Full. Use Suggested if the frame has no reliable gray.',948,195,309,40],
+        ['Make a global correction','Adjust Scan warmth for cool to warm, Scan tint for green to magenta, and Saturation for intensity. Watch the same details across the five previews.',947,238,325,146],
+        ['Refine one tonal range','Choose Shadows, Midtones or Highlights. Click Show mask to see the affected area. Hide it to judge color. Expand Range boundaries to adjust the transitions.',948,399,323,240]
+    ],
+    cue:'Keep a natural cast',note:'A sunset can be warm on purpose. If neutral sampling removes too much of the light, choose Half or leave the balance at Current.'
+},
+{
+    label:'Detail', file:'detail', title:'Check fine texture',
+    intro:'Use a sharp edge and a smooth area together. Watch the window frames on the cabin and the flat tones in the sky.',
+    alt:'Detail controls with Off, Gentle and Crisp presets, edge sharpening and smoothing sliders. The 1:1 button sits above the photo.',
+    steps:[
+        ['Choose a starting point','In Detail, try Gentle. Compare it with Off or Crisp before changing individual sliders.',947,115,321,70],
+        ['Inspect at 1:1','Place the white marker over an edge, then click 1:1 or press ⌘1. Click Fit to return. Hold Bypass to see the unadjusted output.',714,56,48,42],
+        ['Refine sharpening and grain','Increase Edge sharpening only as far as needed. Check for halos. Use Grain smoothing for texture and Chroma smoothing for speckled color.',947,251,321,256]
+    ],
+    cue:'Why use 1:1?',note:'The fitted preview is reduced to fit the window. Judge texture at native resolution before exporting, especially after changing sharpening or smoothing.'
+},
+{
+    label:'Inspect', file:'inspect', title:'Look for lost detail',
+    intro:'Inspect hides the adjustment strip so you can examine the full frame. Scroll down the right panel for scopes.',
+    alt:'Inspect shows a cyan loupe marker over the cabin, a native crop at right, clipping percentages and the histogram.',
+    steps:[
+        ['Turn on Native loupe','Drag on the photo. The cyan ring follows the pointer and the inspector shows the corresponding native pixels.',949,242,326,325],
+        ['Check the low and high ends','Input shows discarded tones. Output shows clipping in the finished image. Hold Clipping above the photo to see where it happens.',948,569,323,87],
+        ['Read the scopes','Scroll down. Choose Hist for tonal distribution, Curve for the tone mapping, Wave for brightness across the frame, Parade for channels or Vector for color.',949,666,323,142]
+    ],
+    cue:'Preview only',note:'The surround, loupe, markers, masks and scopes are viewing aids. They stay out of your export. Scopes show the adjusted image even while you compare views.'
+},
+{
+    label:'Finish', file:'wipe', title:'Compare and apply',
+    intro:'Check the change across the whole picture. Apply keeps the draft as one undoable edit, then returns you to Develop.',
+    alt:'A vertical wipe shows the original output at left and the adjusted version at right. Proofs, Cancel and Apply are in the top bar.',
+    steps:[
+        ['Drag the Wipe divider','Original shows the selected output before Scan corrections. Adjusted shows the draft. In Wipe, drag across the image to compare them. Slide film also offers Lightbox.',454,147,28,443],
+        ['Save a version if you like','Open Proofs, name the draft and click Save draft as proof. Pin it for comparison. To reuse settings on another frame, open Presets.',796,7,170,40],
+        ['Apply, then export','Click Apply to keep your edits for each output. In Develop, use Export for a file and recipe. Cancel lets you discard the draft. Saved proofs remain available.',1117,7,152,41]
+    ],
+    cue:'Undo and reset',note:'Inside Scan, ⌘Z undoes a change on the selected output. Reset clears that output’s finish. After Apply, ⌘Z in Develop undoes the whole Scan edit.'
+}
+]
+const el = id => document.getElementById(id)
+let current = 0
+const pad = n => String(n).padStart(2,'0')
+function locate(index) {
+    const [, ,x,y,w,h] = chapters[current].steps[index]
+    const mark = el('mark')
+    Object.assign(mark.style, {left:x/12.8+'%',top:y/8.4+'%',width:w/12.8+'%',height:h/8.4+'%'})
+    el('badge').textContent = index+1
+    el('badge').className = w>760 ? 'above' : y<50 ? 'under' : x<145 ? 'forward' : ''
+    Array.from(el('steps').children).forEach((item,i) => item.firstChild.setAttribute('aria-pressed',i===index))
+}
+function show(index) {
+    current = index
+    const chapter = chapters[index]
+    Array.from(el('chapters').children).forEach((button,i) => {
+        if (i===index) button.setAttribute('aria-current','step')
+        else button.removeAttribute('aria-current')
+    })
+    el('shot').src = chapter.file+'.jpg'
+    el('shot').alt = chapter.alt
+    el('title').textContent = chapter.title
+    el('count').textContent = 'Chapter '+pad(index+1)+' / '+pad(chapters.length)
+    el('intro').textContent = chapter.intro
+    el('cue').textContent = chapter.cue
+    el('note').textContent = chapter.note
+    el('prev').disabled = index===0
+    el('next').innerHTML = (index===chapters.length-1 ? 'Start again' : 'Next · '+chapters[index+1].label)+' <span aria-hidden="true">→</span>'
+    el('steps').replaceChildren()
+    chapter.steps.forEach(([heading,body],i) => {
+        const li=document.createElement('li'), button=document.createElement('button')
+        button.innerHTML='<b>'+(i+1)+'</b><span><strong>'+heading+'</strong>'+body+'</span>'
+        button.onclick = () => locate(i)
+        li.append(button)
+        el('steps').append(li)
+    })
+    locate(0)
+}
+chapters.forEach(({label},i) => {
+    const button=document.createElement('button')
+    button.innerHTML='<span class="number">'+pad(i+1)+'</span>'+label
+    button.onclick = () => show(i)
+    el('chapters').append(button)
+})
+function move(delta) {
+    const target = current+delta
+    if (target<0) return
+    show(target%chapters.length)
+    if (el('chapters').getBoundingClientRect().top < 0) el('chapters').scrollIntoView()
+}
+el('prev').onclick = () => move(-1)
+el('next').onclick = () => move(1)
+el('zoom').onclick = el('enlarge').onclick = () => {
+    el('large').src = el('shot').src
+    el('large').alt = el('shot').alt
+    el('zoomMark').style.cssText = el('mark').style.cssText
+    el('zoomMark').firstChild.textContent = el('badge').textContent
+    el('zoomMark').firstChild.className = el('badge').className
+    el('viewer').showModal()
+}
+el('close').onclick = () => el('viewer').close()
+el('viewer').onclick = e => { if (e.target===el('viewer')) el('viewer').close() }
+document.addEventListener('keydown',e => {
+    if (el('viewer').open || e.altKey || e.metaKey || e.ctrlKey) return
+    if (e.key==='ArrowRight') move(1)
+    if (e.key==='ArrowLeft') move(-1)
+})
+show(0)
+</script>
+</body>
+</html>

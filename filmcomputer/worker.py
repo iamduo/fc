@@ -257,7 +257,18 @@ class Workspace:
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
-        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes'):
+        # A Scan preview starts with the validated entry recipe. Change the
+        # viewing stage only after resolving it, exactly as the four-up grid
+        # does. Normal requests and recipe replay retain their strict checks.
+        if 'scan_paper' in request:
+            from . import papers
+            code = request['scan_paper']
+            if (cfg.material != 'negative' or code not in papers.CODES or
+                    mode not in ('current', 'detail', 'scan_scale', 'scan_sample_neutral', 'scan_suggest_balance')):
+                raise ValueError('Invalid Scan preview output')
+            cfg = replace(cfg, paper=catalog.override_paper(cfg.stock, code))
+            recipe = replace(recipe, settings=cfg, model=cfg.renderer_for(recipe.scene_wb))
+        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes') and 'scan_paper' not in request:
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
@@ -279,6 +290,15 @@ class Workspace:
         # even if another photo or contact sheet has since displaced last.
         if mode=='load' or request.get('freeze_decision') or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare','scan_scale')):
             reply['frozen']=state
+        if request.get('freeze_scan_outputs') and cfg.material == 'negative':
+            from . import papers
+            # Keep a valid source-bound decision for each paper, independent
+            # of the editable Scan finish. Apply and proof saving need no wait.
+            decisions = {}
+            for code in papers.CODES:
+                target = replace(cfg, paper=catalog.override_paper(cfg.stock, code), scan=None)
+                decisions[code] = replace(recipe, settings=target, model=target.renderer_for(recipe.scene_wb)).as_dict()
+            reply['scan_decisions'] = decisions
         def emit(frames):
             paths=[]
             for i,img in enumerate(frames):

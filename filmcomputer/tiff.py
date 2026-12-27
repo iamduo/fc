@@ -48,6 +48,8 @@ def read(path):
     # Keep ownership on the backing object so views need no full-frame copy.
     buffer = (C.c_float * (w.value * h.value * 3)).from_address(data.value)
     weakref.finalize(buffer, lib.fc_tiff_free, data)
-    rgb = np.ctypeslib.as_array(buffer).reshape(h.value, w.value, 3)
+    # ctypes exposes '<f' even on a native little-endian Mac. OpenImageIO's
+    # preview scaler expects the native 'f' buffer code. Keep the same pixels.
+    rgb = np.ctypeslib.as_array(buffer).view(np.float32).reshape(h.value, w.value, 3)
     return rgb, dict(profile='ColorSync to linear Rec.2020', latitude='display-limited',
                      decoder='ImageIO float TIFF', source_peak_fraction=peak.value)

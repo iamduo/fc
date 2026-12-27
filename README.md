@@ -24,6 +24,10 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**[Scan on Mac · illustrated guide](docs/ScanGuide/index.html)** is available offline through **Guide** in the Scan toolbar. Open a negative or slide in Develop, choose **Scan**, then click an adjustment name to compare five crops. Drag on the image to move the crop. The Mac layout keeps the image beside a scrollable Tone, Color, Detail and Inspect panel. iPad keeps its touch controls. Both preserve a separate finish for each negative output and commit the whole draft in one undoable edit. **Cancel** asks before discarding changes. **Apply** returns to Develop, where **Export** writes the result and its recipe.
+
+The Mac workspace checks cover 1000 × 680 and 1280 × 840 windows, plus the 1440 × 920 Scan suite. The iPad Scan simulator tests, shared rendering checks and paired iPad Release install and launch passed. The screenshots use a synthetic landscape. No stock defaults or recipe formats changed.
+
 **Archival vector-PDF slide stocks (6 additional Under Review reversal films).** Mac, Field, iPad, Android, and CLI now include six archival discontinued slide stocks extracted directly from native manufacturer vector PDFs and cross-validated against fresh-era Wolf Faust IT8.7/1 spectral archives (with severity-ranked modeling limits documented in [research/Archival-slides.md](research/Archival-slides.md)): **Fujichrome Astia 100F** (`astia100f`, `AF3-149E`), **Fujichrome Provia 400X** (`provia400x`, `AF3-0213E`), **Fujichrome T64** (`t64`, `AF3-178E`, 3200 K tungsten slide — no enlarger or Lab Timing; renders cool cyan-blue under unfiltered daylight, warms toward neutral with Wratten `85B`, and renders neutral under 3200 K RAW daylight-gate `One-light`), **Kodak Ektachrome E100VS** (`e100vs`, `E-163`, 3-channel RGB MTF), **Kodak Kodachrome 25** (`kodachrome25`, `E-88`, 122% MTF adjacency peak), and **Kodak Kodachrome 200** (`kodachrome200`, `E-88`, RMS 16). All six live in [slide_stocks.py](filmcomputer/slide_stocks.py) and [slide_stocks_data.py](filmcomputer/slide_stocks_data.py) behind [catalog.py](filmcomputer/catalog.py), keeping all 13 released stocks (including CineStill 800T `v6`/`v5`/`15D`) and all 20 prior Under Review stocks bit-identical (`research.stock_versions check` 51/51 installed revisions), and are appended after existing entries in the iPad/Android catalog so saved edit indices never shift. Every stock supports **Lightbox** and **Lab Scan** views, all seven spectral lens filters, Stock Lab, Lab Tech, Scan workspace (`filmcomputer.photo.2`), and `.film.json` replay.
 
 Verification on merged `main` passed across `research.stock_versions check` (51/51 installed revisions with zero drift on all 33 prior stocks), Python unit tests (`test_archive_slides`, `test_review_stocks`, `test_slides`, `test_slide_view`, `test_scan_baseline`, `test_stock_picker`, `test_partial_highlight`, `test_15d_variant`, `test_cinestill800t`, `test_new_stocks`), private visual log runs (`000070` Lab Scan across all 39 stocks and `000073` Lightbox across all 11 slides + Neutral, verified via `research.visual_log verify`), cross-platform Python/C++ parity (`native/iPad/verify.py` across all 39 stocks including Lightbox/Lab Scan, Stock Lab, lens filters, Lab Tech, and Scan M1–M5 — `0.0` max error on all 6 new slides), Mac (`bash native/build.sh --install` installing to `/Applications/Film Computer.app`, plus `Bridge.swift`), Field (`bash native/build-field.sh`), Android (`android/prepare.sh` with 56 prepared material files + `testDebugUnitTest`), iPad Pro Simulator `PadChecks` (54/54, including 39-stock render, 26 Under Review stocks with CPU/Metal parity, 11-slide Scan M3 parity, and `testSlideViewing`), and signed Release iPad installation and launch on the paired 11-inch iPad Pro (`Duo’s iPad 11`). Interactive physical touch and on-device display comparisons remain unverified. Local environment defaults (`env.sh` and `native/Engine.swift`) now prefer `.work/lab/Proof-Map/stock-data` when present so builds and the Mac app work independently without a sibling `pocketlab` folder.
@@ -348,6 +352,23 @@ To measure adjustment latency on this Mac, repeat the Swift scale check below wi
 The app has been built, signed locally and checked through the Swift transport, proof surfaces and actual worker. An offscreen macOS window test also checked 1:1 panning and 3200% pixel replication. The preview measurements above cover rendered pixels before the operating system draws the window.
 
 ### Reproduce the checks
+
+For Mac Scan, run the following in Bash with the local lab configured. Set `FC_SCAN_SOURCE` to a local test photo if the sample is unavailable. Both suites use an isolated session and keep screenshots in the ignored `.work` directory.
+
+```bash
+source env.sh
+export FC_ROOT="$PWD" FC_DETECTOR=cascade
+mkdir -p .work/swift
+mac_sources=()
+for file in native/*.swift; do
+    if [[ "$file" != native/Faces.swift ]]; then mac_sources+=("$file"); fi
+done
+for suite in ScanWorkspaceChecks ScanChecks; do
+    swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
+        "${mac_sources[@]}" "tests/$suite.swift" -o ".work/$suite" &&
+        ".work/$suite" "${FC_SCAN_SOURCE:-$FC_LAB/FilmComputerPublicRAWs/p02.raf}"
+done
+```
 
 Use Bash on this Mac. The full study commands regenerate local reports and proof sheets. The two Node scripts use the locally installed Sharp package. The complete reference runs can take several minutes.
 

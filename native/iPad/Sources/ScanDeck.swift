@@ -182,11 +182,7 @@ struct ScanDeck: View {
                     savedMap[code.rawValue] = saved
                 }
             }
-            if !workingStart.isIdentity {
-                savedMap[startOut] = workingStart
-            } else {
-                savedMap.removeValue(forKey: startOut)
-            }
+            savedMap[startOut] = start.isIdentity ? nil : start
         }
         self.entryEdit = entry
         self.baseEdit = base
@@ -195,6 +191,7 @@ struct ScanDeck: View {
         self.nativeOutput = nativeOut
         self.entryOutput = startOut
         self.entryPerOutput = savedMap
+        if neg { savedMap[startOut] = workingStart.isIdentity ? nil : workingStart }
         _frozenDecision = State(initialValue: base.frozen)
         _draftOutput = State(initialValue: startOut)
         _draftPerOutput = State(initialValue: savedMap)
@@ -214,7 +211,9 @@ struct ScanDeck: View {
 
     private var bypassing: Bool { holdingBypass || accessibleBypass }
     private var showingClipping: Bool { holdingClipping || accessibleClipping }
-    private var isDirty: Bool { draft != initialDraft || draftOutput != entryOutput }
+    private var isDirty: Bool {
+        draft != initialDraft || draftOutput != entryOutput || draftPerOutput != entryPerOutput
+    }
     private var canDraftUndo: Bool { !draftHistory.isEmpty }
     private var canDraftRedo: Bool { !draftFuture.isEmpty }
     private var liveDraft: ScanFinish {
@@ -262,23 +261,7 @@ struct ScanDeck: View {
 
     private func outputsCandidateEdit() -> Edit {
         var copy = editFor(scan: liveDraft)
-        if isNegative {
-            let stockKey = copy.scanStockKey
-            for code in NegativeOutputCode.allCases {
-                let key = ScanSupport.outputKey(stockKey: stockKey, outputID: code.rawValue)
-                let finish: ScanFinish?
-                if code.rawValue == draftOutput {
-                    finish = liveDraft.isIdentity ? nil : liveDraft
-                } else {
-                    finish = draftPerOutput[code.rawValue].flatMap { $0.isIdentity ? nil : $0 }
-                }
-                if let finish {
-                    copy.scans[key] = finish
-                } else {
-                    copy.scans.removeValue(forKey: key)
-                }
-            }
-        }
+        if isNegative { copy.storeScan(liveDraft, outputDrafts: draftPerOutput) }
         return copy
     }
 
@@ -995,6 +978,7 @@ struct ScanDeck: View {
         session.point = primaryPoint
         session.applyScanDraft(draft,
                                outputPaper: isNegative ? draftOutput : nil,
+                               outputDrafts: isNegative ? draftPerOutput : nil,
                                frozenDecision: frozenDecision)
         dismiss()
     }

@@ -2879,6 +2879,41 @@ import XCTest
         XCTAssertEqual(beforeMaskPx, afterMaskPx, "Tonal mask preview must NEVER mutate cached/exported pixels")
     }
 
+    func testScanAppliesAllPaperDraftsInOneUndoStep() async throws {
+        let frame = try await fixture()
+        let session = Session(frame, savedData: nil)
+        let portra = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "negative" })
+        let otherKey = ScanSupport.outputKey(stockKey: "cinestill800t:area", outputID: "endura")
+        let original = ScanFinish(exposure: 0.25)
+        let crystal = ScanFinish(midtones: 18)
+        let print = ScanFinish(contrast: -12)
+        session.update {
+            $0.selectStock(portra)
+            $0.assisted = false
+            $0.storeScan(original)
+            $0.scans[otherKey] = original
+        }
+        let before = session.edit
+        // Clear Endura, adjust two other papers and apply while viewing Kodak 2383.
+        session.applyScanDraft(print, outputPaper: "kodak_2383",
+                               outputDrafts: ["crystal_archive": crystal, "kodak_2383": print])
+        let applied = session.edit
+        XCTAssertEqual(applied.activeScan, print)
+        XCTAssertEqual(applied.scans[otherKey], original)
+        session.undo()
+        XCTAssertEqual(session.edit, before)
+        session.redo()
+        XCTAssertEqual(session.edit, applied)
+
+        let reopened = Session(frame, savedData: try JSONEncoder().encode(applied))
+        reopened.update { $0.paper = "crystal_archive" }
+        XCTAssertEqual(reopened.edit.activeScan, crystal)
+        reopened.update { $0.paper = nil }
+        XCTAssertNil(reopened.edit.activeScan)
+        reopened.update { $0.paper = "kodak_2383" }
+        XCTAssertEqual(reopened.edit.activeScan, print)
+    }
+
     func testScanMilestone4NegativeOutputsAndDye() async throws {
         let frame = try await fixture()
         let cpu = Darkroom(backend: .cpu)
