@@ -140,7 +140,7 @@ struct FinishPanel: View {
                 }
                 VStack(spacing: 2) {
                     effect("Grain", \.grain)
-                    if session.edit.stockVariant == nil { effect("Halation", \.halation) }
+                    if session.edit.supportsHalation { effect("Halation", \.halation) }
                     effect("Diffusion", \.diffusion)
                 }
                 if session.stock.slide && session.edit.virtual == nil && session.edit.stockVariant == nil && session.edit.versions.supportsStockGrain {

@@ -10,7 +10,7 @@ import tempfile
 
 import numpy as np
 
-from . import filters
+from . import catalog, filters, highlight15d
 from .versions import history
 
 HERE = Path(__file__).resolve().parent
@@ -30,36 +30,115 @@ def model_hash(pack_hash):
     return sha256(implementation() + bytes.fromhex(pack_hash)).hexdigest()
 
 
-def records(*, include_replay=False):
-    """Expose one choice per model, keeping prior calibrations addressable."""
-    entries = [e for e in history()["reversal"] if e.get("status") == "app_experiment"]
-    retired = {e["supersedes"] for e in entries if "supersedes" in e}
-    current = [e for e in entries if e["revision"] not in retired]
-    if include_replay:
-        current.extend(e for e in entries if e["revision"] in retired)
-    return current
+def highlight_model_hash(stock, pack_hash, *, accelerated=False):
+    base = catalog.fingerprint(stock, accelerated=accelerated).encode()
+    return sha256(base + highlight15d.implementation() + bytes.fromhex(pack_hash)).hexdigest()
 
 
-@lru_cache(maxsize=12)
+def _ui_stock_id(stock_key):
+    return "ektachrome100" if stock_key == "reversal" else stock_key
+
+
+def records(*, include_replay=False, stock="reversal"):
+    """Expose one choice per model, keeping prior calibrations addressable.
+
+    Defaults to reversal (E100) for backwards compatibility with existing callers;
+    pass stock='all' or a specific stock key (e.g. 'cinestill800t') for others.
+    """
+    hist = history()
+    keys = list(hist.keys()) if stock == "all" else ([stock] if stock in hist else [])
+    out = []
+    for k in keys:
+        entries = [e for e in hist[k] if e.get("status") == "app_experiment"]
+        retired = {e["supersedes"] for e in entries if "supersedes" in e}
+        current = [e for e in entries if e["revision"] not in retired]
+        if include_replay:
+            current.extend(e for e in entries if e["revision"] in retired)
+        out.extend(current)
+    return out
+
+
+def entry(identifier):
+    """Return (stock_key, history_entry) for any registered app_experiment variant."""
+    hist = history()
+    for stock_key, items in hist.items():
+        for e in items:
+            if e.get("status") == "app_experiment" and e["revision"] == identifier:
+                return stock_key, e
+    raise ValueError("Unknown stock version")
+
+
+def is_highlight_recovery(identifier):
+    if not identifier:
+        return False
+    _, e = entry(identifier)
+    return e.get("kind") == "highlight_recovery"
+
+
+@lru_cache(maxsize=16)
 def resolve(identifier):
-    for e in records(include_replay=True):
-        if identifier == e["revision"]:
-            path = PACKS / (identifier + ".fcv")
-            if not path.is_file():
-                raise ValueError(f"Missing {e['name']} calibration. Rebuild the stock versions.")
-            digest = sha256(path.read_bytes()).hexdigest()
-            if digest != e["profiles"]["calibration"] or model_hash(digest) != e["reference_sha256"]:
-                raise ValueError(f"Different calibration or renderer for {e['name']}")
-            return path, e["reference_sha256"]
-    raise ValueError("Unknown E100 stock version")
+    stock_key, e = entry(identifier)
+    path = PACKS / (identifier + ".fcv")
+    if not path.is_file():
+        raise ValueError(f"Missing {e['name']} calibration. Rebuild the stock versions.")
+    digest = sha256(path.read_bytes()).hexdigest()
+    if e.get("kind") == "highlight_recovery":
+        expected_ref = highlight_model_hash(stock_key, digest, accelerated=False)
+        expected_acc = highlight_model_hash(stock_key, digest, accelerated=True)
+        if (digest != e["profiles"]["calibration"]
+                or expected_ref != e["reference_sha256"]
+                or expected_acc != e["accelerated_sha256"]):
+            raise ValueError(f"Different calibration or renderer for {e['name']}")
+    else:
+        if digest != e["profiles"]["calibration"] or model_hash(digest) != e["reference_sha256"]:
+            raise ValueError(f"Different calibration or renderer for {e['name']}")
+    return path, e["reference_sha256"]
 
 
-def available(*, include_replay=False):
+def variant_pack(identifier):
+    """Return the verified local .fcv path for identifier, or None if unavailable."""
+    try:
+        path, _ = resolve(identifier)
+        return path
+    except (ValueError, OSError):
+        return None
+
+
+def accelerated_hash(identifier):
+    _, e = entry(identifier)
+    resolve(identifier)
+    if e.get("kind") == "highlight_recovery":
+        return e["accelerated_sha256"]
+    return e["reference_sha256"]
+
+
+def available(*, include_replay=False, stock="reversal"):
     if not PACKS.is_dir():
         return []
-    return [dict(id=e["revision"], name=e["name"], model=resolve(e["revision"])[1],
-                 supersedes=e.get("supersedes"))
-            for e in records(include_replay=include_replay)]
+    hist = history()
+    keys = list(hist.keys()) if stock == "all" else ([stock] if stock in hist else [])
+    result = []
+    for k in keys:
+        entries = [e for e in hist[k] if e.get("status") == "app_experiment"]
+        retired = {e["supersedes"] for e in entries if "supersedes" in e}
+        ordered = [e for e in entries if e["revision"] not in retired]
+        if include_replay:
+            ordered.extend(e for e in entries if e["revision"] in retired)
+        for e in ordered:
+            # Optional packs for non-reversal stocks are included when locally present.
+            if k != "reversal" and not (PACKS / (e["revision"] + ".fcv")).is_file():
+                continue
+            item = dict(
+                id=e["revision"],
+                name=e["name"],
+                model=resolve(e["revision"])[1],
+                stock=_ui_stock_id(k),
+                supersedes=e.get("supersedes"),
+            )
+            if e.get("kind"):
+                item["kind"] = e["kind"]
+            result.append(item)
+    return result
 
 
 @lru_cache(maxsize=1)
@@ -129,4 +208,4 @@ def render(rgb, recipe, crop=None, checkpoint=lambda: None):
 
 
 if __name__ == "__main__":
-    print(json.dumps(available(include_replay=True)))
+    print(json.dumps(available(include_replay=True, stock="all")))

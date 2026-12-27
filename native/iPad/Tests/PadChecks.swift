@@ -366,6 +366,81 @@ import XCTest
         }
     }
 
+    func testCineStill15DVariant() async throws {
+        guard let csIndex = Catalog.shared.stocks.firstIndex(where: { $0.id == "cinestill800t" }) else {
+            return XCTFail("CineStill 800T missing from catalog")
+        }
+        let stock = Catalog.shared.stocks[csIndex]
+        guard let variant = stock.variants?.first(where: { $0.id == "cinestill800t-15d-v1" }) else {
+            throw XCTSkip("cinestill800t-15d-v1 pack not bundled")
+        }
+        XCTAssertTrue(variant.isHighlightRecovery)
+        let packURL = Catalog.folder.appendingPathComponent("cinestill800t-15d-v1.fcv")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: packURL.path))
+
+        // 1. Version picker exposes 15D under CineStill 800T and preserves Halation support.
+        let nonRawFrame = Frame(id: "nonraw", name: "SDR", file: "nonraw.jpg", width: 12, height: 8, anchor: 0, example: false)
+        let session = Session(nonRawFrame)
+        session.useStock(csIndex, individual: false)
+        XCTAssertEqual(session.edit.versions.experiments.first?.variant, "cinestill800t-15d-v1")
+        XCTAssertTrue(session.edit.versions.experiments.first?.requiresRaw == true)
+        XCTAssertNil(session.edit.stockVariant)
+        XCTAssertTrue(session.edit.supportsHalation)
+
+        let expVersion = try XCTUnwrap(session.edit.versions.experiments.first)
+        session.update { $0.selectVersion(expVersion) }
+        XCTAssertEqual(session.edit.stockVariant, "cinestill800t-15d-v1")
+        XCTAssertEqual(session.edit.highlightVariant, "cinestill800t-15d-v1")
+        XCTAssertNil(session.edit.independentVariant)
+        XCTAssertTrue(session.edit.supportsHalation)
+
+        // 2. Real RAW decode + CPU develop with and without 15D pack.
+        guard let rawURL = Bundle(for: PadChecks.self).url(forResource: "source", withExtension: "raf", subdirectory: "Reference") else {
+            throw XCTSkip("Reference RAW missing from PadChecks bundle")
+        }
+        let baseRaster = try Raster.read(rawURL, previewEdge: 1440, daylightGate: true)
+        let hlRaster = try Raster.read(rawURL, previewEdge: 1440, daylightGate: true, highlightPack: packURL.path)
+        XCTAssertEqual(baseRaster.w, hlRaster.w)
+        XCTAssertEqual(baseRaster.h, hlRaster.h)
+        XCTAssertEqual(baseRaster.anchor, hlRaster.anchor, accuracy: 1e-6)
+        var baseMax: Float = 0
+        var hlMax: Float = 0
+        for i in 0..<(baseRaster.count * 3) {
+            let vb = baseRaster.data[i]
+            if vb > baseMax { baseMax = vb }
+            let vh = hlRaster.data[i]
+            if vh > hlMax { hlMax = vh }
+        }
+        XCTAssertGreaterThan(hlMax, baseMax + 0.25, "15D should boost clipped RAW highlights on reference RAF")
+
+        let rawFrame = try await Darkroom.shared.importPhoto(rawURL)
+        defer { try? FileManager.default.removeItem(at: rawFrame.url) }
+
+        var editV5 = Edit(index: csIndex, assisted: false)
+        editV5.finish.grain = 0
+        editV5.finish.halation = 1.0
+        editV5.finish.diffusion = 0
+        var edit15D = editV5
+        edit15D.stockVariant = "cinestill800t-15d-v1"
+
+        let cpu = Darkroom(backend: .cpu)
+        let imgV5 = try await cpu.develop(rawFrame, editV5)
+        let img15D = try await cpu.develop(rawFrame, edit15D)
+        XCTAssertEqual(imgV5.width, img15D.width)
+        XCTAssertEqual(imgV5.height, img15D.height)
+        XCTAssertGreaterThan(meanAbsDiff(imgV5, img15D), 0.05)
+
+        // 3. Recipe round-trip preserves stock_variant and revision identity.
+        let rec = Recipe(rawFrame, edit: edit15D, decision: Decision(), sceneWB: hlRaster.sceneWB)
+        XCTAssertEqual(rec.stock_revision, "cinestill800t-15d-v1")
+        XCTAssertEqual(rec.settings.stock_variant, "cinestill800t-15d-v1")
+        let encoded = try JSONEncoder().encode(rec)
+        let decoded = try JSONDecoder().decode(Recipe.self, from: encoded)
+        let replayed = try decoded.replay(on: rawFrame)
+        XCTAssertEqual(replayed.stockVariant, "cinestill800t-15d-v1")
+        XCTAssertEqual(replayed.highlightVariant, "cinestill800t-15d-v1")
+    }
+
     func testSlideViewing() async throws {
         let frame = try await fixture()
         let session = Session(frame)

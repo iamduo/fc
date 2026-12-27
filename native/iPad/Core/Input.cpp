@@ -1,11 +1,13 @@
 #include "Scene.hpp"
 #include "libraw/libraw.h"
+#include "../../../filmcomputer/Highlight15D.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #ifdef __APPLE__
 #include <dispatch/dispatch.h>
@@ -118,6 +120,8 @@ struct CameraCurve {
 struct RawView {
     const libraw_data_t &image;
     CameraCurve curve{};
+    const fc15d::RecoveryMap *recovery = nullptr;
+    int fullW = 0, fullH = 0;
 
     const uint16_t *operator()(int x,int y) const {
         const auto &s=image.sizes;
@@ -136,6 +140,9 @@ struct RawView {
             row[3*i+1]=(pixel[1]*(1.f/65535))*gain;
             row[3*i+2]=(pixel[2]*(1.f/65535))*gain;
         }
+        if (recovery && recovery->active && fullW > 0 && fullH > 0) {
+            fc15d::apply_region(*recovery, fullW, fullH, x, y, length, 1, gain, row);
+        }
         curve.apply(row, length);
     }
 
@@ -146,6 +153,112 @@ struct RawView {
         });
     }
 };
+
+static shared_ptr<const fc15d::Model> cachedHighlight15D(const char *packPath) {
+    if (!packPath || !*packPath) return nullptr;
+    static mutex m;
+    static string loadedPath;
+    static shared_ptr<const fc15d::Model> loadedModel;
+    lock_guard<mutex> guard(m);
+    if (loadedModel && loadedPath == packPath) return loadedModel;
+    auto fresh = make_shared<fc15d::Model>();
+    if (!fresh->load(packPath)) return nullptr;
+    loadedPath = packPath;
+    loadedModel = fresh;
+    return loadedModel;
+}
+
+static shared_ptr<fc15d::RecoveryMap> analyzeHighlight15D(LibRaw &raw, int oneLight, const char *packPath) {
+    auto model = cachedHighlight15D(packPath);
+    if (!model) return nullptr;
+    const auto &d = raw.imgdata.rawdata;
+    const auto &s = raw.imgdata.sizes;
+    const auto &col = raw.imgdata.color;
+    const auto &id = raw.imgdata.idata;
+    if (!d.raw_image || s.width < 16 || s.height < 16) return nullptr;
+    if (int(s.top_margin) + int(s.height) > int(s.raw_height) ||
+        int(s.left_margin) + int(s.width) > int(s.raw_width)) return nullptr;
+
+    uint8_t pattern[36]{};
+    int pat_h = 0, pat_w = 0;
+    if (id.filters == 9) {
+        pat_h = 6; pat_w = 6;
+        for (int r = 0; r < 6; ++r)
+            for (int c = 0; c < 6; ++c)
+                pattern[r * 6 + c] = uint8_t(id.xtrans[r][c] & 3);
+    } else if (id.filters >= 1000) {
+        pat_h = 2; pat_w = 2;
+        for (int r = 0; r < 2; ++r)
+            for (int c = 0; c < 2; ++c)
+                pattern[r * 2 + c] = uint8_t(raw.FC(r, c) & 3);
+    } else {
+        return make_shared<fc15d::RecoveryMap>();
+    }
+
+    float black[4];
+    for (int c = 0; c < 4; ++c) black[c] = float(col.black + col.cblack[c]);
+    if (col.cblack[4] > 0 && col.cblack[5] > 0) {
+        int cb_h = int(col.cblack[4]), cb_w = int(col.cblack[5]);
+        if (id.filters > 1000 && (cb_h + 1) / 2 == 1 && (cb_w + 1) / 2 == 1) {
+            int clrs[4], lastg = -1, gcnt = 0;
+            for (int c = 0; c < 4; ++c) {
+                clrs[c] = raw.FC(c / 2, c % 2) & 3;
+                if (clrs[c] == 1) { ++gcnt; lastg = c; }
+            }
+            if (gcnt > 1 && lastg >= 0) clrs[lastg] = 3;
+            for (int c = 0; c < 4; ++c) {
+                black[clrs[c]] += float(col.cblack[6 + (c / 2 % cb_h) * cb_w + (c % 2 % cb_w)]);
+            }
+        } else if (cb_h == 1 && cb_w == 1) {
+            for (int c = 0; c < 4; ++c) black[c] += float(col.cblack[6]);
+        } else {
+            // General repeating cblack block (e.g. Fujifilm X-Trans 6x6): average per color channel.
+            double csum[4]{}; int ccnt[4]{};
+            for (int r = 0; r < cb_h; ++r) {
+                for (int c = 0; c < cb_w; ++c) {
+                    int ch = (id.filters == 9) ? (id.xtrans[r % 6][c % 6] & 3) : (raw.FC(r, c) & 3);
+                    csum[ch] += double(col.cblack[6 + r * cb_w + c]);
+                    ++ccnt[ch];
+                }
+            }
+            for (int c = 0; c < 4; ++c) {
+                if (ccnt[c] > 0) black[c] += float(csum[c] / double(ccnt[c]));
+            }
+            if (ccnt[3] == 0 && ccnt[1] > 0) black[3] += float(csum[1] / double(ccnt[1]));
+        }
+    }
+    float white = float(col.maximum);
+    float nom[4];
+    for (int c = 0; c < 4; ++c) nom[c] = col.linear_max[c] > 0 ? float(col.linear_max[c]) : white;
+
+    float rgb_cam[9];
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            rgb_cam[i * 3 + j] = col.rgb_cam[i][j];
+
+    float wb[4];
+    if (oneLight) {
+        for (int c = 0; c < 4; ++c) wb[c] = col.pre_mul[c];
+    } else if (col.cam_mul[0] > 1e-5f && col.cam_mul[1] > 1e-5f && col.cam_mul[2] > 1e-5f) {
+        for (int c = 0; c < 4; ++c) wb[c] = col.cam_mul[c];
+    } else {
+        for (int c = 0; c < 4; ++c) wb[c] = col.pre_mul[c];
+    }
+
+    float cam_to_rec2020[9];
+    fc15d::build_cam_to_rec2020(rgb_cam, wb, cam_to_rec2020);
+    const uint16_t *vis = d.raw_image + size_t(s.top_margin) * s.raw_width + s.left_margin;
+    auto map = make_shared<fc15d::RecoveryMap>();
+    if (!fc15d::analyze_raw(*model, vis, s.height, s.width, s.raw_width,
+                            pattern, pat_h, pat_w, black, white, nom,
+                            cam_to_rec2020, s.flip,
+                            double(raw.imgdata.other.aperture),
+                            double(raw.imgdata.other.shutter),
+                            double(raw.imgdata.other.iso_speed), *map)) {
+        return nullptr;
+    }
+    return map;
+}
 
 // Same two-stage sample stride and clipped center weighting as photo.load.
 static double meter(RawView a,int w,int h) {
@@ -396,6 +509,7 @@ struct PadZoomRaw {
     int width, height;
     bool tiled;
     CameraCurve curve;
+    shared_ptr<fc15d::RecoveryMap> recovery;
 
     int copyTile(int x, int y, int w, int h, float *dst) const {
         const auto &s = raw->imgdata.rawdata.sizes;
@@ -422,7 +536,11 @@ struct PadZoomRaw {
         int ox = (s.flip & 1) ? right - sx - sw : sx - left;
         int oy = (s.flip & 2) ? bottom - sy - sh : sy - top;
         if (s.flip & 4) swap(ox, oy);
-        RawView{tile, curve}.copy(ox, oy, w, h, gain, dst);
+        RawView{tile, {}}.copy(ox, oy, w, h, gain, dst);
+        if (recovery && recovery->active) {
+            fc15d::apply_region(*recovery, width, height, x, y, w, h, gain, dst);
+        }
+        curve.apply(dst, w * h);
         raw->releaseTile();
         return 1;
     }
@@ -433,7 +551,8 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
                      uint64_t cancelToken,
                      float **out, int *width, int *height,
                      int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
-                     PadZoomRaw **zoom = nullptr, const double *coefficients = nullptr, int curveCount = 0) {
+                     PadZoomRaw **zoom = nullptr, const double *coefficients = nullptr, int curveCount = 0,
+                     const char *highlightPack = nullptr) {
     CameraCurve curve;
     if (curveCount) {
         if (curveCount != 2 || !coefficients || *anchor != 0) return LIBRAW_DATA_ERROR;
@@ -490,6 +609,12 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
         }
         if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
         if (sceneWB) computeSceneWB(raw->imgdata.color, sceneWB);
+        shared_ptr<fc15d::RecoveryMap> recovery;
+        if (highlightPack && *highlightPack) {
+            recovery = analyzeHighlight15D(*raw, oneLight, highlightPack);
+            if (!recovery) return LIBRAW_DATA_ERROR;
+            if (pad_zoom_is_cancelled(cancelToken)) return PAD_RAW_CANCELLED;
+        }
         raw->recycle_datastream();
         // rawpy applies postprocessing options after identification and
         // unpacking. Earlier camera-WB selection changes the input matrix
@@ -507,7 +632,7 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             if (freeBytes && freeBytes < needed) return PAD_RAW_MEMORY;
             if (tiled) {
                 auto *source = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw),
-                                              float(exp2(*anchor)), fullW, fullH, true, curve};
+                                              float(exp2(*anchor)), fullW, fullH, true, curve, std::move(recovery)};
                 source->raw->set_progress_handler(rawProgressCallback, &source->token);
                 *zoom = source;
                 *nativeWidth = fullW; *nativeHeight = fullH;
@@ -529,14 +654,16 @@ static int decodeRaw(const char *path, int previewEdge, int oneLight,
             w!=((s.flip&4)?s.height:s.width) || h!=((s.flip&4)?s.width:s.height))
             return LIBRAW_DATA_ERROR;
         if (useRegion && (cropX + cropW > w || cropY + cropH > h)) return LIBRAW_DATA_ERROR;
-        RawView view{raw->imgdata, curve};
-        if (!isfinite(*anchor)) *anchor=meter(view,w,h);
+        // Meter on the unboosted linear RAW so switching highlight recovery on
+        // or off preserves the exact exposure anchor.
+        if (!isfinite(*anchor)) *anchor=meter(RawView{raw->imgdata, curve},w,h);
+        RawView view{raw->imgdata, curve, recovery.get(), w, h};
         float gain=float(exp2(*anchor));
         if (zoom) {
             // The callback data belongs to this stack frame. Subsequent copies
             // read only the developed image, and never invoke LibRaw again.
             raw->set_progress_handler(nullptr, nullptr);
-            *zoom = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false, curve};
+            *zoom = new PadZoomRaw{std::move(largeGuard), cancelToken, std::move(raw), gain, w, h, false, curve, std::move(recovery)};
             *nativeWidth=w; *nativeHeight=h;
             return LIBRAW_SUCCESS;
         }
@@ -577,9 +704,15 @@ extern "C" int pad_zoom_open(const char *path, int daylightGate, uint64_t cancel
 extern "C" int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,
                                      PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
                                      const double *curve, int curveCount) {
+    return pad_zoom_open_profile_15d(path, daylightGate, cancelToken, out, width, height, anchor, sceneWB, curve, curveCount, nullptr);
+}
+
+extern "C" int pad_zoom_open_profile_15d(const char *path, int daylightGate, uint64_t cancelToken,
+                                         PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
+                                         const double *curve, int curveCount, const char *highlightPack) {
     *out = nullptr;
     return decodeRaw(path, 0, daylightGate, false, 0, 0, 0, 0, cancelToken,
-                     nullptr, nullptr, nullptr, width, height, anchor, sceneWB, out, curve, curveCount);
+                     nullptr, nullptr, nullptr, width, height, anchor, sceneWB, out, curve, curveCount, highlightPack);
 }
 
 extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int h, float *dst) {
@@ -588,7 +721,8 @@ extern "C" int pad_zoom_copy(const PadZoomRaw *source, int x, int y, int w, int 
     if (pad_zoom_is_cancelled(source->token)) return 0;
     try {
         if (source->tiled) return source->copyTile(x, y, w, h, dst);
-        RawView{source->raw->imgdata, source->curve}.copy(x, y, w, h, source->gain, dst);
+        RawView{source->raw->imgdata, source->curve, source->recovery.get(), source->width, source->height}
+            .copy(x, y, w, h, source->gain, dst);
         return 1;
     } catch (const bad_alloc &) { return PAD_RAW_MEMORY; }
     catch (...) { return 0; }
@@ -604,8 +738,14 @@ extern "C" int pad_raw_timed(const char *path,int previewEdge,int oneLight,float
 extern "C" int pad_raw_timed_profile(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
                                      int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                                      const double *curve, int curveCount) {
+    return pad_raw_timed_profile_15d(path, previewEdge, daylightGate, out, width, height, nativeWidth, nativeHeight,
+                                     anchor, sceneWB, curve, curveCount, nullptr);
+}
+extern "C" int pad_raw_timed_profile_15d(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
+                                         int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                                         const double *curve, int curveCount, const char *highlightPack) {
     return decodeRaw(path, previewEdge, daylightGate, false, 0, 0, 0, 0, 0,
-                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount);
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount, highlightPack);
 }
 extern "C" int pad_raw_region(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
                               uint64_t cancelToken,float **out,int *width,int *height,

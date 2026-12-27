@@ -41,7 +41,7 @@ struct Edit: Codable, Equatable {
             // Decoding a saved edit writes the stored fields directly. Only
             // changing glass opts an older experiment into corrected filters.
             if newValue != lens, stock_variant != nil {
-                stock_variant = StockVariant.current(stock_variant, in: e100Variants)
+                stock_variant = StockVariant.current(stock_variant, in: stockVariants(for: stockID))
             }
             filter_81c = newValue == .warm
             lens_filter = filter_81c ? nil : newValue
@@ -741,14 +741,14 @@ struct Inspection {
     func availability(for proof: NamedProof, framePath: String? = nil) -> ProofAvailability {
         let path = framePath ?? currentFrameKey ?? ""
         let exists = !path.isEmpty && FileManager.default.fileExists(atPath: path)
-        let variants = Set(e100Variants.map(\.id))
+        let variants = Set(allStockVariants.map(\.id))
         return proof.availability(originalExists: exists, knownStockIDs: Self.knownStockIDs, availableVariants: variants)
     }
 
     func availability(for entry: FrameHistoryEntry, framePath: String? = nil) -> ProofAvailability {
         let path = framePath ?? currentFrameKey ?? ""
         let exists = !path.isEmpty && FileManager.default.fileExists(atPath: path)
-        let variants = Set(e100Variants.map(\.id))
+        let variants = Set(allStockVariants.map(\.id))
         return entry.availability(originalExists: exists, knownStockIDs: Self.knownStockIDs, availableVariants: variants)
     }
 

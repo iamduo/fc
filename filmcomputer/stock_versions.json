@@ -270,6 +270,23 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Inherits v4's modeled optical-stack and multi-bounce hypotheses; independent physical photographic validation remains pending."
+    },
+    {
+      "revision": "cinestill800t-15d-v1",
+      "name": "15D · Highlight recovery",
+      "date": "2026-12-27",
+      "status": "app_experiment",
+      "kind": "highlight_recovery",
+      "change": "Opt-in single-RAW highlight radiance recovery (frozen 15D ensemble) applied before CineStill 800T v5's unchanged spectral layered-transport multi-bounce halation, sensitometry, grain and print pipeline. Unclipped pixels stay unchanged; clipped RAW light sources receive recovered camera radiance projected through LibRaw's linear color transform. Keeps cinestill800t-v5 as default and preserves all saved edits.",
+      "evidence": "Single-RAW 15D benchmark against measured bracketed RAWs under frozen R8 red halation flux: 9.0% error on original neon signs, 13.3% on Sony storefronts, 17.8% on Fujifilm storefronts, 24.6% across all 85 Fujifilm scenes, and 48.2% on fully clipped dominant scenes. Pure-C++17 Highlight15D.hpp verified within 0.002-0.048% R8 flux of frozen Python single15 across Nikon D2X, Sony a7S II and Fujifilm X-T2 scenes.",
+      "reference_sha256": "2096565ebc71865e585db943deb3a927f7c3231f7f02e7760d6c052e6c6aaf00",
+      "accelerated_sha256": "c7d99622c2bddbd6f20897faea806e9e622015082fc64ecc2f6bbbf680ebef88",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0",
+        "calibration": "b75f68a9f966e1c7a0d8bc61a6ac14d5b356ea1a6523c7770f743652732664e6"
+      },
+      "uncertainty": "Learned single-frame extrapolation trained on digital bracketed RAWs; fully clipped dominant emitters remain underdetermined (48.2% mean error) and physical film match against matched CineStill 800T negatives remains unverified. Requires a camera RAW input."
     }
   ],
   "pro400h": [

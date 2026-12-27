@@ -159,9 +159,24 @@ class Settings:
         return self.implementation_for(None)
 
     @property
+    def highlight_variant(self):
+        if not self.stock_variant:
+            return None
+        from . import variants
+        return self.stock_variant if variants.is_highlight_recovery(self.stock_variant) else None
+
+    @property
+    def independent_variant(self):
+        if not self.stock_variant:
+            return None
+        from . import variants
+        return None if variants.is_highlight_recovery(self.stock_variant) else self.stock_variant
+
+    @property
     def base_implementation(self):
         if self.stock_variant:
-            return self.base_renderer
+            from . import variants
+            return variants.accelerated_hash(self.stock_variant)
         if catalog.is_custom(self.stock):
             return catalog.fingerprint(self.stock, accelerated=True)
         if self.use_area_grain:
@@ -224,8 +239,10 @@ class Settings:
         _check(self.slide_view in slide_view.VIEWS, 'Unknown slide view')
         if self.stock_variant is not None:
             from . import variants
-            _check(isinstance(self.stock_variant,str) and self.stock=='reversal' and self.virtual is None
+            _check(isinstance(self.stock_variant,str) and self.virtual is None
                    and self.area_grain and not self.stock_grain, 'Incompatible stock version')
+            vstock, _ = variants.entry(self.stock_variant)
+            _check(vstock == self.stock, 'Incompatible stock version')
             variants.resolve(self.stock_variant)
         if self.virtual is not None:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
@@ -282,6 +299,8 @@ class Recipe:
     def matches_profile(self, photo):
         # A tone curve and Linear RAW can both have a zero anchor.
         info = photo.info
+        if info.get('highlight_variant') != self.settings.highlight_variant:
+            return False
         if 'raw_profile_version' not in info:
             return True
         cfg = self.settings
@@ -369,7 +388,7 @@ class Recipe:
             from . import scan_render
             return scan_render.render_full_frame(photo,self,edge,accelerated=accelerated)
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
-        if self.settings.stock_variant:
+        if self.settings.independent_variant:
             from . import variants
             return variants.render(rgb,self)
         timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
@@ -423,6 +442,11 @@ class Darkroom:
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':
             raise ValueError('One-light mode requires a RAW photograph')
+        if settings.highlight_variant:
+            if self.photo.info.get('latitude')!='raw':
+                raise ValueError('15D highlight recovery requires a RAW photograph')
+            if self.photo.info.get('highlight_variant')!=settings.highlight_variant:
+                raise ValueError('Source photograph was not decoded with this highlight recovery version')
         name=settings.stock
         wb=None
         if (not settings.one_light and catalog.uses_lab_timing(name)
@@ -467,12 +491,14 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
         if target.exists() and (target.is_symlink() or not target.is_file() or target.samefile(photo.path)):
             raise ValueError('Destination must be a separate file')
     if sha256(photo.path)!=recipe.source: raise ValueError('Original changed since editing')
-    if photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
-            edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])):
+    if ((photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
+            edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])))
+            or photo.info.get('highlight_variant')!=recipe.settings.highlight_variant):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
                    raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                    raw_profile_version=recipe.settings.raw_profile_version,
-                   one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
+                   one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
+                   highlight_variant=recipe.settings.highlight_variant)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:
         raise ValueError('Use a reference export for a Stock Lab variation.')

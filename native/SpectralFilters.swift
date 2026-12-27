@@ -2,15 +2,18 @@ import SwiftUI
 
 struct StockVersionPicker: View {
     let versions: StockVersions
+    var isRaw: Bool = true
     let choose: (StockVersion) -> Void
 
     private func choices(_ items: [StockVersion]) -> some View {
         ForEach(items) { item in
+            let blocked = item.requiresRaw && !isRaw && item != versions.current
             Button { choose(item) } label: {
-                let name = item.name + (item == versions.releases.first ? " (default)" : "")
+                let suffix = item == versions.releases.first ? " (default)" : (blocked ? " (RAW)" : "")
+                let name = item.name + suffix
                 if item == versions.current { Label(name, systemImage: "checkmark") }
                 else { Text(name) }
-            }
+            }.disabled(blocked)
         }
     }
 

@@ -76,15 +76,16 @@ final class Raster {
     }
 
     static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0, wideTIFF: Bool = true,
-                     oneLight: Bool = false, daylightGate: Bool? = nil, cameraCurve: [Double]? = nil) throws -> Raster {
+                     oneLight: Bool = false, daylightGate: Bool? = nil, cameraCurve: [Double]? = nil,
+                     highlightPack: String? = nil) throws -> Raster {
         if Catalog.shared.raw.contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
             var nw: Int32 = 0, nh: Int32 = 0
             var wb: [Double] = [.nan, .nan, .nan]
             let gate = daylightGate ?? oneLight
-            let status = pad_raw_timed_profile(url.path, previewEdge, gate ? 1 : 0, &pixels, &w, &h, &nw, &nh,
-                                               &meter, &wb, cameraCurve, Int32(cameraCurve?.count ?? 0))
+            let status = pad_raw_timed_profile_15d(url.path, previewEdge, gate ? 1 : 0, &pixels, &w, &h, &nw, &nh,
+                                                   &meter, &wb, cameraCurve, Int32(cameraCurve?.count ?? 0), highlightPack)
             guard status == 0, let pixels else {
                 if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
                 let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"
@@ -94,6 +95,7 @@ final class Raster {
             let ratio = wb.allSatisfy(\.isFinite) ? wb : nil
             return Raster(Int(w), Int(h), anchor: meter, raw: pixels, nativeSize: (Int(nw), Int(nh)), sceneWB: ratio)
         }
+        if highlightPack != nil { throw Failure("15D highlight recovery requires a RAW photograph.") }
         if oneLight { throw Failure("One-light mode requires a RAW photograph.") }
         if wideTIFF && ["tif", "tiff"].contains(url.pathExtension.lowercased()) {
             var pixels: UnsafeMutablePointer<Float>?
@@ -164,13 +166,14 @@ final class Raster {
     // The decoder and its large-image lock must stay on this thread, and
     // must be released even if the tile is cancelled or Metal throws.
     static func withZoomRaw<T>(_ url: URL, width: Int, height: Int, anchor: Double?,
-                               daylightGate: Bool, cameraCurve: [Double]? = nil, cancelToken: UInt64,
+                               daylightGate: Bool, cameraCurve: [Double]? = nil, highlightPack: String? = nil,
+                               cancelToken: UInt64,
                                _ body: (OpaquePointer, [Double]?) throws -> T) throws -> T {
         var source: OpaquePointer?
         var w: Int32 = 0, h: Int32 = 0, meter = anchor ?? .nan
         var wb: [Double] = [.nan, .nan, .nan]
-        let status = pad_zoom_open_profile(url.path, daylightGate ? 1 : 0, cancelToken,
-                                           &source, &w, &h, &meter, &wb, cameraCurve, Int32(cameraCurve?.count ?? 0))
+        let status = pad_zoom_open_profile_15d(url.path, daylightGate ? 1 : 0, cancelToken,
+                                               &source, &w, &h, &meter, &wb, cameraCurve, Int32(cameraCurve?.count ?? 0), highlightPack)
         guard status == 0, let source else {
             if Int(status) == PAD_RAW_CANCELLED { throw CancellationError() }
             let reason = pad_raw_error(status).map { String(cString: $0) } ?? "Unknown decoder error"

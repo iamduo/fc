@@ -160,7 +160,7 @@ class Photo:
 
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
-         raw_profile_version=camera_exposure.CURRENT_VERSION):
+         raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     camera_exposure.validate_version(raw_profile_version)
@@ -171,8 +171,15 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
     if expected and digest!=expected:raise ValueError('Recipe belongs to a different source photo')
     use_daylight=bool(one_light) if daylight_gate is None else bool(daylight_gate or one_light)
     if path.suffix.lower()[1:] in RAWS:
+        hl_pack=None
+        if highlight_variant:
+            from . import variants, highlight15d
+            if not variants.is_highlight_recovery(highlight_variant):
+                raise ValueError('Unsupported highlight recovery version')
+            hl_pack=variants.resolve(highlight_variant)[0]
         with rawpy.imread(str(path)) as raw:
             ratio=_scene_wb_ratio(raw)
+            hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
             a=raw.postprocess(use_camera_wb=not use_daylight,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
                  gamma=(1,1),output_bps=16,output_color=rawpy.ColorSpace.Rec2020,
                  highlight_mode=rawpy.HighlightMode.Blend,bright=1.)
@@ -185,11 +192,19 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
-        del sample
-        if auto_exposure:
-            if anchor is None:
+            # Meter exposure anchor on the unboosted linear RAW so switching
+            # highlight recovery on or off keeps scene exposure steady.
+            if auto_exposure and anchor is None:
                 step=max(1,round(max(a.shape[:2])/512))
                 anchor=meter_ev(a[::step,::step].astype('f')/65535)
+            if hl_pack is not None:
+                a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+                active=highlight15d.model(hl_pack).apply_to_raw(path,hl_raw,a,use_daylight=use_daylight,gain=1.0)
+                info['highlight_variant']=highlight_variant
+                info['highlight_active']=bool(active)
+        del sample, hl_raw
+        if auto_exposure:
+            pass
         elif raw_exposure=='camera':
             gain, curve=camera_exposure.resolve(path,raw_profile_version)
             if anchor is None:anchor=gain
@@ -197,7 +212,8 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
                 if anchor!=0:raise ValueError('Camera tone profile requires a zero EV anchor')
                 # A nonlinear profile must see native samples, before resizing.
                 # Reuse the float raster for the native result.
-                a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+                if a.dtype==np.uint16:
+                    a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
                 camera_profile.apply_inplace(a)
                 info['camera_curve']=True
         elif raw_exposure=='linear' and anchor:
@@ -206,6 +222,7 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
         info.update(raw_exposure=raw_exposure, auto_exposure=auto_exposure,
                     raw_profile_version=raw_profile_version)
     else:
+        if highlight_variant:raise ValueError('15D highlight recovery requires a RAW photograph')
         if one_light:raise ValueError('One-light mode requires a RAW photograph')
         if wide_tiff and path.suffix.lower() in ('.tif','.tiff'):
             from .tiff import read

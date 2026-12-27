@@ -499,12 +499,14 @@ struct StockList: View {
                 let stocks = session.frame.stocks
                 if let openLab, !changingRoll {
                     if session.edit.virtual == nil {
-                        StockVersionPicker(versions: session.edit.versions) { version in
+                        StockVersionPicker(versions: session.edit.versions, isRaw: session.frame.raw) { version in
                             session.update { $0.selectVersion(version) }
                         }
                     }
                     if session.edit.stockVariant != nil {
-                        Text("Choose a released version to use Stock Lab or halation.")
+                        Text(session.edit.supportsHalation
+                             ? "Choose a released version to use Stock Lab."
+                             : "Choose a released version to use Stock Lab or halation.")
                             .font(.subheadline).foregroundStyle(Color.silver)
                     } else {
                         Button { dismiss(); openLab() } label: {

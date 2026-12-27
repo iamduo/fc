@@ -207,7 +207,7 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
     current = cfg.renderer_for(recipe.scene_wb)
     if current != recipe.model:
         raise ValueError('Material changed since resolution')
-    if cfg.stock_variant:
+    if cfg.independent_variant:
         if getattr(cfg, 'active_scan', None) is not None:
             from . import scan_render
             return scan_render.render_full_frame(display, recipe, accelerated=True, checkpoint=checkpoint), 'cpu'
@@ -235,7 +235,7 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
         flat = rgb.ravel()
         sample = (flat[:3].tobytes(), flat[-3:].tobytes()) if flat.size >= 3 else ()
         source_key = (id(rgb), display.digest, display.anchor, cfg.raw_exposure, cfg.auto_exposure,
-                      cfg.raw_profile_version, rgb.shape, display.info.get('decoder'), sample)
+                      cfg.raw_profile_version, cfg.highlight_variant, rgb.shape, display.info.get('decoder'), sample)
         result = metal.checked_render(rgb, cfg, tables, checkpoint,
                                       source_key=source_key, crop=crop_box, out_size=out_size)
         if result is not None:
@@ -256,7 +256,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     h, w = photo.rgb.shape[:2]
     if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
         raise ValueError('A crop must be inside the frame')
-    if cfg.stock_variant:
+    if cfg.independent_variant:
         if getattr(cfg, 'active_scan', None) is not None:
             from . import scan_render
             return scan_render.render_native_crop(photo, recipe, x, y, width, height, checkpoint=checkpoint)
@@ -322,7 +322,7 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     checkpoint()
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)
     source_key = (id(photo.rgb), photo.digest, photo.anchor, cfg.raw_exposure, cfg.auto_exposure,
-                  cfg.raw_profile_version, photo.rgb.shape, left, top, right, bottom)
+                  cfg.raw_profile_version, cfg.highlight_variant, photo.rgb.shape, left, top, right, bottom)
     return metal.checked_render(
         tile, cfg, exact_tables, checkpoint,
         source_key=source_key,

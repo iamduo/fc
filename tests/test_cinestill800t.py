@@ -41,7 +41,7 @@ class CineStill800TTests(unittest.TestCase):
         reg = history()
         self.assertIn('cinestill800t', reg)
         # Prior cinestill800t-v1 entry must remain preserved in stock_versions.json
-        revs = [e['revision'] for e in reg['cinestill800t']]
+        revs = [e['revision'] for e in reg['cinestill800t'] if not e.get('status')]
         self.assertIn('cinestill800t-v1', revs)
         self.assertIn('cinestill800t-v2', revs)
         self.assertIn('cinestill800t-v3', revs)
@@ -209,7 +209,7 @@ class CineStill800TTests(unittest.TestCase):
         self.assertAlmostEqual(sum(halation.TIR_WEIGHTS), 1.0, places=9)
         self.assertEqual(halation.DEFAULT_SLIDER, 1.0)
         self.assertEqual(halation.effective_amount(1.0), 1.0)
-        revs = [e['revision'] for e in history()['cinestill800t']]
+        revs = [e['revision'] for e in history()['cinestill800t'] if not e.get('status')]
         self.assertIn('cinestill800t-v1', revs)
         self.assertIn('cinestill800t-v2', revs)
         self.assertIn('cinestill800t-v3', revs)

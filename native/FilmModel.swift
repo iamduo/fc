@@ -73,7 +73,10 @@ struct VirtualStock: Codable, Hashable {
 // versions still use the original grain and viewing fields on the wire.
 struct StockVariant: Decodable, Identifiable {
     let id, name, model: String
+    var stock: String?
     var supersedes: String?
+    var kind: String?
+    var isHighlightRecovery: Bool { kind == "highlight_recovery" }
 
     static func current(_ id: String?, in variants: [StockVariant]?) -> String? {
         guard let id else { return nil }
@@ -87,6 +90,7 @@ struct StockVersion: Identifiable, Equatable {
     var stockGrain = false
     var slideView: String?
     var variant: String?
+    var requiresRaw = false
 }
 
 struct StockVersions {
@@ -113,6 +117,18 @@ struct StockVersions {
             releases = [StockVersion(id: "v2", name: "v2 · Lightbox", slideView: "lightbox"),
                         StockVersion(id: "v1", name: "v1 · Lab Scan", slideView: scan)]
             experiments = []
+        case "cinestill800t":
+            let catalog = variants ?? []
+            if !catalog.isEmpty || variant != nil {
+                releases = [StockVersion(id: "v5", name: "v5 · Standard")]
+                experiments = catalog.map { item in
+                    StockVersion(id: item.id, name: item.name, variant: item.id,
+                                 requiresRaw: item.isHighlightRecovery)
+                }
+            } else {
+                releases = []
+                experiments = []
+            }
         case "negative", "original", "ektachrome100", "provia100f", "velvia100", "kodachrome64":
             let lightbox = StockVersion(id: "v3", name: "v3 · Lightbox", slideView: "lightbox")
             releases = (slides ? [lightbox] : []) + [areaVersion, pointVersion]
@@ -135,7 +151,7 @@ struct StockVersions {
         }
         // A view and a grain override can also be combined manually. Never
         // label those edits as the default, or normalize them on open.
-        let fixedArea = stock == "velvia50"
+        let fixedArea = stock == "velvia50" || stock == "cinestill800t"
         current = (releases + experiments).first { version in
             if let variant { return version.variant == variant }
             return version.variant == nil && version.slideView == view &&

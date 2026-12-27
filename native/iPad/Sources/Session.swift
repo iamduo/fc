@@ -422,6 +422,15 @@ struct Edit: Codable, Hashable {
     var variant: StockVariant? {
         parentStock.variants?.first { $0.id == stockVariant }
     }
+    var highlightVariant: String? {
+        variant?.isHighlightRecovery == true ? stockVariant : nil
+    }
+    var independentVariant: String? {
+        (stockVariant != nil && variant?.isHighlightRecovery != true) ? stockVariant : nil
+    }
+    var supportsHalation: Bool {
+        stockVariant == nil || variant?.isHighlightRecovery == true
+    }
     var versions: StockVersions {
         StockVersions(stock: parentStock.id, area: areaGrain, grain: stockGrain,
                       view: parentStock.slide ? effectiveSlideView : nil,

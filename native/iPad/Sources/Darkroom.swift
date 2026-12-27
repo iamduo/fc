@@ -30,6 +30,7 @@ struct MeterKey: Hashable {
     let rawExposure: RAWExposure?
     let cameraCurve: [Double]?
     let anchor: Double?
+    let highlightVariant: String?
     let paper: String?
     let frame: String
     let index: Int
@@ -46,6 +47,7 @@ struct MeterKey: Hashable {
         rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
         cameraCurve = edit.cameraExposure(frame).curve
         anchor = edit.inputAnchor(frame)
+        highlightVariant = frame.raw ? edit.highlightVariant : nil
         paper = frame.stocks[edit.index].overridePaper(edit.paper)
         self.frame = frame.id
         index = edit.index
@@ -74,6 +76,11 @@ private struct WorkingKey: Hashable {
     let oneLight: Bool
     let anchor: Double?
     let cameraCurve: [Double]?
+    let highlightVariant: String?
+
+    var highlightPackPath: String? {
+        highlightVariant.map { Catalog.folder.appendingPathComponent($0 + ".fcv").path }
+    }
 
     // A nil anchor means a fresh meter. Separate that from both as-shot
     // negatives and exact recipe replays, including their Vision results.
@@ -82,7 +89,8 @@ private struct WorkingKey: Hashable {
         // Camera and Linear can both have a zero anchor. Never share their
         // negative or Vision boxes when a camera curve is active.
         let profile = cameraCurve == nil ? "" : "-p\(RAWExposure.currentProfileVersion)"
-        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")" + suffix + profile
+        let hl = highlightVariant.map { "-h-\($0)" } ?? ""
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")" + suffix + profile + hl
     }
 }
 
@@ -278,13 +286,17 @@ private final class WorkingEntry {
 }
 
 private extension Edit {
-    // The independent coating is immutable. Viewer, lens and finish are
-    // per-print parameters and remain part of the image cache's PrintKey.
+    // The independent coating is immutable. Highlight-recovery variants run
+    // before the unchanged standard film model and return nil here.
     func variantKey(_ stock: Stock) throws -> String? {
         guard let stockVariant else { return nil }
         guard virtual == nil, areaGrain == true, stockGrain != true else {
             throw Failure("Incompatible film version.")
         }
+        guard let version = stock.variants?.first(where: { $0.id == stockVariant }) else {
+            throw Failure("Incompatible film version.")
+        }
+        if version.isHighlightRecovery { return nil }
         return "\(stock.id)@variant:\(stockVariant)"
     }
 }
@@ -558,7 +570,7 @@ private actor NativePrinter {
         if let current = material, current.0 == model { return (current.1, current.2) }
         material = nil
         let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb,
-                            paper: edit.paper, variantID: edit.stockVariant)
+                            paper: edit.paper, variantID: edit.independentVariant)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -586,7 +598,8 @@ private actor NativePrinter {
         pad_gpu_trim()
         malloc_zone_pressure_relief(nil, 0)
         let rgb = try Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
-                                  daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve)
+                                  daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
+                                  highlightPack: wkey.highlightPackPath)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -610,7 +623,8 @@ private actor NativePrinter {
         decoded = nil
         pad_gpu_trim()
         guard let rgb = try? Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
-                                        daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve),
+                                        daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
+                                        highlightPack: wkey.highlightPackPath),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -719,7 +733,7 @@ private actor NativePrinter {
             }
         }
 
-        if backend != .cpu || key.edit.activeScan?.hasDetail == true || key.edit.stockVariant != nil {
+        if backend != .cpu || key.edit.activeScan?.hasDetail == true || key.edit.independentVariant != nil {
             // Do not retain an entire export behind a tiny CGImage crop.
             full = nil
             let tile: CGImage?
@@ -730,6 +744,7 @@ private actor NativePrinter {
                 pad_gpu_trim()
                 tile = try Raster.withZoomRaw(frame.url, width: frame.width, height: frame.height,
                                               anchor: zoomAnchor, daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
+                                              highlightPack: wkey.highlightPackPath,
                                               cancelToken: cancelToken) { source, wb in
                     try renderTile(nil, source, 0, wb)
                 }
@@ -738,7 +753,7 @@ private actor NativePrinter {
                 tile = try renderTile(rgb, nil, retained ? tok : 0, frame.raw ? rgb.sceneWB : nil)
             }
             if let tile { return (covered, tile) }
-            if key.edit.stockVariant != nil || backend == .metal || pixels > 20_000_000 {
+            if key.edit.independentVariant != nil || backend == .metal || pixels > 20_000_000 {
                 throw Failure("Could not render native detail.")
             }
         }
@@ -876,7 +891,7 @@ actor Darkroom {
             // The optical tables are large. Keep just the active version.
             if let (last, result) = independent, key == last { return result }
             independent = nil
-            let result = try Film(stock, variantID: edit.stockVariant)
+            let result = try Film(stock, variantID: edit.independentVariant)
             independent = (key, result)
             return result
         }
@@ -919,7 +934,8 @@ actor Darkroom {
         let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
                           oneLight: frame.raw && edit.daylightGate, anchor: edit.inputAnchor(frame),
-                          cameraCurve: edit.cameraExposure(frame).curve)
+                          cameraCurve: edit.cameraExposure(frame).curve,
+                          highlightVariant: frame.raw ? edit.highlightVariant : nil)
     }
     func workingMeta(_ frame: Frame, _ edit: Edit) async throws -> (Double, [Double]?) {
         let key = workingKey(frame, edit)
@@ -929,6 +945,7 @@ actor Darkroom {
     }
     private func entry(_ frame: Frame, _ edit: Edit) async throws -> (WorkingKey, WorkingEntry) {
         if edit.oneLight == true && !frame.raw { throw Failure("One-light mode requires a RAW photograph.") }
+        if edit.highlightVariant != nil && !frame.raw { throw Failure("15D highlight recovery requires a RAW photograph.") }
         let key = workingKey(frame, edit)
         if let existing = workingCache[key] {
             if workingOrder.last != key {
@@ -948,7 +965,8 @@ actor Darkroom {
             }
         }
         let original = try Raster.read(frame.url, anchor: key.anchor, previewEdge: previewEdge,
-                                       wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve)
+                                       wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve,
+                                       highlightPack: key.highlightPackPath)
         return (key, cache(frame, original, key: key))
     }
 

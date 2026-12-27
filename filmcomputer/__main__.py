@@ -62,6 +62,7 @@ def main():
     parser.add_argument('--gate',type=float,default=36.,help='Long edge of film in mm')
     parser.add_argument('--seed',type=int,default=137)
     parser.add_argument('--stock-grain',action='store_true',help='Try experimental slide-specific grain strengths. Pixel-area sampling is standard.')
+    parser.add_argument('--stock-variant',default=None,help='Experimental registered stock version (e.g. cinestill800t-15d-v1)')
     parser.add_argument('--grain',type=float,default=1.)
     parser.add_argument('--halation',type=float,default=1.)
     parser.add_argument('--diffusion',type=float,default=1.)
@@ -88,7 +89,8 @@ def main():
             photo=load(args.source,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
                        raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                        raw_profile_version=recipe.settings.raw_profile_version,
-                       one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None)
+                       one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
+                       highlight_variant=recipe.settings.highlight_variant)
             jobs=[(args.output,recipe)]
         else:
             if args.material!='reversal' and (args.slide_stock!='ektachrome100' or args.slide_view):
@@ -112,8 +114,14 @@ def main():
                           else (NEGATIVES[args.negative_stock] if args.material=='negative'
                                 else (INSTANTS[args.instant_stock] if args.material=='instant' else args.material)))
             dg=catalog.needs_daylight_gate(target_stock,args.one_light,is_raw)
+            hl_var=None
+            if args.stock_variant:
+                from . import variants as _v
+                if _v.is_highlight_recovery(args.stock_variant):
+                    hl_var=args.stock_variant
             decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
-                         daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera')
+                         daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
+                         highlight_variant=hl_var)
             working,photo=decoded if edge==0 else (decoded,decoded)
             desk=Darkroom(working)
             slide=args.material=='reversal'
@@ -139,6 +147,7 @@ def main():
                 lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper,
                 slide_view=eff_slide_view,
                 auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
+                stock_variant=args.stock_variant,
                 scan=None if scan_cfg.is_identity else scan_cfg)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
@@ -146,7 +155,8 @@ def main():
                 if edge not in (0,1440):
                     photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,
                                raw_exposure=settings.raw_exposure,auto_exposure=settings.auto_exposure,
-                               raw_profile_version=settings.raw_profile_version,one_light=args.one_light,daylight_gate=dg)
+                               raw_profile_version=settings.raw_profile_version,one_light=args.one_light,daylight_gate=dg,
+                               highlight_variant=hl_var)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
             export(recipe,photo,target,edge=edge,accelerated=accelerated)

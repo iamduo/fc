@@ -146,6 +146,7 @@ def measure_frame_evidence(
         raw_exposure=cfg.raw_exposure, auto_exposure=cfg.auto_exposure,
         raw_profile_version=cfg.raw_profile_version,
         wide_tiff=cfg.wide_tiff, one_light=cfg.one_light, daylight_gate=daylight_gate,
+        highlight_variant=cfg.highlight_variant,
     )
     sc = scene_mod.analyze(ph.rgb, subject=cfg.subject)
     room = Darkroom(ph)
@@ -160,7 +161,7 @@ def measure_frame_evidence(
         from .framing import frame as framed
         base_rec = _dc_replace(rec, settings=_dc_replace(cfg, scan=None))
         small_rgb = ph.rgb if max(ph.rgb.shape[:2]) <= 320 else resize(ph.rgb, 280)
-        if cfg.stock_variant:
+        if cfg.independent_variant:
             pregamut = scan_render.pregamut_variant(small_rgb, base_rec, None, lambda: None)
         else:
             t_pre = preview_mod.prepare(base_rec)

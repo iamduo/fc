@@ -61,11 +61,12 @@ class Workspace:
 
     @staticmethod
     def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
-                          raw_profile_version=camera_exposure.CURRENT_VERSION):
+                          raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
-        if auto_exposure and not daylight_gate and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs':
+        if (auto_exposure and not daylight_gate and not highlight_variant
+                and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs'):
             from research.library import HOME, cached
             path=HOME/'.work/cache/sources.json'
             if path.is_file():
@@ -78,7 +79,8 @@ class Workspace:
                                                 'raw_exposure':raw_exposure}),None
         decoded=load(p,with_native=with_native,wide_tiff=wide_tiff,
                      raw_profile_version=raw_profile_version,
-                     daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure)
+                     daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure,
+                     highlight_variant=highlight_variant)
         return decoded if with_native else (decoded,None)
 
     @staticmethod
@@ -109,15 +111,16 @@ class Workspace:
             metal.trim()
 
     def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
-              raw_profile_version=camera_exposure.CURRENT_VERSION):
+              raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
         is_raw=p.suffix.lower()[1:] in RAWS
         tiff_flag=bool(wide_tiff) and p.suffix.lower() in ('.tif','.tiff')
         raw_flag=bool(daylight_gate) and is_raw
         meter=auto_exposure and is_raw
+        hl_flag=highlight_variant if is_raw else None
         key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,meter,
-             raw_exposure if is_raw else None,raw_profile_version if is_raw else None)
+             raw_exposure if is_raw else None,raw_profile_version if is_raw else None,hl_flag)
         if key!=self.key:
             with self._cache_lock:
                 entry=self._cache.get(key)
@@ -128,7 +131,8 @@ class Workspace:
                     self._evict_other_natives(keep_key=key)
                 working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,
                                                     raw_profile_version=raw_profile_version,
-                                                    daylight_gate=raw_flag,auto_exposure=meter,raw_exposure=raw_exposure)
+                                                    daylight_gate=raw_flag,auto_exposure=meter,raw_exposure=raw_exposure,
+                                                    highlight_variant=hl_flag)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
@@ -203,14 +207,17 @@ class Workspace:
                                    if key not in settings})
         if cfg.one_light and not is_raw:
             raise ValueError('One-light mode requires a RAW photograph')
+        if cfg.highlight_variant and not is_raw:
+            raise ValueError('15D highlight recovery requires a RAW photograph')
         daylight_gate=catalog.needs_daylight_gate(cfg.stock,cfg.one_light,is_raw)
         if (mode=='load' or 'frozen' in request) and recipe.scene_wb is not None:
             daylight_gate=True
-        def open_source(daylight,with_native=False):
+        def open_source(daylight,with_native=False,highlight_variant=None):
             return self._open(request['source'],cfg.wide_tiff,with_native=with_native,
                               raw_profile_version=cfg.raw_profile_version,
-                              daylight_gate=daylight,auto_exposure=cfg.auto_exposure,raw_exposure=cfg.raw_exposure)
-        room=open_source(daylight_gate,with_native=not request.get('contact'))
+                              daylight_gate=daylight,auto_exposure=cfg.auto_exposure,raw_exposure=cfg.raw_exposure,
+                              highlight_variant=highlight_variant)
+        room=open_source(daylight_gate,with_native=not request.get('contact'),highlight_variant=cfg.highlight_variant)
         photo=room.photo
         if mode=='load' or 'frozen' in request:
             if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
@@ -297,7 +304,8 @@ class Workspace:
                         loaded=load(photo.path,edge=0,anchor=recipe.anchor,expected=photo.digest,
                                     raw_exposure=cfg.raw_exposure,auto_exposure=cfg.auto_exposure,
                                     raw_profile_version=cfg.raw_profile_version,
-                                    wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate)
+                                    wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate,
+                                    highlight_variant=cfg.highlight_variant)
                         self._native.photo=loaded
                         with self._cache_lock:
                             self._trim_native()
@@ -368,7 +376,8 @@ class Workspace:
                 checkpoint()
                 candidate=replace(cfg, **{'paper': None, 'stock_variant': None, **stock}, virtual=None)
                 need_dg=catalog.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
-                cand_room=room if need_dg==daylight_gate else open_source(need_dg)
+                cand_hl=candidate.highlight_variant
+                cand_room=room if (need_dg==daylight_gate and cand_hl==cfg.highlight_variant) else open_source(need_dg,highlight_variant=cand_hl)
                 cand_photo=cand_room.photo
                 result=recipe if (candidate==cfg and cand_room is room) else cand_room.resolve(candidate)
                 if cand_room is room:
@@ -388,7 +397,7 @@ class Workspace:
                     if result.settings.crop is not None:img=framed(img,result.settings.crop)
                     images.append(img)
             if self.room is not room:
-                open_source(daylight_gate)
+                open_source(daylight_gate,highlight_variant=cfg.highlight_variant)
             emit(images)
         elif mode=='lab':
             if cfg.stock_variant:
@@ -453,7 +462,7 @@ class Workspace:
             edge=max(240,min(960,int(request.get('edge',640))))
             disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
             base_rec=replace(recipe, settings=replace(cfg, scan=None))
-            if cfg.stock_variant:
+            if cfg.independent_variant:
                 pre_rgb=scan_render.pregamut_variant(disp.rgb, base_rec, None, checkpoint)
             else:
                 t_pre=renderer.prepare(base_rec)
@@ -467,7 +476,7 @@ class Workspace:
             edge=max(240,min(800,int(request.get('edge',560))))
             disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
             base_rec=replace(recipe, settings=replace(cfg, scan=None))
-            if cfg.stock_variant:
+            if cfg.independent_variant:
                 pre_rgb=scan_render.pregamut_variant(disp.rgb, base_rec, None, checkpoint)
             else:
                 t_pre=renderer.prepare(base_rec)
@@ -521,9 +530,30 @@ class Workspace:
                 reply['strips'].append(dict(delta=step,value=item.settings.manual.film_ev,**warning(frame)))
             emit(images)
         elif mode=='compare':
-            pairs=dict(room.comparisons(cfg))
-            if cfg.assist:pairs['D']=recipe
-            emit([preview(r,760) for r in pairs.values()])
+            if cfg.highlight_variant:
+                plain_room=open_source(daylight_gate,highlight_variant=None)
+                plain_photo=plain_room.photo
+                plain_disp=replace(plain_photo,rgb=resize(plain_photo.rgb,760))
+                frames=[]
+                for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
+                                          ('C','neutral',True),('D',cfg.material,True)):
+                    if film=='neutral':
+                        r=plain_room.resolve(replace(cfg,material='neutral',assist=assist,stock_variant=None,virtual=None))
+                        img=r.full_frame(plain_disp,accelerated=True)
+                        if not request.get('uncropped') and r.settings.crop is not None:
+                            img=framed(img,r.settings.crop)
+                        frames.append(img)
+                    else:
+                        open_source(daylight_gate,highlight_variant=cfg.highlight_variant)
+                        r=recipe if (assist and cfg.assist) else room.resolve(replace(cfg,assist=assist))
+                        frames.append(preview(r,760))
+                if self.room is not room:
+                    open_source(daylight_gate,highlight_variant=cfg.highlight_variant)
+                emit(frames)
+            else:
+                pairs=dict(room.comparisons(cfg))
+                if cfg.assist:pairs['D']=recipe
+                emit([preview(r,760) for r in pairs.values()])
         elif mode in ('detail','proof'):
             native_photo=original()
             h,w=native_photo.rgb.shape[:2]
@@ -546,7 +576,7 @@ class Workspace:
                 if self.preview_accelerated:
                     try:
                         frame=renderer.detail(inspected,native_photo,left+x0,top+y0,cw,ch,checkpoint)
-                        if frame is not None:backends.add('cpu' if inspected.settings.stock_variant else 'metal')
+                        if frame is not None:backends.add('cpu' if inspected.settings.independent_variant else 'metal')
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
                 if frame is None:
@@ -569,7 +599,7 @@ class Workspace:
                 clip_disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
                 active_f=None if bypass else cfg.active_scan
                 pre_rgb=None
-                if cfg.stock != 'neutral' and not cfg.stock_variant:
+                if cfg.stock != 'neutral' and not cfg.independent_variant:
                     t_pre=renderer.prepare(shown)
                     pre_rgb=scan_render.pregamut_accelerated(clip_disp.rgb, shown.settings, t_pre, checkpoint)
                     if shown.settings.crop is not None and not request.get('uncropped'):

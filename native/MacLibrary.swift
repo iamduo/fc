@@ -1,10 +1,16 @@
 import SwiftUI
 
-let e100Variants: [StockVariant] = {
+let allStockVariants: [StockVariant] = {
     guard let url = Bundle.main.url(forResource: "StockVariants", withExtension: "json"),
           let data = try? Data(contentsOf: url) else { return [] }
     return (try? JSONDecoder().decode([StockVariant].self, from: data)) ?? []
 }()
+
+func stockVariants(for stockID: String) -> [StockVariant] {
+    allStockVariants.filter { ($0.stock ?? "ektachrome100") == stockID }
+}
+
+let e100Variants: [StockVariant] = stockVariants(for: "ektachrome100")
 
 extension Edit {
     var stockID: String {
@@ -13,10 +19,18 @@ extension Edit {
         if material == "instant" { return instantStock }
         return material
     }
+    var activeVariant: StockVariant? {
+        guard let stock_variant else { return nil }
+        return stockVariants(for: stockID).first { $0.id == stock_variant }
+    }
+    var supportsHalation: Bool {
+        stock_variant == nil || activeVariant?.isHighlightRecovery == true
+    }
     var versions: StockVersions {
-        StockVersions(stock: stockID, area: area_grain, grain: stock_grain,
-                      view: material == "reversal" ? effectiveSlideView : nil,
-                      variant: stock_variant, variants: stockID == "ektachrome100" ? e100Variants : nil)
+        let list = stockVariants(for: stockID)
+        return StockVersions(stock: stockID, area: area_grain, grain: stock_grain,
+                             view: material == "reversal" ? effectiveSlideView : nil,
+                             variant: stock_variant, variants: list.isEmpty ? nil : list)
     }
     var versionedName: String {
         guard virtual == nil, let badge = versions.badge else { return stockName }

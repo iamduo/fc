@@ -236,6 +236,7 @@ def atomic_export_single(
                 raw_exposure=settings.raw_exposure, auto_exposure=settings.auto_exposure,
                 raw_profile_version=settings.raw_profile_version,
                 wide_tiff=settings.wide_tiff, one_light=settings.one_light, daylight_gate=daylight_gate,
+                highlight_variant=settings.highlight_variant,
             )
             rec = replace(parsed, settings=settings, model=settings.renderer_for(parsed.scene_wb))
         else:
@@ -244,6 +245,7 @@ def atomic_export_single(
                 raw_exposure=settings.raw_exposure, auto_exposure=settings.auto_exposure,
                 raw_profile_version=settings.raw_profile_version,
                 wide_tiff=settings.wide_tiff, one_light=settings.one_light, daylight_gate=daylight_gate,
+                highlight_variant=settings.highlight_variant,
             )
             rec = darkroom.Darkroom(ph).resolve(settings)
 

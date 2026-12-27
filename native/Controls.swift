@@ -130,7 +130,7 @@ struct FilmControl: View {
                 }
             }
             if m.edit.virtual == nil && (!applyRoll || m.currentRoll == nil) {
-                StockVersionPicker(versions: m.edit.versions) { version in
+                StockVersionPicker(versions: m.edit.versions, isRaw: m.isRaw) { version in
                     m.edit.selectVersion(version)
                     m.changed()
                 }
@@ -296,7 +296,7 @@ struct FilmControl: View {
                         m.changed(slow: true)
                     })).help("Try a grain strength fitted to this slide film. New edits already account for pixel area.")
                 }
-                if m.edit.stock_variant == nil {
+                if m.edit.supportsHalation {
                     MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
                 }
                 MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
@@ -330,7 +330,10 @@ struct FilmControl: View {
                 }
             }
             if m.edit.stock_variant != nil {
-                Text("Choose a released version to use Stock Lab or halation.").font(.caption).foregroundStyle(silver)
+                Text(m.edit.supportsHalation
+                     ? "Choose a released version to use Stock Lab."
+                     : "Choose a released version to use Stock Lab or halation.")
+                    .font(.caption).foregroundStyle(silver)
             } else if m.edit.material != "neutral" {
                 Button {
                     show = false

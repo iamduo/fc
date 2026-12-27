@@ -177,8 +177,11 @@ struct Recipe: Codable {
         }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
         if let variant = s.stock_variant {
-            guard frame.stocks[index].variants?.contains(where: { $0.id == variant }) == true,
+            guard let matched = frame.stocks[index].variants?.first(where: { $0.id == variant }),
                   s.virtual == nil, s.area_grain == true, s.stock_grain != true else { throw invalid }
+            if matched.isHighlightRecovery && !frame.raw {
+                throw Failure("15D highlight recovery requires a RAW photograph.")
+            }
         }
         if let view = s.slide_view, !["lightbox", "lab_scan"].contains(view) { throw invalid }
         guard s.lens_filter != .warm, !s.filter_81c || s.lens_filter == nil else { throw invalid }

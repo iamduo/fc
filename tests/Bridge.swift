@@ -212,6 +212,24 @@ import AppKit
         studio.edit.setStock("negative")
         precondition(studio.edit.stock_grain == nil && studio.edit.area_grain == true)
         precondition(studio.edit.versions.current == studio.edit.versions.releases.first)
+
+        // CineStill 800T highlight-recovery experimental variant preserves Halation and requires RAW.
+        let csVariant = StockVariant(id: "cinestill800t-15d-v1", name: "15D · Highlight recovery",
+                                     model: "cs15d", stock: "cinestill800t", kind: "highlight_recovery")
+        precondition(csVariant.isHighlightRecovery)
+        let csVersions = StockVersions(stock: "cinestill800t", area: true, grain: nil, view: nil,
+                                       variant: nil, variants: [csVariant])
+        precondition(csVersions.releases.count == 1 && csVersions.releases[0].name == "v5 · Standard")
+        precondition(csVersions.experiments.count == 1 && csVersions.experiments[0].requiresRaw)
+        var csEdit = Edit()
+        csEdit.setStock("cinestill800t")
+        precondition(csEdit.supportsHalation)
+        csEdit.selectVersion(csVersions.experiments[0])
+        precondition(csEdit.json["stock_variant"] as? String == "cinestill800t-15d-v1")
+        if allStockVariants.contains(where: { $0.id == "cinestill800t-15d-v1" }) {
+            precondition(csEdit.supportsHalation)
+            precondition(csEdit.activeVariant?.isHighlightRecovery == true)
+        }
     }
 
     @MainActor static func checkSlideViews() throws {

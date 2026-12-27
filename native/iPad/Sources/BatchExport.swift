@@ -792,12 +792,20 @@ struct BatchNamedProofChoice: Identifiable, Hashable {
         }
         let stock = Catalog.shared.stocks[decodedEdit.index]
         if let variantID = item.variantID ?? decodedEdit.stockVariant {
-            let knownVariant = stock.slide && (stock.variants?.contains(where: { $0.id == variantID }) == true)
+            let matchedVariant = stock.variants?.first(where: { $0.id == variantID })
             let fcvURL = Catalog.folder.appendingPathComponent(variantID + ".fcv")
-            guard knownVariant && fm.fileExists(atPath: fcvURL.path) else {
+            guard let matchedVariant, fm.fileExists(atPath: fcvURL.path) else {
                 failItem(index, kind: .unavailableStockPack,
                          message: "Required stock variant pack ‘\(variantID)’ is unavailable in this installation.")
                 return nil
+            }
+            if matchedVariant.isHighlightRecovery {
+                let fcpURL = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
+                guard fm.fileExists(atPath: fcpURL.path) else {
+                    failItem(index, kind: .unavailableStockPack,
+                             message: "Required stock pack ‘\(stock.name)’ is unavailable in this installation.")
+                    return nil
+                }
             }
         } else {
             let fcpURL = Catalog.folder.appendingPathComponent(stock.id + ".fcp")

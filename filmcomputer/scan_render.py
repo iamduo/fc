@@ -176,7 +176,7 @@ def pregamut_reference_crop(photo, recipe, x: int, y: int, width: int, height: i
     f = cfg.finish
     a = photo.rgb
     h, w = a.shape[:2]
-    if cfg.stock_variant:
+    if cfg.independent_variant:
         return pregamut_variant(a, recipe, (x, y, width, height))
     ctl = recipe.final
     spatial = bool(f.grain or f.diffusion or f.halation)
@@ -329,7 +329,7 @@ def render_full_frame(photo, recipe, edge=None, *, accelerated: bool = False, ch
     scan = cfg.active_scan
     assert scan is not None
     rgb = photo.rgb if edge is None else resize(photo.rgb, edge)
-    if cfg.stock_variant:
+    if cfg.independent_variant:
         pre = pregamut_variant(rgb, recipe, None, checkpoint)
         return apply_scan_cpu(pre, scan, apply_gamut=True)
     if accelerated:

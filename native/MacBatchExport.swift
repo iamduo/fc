@@ -245,7 +245,7 @@ final class MacBatchExportController: ObservableObject {
                         throw Problem("SOURCE_IDENTITY_CHANGED: Original ‘\(srcURL.lastPathComponent)’ changed since queuing. Relink the exact original file before retrying.")
                     }
                 }
-                if let v = item.variantID, !v.isEmpty, !e100Variants.contains(where: { $0.id == v }) {
+                if let v = item.variantID, !v.isEmpty, !allStockVariants.contains(where: { $0.id == v }) {
                     throw Problem("UNAVAILABLE_STOCK_PACK: Required stock variant ‘\(v)’ is unavailable.")
                 }
 
