@@ -28,8 +28,12 @@ double pad_preview_gain(void *stock, double gate, int source, int display);
 int pad_render(void *stock, const float *rgb, int w, int h, const double *controls,
                uint32_t seed, int filter, float *linear_srgb);
 int pad_scan_apply_linear(float *rgb, int w, int h, const float *scan_params28, int apply_gamut);
+int pad_render_pregamut(void *stock, const float *rgb, int w, int h, const double *controls,
+                        uint32_t seed, int filter, float *pregamut_srgb);
 int pad_render_scan(void *stock, const float *rgb, int w, int h, const double *controls,
                     uint32_t seed, int filter, const float *scan_params28, float *linear_srgb);
+int pad_scan_clipping_stats(const float *linear_rgb, int count, const float *params28, float *out_stats10);
+void pad_scan_clipping_overlay(uint16_t *rgba16, int count);
 // A preview owns one immutable input. The returned shared Metal buffer
 // stays alive independently until Core Graphics releases its provider.
 void *pad_gpu_create(const float *rgb, int w, int h);
@@ -60,6 +64,9 @@ int pad_variant_render_scan(const PadVariant *slide, const float *rgb, const Pad
                             int fullW, int fullH, int x, int y, int w, int h, int dstW, int dstH,
                             const double *controls, uint32_t seed, int filter, int lightbox,
                             const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
+int pad_variant_render_pregamut(const PadVariant *slide, const float *rgb, int w, int h,
+                                const double *controls, uint32_t seed, int filter, int lightbox,
+                                float *pregamut_srgb);
 int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
 int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,

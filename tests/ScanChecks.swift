@@ -50,8 +50,30 @@ import SwiftUI
         scanSession.redo()
         precondition(scanSession.draft.midtones == 32.0)
 
-        // Render live ScanStudio view offscreen to verify layout and capture visual proof
-        let host = NSHostingView(rootView: ScanStudio(m: studio, titleInset: 24))
+        // Render live ScanStudio view offscreen with M2 controls, dual-detail pinned, and Advanced Tone open!
+        let m2Draft = ScanFinish(exposure: 1.4, midtones: 45.0, contrast: 14.0, shadows: 30.0, highlights: -25.0,
+                                 black_clip: 1.5, white_clip: 100.0, blacks: 2.0, whites: 96.0,
+                                 shadow_rolloff: 22.0, highlight_rolloff: 35.0)
+        // Verify Tone Profile 0% restores entry exactly & Fade/Glow resolves underlying fields
+        let profSession = ScanSession(studio: studio, initialDraft: m2Draft)
+        profSession.selectToneProfile(.cinematicRich)
+        precondition(profSession.draft != m2Draft)
+        profSession.setProfileStrength(0.0)
+        precondition(profSession.draft == m2Draft)
+        profSession.resetToneProfile()
+        let faded = ScanFinish.resolvingFadeGlow(from: .identity, fade: 50, glow: 40)
+        precondition(faded.blacks > 0 && faded.shadow_rolloff > 0 && faded.whites < 100 && faded.highlight_rolloff > 0)
+        // Verify ScanMath Swift curve preserves 18% pivot for Contrast and endpoints for Midtones
+        precondition(abs(ScanMath.evalToneCurve(0.18, ScanFinish(contrast: 65)) - 0.18) < 1e-12)
+        precondition(ScanMath.evalToneCurve(0.0, ScanFinish(midtones: 60)) == 0.0)
+        precondition(ScanMath.evalToneCurve(1.0, ScanFinish(midtones: 60)) == 1.0)
+
+        let host = NSHostingView(rootView: ScanStudio(
+            m: studio, titleInset: 24,
+            initialDraft: m2Draft,
+            initialSecondary: CGPoint(x: 0.42, y: 0.72),
+            initialAdvanced: true
+        ))
         window.contentView = host
         host.frame = size
         for _ in 0..<25 {
@@ -62,7 +84,7 @@ import SwiftUI
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         try rep.representation(using: .png, properties: [:])!
-            .write(to: URL(fileURLWithPath: ".work/scan-m1-mac.png"))
+            .write(to: URL(fileURLWithPath: ".work/scan-m2-mac.png"))
 
         // 3. Test Cancel restores entry state untouched
         let beforeCancel = studio.edit

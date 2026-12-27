@@ -213,3 +213,15 @@ extern "C" int pad_variant_render_scan(const PadVariant *slide, const float *rgb
     } catch (const bad_alloc &) { return PAD_RAW_MEMORY; }
     catch (...) { return 0; }
 }
+
+extern "C" int pad_variant_render_pregamut(const PadVariant *slide, const float *rgb, int w, int h,
+                                           const double *controls, uint32_t seed, int filter,
+                                           int lightbox, float *pregamut_srgb) {
+    if (!slide || !rgb || !controls || !pregamut_srgb || w <= 0 || h <= 0) return 0;
+    try {
+        slide->pregamut().render_pregamut(rgb, w, h, controls, seed, filter, lightbox != 0, pregamut_srgb);
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}

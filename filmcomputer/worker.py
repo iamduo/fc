@@ -17,7 +17,7 @@ from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
 from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
-from . import camera_exposure, catalog, preview as renderer, scan as scan_mod, scan_render
+from . import camera_exposure, catalog, preview as renderer, scan as scan_mod, scan_render, scan_tools
 from .strips import exposure_choices, scale_choices, warning
 from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
@@ -459,9 +459,23 @@ class Workspace:
             edge=max(240,min(1440,int(request.get('edge',1160))))
             if mode=='unassisted':
                 recipe=room.resolve(replace(cfg,assist=False))
-            shown=replace(recipe, settings=replace(recipe.settings, scan=None)) if request.get('bypass_scan') else recipe
+            bypass=bool(request.get('bypass_scan'))
+            shown=replace(recipe, settings=replace(recipe.settings, scan=None)) if bypass else recipe
             reply['settled']=bool(request.get('settled'))
-            emit([preview(shown,edge,settled=reply['settled'])])
+            img=preview(shown,edge,settled=reply['settled'])
+            if request.get('scan_clipping') or request.get('clipping_overlay'):
+                clip_disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
+                active_f=None if bypass else cfg.active_scan
+                pre_rgb=None
+                if cfg.stock != 'neutral' and not cfg.stock_variant:
+                    t_pre=renderer.prepare(shown)
+                    pre_rgb=scan_render.pregamut_accelerated(clip_disp.rgb, shown.settings, t_pre, checkpoint)
+                    if shown.settings.crop is not None and not request.get('uncropped'):
+                        pre_rgb=framed(pre_rgb, shown.settings.crop)
+                reply['clipping']=scan_tools.clipping_stats(pre_rgb if pre_rgb is not None else img, active_f, final_rgb=img)
+                if request.get('clipping_overlay'):
+                    img=scan_tools.paint_clipping_overlay(img, pre_rgb, active_f)
+            emit([img])
         reply['preview_accelerated']=self.preview_accelerated
         if backends:
             reply['preview_backends']=sorted(backends)

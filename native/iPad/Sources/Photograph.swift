@@ -62,8 +62,11 @@ struct PrintView: View {
     var revealLens = false
     var pane: Pane?
     var moving = false
+    var clippingOverlay = false
     @State private var image: CGImage?
     @State private var nativeTile: (NativeRequest, CGRect, CGImage)?
+    @State private var overlayBase: (CGImage, CGImage)?
+    @State private var overlayTile: (CGImage, CGImage)?
     @State private var paused = false
     @State private var error: String?
     @State private var refining = false
@@ -120,7 +123,9 @@ struct PrintView: View {
         ZStack {
             if let image {
                 let tile = (resolution == .native && nativeTile?.0.key == nativeKey) ? nativeTile : nil
-                let rendered = RenderedSurface(base: image, tileRect: tile?.1, tile: tile?.2)
+                let shownBase = (clippingOverlay && overlayBase?.0 === image) ? (overlayBase?.1 ?? image) : image
+                let shownTile = (clippingOverlay && tile != nil && overlayTile?.0 === tile?.2) ? (overlayTile?.1 ?? tile?.2) : tile?.2
+                let rendered = RenderedSurface(base: shownBase, tileRect: tile?.1, tile: shownTile)
                 if revealLens {
                     LensReveal(image: rendered, edit: edit, source: frame.id) { surface($0) }
                 } else {
@@ -213,9 +218,14 @@ struct PrintView: View {
             }
         }
         .onChange(of: crop) { if paused { paused = false } }
+        .onChange(of: clippingOverlay, initial: true) { _, _ in refreshOverlay() }
+        .onChange(of: image.map(ObjectIdentifier.init)) { _, _ in refreshOverlay() }
+        .onChange(of: nativeTile.map { ObjectIdentifier($0.2) }) { _, _ in refreshOverlay() }
         .onDisappear {
             let hadTile = nativeTile != nil
             nativeTile = nil
+            overlayBase = nil
+            overlayTile = nil
             error = nil
             image = nil
             if pane != nil && (hadTile || resolution == .native) {
@@ -227,6 +237,28 @@ struct PrintView: View {
             // Clearing the tile alone makes the same region eligible again.
             // Wait for new framing or an edit before requesting native pixels.
             pauseRefinement()
+        }
+    }
+
+    private func refreshOverlay() {
+        guard clippingOverlay else {
+            overlayBase = nil
+            overlayTile = nil
+            return
+        }
+        if let image {
+            if overlayBase?.0 !== image {
+                overlayBase = ScanClippingOverlay.apply(to: image).map { (image, $0) }
+            }
+        } else {
+            overlayBase = nil
+        }
+        if let tile = nativeTile?.2, resolution == .native && nativeTile?.0.key == nativeKey {
+            if overlayTile?.0 !== tile {
+                overlayTile = ScanClippingOverlay.apply(to: tile).map { (tile, $0) }
+            }
+        } else {
+            overlayTile = nil
         }
     }
 

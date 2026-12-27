@@ -762,6 +762,7 @@ actor Darkroom {
     private let printer = NativePrinter()
     private var metal: (WorkingKey, MetalPreview)?
     private var labPreview: (WorkingKey, Raster, MetalPreview?)?
+    private var scanPregamut: (PrintKey, Raster)?
     private let backend: PreviewBackend
 
     private let gallery: Bool
@@ -784,6 +785,7 @@ actor Darkroom {
         }
         metal = nil
         labPreview = nil
+        scanPregamut = nil
         small = nil
         if let keepingWorking, let kept = workingCache[keepingWorking] {
             workingCache = [keepingWorking: kept]
@@ -818,6 +820,7 @@ actor Darkroom {
         if metal?.0.id == frame.id { metal = nil }
         if small?.0.id == frame.id { small = nil }
         if labPreview?.0.id == frame.id { labPreview = nil }
+        if scanPregamut?.0.id == frame.id { scanPregamut = nil }
         prints = prints.filter { $0.key.id != frame.id }
         order.removeAll { $0.id == frame.id }
         decisions = decisions.filter { $0.key.frame != frame.id }
@@ -1206,5 +1209,109 @@ actor Darkroom {
         return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
                                                visible: visible, cached: original, backend: backend,
                                                zoomAnchor: zoomAnchor, cancelToken: cancelToken)
+    }
+
+    func scanClippingStats(_ frame: Frame, _ edit: Edit, scan: ScanFinish?) async throws -> ScanClippingStats {
+        try Task.checkCancellation()
+        var base = edit
+        base.scan = nil
+        base.scans = [:]
+        let key = PrintKey(frame, base, .interactive)
+        let pregamut: Raster
+        if let cached = scanPregamut, cached.0 == key {
+            pregamut = cached.1
+        } else {
+            var stock = frame.stocks[base.index]
+            stock.decision = try await resolve(frame, base)
+            let (_, item) = try await entry(frame, base)
+            let src = item.raster.scaled(480)
+            let process = try printFilm(stock, base, sceneWB: timingWB(frame, base, stock, item.raster))
+            let (controls, filter) = try renderControls(stock: stock, process: process, edit: base,
+                                                        width: src.w, height: src.h,
+                                                        sourceEdge: max(frame.width, frame.height))
+            let rawPre = Raster(src.w, src.h)
+            let ok: Int32
+            if let variant = process.variant {
+                ok = pad_variant_render_pregamut(variant, src.data, Int32(src.w), Int32(src.h),
+                                                 controls, base.finish.seed, filter,
+                                                 base.lightbox ? 1 : 0, rawPre.data)
+            } else {
+                ok = pad_render_pregamut(process.pointer, src.data, Int32(src.w), Int32(src.h),
+                                         controls, base.finish.seed, filter, rawPre.data)
+            }
+            guard ok == 1 else { throw Failure("Could not measure clipping.") }
+            try Task.checkCancellation()
+            if let crop = base.crop {
+                let rect = Framing(crop).pixels(CGSize(width: rawPre.w, height: rawPre.h))
+                let x0 = max(0, min(rawPre.w - 1, Int(rect.minX)))
+                let y0 = max(0, min(rawPre.h - 1, Int(rect.minY)))
+                let cw = max(1, min(rawPre.w - x0, Int(rect.width)))
+                let ch = max(1, min(rawPre.h - y0, Int(rect.height)))
+                let cropped = Raster(cw, ch)
+                for row in 0..<ch {
+                    let srcPtr = rawPre.data.advanced(by: ((y0 + row) * rawPre.w + x0) * 3)
+                    let dstPtr = cropped.data.advanced(by: row * cw * 3)
+                    dstPtr.update(from: srcPtr, count: cw * 3)
+                }
+                pregamut = cropped
+            } else {
+                pregamut = rawPre
+            }
+            scanPregamut = (key, pregamut)
+        }
+        try Task.checkCancellation()
+        var out = [Float](repeating: 0, count: 10)
+        let active = edit.supportsScan ? scan : nil
+        let ok: Int32
+        if let active, !active.isIdentity {
+            let params = active.params28()
+            ok = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), params, &out)
+        } else {
+            ok = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), nil, &out)
+        }
+        guard ok == 1 else { throw Failure("Could not measure clipping.") }
+        return ScanClippingStats(
+            input_low_pct: Double(out[0]),
+            input_high_pct: Double(out[1]),
+            output_low_pct: Double(out[2]),
+            output_high_pct: Double(out[3]),
+            r_low_pct: Double(out[4]),
+            g_low_pct: Double(out[5]),
+            b_low_pct: Double(out[6]),
+            r_high_pct: Double(out[7]),
+            g_high_pct: Double(out[8]),
+            b_high_pct: Double(out[9])
+        )
+    }
+}
+
+enum ScanClippingOverlay {
+    /// Returns a temporary 16-bit sRGB copy with clipped low (<= 131) painted blue and
+    /// clipped high (>= 65404) painted coral-red. Never mutates the source image or exports.
+    static func apply(to image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return nil }
+        let size = w * h * 8
+        guard let bytes = malloc(size) else { return nil }
+        var owned = true
+        defer { if owned { free(bytes) } }
+        guard let ctx = CGContext(data: bytes, width: w, height: h,
+                                  bitsPerComponent: 16, bytesPerRow: w * 8,
+                                  space: Raster.srgb, bitmapInfo: Raster.info) else {
+            return nil
+        }
+        ctx.interpolationQuality = .none
+        ctx.setBlendMode(.copy)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        pad_scan_clipping_overlay(bytes.assumingMemoryBound(to: UInt16.self), Int32(w * h))
+        guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: size,
+                                            releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else {
+            return nil
+        }
+        owned = false
+        return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                       bytesPerRow: w * 8, space: Raster.srgb,
+                       bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }

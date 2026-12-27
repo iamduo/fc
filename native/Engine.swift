@@ -679,18 +679,20 @@ struct Inspection {
         inScan = false
     }
 
-    func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, bypass: Bool = false, edge: Int = 1160) async throws -> NSImage {
+    func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, bypass: Bool = false, edge: Int = 1160,
+                           clippingOverlay: Bool = false) async throws -> (NSImage, ScanClippingStats) {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
         draft.scan = bypass ? nil : scan
         var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
-                               "mode": "current", "edge": edge, "scan_preview": true]
+                               "mode": "current", "edge": edge, "scan_preview": true, "scan_clipping": true]
         if bypass { request["bypass_scan"] = true }
+        if clippingOverlay { request["clipping_overlay"] = true }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
-        return img
+        return (img, ScanClippingStats.parse(reply["clipping"] as? Object))
     }
 
     func scanScaleFrames(axis: ScanControl, stops: [Double], scan: ScanFinish, slideViewOverride: String? = nil) async throws -> [ProofItem] {

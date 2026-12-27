@@ -306,7 +306,8 @@ static ushort4 displayScan(float3 value, constant PrintParameters &p, constant S
             float alpha = exp2(contrast * 0.01f);
             if (u <= 0.0f) u = 0.0f;
             else if (u <= pivot) u = pivot * pow(u / pivot, alpha);
-            else if (u <= 1.0f) u = 1.0f - (1.0f - pivot) * pow((1.0f - u) / (1.0f - pivot), alpha);
+            else if (u < 1.0f) u = 1.0f - (1.0f - pivot) * pow((1.0f - u) / (1.0f - pivot), alpha);
+            else if (u == 1.0f) u = 1.0f;
             else u = 1.0f + (u - 1.0f) * min(1.0f, 1.0f / alpha);
         }
         if (shadows != 0.0f || highlights != 0.0f) {

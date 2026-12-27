@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, catalog, filters, grain_preview, optics, papers, scan, scan_render, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, catalog, filters, grain_preview, optics, papers, scan, scan_render, scan_tools, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 
@@ -47,8 +47,14 @@ def compare(lib):
     lib.pad_preview_gain.restype = c.c_double
     lib.pad_close.argtypes = [P]
     lib.pad_render.argtypes = [P, P, I, I, P, c.c_uint32, I, P]
+    lib.pad_render_pregamut.argtypes = [P, P, I, I, P, c.c_uint32, I, P]
+    lib.pad_render_pregamut.restype = I
     lib.pad_render_scan.argtypes = [P, P, I, I, P, c.c_uint32, I, P, P]
     lib.pad_render_scan.restype = I
+    lib.pad_scan_clipping_stats.argtypes = [P, I, P, P]
+    lib.pad_scan_clipping_stats.restype = I
+    lib.pad_scan_clipping_overlay.argtypes = [P, I]
+    lib.pad_scan_clipping_overlay.restype = None
     lib.pad_draft.argtypes = [S, P, P]
     lib.pad_draft.restype = P
     lib.pad_draft_paper.argtypes = [S, S, P, P]
@@ -286,9 +292,20 @@ def compare(lib):
 def check_scan(lib, rgb):
     h, w = rgb.shape[:2]
     finish = darkroom.Finish(grain=1.0, halation=0.75, diffusion=1.1, gate_mm=36.0, seed=137)
-    active = scan.ScanFinish(exposure=0.45, midtones=38.0)
-    params_active = np.array(active.params28(), dtype=np.float32)
+    active_m1 = scan.ScanFinish(exposure=0.45, midtones=38.0)
+    active_m2 = scan.ScanFinish(
+        exposure=0.25, midtones=18.0, contrast=28.0, shadows=32.0, highlights=-36.0,
+        black_clip=2.0, white_clip=94.0, blacks=2.5, whites=96.0,
+        shadow_rolloff=35.0, highlight_rolloff=48.0,
+    )
+    entry_for_profile = scan.ScanFinish(exposure=0.20, midtones=10.0)
+    profile_m2 = scan.apply_tone_profile(entry_for_profile, "cinematic_rich", 0.75)
     params_identity = np.array(scan.IDENTITY.params28(), dtype=np.float32)
+    scan_configs = [
+        ("M1", active_m1),
+        ("M2 combined", active_m2),
+        ("M2 cinematic_rich@75%", profile_m2),
+    ]
     cases = [
         ("reversal", "ektachrome100", Controls(0.25, 0.0, 0.08, -0.04)),
         ("provia100f", "provia100f", Controls(-0.15, 0.0, -0.05, 0.03)),
@@ -307,18 +324,51 @@ def check_scan(lib, rgb):
                                        params_identity.ctypes.data, ident.ctypes.data)
             np.testing.assert_array_equal(ident, legacy)
 
-            # Active scan exposure + midtones must match Python scan_render.render_accelerated_cpu within 3e-6.
-            actual = np.empty_like(rgb)
-            assert lib.pad_render_scan(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0,
-                                       params_active.ctypes.data, actual.ctypes.data)
-            s = _settings_for(key, code, finish=finish, manual=cfg, area_grain=True, scan=active)
-            job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
-            ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
-            err = float(np.max(np.abs(ref - actual)))
-            print(key, "Scan M1 max error", err, flush=True)
-            np.testing.assert_allclose(actual, ref, atol=3e-6, rtol=0)
+            # Pre-gamut + clipping stats cross-check against Python scan_tools.clipping_stats.
+            pregamut = np.empty_like(rgb)
+            assert lib.pad_render_pregamut(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, pregamut.ctypes.data)
+
+            for label, sc in scan_configs:
+                params = np.array(sc.params28(), dtype=np.float32)
+                actual = np.empty_like(rgb)
+                assert lib.pad_render_scan(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0,
+                                           params.ctypes.data, actual.ctypes.data)
+                s = _settings_for(key, code, finish=finish, manual=cfg, area_grain=True, scan=sc)
+                job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
+                err = float(np.max(np.abs(ref - actual)))
+                print(key, f"Scan {label} max error", err, flush=True)
+                np.testing.assert_allclose(actual, ref, atol=3e-6, rtol=0)
+
+                stats_c = np.zeros(10, dtype=np.float32)
+                assert lib.pad_scan_clipping_stats(pregamut.ctypes.data, w * h, params.ctypes.data, stats_c.ctypes.data)
+                py_stats = scan_tools.clipping_stats(pregamut, sc, final_rgb=actual)
+                expected_stats = np.array([
+                    py_stats['input_low_pct'], py_stats['input_high_pct'],
+                    py_stats['output_low_pct'], py_stats['output_high_pct'],
+                    py_stats['r_low_pct'], py_stats['g_low_pct'], py_stats['b_low_pct'],
+                    py_stats['r_high_pct'], py_stats['g_high_pct'], py_stats['b_high_pct'],
+                ], dtype=np.float32)
+                np.testing.assert_allclose(stats_c, expected_stats, atol=0.02, rtol=0)
         finally:
             lib.pad_close(film)
+
+    # Verify 16-bit clipping overlay paints <=131 blue, >=65404 coral-red, leaving midtones untouched.
+    rgba = np.array([
+        [0, 0, 0, 65535],          # clipped low -> blue
+        [131, 30000, 30000, 65535],# threshold low -> blue
+        [132, 32768, 65403, 65535],# unclipped midtone -> untouched
+        [65404, 30000, 30000, 65535], # threshold high -> coral-red
+        [65535, 65535, 65535, 65535], # clipped high -> coral-red
+    ], dtype=np.uint16)
+    orig = rgba.copy()
+    lib.pad_scan_clipping_overlay(rgba.ctypes.data, len(rgba))
+    assert rgba[0, 2] == 65535 and rgba[0, 2] > rgba[0, 0]
+    assert rgba[1, 2] == 65535 and rgba[1, 2] > rgba[1, 0]
+    np.testing.assert_array_equal(rgba[2], orig[2])
+    assert rgba[3, 0] == 65535 and rgba[3, 0] > rgba[3, 2]
+    assert rgba[4, 0] == 65535 and rgba[4, 0] > rgba[4, 2]
+    print("Scan M2 clipping stats & overlay OK", flush=True)
 
 
 def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):

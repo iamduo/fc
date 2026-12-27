@@ -2178,4 +2178,253 @@ import XCTest
         XCTAssertEqual(try maxChannelDiff(origImgCPU, macReplayCPU), 0)
         XCTAssertEqual(try maxChannelDiff(origImgGPU, macReplayGPU), 0)
     }
+
+    func testScanMilestone2ToneAndClipping() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+        let ids = frame.stocks.map(\.id)
+        let e100Index = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+        let proviaIndex = try XCTUnwrap(ids.firstIndex(of: "provia100f"))
+        let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
+
+        func readPixels16(_ img: CGImage) -> [UInt16] {
+            let w = img.width, h = img.height
+            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            buf.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16,
+                                       bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.interpolationQuality = .none
+                    ctx.setBlendMode(.copy)
+                    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            return buf
+        }
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let bufA = readPixels16(a)
+            let bufB = readPixels16(b)
+            var worst = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        // 1. 16-bit ramp monotonicity at combined extremes, Midtones endpoints, Contrast 18% pivot.
+        let rampCount = 1025
+        for m in [-100.0, -45.0, 45.0, 100.0] {
+            let f = ScanFinish(midtones: m)
+            XCTAssertEqual(ScanMath.evalToneCurve(0.0, f), 0.0, accuracy: 1e-12)
+            XCTAssertEqual(ScanMath.evalToneCurve(1.0, f), 1.0, accuracy: 1e-12)
+            var prev = -1.0
+            for i in 0..<rampCount {
+                let y = ScanMath.evalToneCurve(Double(i) / Double(rampCount - 1), f)
+                XCTAssertGreaterThanOrEqual(y, prev - 1e-12)
+                prev = y
+            }
+        }
+        for c in [-100.0, -50.0, 50.0, 100.0] {
+            let f = ScanFinish(contrast: c)
+            XCTAssertEqual(ScanMath.evalToneCurve(0.18, f), 0.18, accuracy: 1e-12)
+            XCTAssertEqual(ScanMath.evalToneCurve(0.0, f), 0.0, accuracy: 1e-12)
+            XCTAssertEqual(ScanMath.evalToneCurve(1.0, f), 1.0, accuracy: 1e-12)
+            var prev = -1.0
+            for i in 0..<rampCount {
+                let y = ScanMath.evalToneCurve(Double(i) / Double(rampCount - 1), f)
+                XCTAssertGreaterThanOrEqual(y, prev - 1e-12)
+                prev = y
+            }
+        }
+        // Combined extremes on [0, 2.0] including headroom + C++ pad_scan_apply_linear ramp monotonicity
+        for mid in [-100.0, 0.0, 100.0] {
+            for con in [-100.0, 100.0] {
+                for sh in [-100.0, 100.0] {
+                    for hi in [-100.0, 100.0] {
+                        for sr in [0.0, 100.0] {
+                            for hr in [0.0, 100.0] {
+                                let f = ScanFinish(midtones: mid, contrast: con, shadows: sh, highlights: hi,
+                                                   shadow_rolloff: sr, highlight_rolloff: hr)
+                                var prev = -1.0
+                                for i in 0...256 {
+                                    let x = Double(i) * (2.0 / 256.0)
+                                    let y = ScanMath.evalToneCurve(x, f)
+                                    XCTAssertTrue(y.isFinite)
+                                    XCTAssertGreaterThanOrEqual(y, prev - 1e-7, "Non-monotonic curve for \(f)")
+                                    prev = y
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Verify C++ 16-bit sRGB encoded ramp monotonicity at a combined extreme
+        let extremeTone = ScanFinish(
+            exposure: 0.35, midtones: 65.0, contrast: 75.0, shadows: 80.0, highlights: -80.0,
+            black_clip: 3.0, white_clip: 92.0, blacks: 4.0, whites: 94.0,
+            shadow_rolloff: 85.0, highlight_rolloff: 90.0
+        )
+        var rampLinear = [Float](repeating: 0, count: 513 * 3)
+        for i in 0..<513 {
+            let v = Float(i) / 512.0
+            rampLinear[3 * i] = v; rampLinear[3 * i + 1] = v; rampLinear[3 * i + 2] = v
+        }
+        let extremeParams = extremeTone.params28()
+        XCTAssertEqual(pad_scan_apply_linear(&rampLinear, 513, 1, extremeParams, 1), 1)
+        var ramp16 = [UInt16](repeating: 0, count: 513 * 4)
+        pad_encode(rampLinear, 513, &ramp16)
+        for i in 1..<513 {
+            XCTAssertGreaterThanOrEqual(ramp16[4 * i], ramp16[4 * (i - 1)], "16-bit ramp inverted at \(i)")
+        }
+
+        // 2. Near-white merging via White Clip (90%) vs separation via Output Whites (90%), plus headroom recovery.
+        var nearWhiteClip: [Float] = [0.92, 0.92, 0.92, 0.97, 0.97, 0.97]
+        let whiteClip90 = ScanFinish(white_clip: 90.0).params28()
+        XCTAssertEqual(pad_scan_apply_linear(&nearWhiteClip, 2, 1, whiteClip90, 1), 1)
+        XCTAssertEqual(nearWhiteClip[0], nearWhiteClip[3], accuracy: 1e-6, "White clip 90% must merge 0.92 and 0.97")
+
+        var nearWhiteOut: [Float] = [0.92, 0.92, 0.92, 0.97, 0.97, 0.97]
+        let outWhites90 = ScanFinish(whites: 90.0).params28()
+        XCTAssertEqual(pad_scan_apply_linear(&nearWhiteOut, 2, 1, outWhites90, 1), 1)
+        XCTAssertGreaterThan(nearWhiteOut[3] - nearWhiteOut[0], 0.04, "Output Whites 90% must preserve separation")
+        XCTAssertLessThanOrEqual(nearWhiteOut[3], 0.90 + 1e-6)
+
+        var headroom: [Float] = [1.15, 1.15, 1.15, 1.40, 1.40, 1.40]
+        let whiteClip150 = ScanFinish(white_clip: 150.0).params28()
+        XCTAssertEqual(pad_scan_apply_linear(&headroom, 2, 1, whiteClip150, 1), 1)
+        XCTAssertGreaterThan(headroom[3] - headroom[0], 0.14, "White clip 150% must recover >1.0 headroom")
+        XCTAssertLessThan(headroom[3], 0.98)
+
+        // 3. Tone Profiles: 0% exact restoration, non-cumulative switching, 100% keeps exposure/color, 50% midway.
+        XCTAssertEqual(ScanToneProfile.allCases.count, 6)
+        let profileEntry = ScanFinish(exposure: 0.35, midtones: 14.0, contrast: -8.0, warmth: 0.06)
+        for profile in ScanToneProfile.allCases {
+            XCTAssertEqual(profile.apply(to: profileEntry, strength: 0.0), profileEntry,
+                           "\(profile.rawValue) at 0% must restore entry exactly")
+            let full = profile.apply(to: profileEntry, strength: 1.0)
+            XCTAssertEqual(full.exposure, profileEntry.exposure, accuracy: 1e-9)
+            XCTAssertEqual(full.warmth, profileEntry.warmth, accuracy: 1e-9)
+            let half = profile.apply(to: profileEntry, strength: 0.5)
+            XCTAssertEqual(half.contrast, 0.5 * (profileEntry.contrast + full.contrast), accuracy: 0.51)
+        }
+        // Switching profiles relative to the same entry is never cumulative
+        let firstPick = ScanToneProfile.labHard.apply(to: profileEntry, strength: 1.0)
+        let switchedPick = ScanToneProfile.soft.apply(to: profileEntry, strength: 1.0)
+        XCTAssertNotEqual(firstPick, switchedPick)
+        XCTAssertEqual(ScanToneProfile.soft.apply(to: profileEntry, strength: 0.0), profileEntry)
+
+        // 4. Linked Fade / Glow resolve explicitly into underlying tone parameters.
+        let posFade = ScanFinish.resolvingFadeGlow(from: .identity, fade: 60.0, glow: 0.0)
+        XCTAssertEqual(posFade.blacks, 6.0, accuracy: 1e-6)
+        XCTAssertEqual(posFade.shadow_rolloff, 36.0, accuracy: 1e-6)
+        XCTAssertEqual(posFade.black_clip, 0.0, accuracy: 1e-6)
+
+        let negFade = ScanFinish.resolvingFadeGlow(from: .identity, fade: -50.0, glow: 0.0)
+        XCTAssertEqual(negFade.black_clip, 2.0, accuracy: 1e-6)
+        XCTAssertEqual(negFade.blacks, 0.0, accuracy: 1e-6)
+
+        let posGlow = ScanFinish.resolvingFadeGlow(from: .identity, fade: 0.0, glow: 50.0)
+        XCTAssertEqual(posGlow.whites, 96.0, accuracy: 1e-6)
+        XCTAssertEqual(posGlow.highlight_rolloff, 33.0, accuracy: 0.51)
+        XCTAssertEqual(posGlow.highlights, 10.0, accuracy: 1e-6)
+
+        let negGlow = ScanFinish.resolvingFadeGlow(from: .identity, fade: 0.0, glow: -50.0)
+        XCTAssertEqual(negGlow.whites, 100.0, accuracy: 1e-6)
+        XCTAssertEqual(negGlow.highlights, -10.0, accuracy: 1e-6)
+
+        XCTAssertEqual(ScanFinish.resolvingFadeGlow(from: profileEntry, fade: 0.0, glow: 0.0), profileEntry)
+
+        // 5. CPU vs Metal parity across all Milestone 2 tonal extremes & all 6 Tone Profiles (<= 2 LSB).
+        var m2Cases: [(String, ScanFinish)] = [
+            ("extreme-combined", extremeTone),
+            ("white-clip-90", ScanFinish(exposure: 0.25, contrast: 35.0, black_clip: 5.0, white_clip: 90.0)),
+            ("white-clip-165", ScanFinish(exposure: 0.85, white_clip: 165.0, highlight_rolloff: 75.0)),
+            ("fade-glow", ScanFinish.resolvingFadeGlow(from: ScanFinish(exposure: -0.2, contrast: 20), fade: 55, glow: 65)),
+        ]
+        for profile in ScanToneProfile.allCases {
+            m2Cases.append(("profile-\(profile.rawValue)", profile.apply(to: ScanFinish(exposure: 0.2), strength: 0.85)))
+        }
+        for idx in [e100Index, proviaIndex, portraIndex] {
+            let stock = frame.stocks[idx]
+            var base = Edit(finish: Finish(grain: 0.75, halation: 0.6, diffusion: 0.8, gate_mm: 36.0, seed: 137),
+                            slideView: stock.slide ? "lab_scan" : nil,
+                            index: idx, assisted: false)
+            base.manual = [.exposure: 0.1]
+            for (label, finish) in m2Cases {
+                var edit = base
+                edit.storeScan(finish)
+                let imgCPU = try await cpu.develop(frame, edit)
+                let imgGPU = try await gpu.develop(frame, edit)
+                let worst = maxChannelDiff(imgCPU, imgGPU)
+                XCTAssertLessThanOrEqual(worst, 2, "M2 Metal parity failed for \(stock.id) \(label): worst=\(worst) LSB")
+            }
+        }
+
+        // 6. Clipping stats & non-destructive clipping overlay verification.
+        // Synthetic 4-pixel linear buffer: dark, midtone, red-only high, pure high
+        let linearTest: [Float] = [
+            0.0005, 0.0005, 0.0005, // low clipped (input & output)
+            0.25,   0.25,   0.25,   // midtone
+            1.10,   0.40,   0.40,   // R channel high, luma ~ 0.548
+            1.20,   1.20,   1.20,   // high clipped (input & output)
+        ]
+        var statsOut = [Float](repeating: -1, count: 10)
+        let clipParams = ScanFinish(black_clip: 5.0, white_clip: 95.0).params28()
+        XCTAssertEqual(pad_scan_clipping_stats(linearTest, 4, clipParams, &statsOut), 1)
+        // input_low: pixel 0 (y=0.0005 < 0.05) -> 25%; input_high: pixel 3 (y=1.20 > 0.95) -> 25%
+        XCTAssertEqual(statsOut[0], 25.0, accuracy: 0.1)
+        XCTAssertEqual(statsOut[1], 25.0, accuracy: 0.1)
+        // output_low >= 25%, output_high >= 25%, r_high >= 50% (pixels 2 and 3)
+        XCTAssertGreaterThanOrEqual(statsOut[2], 25.0 - 0.1)
+        XCTAssertGreaterThanOrEqual(statsOut[3], 25.0 - 0.1)
+        XCTAssertGreaterThanOrEqual(statsOut[7], 25.0 - 0.1)
+
+        // Output Whites 90% avoids output high clipping even when input white_clip is 95%
+        var liftedOut = [Float](repeating: -1, count: 10)
+        let floorCeilParams = ScanFinish(black_clip: 5.0, white_clip: 95.0, blacks: 8.0, whites: 90.0).params28()
+        XCTAssertEqual(pad_scan_clipping_stats(linearTest, 4, floorCeilParams, &liftedOut), 1)
+        XCTAssertEqual(liftedOut[0], 25.0, accuracy: 0.1, "Input low discard still reported separately")
+        XCTAssertEqual(liftedOut[1], 25.0, accuracy: 0.1, "Input high discard still reported separately")
+        XCTAssertEqual(liftedOut[2], 0.0, accuracy: 0.1, "Output Blacks floor prevents output low clipping")
+        XCTAssertEqual(liftedOut[3], 0.0, accuracy: 0.1, "Output Whites ceiling prevents output high clipping")
+
+        // Darkroom.scanClippingStats on real frame & non-destructive overlay on CGImage copy
+        var clipEdit = Edit(slideView: "lab_scan", index: e100Index, assisted: false)
+        clipEdit.storeScan(ScanFinish(exposure: 1.5, black_clip: 6.0, white_clip: 88.0))
+        let liveStats = try await cpu.scanClippingStats(frame, clipEdit, scan: clipEdit.activeScan)
+        XCTAssertTrue(liveStats.input_low_pct >= 0 && liveStats.input_low_pct <= 100)
+        XCTAssertTrue(liveStats.input_high_pct >= 0 && liveStats.input_high_pct <= 100)
+        XCTAssertTrue(liveStats.output_low_pct >= 0 && liveStats.output_high_pct >= 0)
+
+        let baseImage = try await cpu.develop(frame, clipEdit)
+        let beforePixels = readPixels16(baseImage)
+        let overlaid = try XCTUnwrap(ScanClippingOverlay.apply(to: baseImage))
+        let afterSourcePixels = readPixels16(baseImage)
+        XCTAssertEqual(beforePixels, afterSourcePixels, "Clipping overlay must NEVER mutate source or export pixels")
+        XCTAssertEqual(overlaid.width, baseImage.width)
+        XCTAssertEqual(overlaid.height, baseImage.height)
+
+        // Direct pixel-level overlay threshold check (<=131 blue, >=65404 coral-red, midtones unchanged)
+        var px: [UInt16] = [
+            0, 0, 0, 65535,
+            131, 20000, 20000, 65535,
+            132, 32768, 65403, 65535,
+            65404, 20000, 20000, 65535,
+            65535, 65535, 65535, 65535,
+        ]
+        pad_scan_clipping_overlay(&px, 5)
+        XCTAssertEqual(px[2], 65535); XCTAssertGreaterThan(px[2], px[0])       // pixel 0 blue
+        XCTAssertEqual(px[6], 65535); XCTAssertGreaterThan(px[6], px[4])       // pixel 1 blue
+        XCTAssertEqual(Array(px[8..<12]), [132, 32768, 65403, 65535])          // pixel 2 untouched
+        XCTAssertEqual(px[12], 65535); XCTAssertGreaterThan(px[12], px[14])    // pixel 3 coral-red
+        XCTAssertEqual(px[16], 65535); XCTAssertGreaterThan(px[16], px[18])    // pixel 4 coral-red
+    }
 }

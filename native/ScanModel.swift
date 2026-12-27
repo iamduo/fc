@@ -310,6 +310,10 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
 
     /// Milestone 1 primary controls exposed in Scan Tone.
     static let milestone1Controls: [ScanControl] = [.exposure, .midtones]
+    /// Milestone 2 primary tone controls exposed first.
+    static let tonePrimaryControls: [ScanControl] = [.exposure, .midtones, .contrast, .shadows, .highlights]
+    /// Milestone 2 advanced clipping, output level, and roll-off controls.
+    static let toneAdvancedControls: [ScanControl] = [.blackClip, .whiteClip, .blacks, .whites, .shadowRolloff, .highlightRolloff]
 
     var title: String {
         switch self {
@@ -557,5 +561,185 @@ enum ScanSupport {
 
     static func outputKey(stockKey: String, outputID: String) -> String {
         "\(stockKey)::\(outputID)"
+    }
+}
+
+enum ScanToneProfile: String, CaseIterable, Identifiable, Codable {
+    case linear = "linear"
+    case soft = "soft"
+    case labStandard = "lab_standard"
+    case labHard = "lab_hard"
+    case cinematicFlat = "cinematic_flat"
+    case cinematicRich = "cinematic_rich"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .linear: return "Linear"
+        case .soft: return "Soft"
+        case .labStandard: return "Lab Standard"
+        case .labHard: return "Lab Hard"
+        case .cinematicFlat: return "Cinematic Flat"
+        case .cinematicRich: return "Cinematic Rich"
+        }
+    }
+
+    var overrides: [(ScanControl, Double)] {
+        switch self {
+        case .linear:
+            return []
+        case .soft:
+            return [(.contrast, -18), (.shadows, 16), (.highlights, -18),
+                    (.shadowRolloff, 24), (.highlightRolloff, 32)]
+        case .labStandard:
+            return [(.contrast, 12), (.shadows, 6), (.highlights, -10),
+                    (.shadowRolloff, 10), (.highlightRolloff, 22)]
+        case .labHard:
+            return [(.contrast, 30), (.shadows, -10), (.highlights, 8),
+                    (.blackClip, 1.5), (.highlightRolloff, 14)]
+        case .cinematicFlat:
+            return [(.contrast, -24), (.shadows, 22), (.highlights, -24),
+                    (.blacks, 3.5), (.whites, 95),
+                    (.shadowRolloff, 38), (.highlightRolloff, 48)]
+        case .cinematicRich:
+            return [(.midtones, -6), (.contrast, 22), (.shadows, -8), (.highlights, -14),
+                    (.blacks, 1.5), (.shadowRolloff, 28), (.highlightRolloff, 42)]
+        }
+    }
+
+    /// Resolve profile at 0..1 strength relative to entry edit (0% returns entry exactly).
+    func apply(to entry: ScanFinish, strength: Double) -> ScanFinish {
+        let t = max(0.0, min(1.0, strength))
+        if t == 0.0 { return entry }
+        var target = entry
+        let shapedControls = ScanControl.toneFields.filter { $0 != .exposure }
+        for c in shapedControls { target.set(c.resetValue, for: c) }
+        for (c, v) in overrides { target.set(v, for: c) }
+        return entry.blended(toward: target, strength: t, controls: shapedControls)
+    }
+}
+
+extension ScanFinish {
+    /// Resolve linked Fade / Glow adjustments into explicit underlying tone values.
+    static func resolvingFadeGlow(from entry: ScanFinish, fade: Double, glow: Double) -> ScanFinish {
+        let f = max(-100.0, min(100.0, fade))
+        let g = max(-100.0, min(100.0, glow))
+        var out = entry
+        if f != 0 {
+            if f > 0 {
+                out.set(min(20.0, entry.blacks + 0.10 * f), for: .blacks)
+                out.set(min(100.0, entry.shadow_rolloff + 0.60 * f), for: .shadowRolloff)
+            } else {
+                out.set(max(0.0, entry.blacks + 0.10 * f), for: .blacks)
+                out.set(max(0.0, entry.shadow_rolloff + 0.60 * f), for: .shadowRolloff)
+                out.set(min(20.0, entry.black_clip + 0.04 * (-f)), for: .blackClip)
+            }
+        }
+        if g != 0 {
+            if g > 0 {
+                out.set(max(80.0, entry.whites - 0.08 * g), for: .whites)
+                out.set(min(100.0, entry.highlight_rolloff + 0.65 * g), for: .highlightRolloff)
+                out.set(min(100.0, entry.highlights + 0.20 * g), for: .highlights)
+            } else {
+                out.set(min(100.0, entry.whites - 0.08 * g), for: .whites)
+                out.set(max(0.0, entry.highlight_rolloff + 0.65 * g), for: .highlightRolloff)
+                out.set(max(-100.0, entry.highlights + 0.20 * g), for: .highlights)
+            }
+        }
+        return out
+    }
+}
+
+struct ScanClippingStats: Codable, Equatable {
+    var input_low_pct: Double = 0
+    var input_high_pct: Double = 0
+    var output_low_pct: Double = 0
+    var output_high_pct: Double = 0
+    var r_low_pct: Double = 0
+    var g_low_pct: Double = 0
+    var b_low_pct: Double = 0
+    var r_high_pct: Double = 0
+    var g_high_pct: Double = 0
+    var b_high_pct: Double = 0
+
+    var hasInputDiscard: Bool { input_low_pct > 0.05 || input_high_pct > 0.05 }
+    var hasOutputClipping: Bool { output_low_pct > 0.05 || output_high_pct > 0.05 }
+
+    static func parse(_ dict: [String: Any]?) -> ScanClippingStats {
+        guard let d = dict else { return ScanClippingStats() }
+        func v(_ k: String) -> Double { (d[k] as? NSNumber)?.doubleValue ?? 0 }
+        return ScanClippingStats(
+            input_low_pct: v("input_low_pct"), input_high_pct: v("input_high_pct"),
+            output_low_pct: v("output_low_pct"), output_high_pct: v("output_high_pct"),
+            r_low_pct: v("r_low_pct"), g_low_pct: v("g_low_pct"), b_low_pct: v("b_low_pct"),
+            r_high_pct: v("r_high_pct"), g_high_pct: v("g_high_pct"), b_high_pct: v("b_high_pct")
+        )
+    }
+}
+
+enum ScanMath {
+    /// Exact Swift mirror of ScanKernel.hpp::eval_tone_curve for live curve plots & previews.
+    static func evalToneCurve(_ y0: Double, _ p: ScanFinish) -> Double {
+        var u = max(y0, 0.0)
+        if p.black_clip > 0 || p.white_clip != 100 {
+            let bIn = p.black_clip * 0.01
+            let wIn = p.white_clip * 0.01
+            u = min(1.0, max(0.0, (u - bIn) / max(wIn - bIn, 0.05)))
+        }
+        if p.midtones != 0 {
+            let gm = pow(2.0, -p.midtones * 0.01)
+            u = u <= 0 ? 0 : (u <= 1 ? pow(u, gm) : (1.0 + gm * (u - 1.0)))
+        }
+        if p.contrast != 0 {
+            let pivot = 0.18
+            let alpha = pow(2.0, p.contrast * 0.01)
+            if u <= 0 { u = 0 }
+            else if u <= pivot { u = pivot * pow(u / pivot, alpha) }
+            else if u <= 1 { u = 1.0 - (1.0 - pivot) * pow((1.0 - u) / (1.0 - pivot), alpha) }
+            else { u = 1.0 + (u - 1.0) * min(1.0, 1.0 / alpha) }
+        }
+        if p.shadows != 0 || p.highlights != 0 {
+            let sn = p.shadows * 0.01
+            let hn = p.highlights * 0.01
+            if u <= 1.0 {
+                var t = sqrt(max(u, 0.0))
+                if sn != 0 {
+                    let ks = sn >= 0 ? 1.60 * sn : 0.82 * sn
+                    let om = 1.0 - t
+                    t = min(1.0, max(0.0, t + ks * t * om * om * om * om))
+                }
+                if hn != 0 {
+                    let kh = hn >= 0 ? 0.82 * hn : 1.60 * hn
+                    t = min(1.0, max(0.0, t + kh * (1.0 - t) * t * t * t * t))
+                }
+                u = t * t
+            } else if hn < 0 {
+                u = 1.0 + (u - 1.0) * (1.0 + 0.5 * hn)
+            }
+        }
+        if p.shadow_rolloff > 0 {
+            let as_ = p.shadow_rolloff * 0.01
+            let qs = 0.35 * as_
+            if u > 0 && u < qs {
+                let t = u / qs
+                let m0 = 1.0 - 0.65 * as_
+                u = qs * t * (m0 + (1.0 - m0) * t * (2.0 - t))
+            }
+        }
+        if p.highlight_rolloff > 0 {
+            let ah = p.highlight_rolloff * 0.01
+            let qh = 1.0 - 0.45 * ah
+            if u > qh {
+                let x = (u - qh) / max(1.0 - qh, 1e-6)
+                u = qh + (1.0 - qh) * (x / (1.0 + ah * x))
+            }
+        }
+        if p.blacks > 0 || p.whites < 100 {
+            let bOut = p.blacks * 0.01
+            let wOut = p.whites * 0.01
+            return bOut + (wOut - bOut) * min(u, 1.0)
+        }
+        return u
     }
 }

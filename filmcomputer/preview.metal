@@ -90,7 +90,8 @@ inline void scanFinish(device float *rgb, constant Pass &op) {
             float alpha = exp2(contrast * 0.01f);
             if (u <= 0.f) u = 0.f;
             else if (u <= pivot) u = pivot * pow(u / pivot, alpha);
-            else if (u <= 1.f) u = 1.f - (1.f - pivot) * pow((1.f - u) / (1.f - pivot), alpha);
+            else if (u < 1.f) u = 1.f - (1.f - pivot) * pow((1.f - u) / (1.f - pivot), alpha);
+            else if (u == 1.f) u = 1.f;
             else u = 1.f + (u - 1.f) * min(1.f, 1.f / alpha);
         }
         if (shadows != 0.f || highlights != 0.f) {
