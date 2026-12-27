@@ -507,6 +507,168 @@ import SwiftUI
         precondition(lgUndone == 4)
         precondition(abs((m7Studio.library.frames[frameIDs[0]]!.edit.activeScan?.warmth ?? 0) - 0.03) < 1e-5)
 
-        print("Mac Scan Milestone 1–8 checks passed · Lighting Groups, Apply/Hold/Abstain, Split/Merge, & Group Undo.")
+        // 13. Milestone 9: Atomic Batch Export, Same-Named Collisions, Post-Queue Freeze, Cancel/Retry, Paired Proofs & Recipes-Off
+        let m9Dir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-scan-m9-\(UUID().uuidString)")
+        let m9Dest = m9Dir.appendingPathComponent("exports")
+        try FileManager.default.createDirectory(at: m9Dest, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: m9Dir) }
+
+        func makeTestPNG(_ path: URL, r: UInt8, g: UInt8, b: UInt8, w: Int = 64, h: Int = 48) throws {
+            try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h,
+                                       bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                       colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32)!
+            let ptr = rep.bitmapData!
+            for i in 0..<(w * h) {
+                ptr[i * 4 + 0] = r; ptr[i * 4 + 1] = g; ptr[i * 4 + 2] = b; ptr[i * 4 + 3] = 255
+            }
+            try rep.representation(using: .png, properties: [:])!.write(to: path)
+        }
+
+        let sameA = m9Dir.appendingPathComponent("folderA/IMG_0001.png")
+        let sameB = m9Dir.appendingPathComponent("folderB/IMG_0001.png")
+        let missURL = m9Dir.appendingPathComponent("missing/GONE.png")
+        let cropURL = m9Dir.appendingPathComponent("folderC/CROPPED.png")
+        let proofURL = m9Dir.appendingPathComponent("folderD/PORTRAIT.png")
+        try makeTestPNG(sameA, r: 95, g: 115, b: 145)
+        try makeTestPNG(sameB, r: 155, g: 120, b: 98)
+        try makeTestPNG(cropURL, r: 120, g: 135, b: 112)
+        try makeTestPNG(proofURL, r: 140, g: 120, b: 108)
+
+        let m9Studio = Studio(libraryURL: m9Dir.appendingPathComponent("lib.json"),
+                              proofHistoryURL: m9Dir.appendingPathComponent("hist.json"),
+                              presetLibraryURL: m9Dir.appendingPathComponent("presets.json"))
+        let ids9 = m9Studio.library.add([sameA, sameB, cropURL, proofURL], framing: [:])
+        m9Studio.library.frames[ids9[0]]!.edit.setStock("ektachrome100")
+        m9Studio.library.frames[ids9[0]]!.edit.slide_view = "lab_scan"
+        m9Studio.library.frames[ids9[0]]!.edit.storeScan(ScanFinish(exposure: 0.35, contrast: 18.0))
+        m9Studio.library.frames[ids9[1]]!.edit.storeScan(ScanFinish(warmth: 0.12))
+        m9Studio.library.frames[ids9[2]]!.edit.crop = [0.25, 0.25, 0.5, 0.5]
+        m9Studio.library.frames[ids9[2]]!.edit.storeScan(ScanFinish(midtones: 16.0))
+        m9Studio.library.frames[ids9[3]]!.edit.setStock("provia100f")
+        m9Studio.library.frames[ids9[3]]!.edit.slide_view = "lab_scan"
+        m9Studio.library.frames[ids9[3]]!.edit.storeScan(ScanFinish(exposure: -0.20))
+
+        let enc9 = JSONEncoder(); enc9.outputFormatting = [.sortedKeys]
+        let proofEditData = try enc9.encode(m9Studio.library.frames[ids9[3]]!.edit)
+        let m9Ctrl = MacBatchExportController(
+            defaultScope: .selection,
+            setup: BatchExportSetup(format: .png16, accelerated: true, includeRecipes: true,
+                                    includeUnadjustedPair: false, namingTemplate: "{source}",
+                                    collisionPolicy: .numberedCopy),
+            defaults: UserDefaults(suiteName: "fc.test.m9.\(UUID().uuidString)")!
+        )
+        m9Ctrl.destinationURL = m9Dest
+        m9Ctrl.items = [
+            FrozenExportItem(id: "a", frameID: ids9[0], originalURL: sameA,
+                             expectedSourceSHA256: BatchExportNaming.sha256Hex(of: sameA),
+                             frozenEditData: try enc9.encode(m9Studio.library.frames[ids9[0]]!.edit),
+                             frozenDecisionData: nil, stockName: "Ektachrome 100", outputName: "Lab Scan",
+                             rollName: "Roll 1", frameNumber: 1, proofName: nil, hasScan: true, isVirtualStock: false, variantID: nil),
+            FrozenExportItem(id: "b", frameID: ids9[1], originalURL: sameB,
+                             expectedSourceSHA256: BatchExportNaming.sha256Hex(of: sameB),
+                             frozenEditData: try enc9.encode(m9Studio.library.frames[ids9[1]]!.edit),
+                             frozenDecisionData: nil, stockName: "Portra 400", outputName: "Endura",
+                             rollName: "Roll 1", frameNumber: 2, proofName: nil, hasScan: true, isVirtualStock: false, variantID: nil),
+            FrozenExportItem(id: "miss", frameID: missURL.path, originalURL: missURL,
+                             expectedSourceSHA256: nil,
+                             frozenEditData: try enc9.encode(Edit()), frozenDecisionData: nil,
+                             stockName: "Portra 400", outputName: "Endura",
+                             rollName: "Roll 1", frameNumber: 3, proofName: nil, hasScan: false, isVirtualStock: false, variantID: nil),
+            FrozenExportItem(id: "crop", frameID: ids9[2], originalURL: cropURL,
+                             expectedSourceSHA256: BatchExportNaming.sha256Hex(of: cropURL),
+                             frozenEditData: try enc9.encode(m9Studio.library.frames[ids9[2]]!.edit),
+                             frozenDecisionData: nil, stockName: "Portra 400", outputName: "Endura",
+                             rollName: "Roll 1", frameNumber: 4, proofName: nil, hasScan: true, isVirtualStock: false, variantID: nil),
+            FrozenExportItem(id: "proof", frameID: ids9[3], originalURL: proofURL,
+                             expectedSourceSHA256: BatchExportNaming.sha256Hex(of: proofURL),
+                             frozenEditData: proofEditData, frozenDecisionData: nil,
+                             stockName: "Provia 100F", outputName: "Lab Scan",
+                             rollName: "Roll 1", frameNumber: 5, proofName: "Final Portrait", hasScan: true, isVirtualStock: false, variantID: nil),
+        ]
+
+        // Mutate live frame 0 AFTER queuing -> frozen queue item must NOT change!
+        m9Studio.library.frames[ids9[0]]!.edit.setStock("cinestill800t")
+        m9Studio.library.frames[ids9[0]]!.edit.storeScan(ScanFinish(exposure: -2.0))
+
+        // Run & cancel right after item 0 completes
+        var done1 = false
+        Task { @MainActor in
+            await m9Ctrl.start(studio: m9Studio, onlyUnfinished: false) { idx in
+                if idx == 0 { m9Ctrl.cancel() }
+            }
+            done1 = true
+        }
+        let m9Deadline1 = Date().addingTimeInterval(45)
+        while !done1 && Date() < m9Deadline1 { pump(0.05) }
+        precondition(done1 && m9Ctrl.completedCount == 1)
+        let firstPub = m9Ctrl.items[0].publishedFiles
+        precondition(firstPub.count == 2)
+        // Verify zero leftover temp files after cancel
+        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: m9Dest.path))?.filter { $0.hasPrefix(".fc-tmp-") } ?? []
+        precondition(leftovers.isEmpty)
+
+        // Retry unfinished only
+        var done2 = false
+        Task { @MainActor in
+            await m9Ctrl.start(studio: m9Studio, onlyUnfinished: true)
+            done2 = true
+        }
+        let m9Deadline2 = Date().addingTimeInterval(45)
+        while !done2 && Date() < m9Deadline2 { pump(0.05) }
+        precondition(done2 && m9Ctrl.completedCount == 4 && m9Ctrl.failedCount == 1)
+        precondition(m9Ctrl.items[0].publishedFiles == firstPub)
+        // Same-named originals got unique filenames (`IMG_0001.png` and `IMG_0001-2.png`)
+        precondition(m9Ctrl.items[0].publishedFiles[0].lastPathComponent == "IMG_0001.png")
+        precondition(m9Ctrl.items[1].publishedFiles[0].lastPathComponent == "IMG_0001-2.png")
+        // Queued edit was used for item 0 (Ektachrome 100 +0.35 EV, NOT mutated CineStill -2.0 EV!)
+        let side0 = try JSONSerialization.jsonObject(with: Data(contentsOf: m9Ctrl.items[0].publishedFiles[1])) as! [String: Any]
+        precondition((side0["settings"] as? [String: Any])?["slide_stock"] as? String == "ektachrome100")
+        precondition(((side0["scan"] as? [String: Any])?["tone"] as? [String: Double])?["exposure"] == 0.35)
+        // Missing item reported missingOriginal
+        if case .failed(let kind, _) = m9Ctrl.items[2].status { precondition(kind == .missingOriginal) }
+        else { preconditionFailure("Expected missingOriginal failure") }
+
+        // Visual capture of MacBatchExportSheet showing completed, unique names, and missing original Relink recovery!
+        let expView = MacBatchExportSheet(m: m9Studio, prefilledController: m9Ctrl)
+        let expHost = NSHostingView(rootView: expView)
+        expHost.frame = NSRect(x: 0, y: 0, width: 780, height: 610)
+        window.contentView = expHost
+        window.setContentSize(NSSize(width: 780, height: 610))
+        pump(0.20)
+        if let rep = expHost.bitmapImageRepForCachingDisplay(in: expHost.bounds) {
+            expHost.cacheDisplay(in: expHost.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.work/scan-m9-mac.png"))
+            }
+        }
+
+        // Disabling recipes produces ONLY images (zero .film.json files)
+        let m9DestNoRec = m9Dir.appendingPathComponent("exports_no_recipes")
+        try FileManager.default.createDirectory(at: m9DestNoRec, withIntermediateDirectories: true)
+        let nrCtrl = MacBatchExportController(
+            defaultScope: .selection,
+            setup: BatchExportSetup(format: .jpeg, accelerated: true, includeRecipes: false,
+                                    includeUnadjustedPair: false, namingTemplate: "{source}",
+                                    collisionPolicy: .numberedCopy),
+            defaults: UserDefaults(suiteName: "fc.test.m9.nr.\(UUID().uuidString)")!
+        )
+        nrCtrl.destinationURL = m9DestNoRec
+        nrCtrl.items = [FrozenExportItem(
+            id: "nr", frameID: ids9[1], originalURL: sameB,
+            expectedSourceSHA256: BatchExportNaming.sha256Hex(of: sameB),
+            frozenEditData: try enc9.encode(m9Studio.library.frames[ids9[1]]!.edit),
+            frozenDecisionData: nil, stockName: "Portra 400", outputName: "Endura",
+            rollName: nil, frameNumber: 1, proofName: nil, hasScan: true, isVirtualStock: false, variantID: nil
+        )]
+        var done3 = false
+        Task { @MainActor in await nrCtrl.start(studio: m9Studio); done3 = true }
+        let m9Deadline3 = Date().addingTimeInterval(30)
+        while !done3 && Date() < m9Deadline3 { pump(0.05) }
+        precondition(done3 && nrCtrl.completedCount == 1)
+        let nrFiles = try FileManager.default.contentsOfDirectory(atPath: m9DestNoRec.path)
+        precondition(nrFiles == ["IMG_0001.jpg"])
+
+        print("Mac Scan Milestone 1–9 checks passed · Full Roadmap Verified (Atomic Batch Export, Collisions, Freeze, Cancel/Retry & Recovery).")
     }
 }

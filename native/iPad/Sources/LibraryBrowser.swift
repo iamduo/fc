@@ -22,6 +22,8 @@ struct LibraryBrowser: View {
     @State private var showingLightingGroupsSheet = false
     @State private var showingProtectionSheet = false
     @State private var protectionFocusID: String?
+    @State private var showingBatchExportSheet = false
+    @State private var repeatLastBatchExport = false
     @State private var batchNotice: String?
     @AppStorage("contactSheetDensity") private var density = 1
     private var home: Bool { library.sheet == nil && library.tab == .library }
@@ -145,6 +147,17 @@ struct LibraryBrowser: View {
         .sheet(isPresented: $showingProtectionSheet) {
             BatchProtectionSheet(sessions: items, focusedFrameID: protectionFocusID)
         }
+        .sheet(isPresented: $showingBatchExportSheet) {
+            let defaultScope: BatchExportScope = !selection.isEmpty
+                ? .selection
+                : (filtered ? .picks : (library.sheet != nil ? .roll : .current))
+            BatchExportSheet(
+                initialScope: defaultScope,
+                currentSession: activePrimary ?? library.sessions.first,
+                currentRoll: library.sheet,
+                applyLastSetup: repeatLastBatchExport
+            )
+        }
         .confirmationDialog("Move \(selection.count) to Singles and keep all their edits?",
                             isPresented: $confirmingSplit, titleVisibility: .visible) {
             Button("Move to Singles") { library.separate(selection); done() }
@@ -214,6 +227,21 @@ struct LibraryBrowser: View {
                     }
                     Spacer(minLength: 0)
                     if !library.sessions.isEmpty {
+                        Button {
+                            repeatLastBatchExport = false
+                            showingBatchExportSheet = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.and.arrow.up.on.square")
+                                    .foregroundStyle(Color.marker)
+                                if !layout.compact {
+                                    Text("Batch Export…")
+                                }
+                            }.frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Batch Export")
+                        .accessibilityIdentifier("library-batch-export")
+                        Divider().frame(height: 22)
                         Button(selecting ? "Done" : "Select") {
                             if selecting { done() }
                             else {
@@ -880,6 +908,21 @@ struct LibraryBrowser: View {
                 Label("Lighting Groups…", systemImage: "sun.max")
             }
             .disabled(targets.isEmpty)
+            Divider()
+            Button {
+                repeatLastBatchExport = false
+                showingBatchExportSheet = true
+            } label: {
+                Label("Batch Export…", systemImage: "square.and.arrow.up.on.square")
+            }
+            if BatchExportSetup.loadLast() != nil {
+                Button {
+                    repeatLastBatchExport = true
+                    showingBatchExportSheet = true
+                } label: {
+                    Label("Repeat last export…", systemImage: "arrow.clockwise")
+                }
+            }
             Divider()
             Button {
                 protectionFocusID = primary?.id

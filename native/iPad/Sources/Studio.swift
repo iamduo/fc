@@ -19,6 +19,8 @@ struct Studio: View {
     @State private var scanning = false
     @State private var showingProofs = false
     @State private var share = false
+    @State private var showingBatchExport = false
+    @State private var repeatLastBatchExport = false
     @State private var viewport: CGSize = .zero
     @State private var problem: String?
 
@@ -97,6 +99,14 @@ struct Studio: View {
             ProofsHistorySheet(
                 session: session,
                 otherSessions: library.sessions.filter { $0.id != session.id }
+            )
+        }
+        .sheet(isPresented: $showingBatchExport) {
+            BatchExportSheet(
+                initialScope: .current,
+                currentSession: session,
+                currentRoll: library.editorRoll,
+                applyLastSetup: repeatLastBatchExport
             )
         }
         .onChange(of: mode) { if mode != .develop { frames = false } }
@@ -179,7 +189,13 @@ struct Studio: View {
                             .onChange(of: session.edit.crop) { zoom = Zoom() }
                         symbol("square.and.arrow.up", "Export") { share = true }
                             .popover(isPresented: $share) {
-                                ExportPanel(session: session)
+                                ExportPanel(session: session) { repeatLast in
+                                    repeatLastBatchExport = repeatLast
+                                    share = false
+                                    DispatchQueue.main.async {
+                                        showingBatchExport = true
+                                    }
+                                }
                             }
                     }
                 }

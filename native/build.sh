@@ -5,7 +5,7 @@ app="Film Computer.app/Contents"
 mkdir -p .work/swift "$app/MacOS" "$app/Resources"
 bash native/build-faces.sh
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" \
-    native/Brand.swift native/FilmModel.swift native/ScanModel.swift native/ScanScopes.swift native/ScanPresets.swift native/ScanHistory.swift native/ScanBatch.swift native/ScanLightingGroups.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift native/Engine.swift native/MacBatch.swift native/MacLightingGroups.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift native/ProofHistoryViews.swift native/ScanStudio.swift native/Workspace.swift \
+    native/Brand.swift native/FilmModel.swift native/ScanModel.swift native/ScanScopes.swift native/ScanPresets.swift native/ScanHistory.swift native/ScanBatch.swift native/ScanLightingGroups.swift native/ScanBatchExport.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift native/Engine.swift native/MacBatch.swift native/MacLightingGroups.swift native/MacBatchExport.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift native/ProofHistoryViews.swift native/ScanStudio.swift native/Workspace.swift \
     native/StockLab.swift native/StockFigures.swift -o .work/FilmComputer
 # Swap the executable without truncating a mapped copy in an open session.
 cp .work/FilmComputer "$app/MacOS/FilmComputer.new"

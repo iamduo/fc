@@ -179,13 +179,15 @@ struct Frame: Codable, Identifiable {
     // Keep the original gain available for older recipes on calibrated cameras.
     var cameraEV: Double?
     var cameraCurve: [Double]?
+    // Optional direct file URL override (used for relinked originals during batch export).
+    var externalURL: URL? = nil
     var cameraExposureEV: Double { CameraExposure(legacyEV: cameraEV ?? 0, curve: cameraCurve).anchor }
     var stocks: [Stock] { Catalog.shared.stocks }
     static let root: URL = Session.testing
         ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         : URL.applicationSupportDirectory.appendingPathComponent("FilmComputer/Roll")
     var folder: URL { example ? Catalog.folder : Self.root.appendingPathComponent(id) }
-    var url: URL { folder.appendingPathComponent(file) }
+    var url: URL { externalURL ?? folder.appendingPathComponent(file) }
     var raw: Bool { Catalog.shared.raw.contains(url.pathExtension.lowercased()) }
     var editKey: String { "filmcomputer.photo.1." + id }
     var size: CGSize { CGSize(width: width, height: height) }

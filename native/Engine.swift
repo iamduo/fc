@@ -502,6 +502,8 @@ struct Inspection {
     @Published var pinnedLinkedView = true
     @Published var pinnedWipeSplit: Double = 0.5
     @Published var showProofsSheet = false
+    @Published var showBatchExportSheet = false
+    @Published var batchExportRepeatLast = false
     @Published var primaryFrameID: String? = nil
     @Published var contactSelection: Set<String> = []
     @Published var pinnedReference: PinnedReferenceFinish? = nil
@@ -513,6 +515,15 @@ struct Inspection {
     @Published var contactBypassHeld = false
     @Published var libraryIssue = ""
     @Published var importing = false
+
+    func callWorkerDirect(_ payload: Object) async throws -> (Object, [Data]) {
+        let transport = engine
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result { try transport.call(payload) })
+            }
+        }
+    }
 
     func importFraming(_ paths: [String]) async throws -> [String: [Int]] {
         let transport = engine

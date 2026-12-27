@@ -158,6 +158,7 @@ struct Gallery: View {
     @ViewState private var copySyncSheetMode: ScanBatchActionKind? = nil
     @ViewState private var showAdjustSheet = false
     @ViewState private var showLightingGroupsSheet = false
+    @ViewState private var showBatchExportSheet = false
     @ViewState private var activeProposal: BatchProposal? = nil
     @ViewState private var lastProposalBuilder: (() -> BatchProposal?)? = nil
     @ViewState private var matchIncludeOutput = false
@@ -300,6 +301,10 @@ struct Gallery: View {
                 }.help("Redo \(lastRedo.label)")
             }
             Slider(value: $width, in: 150...380).frame(width: 92).accessibilityLabel("Thumbnail size")
+            if !frames.isEmpty {
+                Button("Batch Export…") { showBatchExportSheet = true }
+                    .font(.system(size: 12))
+            }
             Button(selecting ? "Done" : "Select") { if selecting { done() } else { selecting = true } }
             Button { m.open() } label: { Label(roll == nil ? "Import" : "Add frames", systemImage: "plus") }
                 .buttonStyle(.plain).foregroundStyle(.black).fontWeight(.medium)
@@ -487,6 +492,11 @@ struct Gallery: View {
         .sheet(isPresented: $showLightingGroupsSheet) {
             let targets = selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs
             MacLightingGroupsSheet(m: m, frameIDs: targets)
+        }
+        .sheet(isPresented: $showBatchExportSheet) {
+            let defaultScope: BatchExportScope = !selectedOrderedIDs.isEmpty ? .selection : (roll != nil ? .roll : (tab == 2 ? .picks : .selection))
+            MacBatchExportSheet(m: m, defaultScope: defaultScope, rollOverride: roll,
+                                explicitSelectionIDs: selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs)
         }
         .sheet(isPresented: Binding(get: { activeProposal != nil }, set: { if !$0 { activeProposal = nil } })) {
             if let prop = activeProposal {

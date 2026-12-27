@@ -340,14 +340,28 @@ class Workspace:
         if mode=='export':
             target=Path(request['target']).expanduser().absolute()
             sidecar=bool(request.get('sidecar',True))
-            side=target.with_name(target.name+'.film.json')
-            source_photo=self.full or photo
-            if (self.full is None and target.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif')
-                    and not target.exists() and (not sidecar or not side.exists())):
-                source_photo=original()
-            reply['export']=export(recipe,source_photo,request['target'],
-                                   accelerated=bool(request.get('accelerated',False)),
-                                   sidecar=sidecar)
+            expected_sha=request.get('expected_sha256')
+            if request.get('atomic'):
+                from . import batch_export
+                pub_img, pub_side = batch_export.atomic_export_single(
+                    source_path=Path(request['source']),
+                    target_path=target,
+                    settings=cfg,
+                    frozen_recipe=request.get('frozen'),
+                    expected_sha256=expected_sha,
+                    accelerated=bool(request.get('accelerated',False)) and cfg.virtual is None,
+                    include_recipe=sidecar,
+                )
+                reply['export']={'image': str(pub_img), 'sidecar': str(pub_side) if pub_side else None}
+            else:
+                side=target.with_name(target.name+'.film.json')
+                source_photo=self.full or photo
+                if (self.full is None and target.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif')
+                        and not target.exists() and (not sidecar or not side.exists())):
+                    source_photo=original()
+                reply['export']=export(recipe,source_photo,request['target'],
+                                       accelerated=bool(request.get('accelerated',False)),
+                                       sidecar=sidecar)
         elif mode=='films':
             images=[]
             for stock in request['stocks']:

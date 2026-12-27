@@ -25,6 +25,7 @@ targets:
       - ../ScanHistory.swift
       - ../ScanBatch.swift
       - ../ScanLightingGroups.swift
+      - ../ScanBatchExport.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift

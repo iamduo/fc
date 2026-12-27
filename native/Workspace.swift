@@ -95,6 +95,9 @@ private struct CommandBar: View {
                     Divider()
                     Button("Reference PNG and recipe…") { m.save() }
                     Button("Reference TIFF and recipe…") { m.save(tiff: true) }
+                    Divider()
+                    Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
+                    Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
                 } label: {
                     HStack(spacing: 6) {
                         Text("Export")
@@ -314,6 +317,9 @@ struct Desktop: View {
                 } isTargeted: { m.over = $0 }
                 .sheet(isPresented: $m.showProofsSheet) {
                     ProofsHistorySheet(m: m)
+                }
+                .sheet(isPresented: $m.showBatchExportSheet) {
+                    MacBatchExportSheet(m: m, defaultScope: .current, repeatLast: m.batchExportRepeatLast)
                 }
             }
         }

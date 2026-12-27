@@ -4768,4 +4768,509 @@ import XCTest
         XCTAssertTrue(redoRes.preservedNewer.isEmpty)
         XCTAssertEqual(s.map(\.edit), acceptedEditsSnapshot, "redoLastBatch must restore all accepted lighting-group frames in one step")
     }
+
+    // MARK: - Milestone 9: Batch Export, Recipe Delivery & Failure Recovery
+
+    func testScanMilestone9BatchExportAndRecovery() async throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("fc-m9-\(UUID().uuidString)")
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let cpu = Darkroom(backend: .cpu)
+        let portraIndex = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "negative" })
+        let e100Index = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "ektachrome100" })
+        let velviaIndex = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "velvia50" })
+
+        func writeSyntheticJPEG(to url: URL, width: Int, height: Int, r: CGFloat, g: CGFloat, b: CGFloat, stripe: UIColor) throws {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1.0
+            let img = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { ctx in
+                UIColor(red: r, green: g, blue: b, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                stripe.setFill()
+                ctx.fill(CGRect(x: width / 6, y: height / 6, width: width * 2 / 3, height: height * 2 / 3))
+            }
+            let data = try XCTUnwrap(img.jpegData(compressionQuality: 0.95))
+            try data.write(to: url)
+        }
+
+        func makeExternalFrame(at url: URL, name: String, width: Int, height: Int) throws -> Frame {
+            let sha = try XCTUnwrap(BatchExportNaming.sha256Hex(of: url))
+            return Frame(
+                id: sha,
+                name: name,
+                file: url.lastPathComponent,
+                width: width,
+                height: height,
+                anchor: 0,
+                example: false,
+                externalURL: url
+            )
+        }
+
+        func imageDimensionsAndDepth(at url: URL) throws -> (width: Int, height: Int, depth: Int) {
+            let src = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+            let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+            let w = try XCTUnwrap(props[kCGImagePropertyPixelWidth] as? Int)
+            let h = try XCTUnwrap(props[kCGImagePropertyPixelHeight] as? Int)
+            let d = (props[kCGImagePropertyDepth] as? Int) ?? 8
+            return (w, h, d)
+        }
+
+        // Prepare isolated UserDefaults suite so Repeat Last Setup never pollutes standard defaults
+        let defaultsSuiteName = "fc.m9.test.\(UUID().uuidString)"
+        let testDefaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuiteName))
+        defer { testDefaults.removePersistentDomain(forName: defaultsSuiteName) }
+
+        // MARK: (a) Build the exact 5-item mixed acceptance scenario
+        let dirA = tempDir.appendingPathComponent("dirA", isDirectory: true)
+        let dirB = tempDir.appendingPathComponent("dirB", isDirectory: true)
+        let dirC = tempDir.appendingPathComponent("dirC", isDirectory: true)
+        let dirD = tempDir.appendingPathComponent("dirD", isDirectory: true)
+        let dirE = tempDir.appendingPathComponent("dirE", isDirectory: true)
+
+        let urlA = dirA.appendingPathComponent("IMG_0001.jpg")
+        let urlB = dirB.appendingPathComponent("IMG_0001.jpg")
+        let urlMissing = dirC.appendingPathComponent("IMG_MISSING.jpg")
+        let urlCropped = dirD.appendingPathComponent("CROPPED_04.jpg")
+        let urlProof = dirE.appendingPathComponent("PORTRAIT_05.jpg")
+
+        try writeSyntheticJPEG(to: urlA, width: 96, height: 64, r: 0.30, g: 0.45, b: 0.65, stripe: .systemTeal)
+        try writeSyntheticJPEG(to: urlB, width: 96, height: 64, r: 0.72, g: 0.40, b: 0.25, stripe: .systemOrange)
+        try writeSyntheticJPEG(to: urlCropped, width: 120, height: 80, r: 0.42, g: 0.56, b: 0.44, stripe: .white)
+        try writeSyntheticJPEG(to: urlProof, width: 96, height: 64, r: 0.55, g: 0.48, b: 0.42, stripe: .systemYellow)
+
+        let frameA = try makeExternalFrame(at: urlA, name: "IMG_0001", width: 96, height: 64)
+        let frameB = try makeExternalFrame(at: urlB, name: "IMG_0001", width: 96, height: 64)
+        XCTAssertNotEqual(frameA.id, frameB.id, "Same-named originals must have distinct SHA-256 digests")
+        let frameMissing = Frame(
+            id: "0000000000000000000000000000000000000000000000000000000000000000",
+            name: "IMG_MISSING",
+            file: "IMG_MISSING.jpg",
+            width: 96,
+            height: 64,
+            anchor: 0,
+            example: false,
+            externalURL: urlMissing
+        )
+        let frameCropped = try makeExternalFrame(at: urlCropped, name: "CROPPED_04", width: 120, height: 80)
+        let frameProof = try makeExternalFrame(at: urlProof, name: "PORTRAIT_05", width: 96, height: 64)
+
+        let proofStore = ProofStore(fileURL: tempDir.appendingPathComponent("proof-history-m9.json"))
+        let presetStore = PresetStore(fileURL: tempDir.appendingPathComponent("scan-presets-m9.json"))
+        let library = PhotoLibrary(
+            file: tempDir.appendingPathComponent("library-m9.json"),
+            proofStore: proofStore,
+            presetStore: presetStore
+        )
+        try library.load([frameA, frameB, frameMissing, frameCropped, frameProof])
+        let sA = try XCTUnwrap(library.byID[frameA.id])
+        let sB = try XCTUnwrap(library.byID[frameB.id])
+        let sMissing = try XCTUnwrap(library.byID[frameMissing.id])
+        let sCropped = try XCTUnwrap(library.byID[frameCropped.id])
+        let sProof = try XCTUnwrap(library.byID[frameProof.id])
+
+        // Configure distinct edits on all 5 frames
+        sA.update {
+            $0.selectStock(portraIndex)
+            $0.paper = nil // Endura
+            $0.assisted = false
+            $0.manual = [.exposure: 0.50]
+            $0.storeScan(ScanFinish(exposure: 0.25, midtones: 12.0, warmth: -0.06))
+        }
+        sB.update {
+            $0.selectStock(portraIndex)
+            $0.paper = nil // Same stock & output as sA -> guaranteed filename collision!
+            $0.assisted = false
+            $0.manual = [.exposure: -0.25]
+            $0.storeScan(ScanFinish(contrast: 18.0, saturation: 115.0))
+        }
+        sMissing.update {
+            $0.selectStock(portraIndex)
+            $0.assisted = false
+        }
+        let expectedCrop: [Double] = [0.10, 0.15, 0.50, 0.50]
+        sCropped.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lab_scan"
+            $0.assisted = false
+            $0.crop = expectedCrop
+            $0.storeScan(ScanFinish(midtones: 10.0, highlights: -15.0))
+        }
+        // Save a frozen Named Proof on sProof, then mutate sProof to a totally different stock!
+        sProof.update {
+            $0.selectStock(portraIndex)
+            $0.paper = "crystal_archive"
+            $0.assisted = false
+            $0.manual = [.exposure: 0.35]
+            $0.storeScan(ScanFinish(warmth: 0.08, tint: -0.03))
+        }
+        let queuedProofEdit = sProof.edit
+        let namedProof = try XCTUnwrap(sProof.saveNamedProof(name: "Gallery Print"))
+        sProof.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lightbox"
+            $0.manual = [.exposure: -1.50]
+        }
+
+        // Group frames into a roll and test all 5 freezeScope modes first
+        library.group([sA, sB, sCropped, sProof], name: "Street Roll", stockID: Catalog.shared.stocks[portraIndex].id)
+        library.flag([sA.id, sCropped.id], on: true)
+        library.selectedIDs = [sA.id, sB.id]
+        let scopeRunner = BatchExportRunner(darkroom: cpu, defaults: testDefaults)
+        scopeRunner.freezeScope(.current, library: library, currentSession: sA)
+        XCTAssertEqual(scopeRunner.items.count, 1)
+        XCTAssertEqual(scopeRunner.items.first?.frameID, sA.id)
+
+        scopeRunner.freezeScope(.namedProof, library: library, currentSession: sProof)
+        XCTAssertEqual(scopeRunner.items.count, 1)
+        XCTAssertEqual(scopeRunner.items.first?.proofName, "Gallery Print")
+
+        scopeRunner.freezeScope(.selection, library: library, currentSession: sA)
+        XCTAssertEqual(Set(scopeRunner.items.map(\.frameID)), Set([sA.id, sB.id]))
+
+        scopeRunner.freezeScope(.picks, library: library, roll: library.sheet)
+        XCTAssertEqual(Set(scopeRunner.items.map(\.frameID)), Set([sA.id, sCropped.id]))
+
+        scopeRunner.freezeScope(.roll, library: library, roll: library.sheet)
+        XCTAssertEqual(scopeRunner.items.count, 4)
+        XCTAssertEqual(scopeRunner.items.first?.rollName, "Street Roll")
+        XCTAssertEqual(scopeRunner.items.first?.frameNumber, 1)
+
+        // Now freeze the exact 5-item mixed acceptance queue
+        let queuedEditB = sB.edit
+        let entry0 = try BatchExportRunner.freezeSession(sA, rollName: "Street Roll", frameNumber: 1, itemID: "item-A")
+        let entry1 = try BatchExportRunner.freezeSession(sB, rollName: "Street Roll", frameNumber: 2, itemID: "item-B")
+        let entry2 = try BatchExportRunner.freezeSession(sMissing, rollName: nil, frameNumber: nil, itemID: "item-missing")
+        let entry3 = try BatchExportRunner.freezeSession(sCropped, rollName: "Street Roll", frameNumber: 3, itemID: "item-cropped")
+        let entry4 = BatchExportRunner.freezeNamedProof(frame: sProof.frame, proof: namedProof, rollName: "Street Roll", frameNumber: 4, itemID: "item-proof")
+
+        var setup = BatchExportSetup()
+        setup.format = .png16
+        setup.includeRecipes = true
+        setup.includeUnadjustedPair = false
+        setup.collisionPolicy = .numberedCopy
+        setup.namingTemplate = "{source}-{stock}-{output}"
+
+        let runner = BatchExportRunner(setup: setup, darkroom: cpu, defaults: testDefaults, maxConcurrent: 1)
+        runner.queue(entries: [entry0, entry1, entry2, entry3, entry4])
+
+        // MUTATE sB AFTER QUEUING: change stock to Velvia 50 and Scan exposure to +2.0 EV!
+        sB.update {
+            $0.selectStock(velviaIndex)
+            $0.slideView = "lab_scan"
+            $0.manual = [.exposure: 2.0]
+            $0.storeScan(ScanFinish(exposure: 2.0, midtones: 60.0))
+        }
+        XCTAssertEqual(sB.edit.parentStock.id, "velvia50", "Live session B must reflect post-queue edit")
+
+        // MARK: (b) Interrupt/Cancel mid-batch right after item 0 completes
+        let outDir = tempDir.appendingPathComponent("exports-main", isDirectory: true)
+        try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        runner.afterItemHook = { idx, _ in
+            if idx == 0 {
+                runner.cancel()
+            }
+        }
+        await runner.run(to: outDir, retryOnlyUnfinished: false)
+
+        XCTAssertEqual(runner.items[0].status, .completed)
+        XCTAssertEqual(runner.items[0].publishedFiles.count, 2, "Item 0 must publish both image and .film.json pair")
+        for i in 1..<5 {
+            XCTAssertEqual(runner.items[i].status, .cancelled, "Unstarted item \(i) must be marked .cancelled")
+            XCTAssertTrue(runner.items[i].publishedFiles.isEmpty)
+        }
+        let filesAfterCancel = try fm.contentsOfDirectory(at: outDir, includingPropertiesForKeys: nil)
+        XCTAssertFalse(filesAfterCancel.contains { $0.lastPathComponent.hasPrefix(".fc-tmp-") },
+                       "Zero .fc-tmp-* files may remain after cancellation")
+        XCTAssertEqual(filesAfterCancel.count, 2, "Only item 0's published image + sidecar pair may exist")
+
+        let item0PublishedBeforeRetry = runner.items[0].publishedFiles
+        let item0ImageBytesBeforeRetry = try Data(contentsOf: item0PublishedBeforeRetry[0])
+
+        // MARK: (c) Retry unfinished ONLY — completed item 0 must NOT be re-exported
+        runner.afterItemHook = nil
+        await runner.run(to: outDir, retryOnlyUnfinished: true)
+
+        XCTAssertEqual(runner.items[0].status, .completed)
+        XCTAssertEqual(runner.items[0].publishedFiles, item0PublishedBeforeRetry, "Completed item 0 must not be re-exported on retry")
+        XCTAssertEqual(try Data(contentsOf: item0PublishedBeforeRetry[0]), item0ImageBytesBeforeRetry)
+
+        XCTAssertEqual(runner.items[1].status, .completed, "Item 1 (same-named original B) must complete on retry")
+        if case .failed(let kind, _) = runner.items[2].status {
+            XCTAssertEqual(kind, .missingOriginal, "Missing original must report .missingOriginal")
+            XCTAssertTrue(runner.items[2].status.needsRelink)
+        } else {
+            XCTFail("Expected .failed(.missingOriginal) for item 2, got \(runner.items[2].status)")
+        }
+        XCTAssertEqual(runner.items[3].status, .completed, "Item 3 (cropped frame) must complete")
+        XCTAssertEqual(runner.items[4].status, .completed, "Item 4 (Named Proof) must complete")
+
+        let allExported = try fm.contentsOfDirectory(at: outDir, includingPropertiesForKeys: nil)
+        XCTAssertFalse(allExported.contains { $0.lastPathComponent.hasPrefix(".fc-tmp-") },
+                       "Zero temp files may remain after retry")
+
+        // Verify two same-named originals got unique non-colliding filenames (including -2 suffix)
+        let imgAURL = runner.items[0].publishedFiles[0]
+        let sidecarAURL = runner.items[0].publishedFiles[1]
+        let imgBURL = runner.items[1].publishedFiles[0]
+        let sidecarBURL = runner.items[1].publishedFiles[1]
+        XCTAssertNotEqual(imgAURL.lastPathComponent, imgBURL.lastPathComponent)
+        XCTAssertTrue(imgAURL.lastPathComponent.hasPrefix("IMG_0001-Portra-400-Endura"))
+        XCTAssertTrue(imgBURL.lastPathComponent.hasSuffix("-2.png"), "Second same-named original must receive numbered suffix -2, got \(imgBURL.lastPathComponent)")
+        XCTAssertEqual(sidecarAURL.lastPathComponent, imgAURL.lastPathComponent + ".film.json")
+        XCTAssertEqual(sidecarBURL.lastPathComponent, imgBURL.lastPathComponent + ".film.json")
+
+        // Verify Item 1 exported the EXACT QUEUED edit (Portra 400, contrast 18), NOT post-queue Velvia 50!
+        let replayedB = try await cpu.readRecipe(sidecarBURL, for: frameB)
+        XCTAssertEqual(replayedB.parentStock.id, "negative")
+        XCTAssertEqual(replayedB.offset(.exposure), queuedEditB.offset(.exposure), accuracy: 1e-6)
+        XCTAssertEqual(replayedB.activeScan?.contrast ?? 0, 18.0, accuracy: 1e-6)
+        XCTAssertEqual(replayedB.activeScan?.saturation ?? 0, 115.0, accuracy: 1e-6)
+        XCTAssertEqual(replayedB.activeScan?.exposure ?? 99, 0.0, accuracy: 1e-6)
+
+        // Verify Item 0 sidecar replays on frameA and REJECTS frameB (wrong SHA-256!)
+        let replayedA = try await cpu.readRecipe(sidecarAURL, for: frameA)
+        XCTAssertEqual(replayedA.offset(.exposure), 0.50, accuracy: 1e-6)
+        XCTAssertEqual(replayedA.activeScan?.exposure ?? 0, 0.25, accuracy: 1e-6)
+        do {
+            _ = try await cpu.readRecipe(sidecarAURL, for: frameB)
+            XCTFail("Sidecar A must reject replay against same-named original B with different SHA-256")
+        } catch {}
+
+        // Verify Item 3 (cropped frame) has exact cropped pixel dimensions & replayable crop sidecar
+        let imgCropURL = runner.items[3].publishedFiles[0]
+        let sidecarCropURL = runner.items[3].publishedFiles[1]
+        let cropMeta = try imageDimensionsAndDepth(at: imgCropURL)
+        let expectedPx = Framing(expectedCrop).pixels(frameCropped.size).size
+        XCTAssertEqual(cropMeta.width, Int(expectedPx.width))
+        XCTAssertEqual(cropMeta.height, Int(expectedPx.height))
+        XCTAssertEqual(cropMeta.depth, 16, "PNG16 export must be 16-bit")
+        let replayedCrop = try await cpu.readRecipe(sidecarCropURL, for: frameCropped)
+        XCTAssertEqual(replayedCrop.crop, expectedCrop)
+        XCTAssertEqual(replayedCrop.activeScan?.midtones ?? 0, 10.0, accuracy: 1e-6)
+
+        // Verify Item 4 (Named Proof) includes proof name and replays exact frozen proof edit (NOT mutated live sProof)
+        let imgProofURL = runner.items[4].publishedFiles[0]
+        let sidecarProofURL = runner.items[4].publishedFiles[1]
+        XCTAssertTrue(imgProofURL.lastPathComponent.contains("Gallery-Print"),
+                      "Named proof filename must include sanitized proof name, got \(imgProofURL.lastPathComponent)")
+        let replayedProof = try await cpu.readRecipe(sidecarProofURL, for: frameProof)
+        XCTAssertEqual(replayedProof.parentStock.id, queuedProofEdit.parentStock.id)
+        XCTAssertEqual(replayedProof.paper, "crystal_archive")
+        XCTAssertEqual(replayedProof.offset(.exposure), 0.35, accuracy: 1e-6)
+        XCTAssertEqual(replayedProof.activeScan?.warmth ?? 0, 0.08, accuracy: 1e-6)
+        XCTAssertEqual(replayedProof.activeScan?.tint ?? 0, -0.03, accuracy: 1e-6)
+
+        // MARK: (d) Mid-item cancellation (after temp write, before publish) leaves ZERO temp or partial files
+        let midCancelDir = tempDir.appendingPathComponent("exports-midcancel", isDirectory: true)
+        try fm.createDirectory(at: midCancelDir, withIntermediateDirectories: true)
+        let midCancelRunner = BatchExportRunner(setup: setup, darkroom: cpu, defaults: testDefaults)
+        midCancelRunner.queue(entries: [entry0])
+        midCancelRunner.beforePublishHook = { _, _ in
+            midCancelRunner.cancel()
+        }
+        await midCancelRunner.run(to: midCancelDir)
+        XCTAssertEqual(midCancelRunner.items[0].status, .cancelled)
+        let midCancelContents = try fm.contentsOfDirectory(at: midCancelDir, includingPropertiesForKeys: nil)
+        XCTAssertTrue(midCancelContents.isEmpty, "Cancelled item must leave zero temp or partial files in destination")
+
+        // MARK: (e) Changed source identity check -> blocks retry until relinked to authentic original
+        let mutableDir = tempDir.appendingPathComponent("mutable-src", isDirectory: true)
+        let mutableURL = mutableDir.appendingPathComponent("SHOT_09.jpg")
+        let backupURL = tempDir.appendingPathComponent("backup-src/SHOT_09_authentic.jpg")
+        let wrongRelinkURL = tempDir.appendingPathComponent("backup-src/WRONG.jpg")
+        try writeSyntheticJPEG(to: mutableURL, width: 80, height: 60, r: 0.40, g: 0.52, b: 0.38, stripe: .systemGreen)
+        try fm.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: mutableURL, to: backupURL)
+        try writeSyntheticJPEG(to: wrongRelinkURL, width: 80, height: 60, r: 0.90, g: 0.10, b: 0.10, stripe: .red)
+
+        let mutableFrame = try makeExternalFrame(at: mutableURL, name: "SHOT_09", width: 80, height: 60)
+        let mutableSession = Session(mutableFrame)
+        mutableSession.update {
+            $0.selectStock(portraIndex)
+            $0.assisted = false
+            $0.manual = [.exposure: 0.20]
+        }
+        let mutableEntry = try BatchExportRunner.freezeSession(mutableSession, itemID: "item-mutable")
+        let idRunner = BatchExportRunner(setup: setup, darkroom: cpu, defaults: testDefaults)
+        idRunner.queue(entries: [mutableEntry])
+
+        // Corrupt / mutate original file bytes AFTER queuing!
+        try Data("MUTATED-BYTES-AFTER-QUEUING".utf8).write(to: mutableURL)
+
+        let idOutDir = tempDir.appendingPathComponent("exports-identity", isDirectory: true)
+        try fm.createDirectory(at: idOutDir, withIntermediateDirectories: true)
+        await idRunner.run(to: idOutDir)
+
+        if case .failed(let kind, _) = idRunner.items[0].status {
+            XCTAssertEqual(kind, .sourceIdentityChanged)
+            XCTAssertTrue(idRunner.items[0].status.needsRelink)
+        } else {
+            XCTFail("Mutated original must fail with .sourceIdentityChanged, got \(idRunner.items[0].status)")
+        }
+        XCTAssertTrue(try fm.contentsOfDirectory(at: idOutDir, includingPropertiesForKeys: nil).isEmpty)
+
+        // Retrying WITHOUT relinking must stay blocked with .sourceIdentityChanged
+        await idRunner.run(to: idOutDir, retryOnlyUnfinished: true)
+        if case .failed(let kind, _) = idRunner.items[0].status {
+            XCTAssertEqual(kind, .sourceIdentityChanged)
+        } else {
+            XCTFail("Retry without relink must stay blocked with .sourceIdentityChanged")
+        }
+
+        // Relinking to a WRONG file must also be rejected with .sourceIdentityChanged
+        idRunner.relink(itemID: "item-mutable", to: wrongRelinkURL)
+        await idRunner.run(to: idOutDir, retryOnlyUnfinished: true)
+        if case .failed(let kind, _) = idRunner.items[0].status {
+            XCTAssertEqual(kind, .sourceIdentityChanged)
+        } else {
+            XCTFail("Relinking to a non-matching original must fail with .sourceIdentityChanged")
+        }
+
+        // Relinking to the authentic intact original must succeed cleanly and produce a valid replayable recipe
+        idRunner.relink(itemID: "item-mutable", to: backupURL)
+        await idRunner.run(to: idOutDir, retryOnlyUnfinished: true)
+        XCTAssertEqual(idRunner.items[0].status, .completed)
+        XCTAssertEqual(idRunner.items[0].publishedFiles.count, 2)
+        let relinkedReplayFrame = try makeExternalFrame(at: backupURL, name: "SHOT_09", width: 80, height: 60)
+        let replayedRelinked = try await cpu.readRecipe(idRunner.items[0].publishedFiles[1], for: relinkedReplayFrame)
+        XCTAssertEqual(replayedRelinked.offset(.exposure), 0.20, accuracy: 1e-6)
+
+        // MARK: (f) Unavailable stock pack & permission-denied recovery + never overwriting originals
+        var missingVariantEdit = sA.edit
+        missingVariantEdit.selectStock(e100Index)
+        missingVariantEdit.stockVariant = "ektachrome100-nonexistent-pack-v99"
+        let missingPackItem = FrozenExportItem(
+            id: "item-missing-pack",
+            frameID: frameA.id,
+            originalURL: frameA.url,
+            expectedSourceSHA256: frameA.id,
+            frozenEditData: try ProofCoding.encodeEdit(missingVariantEdit),
+            frozenDecisionData: nil,
+            stockName: "E100",
+            outputName: "Lab Scan",
+            rollName: nil,
+            frameNumber: nil,
+            proofName: nil,
+            hasScan: false,
+            isVirtualStock: false,
+            variantID: "ektachrome100-nonexistent-pack-v99"
+        )
+        let packRunner = BatchExportRunner(setup: setup, darkroom: cpu, defaults: testDefaults)
+        packRunner.queue(entries: [(missingPackItem, frameA)])
+        await packRunner.run(to: idOutDir)
+        if case .failed(let kind, _) = packRunner.items[0].status {
+            XCTAssertEqual(kind, .unavailableStockPack)
+        } else {
+            XCTFail("Missing .fcv pack must fail with .unavailableStockPack, got \(packRunner.items[0].status)")
+        }
+
+        let roDir = tempDir.appendingPathComponent("exports-readonly", isDirectory: true)
+        try fm.createDirectory(at: roDir, withIntermediateDirectories: true)
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roDir.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roDir.path) }
+        let roRunner = BatchExportRunner(setup: setup, darkroom: cpu, defaults: testDefaults)
+        roRunner.queue(entries: [entry0])
+        await roRunner.run(to: roDir)
+        if case .failed(let kind, _) = roRunner.items[0].status {
+            XCTAssertEqual(kind, .permissionDenied)
+        } else {
+            XCTFail("Read-only folder must fail with .permissionDenied, got \(roRunner.items[0].status)")
+        }
+
+        // Verify exporting directly into original's folder with "{source}" JPEG template NEVER overwrites original
+        let origASHA = try XCTUnwrap(BatchExportNaming.sha256Hex(of: urlA))
+        var sameFolderSetup = BatchExportSetup()
+        sameFolderSetup.format = .jpeg
+        sameFolderSetup.includeRecipes = false
+        sameFolderSetup.namingTemplate = "{source}"
+        sameFolderSetup.collisionPolicy = .numberedCopy
+        let protectRunner = BatchExportRunner(setup: sameFolderSetup, darkroom: cpu, defaults: testDefaults)
+        protectRunner.queue(entries: [entry0])
+        await protectRunner.run(to: dirA)
+        XCTAssertEqual(protectRunner.items[0].status, .completed)
+        XCTAssertEqual(protectRunner.items[0].publishedFiles.first?.lastPathComponent, "IMG_0001-2.jpg")
+        XCTAssertEqual(BatchExportNaming.sha256Hex(of: urlA), origASHA, "Original file must NEVER be overwritten")
+
+        // Verify .skip collision policy skips existing files cleanly
+        var skipSetup = sameFolderSetup
+        skipSetup.collisionPolicy = .skip
+        let skipRunner = BatchExportRunner(setup: skipSetup, darkroom: cpu, defaults: testDefaults)
+        skipRunner.queue(entries: [entry0])
+        await skipRunner.run(to: dirA)
+        if case .skipped = skipRunner.items[0].status {
+            // Expected
+        } else {
+            XCTFail("Expected .skipped when destination collides under .skip policy, got \(skipRunner.items[0].status)")
+        }
+
+        // MARK: (g) Disabling recipes produces ONLY images (0 .film.json files), testing JPEG + 16-bit TIFF
+        let noRecipeDir = tempDir.appendingPathComponent("exports-no-recipes", isDirectory: true)
+        try fm.createDirectory(at: noRecipeDir, withIntermediateDirectories: true)
+        var tiffNoRecipe = BatchExportSetup()
+        tiffNoRecipe.format = .tiff16
+        tiffNoRecipe.includeRecipes = false
+        tiffNoRecipe.includeUnadjustedPair = false
+        let noRecipeRunner = BatchExportRunner(setup: tiffNoRecipe, darkroom: cpu, defaults: testDefaults)
+        noRecipeRunner.queue(entries: [entry0, entry3])
+        await noRecipeRunner.run(to: noRecipeDir)
+        XCTAssertEqual(noRecipeRunner.completedCount, 2)
+        let noRecipeFiles = try fm.contentsOfDirectory(at: noRecipeDir, includingPropertiesForKeys: nil)
+        XCTAssertEqual(noRecipeFiles.count, 2, "Disabling recipes must output ONLY the 2 images")
+        XCTAssertTrue(noRecipeFiles.allSatisfy { $0.pathExtension == "tif" })
+        XCTAssertFalse(noRecipeFiles.contains { $0.lastPathComponent.hasSuffix(".film.json") })
+        let tiffMeta = try imageDimensionsAndDepth(at: noRecipeRunner.items[0].publishedFiles[0])
+        XCTAssertEqual(tiffMeta.depth, 16, "TIFF16 export must be 16-bit")
+
+        // MARK: (h) Paired unadjusted + finished proof writes BOTH -unadjusted (v1) and -finished (v2)
+        let pairDir = tempDir.appendingPathComponent("exports-paired", isDirectory: true)
+        try fm.createDirectory(at: pairDir, withIntermediateDirectories: true)
+        var pairSetup = BatchExportSetup()
+        pairSetup.format = .png16
+        pairSetup.includeRecipes = true
+        pairSetup.includeUnadjustedPair = true
+        let pairRunner = BatchExportRunner(setup: pairSetup, darkroom: cpu, defaults: testDefaults)
+        pairRunner.queue(entries: [entry0]) // entry0 has active Scan!
+        await pairRunner.run(to: pairDir)
+
+        XCTAssertEqual(pairRunner.items[0].status, .completed)
+        XCTAssertEqual(pairRunner.items[0].publishedFiles.count, 4, "Paired proof with recipes must publish 2 images + 2 sidecars")
+        let pairNames = pairRunner.items[0].publishedFiles.map(\.lastPathComponent)
+        let unadjSidecar = try XCTUnwrap(pairRunner.items[0].publishedFiles.first { $0.lastPathComponent.contains("-unadjusted") && $0.lastPathComponent.hasSuffix(".film.json") })
+        let finSidecar = try XCTUnwrap(pairRunner.items[0].publishedFiles.first { $0.lastPathComponent.contains("-finished") && $0.lastPathComponent.hasSuffix(".film.json") })
+        XCTAssertTrue(pairNames.contains { $0.contains("-unadjusted") && $0.hasSuffix(".png") })
+        XCTAssertTrue(pairNames.contains { $0.contains("-finished") && $0.hasSuffix(".png") })
+
+        let unadjRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: unadjSidecar))
+        let finRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: finSidecar))
+        XCTAssertEqual(unadjRecipe.schema, "filmcomputer.photo.1", "Unadjusted pair sidecar must use v1 schema")
+        XCTAssertNil(unadjRecipe.scan)
+        XCTAssertEqual(finRecipe.schema, ScanFinish.schemaV2, "Finished pair sidecar must use v2 schema")
+        XCTAssertNotNil(finRecipe.scan)
+        let replayedUnadj = try await cpu.readRecipe(unadjSidecar, for: frameA)
+        let replayedFin = try await cpu.readRecipe(finSidecar, for: frameA)
+        XCTAssertNil(replayedUnadj.activeScan)
+        XCTAssertEqual(replayedFin.activeScan?.exposure ?? 0, 0.25, accuracy: 1e-6)
+
+        // MARK: (i) Repeat last export setup restores preferences WITHOUT storing source list or destination folder
+        var customSetup = BatchExportSetup()
+        customSetup.format = .jpeg
+        customSetup.includeRecipes = false
+        customSetup.includeUnadjustedPair = true
+        customSetup.namingTemplate = "{roll}-{frame}-{stock}"
+        customSetup.collisionPolicy = .skip
+        customSetup.saveAsLast(to: testDefaults)
+
+        let freshRunner = BatchExportRunner(darkroom: cpu, defaults: testDefaults)
+        freshRunner.destinationURL = pairDir
+        freshRunner.queue(entries: [entry3])
+        XCTAssertTrue(freshRunner.applyLastSetup())
+        XCTAssertEqual(freshRunner.setup, customSetup)
+        XCTAssertEqual(freshRunner.destinationURL, pairDir, "Repeat last setup must never overwrite current destination folder")
+        XCTAssertEqual(freshRunner.items.map(\.id), ["item-cropped"], "Repeat last setup must never overwrite current source queue")
+    }
 }
