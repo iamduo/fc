@@ -25,12 +25,78 @@ extension FilmRoll {
     let proofStore: ProofStore
     let presetStore: PresetStore
 
+    // Milestone 7: Contact-sheet state, clipboard, reference finish, protection policy, and group undo
+    var primaryFrameID: String?
+    var selectedIDs: Set<String> = []
+    var pinnedReference: PinnedReferenceFinish?
+    var clipboard: ScanClipboard?
+    var protectionPolicy: BatchProtectionPolicy {
+        didSet {
+            if protectionPolicy != oldValue { persistProtectionPolicy() }
+        }
+    }
+    private(set) var batchUndoStack: [BatchUndoOperation] = []
+    private(set) var batchRedoStack: [BatchUndoOperation] = []
+    private(set) var batchAuditLog: [BatchAuditRecord] = []
+    var contactBypassHeld: Bool = false
+    /// Optional commit validator hook used in tests to exercise atomic rollback on write failures.
+    var batchWriteValidator: ((Session, Edit) throws -> Void)?
+
+    private var protectionFile: URL {
+        file.deletingLastPathComponent().appendingPathComponent("batch-protection-v1.json")
+    }
+
     init(file: URL = Frame.root.appendingPathComponent("library-v1.json"),
          proofStore: ProofStore = .shared,
          presetStore: PresetStore = .shared) {
         self.file = file
         self.proofStore = proofStore
         self.presetStore = presetStore
+        let policyURL = file.deletingLastPathComponent().appendingPathComponent("batch-protection-v1.json")
+        if let data = try? Data(contentsOf: policyURL),
+           let saved = try? JSONDecoder().decode(BatchProtectionPolicy.self, from: data) {
+            self.protectionPolicy = saved
+        } else {
+            self.protectionPolicy = BatchProtectionPolicy()
+        }
+    }
+
+    func persistProtectionPolicy() {
+        do {
+            try FileManager.default.createDirectory(
+                at: protectionFile.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try enc.encode(protectionPolicy).write(to: protectionFile, options: .atomic)
+        } catch {
+            issue = "Could not save batch protection settings. " + error.localizedDescription
+        }
+    }
+
+    func recordCommittedBatch(_ operation: BatchUndoOperation) {
+        batchUndoStack.append(operation)
+        if batchUndoStack.count > 40 { batchUndoStack.removeFirst() }
+        batchRedoStack.removeAll()
+        batchAuditLog.insert(operation.audit, at: 0)
+        if batchAuditLog.count > 80 { batchAuditLog.removeLast() }
+    }
+
+    func popBatchUndoOperation() -> BatchUndoOperation? {
+        batchUndoStack.popLast()
+    }
+
+    func pushBatchUndoOperation(_ operation: BatchUndoOperation) {
+        batchUndoStack.append(operation)
+    }
+
+    func popBatchRedoOperation() -> BatchUndoOperation? {
+        batchRedoStack.popLast()
+    }
+
+    func pushBatchRedoOperation(_ operation: BatchUndoOperation) {
+        batchRedoStack.append(operation)
     }
 
     var rolls: [FilmRoll] { index.rolls }
@@ -65,7 +131,11 @@ extension FilmRoll {
                     proofStore: proofStore)
         }
         byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        next.reconcile(Set(byID.keys))
+        let validIDs = Set(byID.keys)
+        selectedIDs.formIntersection(validIDs)
+        if let pid = primaryFrameID, !validIDs.contains(pid) { primaryFrameID = nil }
+        if let ref = pinnedReference, !validIDs.contains(ref.frameID) { pinnedReference = nil }
+        next.reconcile(validIDs)
         install(next)
     }
 
@@ -90,6 +160,7 @@ extension FilmRoll {
     }
 
     func open(_ session: Session) {
+        primaryFrameID = session.id
         if let id = membership[session.id], let i = rolls.firstIndex(where: { $0.id == id }),
            rolls[i].recent.first != session.id {
             var next = index
@@ -212,6 +283,11 @@ extension FilmRoll {
             proofStore.removeFrame(frameID: s.id)
             sessions.removeAll { $0.id == s.id }
             byID[s.id] = nil
+            selectedIDs.remove(s.id)
+            if primaryFrameID == s.id { primaryFrameID = nil }
+            if pinnedReference?.frameID == s.id { pinnedReference = nil }
+            protectionPolicy.protectedFrames.remove(s.id)
+            protectionPolicy.protectedGroups.removeValue(forKey: s.id)
             var next = index
             next.reconcile(Set(byID.keys))
             if !save(next) { install(next) }

@@ -162,6 +162,7 @@ struct MacLibrary: Codable {
     var index = LibraryIndex()
     var frames: [String: MacFrame] = [:]
     var order: [String] = []
+    var protection: BatchProtectionPolicy? = nil
 
     func owner(_ id: String) -> FilmRoll? {
         index.rolls.first { $0.frames.contains(id) }

@@ -3831,4 +3831,528 @@ import XCTest
         XCTAssertEqual(clearedResolved.finish, .identity, "Clearing personal default must restore exact identity")
         XCTAssertNil(clearedResolved.appliedDefault)
     }
+
+    /// Milestone 7 acceptance check: 12-frame mixed-roll contact-sheet editing, primary navigation
+    /// preserving selection, selective Copy/Paste & Sync, Match Reference Finish (with cross-family
+    /// skip & opt-in output), Relative Adjust with limit clamping, Protection Masks, Stale-Revision
+    /// Recheck, Atomic Rollback, Single-Step Group Undo/Redo preserving newer work, and Independent
+    /// Export after roll removal.
+    func testScanMilestone7ContactSheetAndSync() async throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("fc-m7-\(UUID().uuidString)")
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let cpu = Darkroom(backend: .cpu)
+        let portraIndex = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "negative" })
+        let e100Index = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "ektachrome100" })
+        let portraStock = Catalog.shared.stocks[portraIndex]
+
+        func readPixels16(_ img: CGImage) -> [UInt16] {
+            let w = img.width, h = img.height
+            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            buf.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16,
+                                       bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.interpolationQuality = .none
+                    ctx.setBlendMode(.copy)
+                    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            return buf
+        }
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let bufA = readPixels16(a)
+            let bufB = readPixels16(b)
+            var worst = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        func makeLocalFrame(name: String, seedIndex: Int) async throws -> Frame {
+            let url = tempDir.appendingPathComponent("\(name)-\(seedIndex).png")
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 48)).pngData { ctx in
+                let r = CGFloat(25 + (seedIndex * 17) % 180) / 255.0
+                let g = CGFloat(45 + (seedIndex * 29) % 165) / 255.0
+                let b = CGFloat(60 + (seedIndex * 37) % 150) / 255.0
+                UIColor(red: r, green: g, blue: b, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 72, height: 48))
+                UIColor(red: min(1, r + 0.25), green: max(0, g - 0.15), blue: min(1, b + 0.2), alpha: 1).setFill()
+                ctx.fill(CGRect(x: 16, y: 10, width: 40, height: 28))
+            }
+            try data.write(to: url)
+            return try await Darkroom.shared.importPhoto(url, name: name)
+        }
+
+        let names = [
+            "Daylight 1", "Daylight 2", "Daylight 3", "Daylight 4",
+            "Indoor 1", "Indoor 2", "Indoor 3",
+            "Sunset", "Silhouette", "Preserve", "Custom Stock", "Locked",
+            "Slide Lab Scan", "Slide Lightbox"
+        ]
+        var frames: [Frame] = []
+        for (idx, name) in names.enumerated() {
+            frames.append(try await makeLocalFrame(name: name, seedIndex: idx + 1))
+        }
+        defer {
+            for f in frames where !f.example && Session.testing {
+                try? fm.removeItem(at: f.folder)
+            }
+        }
+
+        let libraryFile = tempDir.appendingPathComponent("library-m7.json")
+        let proofStore = ProofStore(fileURL: tempDir.appendingPathComponent("proof-history-m7.json"))
+        let presetStore = PresetStore(fileURL: tempDir.appendingPathComponent("scan-presets-m7.json"))
+        let library = PhotoLibrary(file: libraryFile, proofStore: proofStore, presetStore: presetStore)
+        try library.load(frames)
+
+        let rollSessions = Array(library.sessions.prefix(12))
+        let slideLabSession = library.sessions[12]
+        let slideLightboxSession = library.sessions[13]
+
+        // Group the 12 frames into one mixed Portra 400 roll
+        library.group(rollSessions, name: "Mixed Roll 12", stockID: portraStock.id, fresh: Set(rollSessions.map(\.id)))
+        let roll = try XCTUnwrap(library.sheet)
+        XCTAssertEqual(roll.frames.count, 12)
+
+        let daylight = Array(rollSessions[0..<4])
+        let indoor = Array(rollSessions[4..<7])
+        let sunset = rollSessions[7]
+        let silhouette = rollSessions[8]
+        let preserve = rollSessions[9]
+        let customStock = rollSessions[10]
+        let locked = rollSessions[11]
+
+        // Configure 4 daylight frames with distinct source-bound values and distinct initial Scan warmth
+        let daylightWarmths: [Double] = [-0.02, 0.00, 0.58, 0.04]
+        let daylightFilmEVs: [Double] = [0.20, -0.35, 0.45, -0.10]
+        let daylightCrops: [[Double]] = [
+            [0.05, 0.05, 0.90, 0.90],
+            [0.08, 0.04, 0.84, 0.92],
+            [0.02, 0.06, 0.96, 0.88],
+            [0.10, 0.10, 0.80, 0.80]
+        ]
+        for i in 0..<4 {
+            let dec = Decision(delta: ["film_ev": 0.05 * Double(i + 1), "warmth": -0.02 * Double(i)],
+                               reason: "Daylight \(i + 1) meter", status: "apply")
+            daylight[i].update(preserveFrozen: true) {
+                $0.selectStock(portraIndex)
+                $0.paper = nil // Endura
+                $0.assisted = true
+                $0.frozen = dec
+                $0.manual = [.exposure: daylightFilmEVs[i], .paper: 0.10 * Double(i)]
+                $0.crop = daylightCrops[i]
+                $0.finish = Finish(grain: 0.9, halation: 0.7, diffusion: 0.5, gate_mm: 36.0, seed: UInt32(101 + i))
+                $0.storeScan(ScanFinish(warmth: daylightWarmths[i]))
+            }
+        }
+
+        // Configure 3 indoor/tungsten frames (Indoor 1 has reference Crystal Archive finish; Indoor 2 & 3 on Endura)
+        let referenceFinish = ScanFinish(
+            exposure: 0.25,
+            midtones: 14.0,
+            contrast: 12.0,
+            highlight_rolloff: 24.0,
+            warmth: -0.18,
+            tint: 0.06,
+            saturation: 92.0
+        )
+        for i in 0..<3 {
+            let dec = Decision(delta: ["film_ev": -0.15 * Double(i + 1), "warmth": -0.06],
+                               reason: "Indoor \(i + 1) meter", status: "apply")
+            indoor[i].update(preserveFrozen: true) {
+                $0.selectStock(portraIndex)
+                $0.paper = (i == 0) ? "crystal_archive" : nil
+                $0.assisted = true
+                $0.frozen = dec
+                $0.manual = [.exposure: -0.25 * Double(i + 1), .paper: 0.15]
+                $0.crop = [0.06, 0.06, 0.88, 0.88]
+                $0.finish = Finish(grain: 1.1, halation: 0.8, diffusion: 0.4, gate_mm: 36.0, seed: UInt32(201 + i))
+                if i == 0 {
+                    $0.storeScan(referenceFinish)
+                } else {
+                    $0.storeScan(ScanFinish(exposure: -0.10, warmth: 0.08))
+                }
+            }
+        }
+
+        // Configure 5 protected frames: sunset (manual), silhouette, preserve, custom virtual stock, locked edit
+        sunset.update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.assisted = false
+            $0.storeScan(ScanFinish(warmth: 0.22, saturation: 115.0))
+        }
+        library.toggleFrameProtection(sunset.id)
+        XCTAssertTrue(library.protectionPolicy.isFrameProtected(sunset.id))
+
+        // Verify protection policy persistence across PhotoLibrary reload
+        let policyReloaded = PhotoLibrary(file: libraryFile, proofStore: proofStore, presetStore: presetStore)
+        XCTAssertTrue(policyReloaded.protectionPolicy.isFrameProtected(sunset.id))
+
+        silhouette.update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.intent = .silhouette
+            $0.assisted = false
+            $0.storeScan(ScanFinish(contrast: 20.0))
+        }
+
+        preserve.update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.intent = .preserve
+            $0.assisted = false
+            $0.storeScan(ScanFinish(midtones: -12.0))
+        }
+
+        let virtualStock = VirtualStock(
+            name: "Custom Portra M7",
+            parent: portraStock.parent,
+            revision: portraStock.revision,
+            renderer: portraStock.model,
+            transform: Catalog.shared.transform,
+            changes: ["r.peak": -5]
+        )
+        customStock.update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.virtual = virtualStock
+            $0.assisted = false
+            $0.storeScan(ScanFinish(saturation: 108.0))
+        }
+
+        locked.update(preserveFrozen: true) {
+            $0.selectStock(portraIndex)
+            $0.assisted = true
+            $0.manual = [.exposure: 0.30]
+            $0.pins = [.exposure] // locks = ["film_ev"]
+            $0.storeScan(ScanFinish(warmth: -0.05))
+        }
+
+        // Configure standalone reversal frames for cross-family skip tests
+        slideLabSession.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lab_scan"
+            $0.assisted = false
+            $0.storeScan(ScanFinish(contrast: 8.0))
+        }
+        slideLightboxSession.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lightbox"
+            $0.assisted = false
+        }
+
+        // Verify eligible target count on the 12-frame mixed roll: 4 daylight + 3 indoor = 7 eligible
+        XCTAssertEqual(library.eligibleTargetCount(in: roll.frames), 7)
+
+        let protectedSnapshotsBefore = [sunset, silhouette, preserve, customStock, locked].map(\.edit)
+
+        // MARK: 1. Primary navigation preserves selectedIDs; editing primary alters ONLY primary
+        let initialSelection: Set<String> = Set(daylight.map(\.id) + [sunset.id, locked.id])
+        library.selectedIDs = initialSelection
+        library.setPrimary(daylight[0].id)
+        XCTAssertEqual(library.primaryFrameID, daylight[0].id)
+        XCTAssertEqual(library.selectedIDs, initialSelection)
+
+        library.movePrimary(by: 1, in: rollSessions)
+        XCTAssertEqual(library.primaryFrameID, daylight[1].id)
+        XCTAssertEqual(library.selectedIDs, initialSelection, "Moving primary must preserve selectedIDs")
+
+        library.open(daylight[2])
+        XCTAssertEqual(library.primaryFrameID, daylight[2].id)
+        XCTAssertEqual(library.selectedIDs, initialSelection, "Opening another frame must preserve selectedIDs")
+        library.close()
+
+        let othersBeforePrimaryEdit = rollSessions.filter { $0.id != daylight[2].id }.map(\.edit)
+        daylight[2].applyScanDraft(ScanFinish(midtones: 4.0, warmth: 0.58))
+        XCTAssertEqual(daylight[2].edit.activeScan?.midtones, 4.0)
+        XCTAssertEqual(rollSessions.filter { $0.id != daylight[2].id }.map(\.edit), othersBeforePrimaryEdit,
+                       "Editing primary must alter ONLY primary")
+        // Restore daylight[2] back to clean baseline before batch sequence
+        daylight[2].applyScanDraft(ScanFinish(warmth: 0.58))
+
+        // MARK: 2. Copy & Paste single field (highlight_rolloff) + Sync selected settings (contrast, saturation)
+        library.copyScanSettings(from: indoor[0], fields: ["highlight_rolloff"])
+        let clip = try XCTUnwrap(library.clipboard)
+        XCTAssertEqual(clip.fields, ["highlight_rolloff"])
+
+        let d0BeforePaste = daylight[0].edit
+        var pasteProposal = try XCTUnwrap(library.proposePaste(to: [daylight[0].id, sunset.id]))
+        XCTAssertEqual(pasteProposal.changedCount, 1)
+        XCTAssertEqual(pasteProposal.skippedCount, 1)
+        let pasteOp = try XCTUnwrap(try library.commitBatchProposal(&pasteProposal))
+        XCTAssertEqual(pasteOp.deltas.count, 1)
+        XCTAssertEqual(daylight[0].edit.activeScan?.highlight_rolloff, 24.0)
+        XCTAssertEqual(daylight[0].edit.activeScan?.warmth, -0.02, "Paste must only change copied field")
+        XCTAssertEqual(daylight[0].edit.offset(.exposure), d0BeforePaste.offset(.exposure))
+        XCTAssertEqual(daylight[0].edit.crop, d0BeforePaste.crop)
+        XCTAssertEqual(daylight[0].edit.finish.seed, d0BeforePaste.finish.seed)
+        XCTAssertEqual(daylight[0].activeDecision, d0BeforePaste.frozen)
+        XCTAssertEqual(sunset.edit, protectedSnapshotsBefore[0])
+
+        // Undo paste so daylight[0] returns to clean baseline
+        let pasteUndo = library.undoLastBatch()
+        XCTAssertEqual(pasteUndo.undone, 1)
+        XCTAssertEqual(daylight[0].edit, d0BeforePaste)
+
+        // Test Sync selected settings (contrast, saturation) + per-group protection on daylight[1]
+        library.toggleGroupProtection(.color, for: daylight[1].id)
+        let d0BeforeSync = daylight[0].edit
+        let d1BeforeSync = daylight[1].edit
+        var syncProposal = try XCTUnwrap(library.proposeSyncSelected(
+            from: indoor[0].id,
+            to: [indoor[0].id, daylight[0].id, daylight[1].id, sunset.id, silhouette.id],
+            fields: ["contrast", "saturation"]
+        ))
+        // Primary (indoor[0]) is excluded as source; daylight[0] gets both; daylight[1] gets contrast only (color group protected); sunset & silhouette skipped
+        XCTAssertEqual(syncProposal.items.count, 4)
+        XCTAssertEqual(syncProposal.changedCount, 2)
+        XCTAssertEqual(syncProposal.skippedCount, 2)
+        let d1SyncItem = try XCTUnwrap(syncProposal.items.first { $0.frameID == daylight[1].id })
+        XCTAssertTrue(d1SyncItem.protectedFields.contains("saturation"))
+        XCTAssertEqual(d1SyncItem.afterScan.contrast, 12.0)
+        XCTAssertEqual(d1SyncItem.afterScan.saturation, 100.0, "Group-protected Color field must stay untouched")
+
+        // Also test per-frame exclusion in review before applying
+        if let idx = syncProposal.items.firstIndex(where: { $0.frameID == daylight[1].id }) {
+            syncProposal.items[idx].excluded = true
+        }
+        XCTAssertEqual(syncProposal.excludedCount, 1)
+        XCTAssertEqual(syncProposal.applyCount, 1)
+        _ = try library.commitBatchProposal(&syncProposal)
+        XCTAssertEqual(daylight[0].edit.activeScan?.contrast, 12.0)
+        XCTAssertEqual(daylight[0].edit.activeScan?.saturation, 92.0)
+        XCTAssertEqual(daylight[0].edit.offset(.exposure), d0BeforeSync.offset(.exposure))
+        XCTAssertEqual(daylight[0].edit.crop, d0BeforeSync.crop)
+        XCTAssertEqual(daylight[0].edit.finish.seed, d0BeforeSync.finish.seed)
+        XCTAssertEqual(daylight[0].activeDecision, d0BeforeSync.frozen)
+        XCTAssertEqual(daylight[1].edit, d1BeforeSync, "Excluded frame must not be modified")
+
+        // Clean up group protection & undo sync before main mixed-roll workflow
+        library.toggleGroupProtection(.color, for: daylight[1].id)
+        _ = library.undoLastBatch()
+        XCTAssertEqual(daylight[0].edit, d0BeforeSync)
+
+        // MARK: 3. Match reference finish on indoor frames (cross-family skip + opt-in includeOutput)
+        library.pinReferenceFinish(from: indoor[0])
+        let pinned = try XCTUnwrap(library.pinnedReference)
+        XCTAssertEqual(pinned.frameID, indoor[0].id)
+        XCTAssertEqual(pinned.outputID, "crystal_archive")
+        XCTAssertEqual(pinned.finish, referenceFinish)
+
+        // Verify reference is truly frozen even if source frame is subsequently tweaked
+        let indoor0SavedEdit = indoor[0].edit
+        indoor[0].applyScanDraft(ScanFinish(exposure: -0.50, warmth: 0.40), outputPaper: "crystal_archive")
+        XCTAssertEqual(library.pinnedReference?.finish, referenceFinish, "Pinned reference finish must remain frozen")
+        indoor[0].update(replay: true, preserveFrozen: true, manageScan: false) { $0 = indoor0SavedEdit }
+
+        // Default includeOutput = false keeps targets on Endura and skips slide frames across families
+        let matchNoOutput = try XCTUnwrap(library.proposeMatchReference(
+            to: [indoor[1].id, indoor[2].id, slideLabSession.id, slideLightboxSession.id, sunset.id, customStock.id],
+            includeOutput: false
+        ))
+        XCTAssertEqual(matchNoOutput.changedCount, 2)
+        XCTAssertEqual(matchNoOutput.skippedCount, 4)
+        let slideLabItem = try XCTUnwrap(matchNoOutput.items.first { $0.frameID == slideLabSession.id })
+        if case .skipped(let reason) = slideLabItem.outcome {
+            XCTAssertTrue(reason.contains("Incompatible material"), "Slide on Lab Scan must be skipped across material family: \(reason)")
+        } else {
+            XCTFail("Expected slideLabSession to be skipped")
+        }
+        let slideLightboxItem = try XCTUnwrap(matchNoOutput.items.first { $0.frameID == slideLightboxSession.id })
+        if case .skipped(let reason) = slideLightboxItem.outcome {
+            XCTAssertTrue(reason.contains("Lightbox"), "Slide on Lightbox must be skipped: \(reason)")
+        } else {
+            XCTFail("Expected slideLightboxSession to be skipped")
+        }
+        let indoor1NoOutItem = try XCTUnwrap(matchNoOutput.items.first { $0.frameID == indoor[1].id })
+        XCTAssertEqual(indoor1NoOutItem.afterOutputID, "endura", "Output must stay unchanged when includeOutput is false")
+        XCTAssertEqual(indoor1NoOutItem.afterScan, referenceFinish)
+
+        // Explicit opt-in includeOutput = true switches indoor[1] & indoor[2] to Crystal Archive + matched finish
+        let indoor1Before = indoor[1].edit
+        let indoor2Before = indoor[2].edit
+        var matchWithOutput = try XCTUnwrap(library.proposeMatchReference(
+            to: [indoor[1].id, indoor[2].id, slideLabSession.id],
+            includeOutput: true
+        ))
+        XCTAssertEqual(matchWithOutput.includeOutput, true)
+        XCTAssertEqual(matchWithOutput.changedCount, 2)
+        XCTAssertEqual(matchWithOutput.skippedCount, 1)
+        let indoorMatchOp = try XCTUnwrap(try library.commitBatchProposal(&matchWithOutput))
+        XCTAssertEqual(indoorMatchOp.deltas.count, 2)
+        for (session, before) in [(indoor[1], indoor1Before), (indoor[2], indoor2Before)] {
+            XCTAssertEqual(session.edit.scanOutputID, "crystal_archive")
+            XCTAssertEqual(session.edit.activeScan, referenceFinish)
+            XCTAssertEqual(session.edit.offset(.exposure), before.offset(.exposure))
+            XCTAssertEqual(session.edit.crop, before.crop)
+            XCTAssertEqual(session.edit.finish.seed, before.finish.seed)
+            XCTAssertEqual(session.activeDecision, before.frozen, "Lab Tech decision must be preserved across output match")
+        }
+        let indoor1MatchedEdit = indoor[1].edit
+        let indoor2MatchedEdit = indoor[2].edit
+
+        // MARK: 4. Preview & Cancel + Stale-Revision Recheck + Atomic Rollback
+        let daylightAndProtectedIDs = (daylight + [sunset, silhouette, preserve, customStock, locked]).map(\.id)
+        let allEditsBeforeDaylight = rollSessions.map(\.edit)
+
+        // Preview & Cancel (never commit)
+        let previewCancelled = library.proposeAdjustSelection(
+            targetIDs: daylightAndProtectedIDs,
+            deltas: ["warmth": 0.05],
+            sourceLabel: "Daylight +0.05 warmth"
+        )
+        XCTAssertEqual(previewCancelled.changedCount, 3)
+        XCTAssertEqual(previewCancelled.limitedCount, 1)
+        XCTAssertEqual(previewCancelled.skippedCount, 5)
+        XCTAssertEqual(rollSessions.map(\.edit), allEditsBeforeDaylight, "Preview & Cancel must leave every frame untouched")
+
+        // Stale-revision recheck: mutate daylight[1] after proposal creation -> commit must refuse!
+        var staleProposal = library.proposeAdjustSelection(
+            targetIDs: daylightAndProtectedIDs,
+            deltas: ["warmth": 0.05],
+            sourceLabel: "Daylight +0.05 warmth"
+        )
+        let d1CleanEdit = daylight[1].edit
+        daylight[1].applyScanDraft(ScanFinish(midtones: 9.0, warmth: 0.00))
+        let liveMap = Dictionary(uniqueKeysWithValues: rollSessions.map { ($0.id, library.batchSnapshot(for: $0)) })
+        let detectedStale = staleProposal.recheckRevisions(against: liveMap)
+        XCTAssertEqual(detectedStale, [daylight[1].id])
+        XCTAssertThrowsError(try library.commitBatchProposal(&staleProposal)) { err in
+            XCTAssertEqual(err as? BatchCommitError, .staleRevisions([daylight[1].id]))
+        }
+        // Verify ZERO frames were overwritten by the refused commit
+        XCTAssertEqual(daylight[0].edit.activeScan?.warmth ?? 0, -0.02, accuracy: 1e-6)
+        XCTAssertEqual(daylight[1].edit.activeScan?.midtones ?? 0, 9.0, accuracy: 1e-6)
+        XCTAssertEqual(daylight[2].edit.activeScan?.warmth ?? 0, 0.58, accuracy: 1e-6)
+        // Restore daylight[1] before atomic rollback & final commit
+        daylight[1].update(replay: true, preserveFrozen: true, manageScan: false) { $0 = d1CleanEdit }
+
+        // Verify atomic rollback if a write fails mid-batch
+        let undoCountBeforeFail = library.batchUndoStack.count
+        var failingProposal = library.proposeAdjustSelection(
+            targetIDs: daylightAndProtectedIDs,
+            deltas: ["warmth": 0.05],
+            sourceLabel: "Daylight +0.05 warmth"
+        )
+        var writesAttempted = 0
+        library.batchWriteValidator = { _, _ in
+            writesAttempted += 1
+            if writesAttempted == 2 { throw Failure("Simulated disk full") }
+        }
+        XCTAssertThrowsError(try library.commitBatchProposal(&failingProposal)) { err in
+            guard case .commitFailed = err as? BatchCommitError else {
+                XCTFail("Expected BatchCommitError.commitFailed, got \(err)")
+                return
+            }
+        }
+        library.batchWriteValidator = nil
+        XCTAssertEqual(rollSessions.map(\.edit), allEditsBeforeDaylight, "Failed commit must atomically roll back all staged frames")
+        XCTAssertEqual(library.batchUndoStack.count, undoCountBeforeFail)
+
+        // MARK: 5. Adjust selection (+0.05 scan warmth) on daylight + all 5 protected frames
+        let historyCountsBefore = daylight.map { $0.historyRecord.entries.count }
+        var daylightProposal = library.proposeAdjustSelection(
+            targetIDs: daylightAndProtectedIDs,
+            deltas: ["warmth": 0.05],
+            sourceLabel: "Daylight +0.05 warmth"
+        )
+        XCTAssertEqual(daylightProposal.changedCount, 3)
+        XCTAssertEqual(daylightProposal.limitedCount, 1)
+        XCTAssertEqual(daylightProposal.skippedCount, 5)
+        let limitedItem = try XCTUnwrap(daylightProposal.items.first { $0.frameID == daylight[2].id })
+        XCTAssertEqual(limitedItem.outcome, .limited)
+        let limitDetail = try XCTUnwrap(limitedItem.limitedFields.first { $0.field == "warmth" })
+        XCTAssertEqual(limitDetail.requested, 0.63, accuracy: 1e-6)
+        XCTAssertEqual(limitDetail.effective, 0.60, accuracy: 1e-6)
+
+        let daylightOp = try XCTUnwrap(try library.commitBatchProposal(&daylightProposal))
+        XCTAssertEqual(daylightOp.deltas.count, 4)
+        XCTAssertEqual(library.batchAuditLog.first?.affectedFrames, 4)
+
+        XCTAssertEqual(daylight[0].edit.activeScan?.warmth ?? 0, 0.03, accuracy: 1e-6)
+        XCTAssertEqual(daylight[1].edit.activeScan?.warmth ?? 0, 0.05, accuracy: 1e-6)
+        XCTAssertEqual(daylight[2].edit.activeScan?.warmth ?? 0, 0.60, accuracy: 1e-6)
+        XCTAssertEqual(daylight[3].edit.activeScan?.warmth ?? 0, 0.09, accuracy: 1e-6)
+        // Verify persistent history recorded on each modified frame
+        for i in 0..<4 {
+            XCTAssertGreaterThan(daylight[i].historyRecord.entries.count, historyCountsBefore[i])
+        }
+        // Verify ALL 5 protected frames (sunset, silhouette, preserve, custom stock, locked) are 100% untouched
+        XCTAssertEqual([sunset, silhouette, preserve, customStock, locked].map(\.edit), protectedSnapshotsBefore,
+                       "All 5 protected frames must stay 100% untouched by batch adjustments")
+
+        // Verify Hold Bypass renders unadjusted image distinct from Scan-adjusted image
+        library.contactBypassHeld = true
+        let finishedImg = try await cpu.develop(daylight[2].frame, daylight[2].edit)
+        let bypassedImg = try await cpu.develop(daylight[2].frame, daylight[2].edit.withScanBypassed)
+        XCTAssertGreaterThan(maxChannelDiff(finishedImg, bypassedImg), 0, "Bypassed contact preview must differ from Scan finish")
+        library.contactBypassHeld = false
+
+        // MARK: 6. Single-step Group Undo + Redo (and preserving newer unrelated edits)
+        let undoDaylight = library.undoLastBatch()
+        XCTAssertEqual(undoDaylight.undone, 4)
+        XCTAssertTrue(undoDaylight.preservedNewer.isEmpty)
+        XCTAssertEqual(daylight[0].edit.activeScan?.warmth ?? 0, -0.02, accuracy: 1e-6)
+        XCTAssertEqual(daylight[1].edit.activeScan?.warmth ?? 0, 0.00, accuracy: 1e-6)
+        XCTAssertEqual(daylight[2].edit.activeScan?.warmth ?? 0, 0.58, accuracy: 1e-6)
+        XCTAssertEqual(daylight[3].edit.activeScan?.warmth ?? 0, 0.04, accuracy: 1e-6)
+        // Verify indoor match STILL remains intact after undoing daylight batch!
+        XCTAssertEqual(indoor[1].edit, indoor1MatchedEdit, "Indoor match must remain intact after undoing daylight nudge")
+        XCTAssertEqual(indoor[2].edit, indoor2MatchedEdit, "Indoor match must remain intact after undoing daylight nudge")
+
+        // Redo daylight batch in ONE step
+        let redoDaylight = library.redoLastBatch()
+        XCTAssertEqual(redoDaylight.redone, 4)
+        XCTAssertTrue(redoDaylight.preservedNewer.isEmpty)
+        XCTAssertEqual(daylight[0].edit.activeScan?.warmth ?? 0, 0.03, accuracy: 1e-6)
+        XCTAssertEqual(daylight[1].edit.activeScan?.warmth ?? 0, 0.05, accuracy: 1e-6)
+        XCTAssertEqual(daylight[2].edit.activeScan?.warmth ?? 0, 0.60, accuracy: 1e-6)
+        XCTAssertEqual(daylight[3].edit.activeScan?.warmth ?? 0, 0.09, accuracy: 1e-6)
+
+        // Newer unrelated edit on daylight[0] must be preserved if the earlier daylight batch is undone
+        var newerScan = daylight[0].edit.activeScan ?? .identity
+        newerScan.midtones = 18.0
+        daylight[0].applyScanDraft(newerScan)
+        let partialUndo = library.undoLastBatch()
+        XCTAssertEqual(partialUndo.undone, 3)
+        XCTAssertEqual(partialUndo.preservedNewer, [daylight[0].id])
+        XCTAssertEqual(daylight[0].edit.activeScan?.warmth ?? 0, 0.03, accuracy: 1e-6, "Newer edit on daylight[0] must be preserved")
+        XCTAssertEqual(daylight[0].edit.activeScan?.midtones ?? 0, 18.0, accuracy: 1e-6)
+        XCTAssertEqual(daylight[1].edit.activeScan?.warmth ?? 0, 0.00, accuracy: 1e-6)
+        XCTAssertEqual(daylight[2].edit.activeScan?.warmth ?? 0, 0.58, accuracy: 1e-6)
+        XCTAssertEqual(daylight[3].edit.activeScan?.warmth ?? 0, 0.04, accuracy: 1e-6)
+
+        // Redoing skips daylight[0] (whose revision diverged) and restores daylight[1..3]
+        let partialRedo = library.redoLastBatch()
+        XCTAssertEqual(partialRedo.redone, 3)
+        XCTAssertEqual(partialRedo.preservedNewer, [daylight[0].id])
+        XCTAssertEqual(daylight[0].edit.activeScan?.midtones ?? 0, 18.0, accuracy: 1e-6)
+        XCTAssertEqual(daylight[1].edit.activeScan?.warmth ?? 0, 0.05, accuracy: 1e-6)
+
+        // MARK: 7. Independent export after roll removal
+        let member = indoor[1]
+        let expectedNativePixels = try await cpu.develop(member.frame, member.edit, resolution: .native)
+        library.separate([member.id])
+        XCTAssertNil(library.owner(member), "Separated member must no longer belong to the roll")
+
+        let exported = try await cpu.export(member.frame, member.edit, format: .tiff, sidecar: true)
+        defer { try? fm.removeItem(at: exported[0].deletingLastPathComponent()) }
+        let sidecarObj = try XCTUnwrap(JSONSerialization.jsonObject(with: try Data(contentsOf: exported[1])) as? [String: Any])
+        XCTAssertEqual(sidecarObj["schema"] as? String, ScanFinish.schemaV2)
+
+        // Replay the sidecar completely independently (no roll, no library) and verify bit-identical pixels
+        let replayedEdit = try await cpu.readRecipe(exported[1], for: member.frame)
+        XCTAssertEqual(replayedEdit.scanOutputID, "crystal_archive")
+        XCTAssertEqual(replayedEdit.activeScan, referenceFinish)
+        let replayedPixels = try await cpu.develop(member.frame, replayedEdit, resolution: .native)
+        XCTAssertEqual(maxChannelDiff(expectedNativePixels, replayedPixels), 0,
+                       "Separated member must export and reproduce bit-for-bit identically without the roll")
+    }
 }

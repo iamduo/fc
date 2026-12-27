@@ -381,6 +381,11 @@ struct Edit: Codable, Hashable {
         guard supportsScan, let scan, !scan.isIdentity else { return nil }
         return scan
     }
+    var withScanBypassed: Edit {
+        var copy = self
+        copy.scan = nil
+        return copy
+    }
     mutating func preserveScanIfSupported() {
         guard supportsScan else { return }
         if let scan, !scan.isIdentity {
@@ -503,6 +508,44 @@ extension Edit {
         pins = try c.decodeIfPresent(Set<Control>.self, forKey: .pins) ?? []
         scan = try c.decodeIfPresent(ScanFinish.self, forKey: .scan)
         scans = try c.decodeIfPresent([String: ScanFinish].self, forKey: .scans) ?? [:]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(crop, forKey: .crop)
+        try c.encode(intent, forKey: .intent)
+        try c.encodeIfPresent(subject, forKey: .subject)
+        try c.encode(finish, forKey: .finish)
+        try c.encode(filter, forKey: .filter)
+        try c.encodeIfPresent(lens_filter, forKey: .lens_filter)
+        try c.encodeIfPresent(areaGrain, forKey: .areaGrain)
+        try c.encodeIfPresent(wideTIFF, forKey: .wideTIFF)
+        try c.encodeIfPresent(finishScale, forKey: .finishScale)
+        try c.encodeIfPresent(oneLight, forKey: .oneLight)
+        try c.encodeIfPresent(autoExposure, forKey: .autoExposure)
+        try c.encodeIfPresent(rawExposure, forKey: .rawExposure)
+        try c.encodeIfPresent(rawProfileVersion, forKey: .rawProfileVersion)
+        try c.encodeIfPresent(replayAnchor, forKey: .replayAnchor)
+        try c.encodeIfPresent(paper, forKey: .paper)
+        try c.encodeIfPresent(slideView, forKey: .slideView)
+        try c.encodeIfPresent(otherFamilyAssist, forKey: .otherFamilyAssist)
+        try c.encodeIfPresent(stockGrain, forKey: .stockGrain)
+        try c.encodeIfPresent(stockVariant, forKey: .stockVariant)
+        try c.encodeIfPresent(virtual, forKey: .virtual)
+        try c.encodeIfPresent(frozen, forKey: .frozen)
+        try c.encode(index, forKey: .index)
+        try c.encodeIfPresent(individualStock, forKey: .individualStock)
+        try c.encode(assisted, forKey: .assisted)
+        // Encode manual dictionary and pins set in deterministic key order while
+        // preserving Swift's exact wire format so revision hashes never drift across rehashes.
+        var manualContainer = c.nestedUnkeyedContainer(forKey: .manual)
+        for key in manual.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+            try manualContainer.encode(key)
+            try manualContainer.encode(manual[key]!)
+        }
+        try c.encode(pins.sorted(by: { $0.rawValue < $1.rawValue }), forKey: .pins)
+        try c.encodeIfPresent(scan, forKey: .scan)
+        try c.encode(scans, forKey: .scans)
     }
 }
 
@@ -700,8 +743,34 @@ extension Edit {
         proofStore.record(for: frame.id)
     }
 
+    var activeDecision: Decision? {
+        effectiveDecisionForSnapshot()
+    }
+
     func effectiveDecisionForSnapshot(override: Decision? = nil) -> Decision? {
         override ?? edit.frozen ?? stock.decision
+    }
+
+    /// Atomically applies a batch edit state (used by commit, rollback, and single-step group undo/redo)
+    /// without disturbing the session's independent single-frame undo stack.
+    func applyBatchState(_ next: Edit, decision: Decision?, historyLabel: String?, recordHistory: Bool = true) {
+        endDrag()
+        restore(next)
+        if next.frozen == nil {
+            if let decision {
+                reading = (MeterKey(frame, next), decision)
+            } else if reading?.0 != MeterKey(frame, next) {
+                reading = nil
+            }
+        }
+        if recordHistory, let historyLabel {
+            self.recordHistory(
+                label: historyLabel,
+                coalesceKey: nil,
+                editOverride: next,
+                decisionOverride: decision ?? effectiveDecisionForSnapshot()
+            )
+        }
     }
 
     func recordHistory(label: String, coalesceKey: String? = nil, timestamp: Date = Date(),

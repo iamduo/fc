@@ -23,6 +23,7 @@ targets:
       - ../ScanScopes.swift
       - ../ScanPresets.swift
       - ../ScanHistory.swift
+      - ../ScanBatch.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift

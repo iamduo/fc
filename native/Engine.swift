@@ -502,6 +502,15 @@ struct Inspection {
     @Published var pinnedLinkedView = true
     @Published var pinnedWipeSplit: Double = 0.5
     @Published var showProofsSheet = false
+    @Published var primaryFrameID: String? = nil
+    @Published var contactSelection: Set<String> = []
+    @Published var pinnedReference: PinnedReferenceFinish? = nil
+    @Published var scanClipboard: ScanClipboard? = nil
+    @Published var protectionPolicy = BatchProtectionPolicy()
+    @Published var batchUndoStack: [BatchUndoOperation] = []
+    @Published var batchRedoStack: [BatchUndoOperation] = []
+    @Published var batchAuditLog: [BatchAuditRecord] = []
+    @Published var contactBypassHeld = false
     @Published var libraryIssue = ""
     @Published var importing = false
 
@@ -553,6 +562,7 @@ struct Inspection {
             }
             restored.index.reconcile(Set(restored.frames.keys))
             library = restored
+            if let prot = restored.protection { protectionPolicy = prot }
             if migrated { persist() }
         } catch {
             readOnly = true

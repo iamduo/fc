@@ -342,6 +342,128 @@ import SwiftUI
         // Unavailable proof check (missing original path)
         precondition(!restarted.availability(for: reloadedProof, framePath: "/nonexistent/missing.raf").isAvailable)
 
-        print("Mac Scan Milestone 1–6 checks passed · E100, Provia, Lightbox dormancy, Presets, Named Proofs, History & Pin/Compare.")
+        // 11. Milestone 7: 12-frame mixed-roll Contact Sheet editing, Sync, Relative Adjust, Reference Match & Group Undo
+        let m7Dir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-scan-m7-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: m7Dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: m7Dir) }
+        let m7Studio = Studio(
+            libraryURL: m7Dir.appendingPathComponent("lib.json"),
+            proofHistoryURL: m7Dir.appendingPathComponent("hist.json"),
+            presetLibraryURL: m7Dir.appendingPathComponent("presets.json")
+        )
+        let names = [
+            "day_1.raf", "day_2.raf", "day_3.raf", "day_4.raf",
+            "in_ref.raf", "in_2.raf", "in_3.raf",
+            "sunset.raf", "silhouette.raf", "preserve.raf", "custom.raf", "locked.raf"
+        ]
+        var frameIDs: [String] = []
+        for nm in names {
+            let link = m7Dir.appendingPathComponent(nm)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+            let added = m7Studio.library.add([link], framing: [:])
+            frameIDs.append(added[0])
+        }
+        m7Studio.createRoll(frameIDs, name: "Mixed Roll 12", stockID: "negative", fresh: true)
+        func setFrame(_ idx: Int, _ mutate: (inout MacFrame) -> Void) {
+            let id = frameIDs[idx]
+            var f = m7Studio.library.frames[id]!
+            mutate(&f)
+            m7Studio.library.frames[id] = f
+        }
+        // 4 daylight frames
+        setFrame(0) { $0.edit.storeScan(ScanFinish(contrast: 10.0, warmth: -0.02)); $0.edit.manual["film_ev"] = 0.3; $0.edit.finish.seed = 101 }
+        setFrame(1) { $0.edit.storeScan(ScanFinish(contrast: 6.0, warmth: 0.00)); $0.edit.manual["film_ev"] = -0.4; $0.edit.finish.seed = 102 }
+        setFrame(2) { $0.edit.storeScan(ScanFinish(contrast: 0.0, warmth: 0.58)); $0.edit.manual["film_ev"] = 0.1; $0.edit.finish.seed = 103 }
+        setFrame(3) { $0.edit.storeScan(ScanFinish(contrast: 12.0, warmth: 0.04)); $0.edit.manual["film_ev"] = -0.2; $0.edit.finish.seed = 104 }
+        // 3 indoor/tungsten frames
+        let refFinish = ScanFinish(exposure: 0.35, midtones: 14.0, highlight_rolloff: 35.0, warmth: -0.12, tint: 0.04)
+        setFrame(4) { $0.edit.setStock("cinestill800t"); $0.edit.paper = "kodak_2383"; $0.edit.storeScan(refFinish) }
+        setFrame(5) { $0.edit.setStock("cinestill800t"); $0.edit.manual["film_ev"] = -0.5; $0.edit.crop = [0.1, 0.1, 0.8, 0.8]; $0.edit.finish.seed = 202 }
+        setFrame(6) { $0.edit.setStock("cinestill800t"); $0.edit.storeScan(ScanFinish(warmth: 0.08)); $0.edit.finish.seed = 203 }
+        // Protected frames: sunset (manual protect), silhouette, preserve, custom virtual stock, locked edit
+        setFrame(7) { $0.edit.storeScan(ScanFinish(warmth: 0.18)) }
+        m7Studio.toggleFrameProtection(frameIDs[7])
+        setFrame(8) { $0.edit.intent = "silhouette"; $0.edit.storeScan(ScanFinish(exposure: -0.2)) }
+        setFrame(9) { $0.edit.intent = "preserve"; $0.edit.storeScan(ScanFinish(exposure: 0.1)) }
+        setFrame(10) {
+            $0.edit.virtual = VirtualStock(name: "Custom Neg", parent: "negative",
+                                           revision: "portra400-endura-v2", renderer: "test",
+                                           transform: "stock-lab-v1", changes: ["contrast": 0.1])
+            $0.edit.storeScan(ScanFinish(contrast: 20.0))
+        }
+        setFrame(11) { $0.edit.locks = ["film_ev"]; $0.edit.storeScan(ScanFinish(midtones: 12.0)) }
+
+        // Primary navigation preserves selection
+        m7Studio.contactSelection = Set(frameIDs)
+        m7Studio.primaryFrameID = frameIDs[0]
+        m7Studio.stepPrimaryFrame(by: 1, in: frameIDs)
+        precondition(m7Studio.primaryFrameID == frameIDs[1] && m7Studio.contactSelection.count == 12)
+
+        // Pin indoor reference & match indoor frames + protected frames (with includeOutput = true)
+        m7Studio.pinReferenceFinish(from: frameIDs[4])
+        let indoorBatchTargets = [frameIDs[5], frameIDs[6], frameIDs[7], frameIDs[8], frameIDs[9], frameIDs[10], frameIDs[11]]
+        var matchProp = m7Studio.proposeMatchReference(to: indoorBatchTargets, includeOutput: true)!
+        precondition(matchProp.changedCount == 2 && matchProp.skippedCount == 5)
+        _ = try m7Studio.commitBatchProposal(&matchProp)
+        precondition(m7Studio.library.frames[frameIDs[5]]!.edit.activeScan == refFinish)
+        precondition(m7Studio.library.frames[frameIDs[5]]!.edit.effectivePaper == "kodak_2383")
+        precondition(m7Studio.library.frames[frameIDs[5]]!.edit.manual["film_ev"] == -0.5)
+        precondition(m7Studio.library.frames[frameIDs[5]]!.edit.crop == [0.1, 0.1, 0.8, 0.8])
+        precondition(m7Studio.library.frames[frameIDs[5]]!.edit.finish.seed == 202)
+
+        // Relative nudge (+0.05 warmth) on daylight + protected frames; verify clamp on day_3 (0.58 -> 0.60 limited)
+        let dayBatchTargets = [frameIDs[0], frameIDs[1], frameIDs[2], frameIDs[3], frameIDs[7], frameIDs[8], frameIDs[10], frameIDs[11]]
+        var nudgeProp = m7Studio.proposeAdjustSelection(targetIDs: dayBatchTargets, deltas: ["warmth": 0.05], label: "Warmth +0.05")
+        precondition(nudgeProp.changedCount == 3 && nudgeProp.limitedCount == 1 && nudgeProp.skippedCount == 4)
+        // Visual capture of Batch Preview sheet for visual inspection
+        let previewView = MacBatchPreviewSheet(m: m7Studio, proposal: .constant(nudgeProp), onRefresh: { nil })
+        let previewHost = NSHostingView(rootView: previewView)
+        previewHost.frame = NSRect(x: 0, y: 0, width: 700, height: 520)
+        window.contentView = previewHost
+        window.setContentSize(NSSize(width: 700, height: 520))
+        pump(0.20)
+        if let rep = previewHost.bitmapImageRepForCachingDisplay(in: previewHost.bounds) {
+            previewHost.cacheDisplay(in: previewHost.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.work/scan-m7-mac.png"))
+            }
+        }
+
+        _ = try m7Studio.commitBatchProposal(&nudgeProp)
+        precondition(abs((m7Studio.library.frames[frameIDs[0]]!.edit.activeScan?.warmth ?? 0) - 0.03) < 1e-5)
+        precondition(abs((m7Studio.library.frames[frameIDs[2]]!.edit.activeScan?.warmth ?? 0) - 0.60) < 1e-5)
+        // Protected frames untouched
+        precondition(abs((m7Studio.library.frames[frameIDs[7]]!.edit.activeScan?.warmth ?? 0) - 0.18) < 1e-5)
+        precondition(abs((m7Studio.library.frames[frameIDs[8]]!.edit.activeScan?.exposure ?? 0) + 0.2) < 1e-5)
+        precondition(abs((m7Studio.library.frames[frameIDs[10]]!.edit.activeScan?.contrast ?? 0) - 20.0) < 1e-5)
+        precondition(abs((m7Studio.library.frames[frameIDs[11]]!.edit.activeScan?.midtones ?? 0) - 12.0) < 1e-5)
+
+        // Single-step Undo reverts daylight nudge while indoor match stays intact; Redo brings daylight nudge back
+        let (undone, preserved) = m7Studio.undoLastBatch()
+        precondition(undone == 4 && preserved.isEmpty)
+        precondition(abs((m7Studio.library.frames[frameIDs[0]]!.edit.activeScan?.warmth ?? 0) + 0.02) < 1e-5)
+        precondition(m7Studio.library.frames[frameIDs[5]]!.edit.activeScan == refFinish)
+        let (redone, _) = m7Studio.redoLastBatch()
+        precondition(redone == 4)
+        precondition(abs((m7Studio.library.frames[frameIDs[0]]!.edit.activeScan?.warmth ?? 0) - 0.03) < 1e-5)
+
+        // Remove synced indoor member from roll and verify it exports & replays independently
+        m7Studio.move([frameIDs[5]], to: nil)
+        precondition(m7Studio.library.owner(frameIDs[5]) == nil)
+        let indepOut = m7Dir.appendingPathComponent("in2_indep.png")
+        let indepSidecar = m7Dir.appendingPathComponent("in2_indep.png.film.json")
+        _ = try engine.call([
+            "source": frameIDs[5],
+            "settings": m7Studio.library.frames[frameIDs[5]]!.edit.json,
+            "mode": "export",
+            "target": indepOut.path,
+            "accelerated": true,
+            "sidecar": true,
+        ])
+        let indepJSON = try JSONSerialization.jsonObject(with: Data(contentsOf: indepSidecar)) as! [String: Any]
+        precondition(indepJSON["schema"] as? String == "filmcomputer.photo.2")
+        precondition((indepJSON["scan"] as? [String: Any])?["output"] as? String == "kodak_2383")
+
+        print("Mac Scan Milestone 1–7 checks passed · 12-frame mixed roll, Match, Nudge, Protection, Group Undo/Redo & Independent Export.")
     }
 }
