@@ -1008,112 +1008,118 @@ struct ScanDeck: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let sideInspector = geo.size.width > geo.size.height && geo.size.width >= 900
-            let inspectorWidth = min(416, max(340, geo.size.width * 0.355))
-            let compact = geo.size.width < 655
-            VStack(spacing: 0) {
-                topBar(sideInspector: sideInspector, compact: compact)
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-                if sideInspector {
-                    HStack(spacing: 0) {
-                        canvasWithScopes(
-                            tileAspect: tileAspect(for: inspectorWidth - 36),
-                            availableWidth: geo.size.width - inspectorWidth,
-                            horizontalPadding: 18,
-                            verticalPadding: 14
-                        )
-                        Rectangle().fill(Color.rule).frame(width: 0.5)
-                        inspectorPanel(width: inspectorWidth)
-                            .frame(width: inspectorWidth)
+        let base = AnyView(
+            GeometryReader { geo in
+                let sideInspector = geo.size.width > geo.size.height && geo.size.width >= 900
+                let inspectorWidth = min(416, max(340, geo.size.width * 0.355))
+                let compact = geo.size.width < 655
+                VStack(spacing: 0) {
+                    AnyView(topBar(sideInspector: sideInspector, compact: compact))
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    if sideInspector {
+                        HStack(spacing: 0) {
+                            AnyView(canvasWithScopes(
+                                tileAspect: tileAspect(for: inspectorWidth - 36),
+                                availableWidth: geo.size.width - inspectorWidth,
+                                horizontalPadding: 18,
+                                verticalPadding: 14
+                            ))
+                            Rectangle().fill(Color.rule).frame(width: 0.5)
+                            AnyView(inspectorPanel(width: inspectorWidth))
+                                .frame(width: inspectorWidth)
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            AnyView(canvasWithScopes(
+                                tileAspect: tileAspect(for: geo.size.width - (compact ? 28 : 48)),
+                                availableWidth: geo.size.width,
+                                horizontalPadding: compact ? 14 : 24,
+                                verticalPadding: 10
+                            ))
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                            AnyView(portraitDeck(width: geo.size.width, height: geo.size.height, compact: compact))
+                        }
                     }
-                } else {
-                    VStack(spacing: 0) {
-                        canvasWithScopes(
-                            tileAspect: tileAspect(for: geo.size.width - (compact ? 28 : 48)),
-                            availableWidth: geo.size.width,
-                            horizontalPadding: compact ? 14 : 24,
-                            verticalPadding: 10
-                        )
-                        Rectangle().fill(Color.rule).frame(height: 0.5)
-                        portraitDeck(width: geo.size.width, height: geo.size.height, compact: compact)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .background(Color.surround)
+            .preferredColorScheme(.dark)
+            .tint(.marker)
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
+            .statusBarHidden(true)
+            .interactiveDismissDisabled(isDirty)
+        )
+        let withTasks = AnyView(
+            base
+                .task {
+                    if baseEdit.assisted && frozenDecision == nil {
+                        if let resolved = try? await Darkroom.shared.resolve(session.frame, baseEdit), !Task.isCancelled {
+                            frozenDecision = resolved
+                        }
                     }
                 }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .background(Color.surround)
-        .preferredColorScheme(.dark)
-        .tint(.marker)
-        .ignoresSafeArea(.container, edges: [.top, .bottom])
-        .statusBarHidden(true)
-        .interactiveDismissDisabled(isDirty)
-        .task {
-            if baseEdit.assisted && frozenDecision == nil {
-                if let resolved = try? await Darkroom.shared.resolve(session.frame, baseEdit), !Task.isCancelled {
-                    frozenDecision = resolved
+                .task(id: outputsGridTaskKey, priority: .userInitiated) {
+                    guard outputsGridTaskKey.showing else { return }
+                    if isAdjusting {
+                        try? await Task.sleep(for: .milliseconds(40))
+                        if Task.isCancelled { return }
+                    }
+                    outputsError = nil
+                    let candidate = outputsCandidateEdit()
+                    let activeDecision = frozenDecision ?? session.stock.decision ?? Decision()
+                    let mode: ScanOutputCompareMode = bypassing ? .same : outputCompareMode
+                    let scanToApply: ScanFinish = bypassing ? .identity : liveDraft
+                    do {
+                        let tiles = try await Darkroom.shared.renderNegativeOutputGrid(
+                            frame: session.frame,
+                            edit: candidate,
+                            decision: activeDecision,
+                            compareMode: mode,
+                            draftScan: scanToApply
+                        )
+                        if !Task.isCancelled {
+                            outputTiles = tiles
+                        }
+                    } catch is CancellationError {
+                    } catch {
+                        if !Task.isCancelled { outputsError = error.localizedDescription }
+                    }
                 }
-            }
-        }
-        .task(id: outputsGridTaskKey, priority: .userInitiated) {
-            guard outputsGridTaskKey.showing else { return }
-            if isAdjusting {
-                try? await Task.sleep(for: .milliseconds(40))
-                if Task.isCancelled { return }
-            }
-            outputsError = nil
-            let candidate = outputsCandidateEdit()
-            let activeDecision = frozenDecision ?? session.stock.decision ?? Decision()
-            let mode: ScanOutputCompareMode = bypassing ? .same : outputCompareMode
-            let scanToApply: ScanFinish = bypassing ? .identity : liveDraft
-            do {
-                let tiles = try await Darkroom.shared.renderNegativeOutputGrid(
-                    frame: session.frame,
-                    edit: candidate,
-                    decision: activeDecision,
-                    compareMode: mode,
-                    draftScan: scanToApply
-                )
-                if !Task.isCancelled {
-                    outputTiles = tiles
+                .task(id: clippingTaskKey, priority: .utility) {
+                    if isAdjusting {
+                        try? await Task.sleep(for: .milliseconds(35))
+                        if Task.isCancelled { return }
+                    }
+                    let targetEdit = clippingTaskKey.edit
+                    if let stats = try? await Darkroom.shared.scanClippingStats(session.frame, targetEdit, scan: targetEdit.activeScan),
+                       !Task.isCancelled {
+                        clippingStats = stats
+                    }
                 }
-            } catch is CancellationError {
-            } catch {
-                if !Task.isCancelled { outputsError = error.localizedDescription }
-            }
-        }
-        .task(id: clippingTaskKey, priority: .utility) {
-            if isAdjusting {
-                try? await Task.sleep(for: .milliseconds(35))
-                if Task.isCancelled { return }
-            }
-            let targetEdit = clippingTaskKey.edit
-            if let stats = try? await Darkroom.shared.scanClippingStats(session.frame, targetEdit, scan: targetEdit.activeScan),
-               !Task.isCancelled {
-                clippingStats = stats
-            }
-        }
-        .task(id: scopesTaskKey, priority: .utility) {
-            guard scopesTaskKey.enabled else { return }
-            if scopesTaskKey.adjusting {
-                try? await Task.sleep(for: .milliseconds(40))
-                if Task.isCancelled { return }
-            }
-            let targetEdit = scopesTaskKey.edit
-            let activeDecision = scopesTaskKey.frozenDecision ?? session.stock.decision
-            if let data = try? await Darkroom.shared.scanScopes(
-                frame: session.frame,
-                edit: targetEdit,
-                decision: activeDecision,
-                scan: targetEdit.activeScan,
-                settled: !scopesTaskKey.adjusting
-            ), !Task.isCancelled {
-                scopesData = data
-            }
-        }
-        .confirmationDialog("Unfinished Scan changes", isPresented: $showNavigationGuard, titleVisibility: .visible) {
+                .task(id: scopesTaskKey, priority: .utility) {
+                    guard scopesTaskKey.enabled else { return }
+                    if scopesTaskKey.adjusting {
+                        try? await Task.sleep(for: .milliseconds(40))
+                        if Task.isCancelled { return }
+                    }
+                    let targetEdit = scopesTaskKey.edit
+                    let activeDecision = scopesTaskKey.frozenDecision ?? session.stock.decision
+                    if let data = try? await Darkroom.shared.scanScopes(
+                        frame: session.frame,
+                        edit: targetEdit,
+                        decision: activeDecision,
+                        scan: targetEdit.activeScan,
+                        settled: !scopesTaskKey.adjusting
+                    ), !Task.isCancelled {
+                        scopesData = data
+                    }
+                }
+        )
+        return withTasks
+            .confirmationDialog("Unfinished Scan changes", isPresented: $showNavigationGuard, titleVisibility: .visible) {
             Button("Apply") { applyAndDismiss() }
             Button("Discard", role: .destructive) { dismiss() }
             Button("Stay", role: .cancel) {}
@@ -1493,9 +1499,9 @@ struct ScanDeck: View {
     @ViewBuilder
     private func canvasSection(tileAspect: CGFloat) -> some View {
         if isNegative && showingOutputs {
-            outputsGridSection
+            AnyView(outputsGridSection)
         } else if let pinned = session.pinnedProof {
-            PinnedCompareView(
+            AnyView(PinnedCompareView(
                 workingFrame: session.frame,
                 workingEdit: bypassing ? unadjustedEdit : adjustedEdit,
                 workingTitle: "Working · \(outputTitle)",
@@ -1512,9 +1518,9 @@ struct ScanDeck: View {
                 linkedView: Binding(get: { session.pinnedLinkedView }, set: { session.pinnedLinkedView = $0 }),
                 workingZoom: $zoom,
                 onUnpin: { session.unpinProof() }
-            )
+            ))
         } else {
-            ScanCanvas(
+            AnyView(ScanCanvas(
                 frame: session.frame,
                 aspect: aspect,
                 printSize: session.printSize,
@@ -1544,7 +1550,7 @@ struct ScanDeck: View {
                 onSampleNeutral: { performNeutralSample(at: $0) },
                 onCancelSampling: { cancelNeutralSampler() },
                 onClearTonalMask: { tonalMaskZone = nil }
-            )
+            ))
         }
     }
 
@@ -1913,41 +1919,22 @@ struct ScanDeck: View {
                 Rectangle().fill(Color.rule).frame(height: 0.5)
 
                 if personalDefaultApplied != nil || activePreset != nil {
-                    activeFinishPresetBanner(compact: false)
+                    AnyView(activeFinishPresetBanner(compact: false))
                     Rectangle().fill(Color.rule).frame(height: 0.5)
                 }
 
                 if activeTab != .inspect {
-                    scaleSection(stripWidth: stripWidth, compact: false)
+                    AnyView(scaleSection(stripWidth: stripWidth, compact: false))
                     Rectangle().fill(Color.rule).frame(height: 0.5)
                 }
 
-                switch activeTab {
-                case .tone:
-                    toneCurveAndClippingSection(compact: false)
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    toneProfileSection(compact: false)
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    fadeGlowSection(compact: false)
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    advancedToneSection(compact: false)
-                case .color:
-                    colorTreatmentsSection(compact: false)
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    globalColorSection(compact: false)
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    colorByToneSection(compact: false)
-                case .detail:
-                    detailSection(compact: false)
-                case .inspect:
-                    inspectSection(compact: false)
-                }
+                activeTabBody(compact: false)
 
                 if activeTab != .inspect {
                     Rectangle().fill(Color.rule).frame(height: 0.5)
                     VStack(alignment: .leading, spacing: 8) {
                         SectionCaption("Inspection")
-                        zoomAndPinControls(compact: false)
+                        AnyView(zoomAndPinControls(compact: false))
                         if samplingNeutral {
                             Text("Tap any neutral surface on the photograph to sample global scan balance.")
                                 .font(.caption).foregroundStyle(Color.marker)
@@ -2034,36 +2021,17 @@ struct ScanDeck: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if personalDefaultApplied != nil || activePreset != nil {
-                            activeFinishPresetBanner(compact: compact)
+                            AnyView(activeFinishPresetBanner(compact: compact))
                             Rectangle().fill(Color.rule).frame(height: 0.5)
                         }
                         if activeTab != .inspect {
-                            scaleSection(stripWidth: stripWidth, compact: compact)
+                            AnyView(scaleSection(stripWidth: stripWidth, compact: compact))
                             Rectangle().fill(Color.rule).frame(height: 0.5)
                         }
-                        switch activeTab {
-                        case .tone:
-                            toneCurveAndClippingSection(compact: compact)
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            toneProfileSection(compact: compact)
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            fadeGlowSection(compact: compact)
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            advancedToneSection(compact: compact)
-                        case .color:
-                            colorTreatmentsSection(compact: compact)
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            globalColorSection(compact: compact)
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            colorByToneSection(compact: compact)
-                        case .detail:
-                            detailSection(compact: compact)
-                        case .inspect:
-                            inspectSection(compact: compact)
-                        }
+                        activeTabBody(compact: compact)
                         if activeTab != .inspect {
                             Rectangle().fill(Color.rule).frame(height: 0.5)
-                            zoomAndPinControls(compact: compact)
+                            AnyView(zoomAndPinControls(compact: compact))
                         }
                     }
                     .padding(.horizontal, margin)
@@ -2073,6 +2041,33 @@ struct ScanDeck: View {
             } else {
                 Spacer().frame(height: 10)
             }
+        }
+    }
+
+    private func activeTabBody(compact: Bool) -> AnyView {
+        switch activeTab {
+        case .tone:
+            return AnyView(VStack(alignment: .leading, spacing: 12) {
+                AnyView(toneCurveAndClippingSection(compact: compact))
+                Rectangle().fill(Color.rule).frame(height: 0.5)
+                AnyView(toneProfileSection(compact: compact))
+                Rectangle().fill(Color.rule).frame(height: 0.5)
+                AnyView(fadeGlowSection(compact: compact))
+                Rectangle().fill(Color.rule).frame(height: 0.5)
+                AnyView(advancedToneSection(compact: compact))
+            })
+        case .color:
+            return AnyView(VStack(alignment: .leading, spacing: 12) {
+                AnyView(colorTreatmentsSection(compact: compact))
+                Rectangle().fill(Color.rule).frame(height: 0.5)
+                AnyView(globalColorSection(compact: compact))
+                Rectangle().fill(Color.rule).frame(height: 0.5)
+                AnyView(colorByToneSection(compact: compact))
+            })
+        case .detail:
+            return AnyView(detailSection(compact: compact))
+        case .inspect:
+            return AnyView(inspectSection(compact: compact))
         }
     }
 

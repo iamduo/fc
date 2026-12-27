@@ -25,90 +25,48 @@ struct Studio: View {
     @State private var problem: String?
 
     var body: some View {
-        GeometryReader { geo in
-            let layout = Layout(size: geo.size)
-            VStack(spacing: 0) {
-                if !immersive {
-                    bar(layout)
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    if mode == .develop && session.pendingLabTechReEvaluation && session.canReEvaluateLabTech {
-                        labTechReEvaluateBanner(layout)
-                        Rectangle().fill(Color.rule).frame(height: 0.5)
-                    }
-                }
-                switch mode {
-                case .develop:
-                    Group {
-                        if let pinned = session.pinnedProof {
-                            PinnedCompareView(
-                                workingFrame: session.frame,
-                                workingEdit: session.live,
-                                workingTitle: "Working · \(session.frame.name)",
-                                workingSubtitle: "\(session.filmName) · \(session.edit.outputCaption)",
-                                pinnedRef: pinned,
-                                proofStore: session.proofStore,
-                                framesByID: Dictionary(uniqueKeysWithValues: library.sessions.map { ($0.id, $0.frame) }),
-                                adjusting: session.adjusting,
-                                layoutMode: Binding(get: { session.pinnedLayout }, set: { session.pinnedLayout = $0 }),
-                                linkedView: Binding(get: { session.pinnedLinkedView }, set: { session.pinnedLinkedView = $0 }),
-                                workingZoom: $zoom,
-                                onUnpin: { session.unpinProof() }
-                            )
-                        } else {
-                            LightTable(session: session, layout: layout,
-                                       immersive: immersive, zoom: $zoom)
-                                .id(session.id)
-                        }
-                    }
-                    .background(GeometryReader { canvas in
-                        Color.clear.onChange(of: canvas.size, initial: true) { _, size in
-                            viewport = size
-                        }
-                    })
-                    .padding(.horizontal, immersive ? 0 : layout.margin)
-                    .padding(.vertical, immersive ? 0 : (layout.short ? 8 : 16))
+        let content = AnyView(
+            GeometryReader { geo in
+                let layout = Layout(size: geo.size)
+                VStack(spacing: 0) {
                     if !immersive {
-                        Rectangle().fill(Color.rule).frame(height: 0.5).padding(.horizontal, layout.margin)
-                        Deck(showFrames: { frames = true }, session: session, layout: layout,
-                             zoom: $zoom, viewport: viewport)
-                            .id(session.id)
-                            .opacity(frames ? 0 : 1).allowsHitTesting(!frames).accessibilityHidden(frames)
-                            .overlay {
-                                if frames, let roll = library.editorRoll {
-                                    FrameTray(roll: roll, session: session) { frames = false }
-                                }
-                            }
-                            .padding(.bottom, layout.short ? 10 : 20)
+                        AnyView(bar(layout))
+                        Rectangle().fill(Color.rule).frame(height: 0.5)
+                        if mode == .develop && session.pendingLabTechReEvaluation && session.canReEvaluateLabTech {
+                            AnyView(labTechReEvaluateBanner(layout))
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                        }
                     }
-                case .compare:
-                    Wipe(session: session, layout: layout)
-                case .strips:
-                    Strips(session: session, layout: layout, mode: $mode)
+                    AnyView(modeContent(layout))
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                if immersive {
-                    symbol("arrow.down.right.and.arrow.up.left", "Show tools") { immersive = false }
-                        .background(.black.opacity(0.6), in: Circle()).padding(20)
+                .overlay(alignment: .topTrailing) {
+                    if immersive {
+                        symbol("arrow.down.right.and.arrow.up.left", "Show tools") { immersive = false }
+                            .background(.black.opacity(0.6), in: Circle()).padding(20)
+                    }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .sheet(item: $grouping) { GroupPanel(request: $0) }
-        .sheet(isPresented: $showingProofs) {
-            ProofsHistorySheet(
-                session: session,
-                otherSessions: library.sessions.filter { $0.id != session.id }
-            )
-        }
-        .sheet(isPresented: $showingBatchExport) {
-            BatchExportSheet(
-                initialScope: .current,
-                currentSession: session,
-                currentRoll: library.editorRoll,
-                applyLastSetup: repeatLastBatchExport
-            )
-        }
+        )
+        let withSheets = AnyView(
+            content
+                .sheet(item: $grouping) { GroupPanel(request: $0) }
+                .sheet(isPresented: $showingProofs) {
+                    ProofsHistorySheet(
+                        session: session,
+                        otherSessions: library.sessions.filter { $0.id != session.id }
+                    )
+                }
+                .sheet(isPresented: $showingBatchExport) {
+                    BatchExportSheet(
+                        initialScope: .current,
+                        currentSession: session,
+                        currentRoll: library.editorRoll,
+                        applyLastSetup: repeatLastBatchExport
+                    )
+                }
+        )
+        return withSheets
         .onChange(of: mode) { if mode != .develop { frames = false } }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -125,6 +83,58 @@ struct Studio: View {
         } message: { Text(problem ?? "") }
         .statusBarHidden(true)
         .persistentSystemOverlays(immersive ? .hidden : .automatic)
+    }
+
+    @ViewBuilder private func modeContent(_ layout: Layout) -> some View {
+        switch mode {
+        case .develop:
+            Group {
+                if let pinned = session.pinnedProof {
+                    PinnedCompareView(
+                        workingFrame: session.frame,
+                        workingEdit: session.live,
+                        workingTitle: "Working · \(session.frame.name)",
+                        workingSubtitle: "\(session.filmName) · \(session.edit.outputCaption)",
+                        pinnedRef: pinned,
+                        proofStore: session.proofStore,
+                        framesByID: Dictionary(uniqueKeysWithValues: library.sessions.map { ($0.id, $0.frame) }),
+                        adjusting: session.adjusting,
+                        layoutMode: Binding(get: { session.pinnedLayout }, set: { session.pinnedLayout = $0 }),
+                        linkedView: Binding(get: { session.pinnedLinkedView }, set: { session.pinnedLinkedView = $0 }),
+                        workingZoom: $zoom,
+                        onUnpin: { session.unpinProof() }
+                    )
+                } else {
+                    LightTable(session: session, layout: layout,
+                               immersive: immersive, zoom: $zoom)
+                        .id(session.id)
+                }
+            }
+            .background(GeometryReader { canvas in
+                Color.clear.onChange(of: canvas.size, initial: true) { _, size in
+                    viewport = size
+                }
+            })
+            .padding(.horizontal, immersive ? 0 : layout.margin)
+            .padding(.vertical, immersive ? 0 : (layout.short ? 8 : 16))
+            if !immersive {
+                Rectangle().fill(Color.rule).frame(height: 0.5).padding(.horizontal, layout.margin)
+                Deck(showFrames: { frames = true }, session: session, layout: layout,
+                     zoom: $zoom, viewport: viewport)
+                    .id(session.id)
+                    .opacity(frames ? 0 : 1).allowsHitTesting(!frames).accessibilityHidden(frames)
+                    .overlay {
+                        if frames, let roll = library.editorRoll {
+                            FrameTray(roll: roll, session: session) { frames = false }
+                        }
+                    }
+                    .padding(.bottom, layout.short ? 10 : 20)
+            }
+        case .compare:
+            Wipe(session: session, layout: layout)
+        case .strips:
+            Strips(session: session, layout: layout, mode: $mode)
+        }
     }
 
     func bar(_ layout: Layout) -> some View {

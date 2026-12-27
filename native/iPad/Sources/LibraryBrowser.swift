@@ -47,36 +47,37 @@ struct LibraryBrowser: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        let core = AnyView(
+            GeometryReader { geo in
             let layout = Layout(size: geo.size)
             let margin: CGFloat = layout.compact ? 14 : (layout.stacked ? 21 : 28)
             let width = geo.size.width - 2 * margin
             let hasContextBar = !home && !items.isEmpty
             let height = geo.size.height - (layout.compact ? 206 : 150) - (hasContextBar ? 50 : 0)
             VStack(spacing: 0) {
-                header(layout).padding(.horizontal, margin)
+                AnyView(header(layout)).padding(.horizontal, margin)
                 Divider()
                 if hasContextBar {
-                    contactSheetBar(layout).padding(.horizontal, margin)
+                    AnyView(contactSheetBar(layout)).padding(.horizontal, margin)
                     Divider()
                 }
                 if let batchNotice {
-                    batchNoticeBar(batchNotice).padding(.horizontal, margin)
+                    AnyView(batchNoticeBar(batchNotice)).padding(.horizontal, margin)
                     Divider()
                 }
                 if library.sessions.isEmpty {
-                    emptyLibrary
+                    AnyView(emptyLibrary)
                 } else if home {
-                    collections(width: width, stacked: layout.stacked)
+                    AnyView(collections(width: width, stacked: layout.stacked))
                 } else if items.isEmpty {
                     ContentUnavailableView("No picks yet", systemImage: "flag",
                                            description: Text("Tap the flag on a photograph to pick it."))
                 } else {
-                    grid(width: width, height: height, layout: layout)
+                    AnyView(grid(width: width, height: height, layout: layout))
                 }
                 if !home && !library.sessions.isEmpty {
                     Divider()
-                    footer(layout).padding(.horizontal, margin)
+                    AnyView(footer(layout)).padding(.horizontal, margin)
                 }
             }.frame(width: geo.size.width, height: geo.size.height)
         }
@@ -92,7 +93,10 @@ struct LibraryBrowser: View {
         .onDisappear {
             library.contactBypassHeld = false
         }
-        .sheet(item: $grouping, onDismiss: {
+        )
+        let withPrimarySheets = AnyView(
+            core
+                .sheet(item: $grouping, onDismiss: {
             done()
             if intake.pendingImport {
                 intake.pendingImport = false
@@ -109,7 +113,10 @@ struct LibraryBrowser: View {
         .sheet(isPresented: $showingOverrides) {
             if let roll = library.sheet { Overrides(roll: roll) }
         }
-        .sheet(item: $copySource) { src in
+        )
+        let withBatchSheets = AnyView(
+            withPrimarySheets
+                .sheet(item: $copySource) { src in
             let pasteIDs = chosen.map(\.id).filter { $0 != src.id }
             BatchCopySheet(source: src, pasteTargets: pasteIDs) { review in
                 presentReview(review)
@@ -139,7 +146,9 @@ struct LibraryBrowser: View {
                 batchNotice = "Applied: \(op.label)"
             }
         }
-        .sheet(isPresented: $showingLightingGroupsSheet) {
+        )
+        return withBatchSheets
+            .sheet(isPresented: $showingLightingGroupsSheet) {
             LightingGroupsSheet(frameIDs: orderedTargetIDs) { op in
                 batchNotice = "Applied: \(op.label)"
             }

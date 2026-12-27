@@ -1109,35 +1109,38 @@ struct BatchExportSheet: View {
 
     var body: some View {
         let previews = runner.previewNames(in: runner.destinationURL)
-        VStack(spacing: 0) {
-            headerBar
-            Divider().overlay(Color.rule)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let notice = setupAppliedNotice {
-                        noticeBanner(notice)
+        let content = AnyView(
+            VStack(spacing: 0) {
+                AnyView(headerBar)
+                Divider().overlay(Color.rule)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let notice = setupAppliedNotice {
+                            noticeBanner(notice)
+                        }
+                        if let err = runner.lastError {
+                            errorBanner(err)
+                        }
+                        AnyView(scopeSection)
+                        AnyView(destinationSection)
+                        AnyView(formatAndOptionsSection)
+                        AnyView(namingAndCollisionSection)
+                        if runner.isRunning || runner.hasStarted {
+                            AnyView(progressSection)
+                        }
+                        AnyView(previewAndQueueSection(previews: previews))
                     }
-                    if let err = runner.lastError {
-                        errorBanner(err)
-                    }
-                    scopeSection
-                    destinationSection
-                    formatAndOptionsSection
-                    namingAndCollisionSection
-                    if runner.isRunning || runner.hasStarted {
-                        progressSection
-                    }
-                    previewAndQueueSection(previews: previews)
+                    .padding(20)
                 }
-                .padding(20)
+                Divider().overlay(Color.rule)
+                AnyView(footerBar)
             }
-            Divider().overlay(Color.rule)
-            footerBar
-        }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
-        .buttonStyle(.plain)
-        .interactiveDismissDisabled(runner.isRunning)
+            .background(Color(white: 0.09))
+            .foregroundStyle(.white)
+            .buttonStyle(.plain)
+            .interactiveDismissDisabled(runner.isRunning)
+        )
+        return content
         .onAppear {
             if applyLastSetup && runner.applyLastSetup() {
                 setupAppliedNotice = "Loaded last export setup (choose destination folder or Share)."

@@ -1139,11 +1139,11 @@ struct ProofsHistorySheet: View {
                     LazyVStack(spacing: 10) {
                         switch tab {
                         case .proofs:
-                            proofsList
+                            AnyView(proofsList)
                         case .history:
-                            historyList
+                            AnyView(historyList)
                         case .otherFrames:
-                            otherFramesList
+                            AnyView(otherFramesList)
                         }
                     }
                     .padding(18)
@@ -1539,7 +1539,7 @@ struct FinishPresetsSheet: View {
 
     var body: some View {
         NavigationStack {
-            presetsScrollContent
+            AnyView(presetsScrollContent)
                 .background(Color.surround)
                 .foregroundStyle(.white)
                 .buttonStyle(.plain)

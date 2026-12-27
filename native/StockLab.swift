@@ -751,52 +751,60 @@ struct StockLab: View {
 
     var body: some View {
         let request = lab.request
-        GeometryReader { box in
-            let layout = DeckLayout(width: box.size.width,height: box.size.height)
-            VStack(spacing: 0) {
-                header
-                Divider()
-                if let p = lab.proof, let axis = lab.axis {
-                    workspace(p,layout).frame(maxWidth: .infinity,maxHeight: .infinity)
-                    HStack {
-                        Text(m.name).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        if isSlide {
-                            Text("Slide view")
-                            SlideViewPicker(selection: slideSelection).frame(width: 184)
-                        }
-                        if !saveProblem.isEmpty && !showName {
-                            Text(saveProblem).foregroundStyle(accent)
-                            Button("Dismiss") { saveProblem = "" }
-                        } else if !lab.error.isEmpty {
-                            Text(lab.error).foregroundStyle(accent)
-                            Button("Retry") { retry += 1 }
-                        } else if !lab.ready {
-                            Text("Updating preview…")
-                        } else {
-                            Text(isSlide ? "Working preview" : "Working preview · " + m.edit.stockLabCaption)
-                        }
-                    }.font(.caption).foregroundStyle(silver).padding(.horizontal,22).frame(height: isSlide ? 40 : 22)
+        let content = AnyView(
+            GeometryReader { box in
+                let layout = DeckLayout(width: box.size.width,height: box.size.height)
+                VStack(spacing: 0) {
+                    AnyView(header)
                     Divider()
-                    deck(layout,proof: p,axis: axis)
-                } else {
-                    Spacer()
-                    if lab.error.isEmpty {
-                        ProgressView("Preparing Stock Lab…")
+                    if let p = lab.proof, let axis = lab.axis {
+                        AnyView(workspace(p,layout)).frame(maxWidth: .infinity,maxHeight: .infinity)
+                        AnyView(
+                            HStack {
+                                Text(m.name).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                if isSlide {
+                                    Text("Slide view")
+                                    SlideViewPicker(selection: slideSelection).frame(width: 184)
+                                }
+                                if !saveProblem.isEmpty && !showName {
+                                    Text(saveProblem).foregroundStyle(accent)
+                                    Button("Dismiss") { saveProblem = "" }
+                                } else if !lab.error.isEmpty {
+                                    Text(lab.error).foregroundStyle(accent)
+                                    Button("Retry") { retry += 1 }
+                                } else if !lab.ready {
+                                    Text("Updating preview…")
+                                } else {
+                                    Text(isSlide ? "Working preview" : "Working preview · " + m.edit.stockLabCaption)
+                                }
+                            }.font(.caption).foregroundStyle(silver).padding(.horizontal,22).frame(height: isSlide ? 40 : 22)
+                        )
+                        Divider()
+                        AnyView(deck(layout,proof: p,axis: axis))
                     } else {
-                        Text(lab.error).padding()
-                        Button("Retry") { retry += 1 }
+                        Spacer()
+                        if lab.error.isEmpty {
+                            ProgressView("Preparing Stock Lab…")
+                        } else {
+                            Text(lab.error).padding()
+                            Button("Retry") { retry += 1 }
+                        }
+                        Spacer()
                     }
-                    Spacer()
                 }
             }
-        }
-        #if os(macOS)
-        .frame(minWidth: 1000,minHeight: 680)
-        #endif
-        .background(graphite).foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
-        .ignoresSafeArea()
-        .focusable().focusEffectDisabled().focused($focused)
+        )
+        let styled = AnyView(
+            content
+            #if os(macOS)
+            .frame(minWidth: 1000,minHeight: 680)
+            #endif
+            .background(graphite).foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
+            .ignoresSafeArea()
+            .focusable().focusEffectDisabled().focused($focused)
+        )
+        return styled
         .onAppear { focused = true }
         .onKeyPress(.space,phases: [.down,.up]) { event in
             space = event.phase == .down
@@ -810,6 +818,6 @@ struct StockLab: View {
         .onChange(of: focused) { _, value in if !value { space = false } }
         .task(id: request) { await lab.refresh(m,request) }
         .onChange(of: retry) { _, _ in Task { await lab.refresh(m,lab.request) } }
-        .sheet(isPresented: $showName, onDismiss: { saveProblem = "" }) { saveSheet }
+        .sheet(isPresented: $showName, onDismiss: { saveProblem = "" }) { AnyView(saveSheet) }
     }
 }

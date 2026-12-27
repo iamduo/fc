@@ -5273,4 +5273,51 @@ import XCTest
         XCTAssertEqual(freshRunner.destinationURL, pairDir, "Repeat last setup must never overwrite current destination folder")
         XCTAssertEqual(freshRunner.items.map(\.id), ["item-cropped"], "Repeat last setup must never overwrite current source queue")
     }
+
+    @MainActor func testScanDeckAndSheetsInstantiateWithoutStackOverflow() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = PhotoLibrary(file: folder.appendingPathComponent("index.json"))
+        let frame = try await fixture()
+        try library.load([frame])
+        let session = try XCTUnwrap(library.sessions.first)
+        library.open(session)
+
+        func renderView<V: View>(_ view: V, size: CGSize) {
+            let host = UIHostingController(rootView: view.environment(library))
+            host.view.frame = CGRect(origin: .zero, size: size)
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+        }
+
+        let portrait = CGSize(width: 834, height: 1194)
+        let landscape = CGSize(width: 1194, height: 834)
+
+        renderView(ScanDeck(session: session, presetStore: library.presetStore), size: portrait)
+        renderView(ScanDeck(session: session, presetStore: library.presetStore), size: landscape)
+        renderView(Studio(session: session), size: portrait)
+        renderView(Studio(session: session), size: landscape)
+        renderView(LibraryBrowser().environment(Intake()), size: portrait)
+        renderView(LibraryBrowser().environment(Intake()), size: landscape)
+        renderView(PadStockLab(session: session), size: landscape)
+        renderView(ProofsHistorySheet(session: session, otherSessions: []), size: portrait)
+        renderView(FinishPresetsSheet(
+            frame: session.frame,
+            currentOutputID: session.edit.scanOutputID,
+            isNegative: session.stock.paper,
+            entryFinish: .identity,
+            currentFinish: .identity,
+            activePreset: nil,
+            activePresetModified: false,
+            presetStore: library.presetStore,
+            editForPreview: { _, _ in session.edit },
+            onApplyPreset: { _, _, _ in },
+            onReloadActive: {},
+            onUpdateActive: {},
+            onSaveAsActive: { _, _ in }
+        ), size: portrait)
+        renderView(BatchExportSheet(initialScope: .current, currentSession: session, currentRoll: nil), size: portrait)
+        renderView(LightingGroupsSheet(frameIDs: [session.id]) { _ in }, size: portrait)
+    }
 }

@@ -628,41 +628,44 @@ struct ScanStudio: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let narrow = geo.size.width < 1120
-            VStack(spacing: 0) {
-                topBar
-                Rectangle().fill(hairline).frame(height: 1)
-                if !s.error.isEmpty {
-                    HStack {
-                        Text(s.error).lineLimit(2)
-                        Spacer()
-                        Button("Dismiss") { s.error = "" }
-                    }.padding(10).background(accent.opacity(0.15))
-                }
-                HStack(spacing: 14) {
-                    canvasArea(narrow: narrow)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(s.surround.backgroundColor, in: RoundedRectangle(cornerRadius: 6))
-                    if s.showScopes && !narrow {
-                        VStack(spacing: 10) {
-                            ScanScopesPanel(scopes: s.scopesData, finish: s.draft, selectedKind: $s.scopeKind)
-                            if s.loupeActive {
-                                loupeSideCard
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .frame(width: 310)
+        let base = AnyView(
+            GeometryReader { geo in
+                let narrow = geo.size.width < 1120
+                VStack(spacing: 0) {
+                    AnyView(topBar)
+                    Rectangle().fill(hairline).frame(height: 1)
+                    if !s.error.isEmpty {
+                        HStack {
+                            Text(s.error).lineLimit(2)
+                            Spacer()
+                            Button("Dismiss") { s.error = "" }
+                        }.padding(10).background(accent.opacity(0.15))
                     }
+                    HStack(spacing: 14) {
+                        AnyView(canvasArea(narrow: narrow))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(s.surround.backgroundColor, in: RoundedRectangle(cornerRadius: 6))
+                        if s.showScopes && !narrow {
+                            VStack(spacing: 10) {
+                                ScanScopesPanel(scopes: s.scopesData, finish: s.draft, selectedKind: $s.scopeKind)
+                                if s.loupeActive {
+                                    loupeSideCard
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .frame(width: 310)
+                        }
+                    }
+                    .padding(.horizontal, 24).padding(.vertical, 14)
+                    Rectangle().fill(hairline).frame(height: 1).padding(.horizontal, 24)
+                    AnyView(bottomDeck(narrow: narrow))
                 }
-                .padding(.horizontal, 24).padding(.vertical, 14)
-                Rectangle().fill(hairline).frame(height: 1).padding(.horizontal, 24)
-                bottomDeck(narrow: narrow)
             }
-        }
-        .frame(minWidth: 1000, minHeight: 680)
-        .background(graphite).foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
-        .ignoresSafeArea()
+            .frame(minWidth: 1000, minHeight: 680)
+            .background(graphite).foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
+            .ignoresSafeArea()
+        )
+        return base
         .onAppear {
             if m.scalePoint == nil { m.placeScale(CGPoint(x: 0.5, y: 0.5)) }
             s.loadInitial(studio: m)
