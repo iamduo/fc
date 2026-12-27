@@ -51,6 +51,12 @@ STOCKS = {
     "vericolor3": ("Vericolor III", "Negative"),
     "exr_100t": ("EXR 100T 5248", "Negative"),
     "eastman_5247": ("Eastman 5247 II", "Negative"),
+    "astia100f": ("Astia 100F", "Reversal"),
+    "provia400x": ("Provia 400X", "Reversal"),
+    "t64": ("Fujichrome T64", "Reversal"),
+    "e100vs": ("Ektachrome E100VS", "Reversal"),
+    "kodachrome25": ("Kodachrome 25", "Reversal"),
+    "kodachrome200": ("Kodachrome 200", "Reversal"),
 }
 
 

@@ -57,11 +57,12 @@ class NewStocksTests(unittest.TestCase):
             rec = reg[stock][-1]
             if stock == 'cinestill800t':
                 v5 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v5')
+                v6 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v6')
                 self.assertEqual(stocks.fingerprint(stock), v5['reference_sha256'])
                 self.assertEqual(stocks.fingerprint(stock, accelerated=True), v5['accelerated_sha256'])
                 from filmcomputer import partial_highlight
-                self.assertEqual(partial_highlight.model(stocks.fingerprint(stock), True), rec['reference_sha256'])
-                self.assertEqual(partial_highlight.model(stocks.fingerprint(stock, accelerated=True), True), rec['accelerated_sha256'])
+                self.assertEqual(partial_highlight.model(stocks.fingerprint(stock), True), v6['reference_sha256'])
+                self.assertEqual(partial_highlight.model(stocks.fingerprint(stock, accelerated=True), True), v6['accelerated_sha256'])
             else:
                 v1 = reg[stock][0]
                 self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)

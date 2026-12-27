@@ -44,6 +44,12 @@ RELEASED_SLIDES = {
 }
 REVIEW_SLIDES = {
     'velvia50': 'velvia50',
+    'astia100f': 'astia100f',
+    'provia400x': 'provia400x',
+    't64': 't64',
+    'e100vs': 'e100vs',
+    'kodachrome25': 'kodachrome25',
+    'kodachrome200': 'kodachrome200',
 }
 SLIDES = {**RELEASED_SLIDES, **REVIEW_SLIDES}
 INSTANTS = {'fp100c': 'fp100c'}
@@ -55,6 +61,8 @@ UNDER_REVIEW = (
     'natura1600', 'reala100', 'pro160s', 'pro160c',
     'eterna500', 'eterna_vivid500',
     'agfa_vista100', 'vericolor3', 'exr_100t', 'eastman_5247',
+    'astia100f', 'provia400x', 't64', 'e100vs',
+    'kodachrome25', 'kodachrome200',
 )
 UNDER_REVIEW_SET = frozenset(UNDER_REVIEW)
 STOCKS = frozenset(MATERIALS).union(SLIDES.values()).union(NEGATIVES.values()).union(INSTANTS.values())

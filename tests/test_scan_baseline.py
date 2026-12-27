@@ -36,7 +36,7 @@ class BaselineCompatibilityTests(unittest.TestCase):
         profiles = stock_versions.check()
         self.assertGreaterEqual(len(profiles), 6)
         installed = list(stock_versions.installed_revisions())
-        self.assertEqual(len(installed), 39)
+        self.assertEqual(len(installed), 51)
 
     def test_legacy_v1_recipes_keep_schema_and_omitted_defaults(self):
         cases = [
@@ -51,6 +51,8 @@ class BaselineCompatibilityTests(unittest.TestCase):
             Settings('negative', False, negative_stock='portra400', paper='lab_scan_m'),
             Settings('negative', False, negative_stock='aerocolor125'),
             Settings('reversal', False, slide_stock='velvia50', slide_view='lightbox'),
+            Settings('reversal', False, slide_stock='astia100f', slide_view='lightbox'),
+            Settings('reversal', False, slide_stock='t64', slide_view='lab_scan'),
             Settings('negative', False, negative_stock='gold200'),
             Settings('original', False),
             Settings('instant', False),

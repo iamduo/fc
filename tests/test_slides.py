@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from filmcomputer import catalog, filters, material, spectra as sp
+from filmcomputer import catalog, filters, material, slide_stocks, spectra as sp
 from filmcomputer.darkroom import Settings, Darkroom, Recipe, Finish, PLAIN, export
 from filmcomputer.worker import Workspace
 from filmcomputer.photo import load, write_image
@@ -93,9 +93,13 @@ class SlideTests(unittest.TestCase):
             self.assertEqual(warm.settings.stock,model)
             self.assertEqual(Recipe.parse(warm.as_dict()),warm)
             a=catalog.forward(np.full(3,.18),model)
-            np.testing.assert_allclose(a,.18,atol=1e-9)
             r,g,b=catalog.forward(np.full(3,.18),model,filter_81c=True)
-            self.assertTrue(r>g>b)
+            if slide_stocks.is_tungsten(model):
+                self.assertTrue(a[2] > a[1] > a[0], (model, a))
+                self.assertGreater(r / b, float(a[0] / a[2]) * 1.15, (model, a, (r, g, b)))
+            else:
+                np.testing.assert_allclose(a,.18,atol=1e-9)
+                self.assertTrue(r>g>b)
             image=warm.render(self.photo)
             colors.append(image[101,31].tolist())
             np.testing.assert_allclose(image,warm.render(self.photo,accelerated=True),atol=.003)
