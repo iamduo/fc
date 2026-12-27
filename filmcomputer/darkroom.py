@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, camera_exposure, catalog, material, filters, papers, slide_view
+from . import balance, camera_exposure, catalog, material, filters, papers, partial_highlight, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -91,6 +91,7 @@ class Settings:
     raw_exposure: str='camera'
     raw_profile_version: int=camera_exposure.CURRENT_VERSION
     stock_variant: str | None=None
+    highlight_recovery: bool | None=None
     scan: scan_mod.ScanFinish | None=None
 
     @property
@@ -128,6 +129,10 @@ class Settings:
     @property
     def use_one_light(self):
         return self.one_light and catalog.has_one_light_enlarger(self.stock)
+
+    @property
+    def use_highlight_recovery(self):
+        return self.highlight_recovery and self.stock_variant is None and partial_highlight.supports_stock(self.stock)
 
     def renderer_for(self, scene_wb=None):
         return self._output_model(self.base_renderer, scene_wb)
@@ -178,7 +183,8 @@ class Settings:
             from . import variants
             return variants.accelerated_hash(self.stock_variant)
         if catalog.is_custom(self.stock):
-            return catalog.fingerprint(self.stock, accelerated=True)
+            base = catalog.fingerprint(self.stock, accelerated=True)
+            return partial_highlight.model(base, self.use_highlight_recovery)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock, accelerated=True)
         from . import fast
@@ -198,9 +204,12 @@ class Settings:
                 return self.virtual.fingerprint
             import hashlib
             grain_id = catalog.fingerprint(self.stock) if catalog.is_custom(self.stock) else self.grain_renderer.fingerprint(self.stock)
+            if self.use_highlight_recovery:
+                grain_id = partial_highlight.model(grain_id, True)
             return hashlib.sha256((self.virtual.fingerprint+grain_id).encode()).hexdigest()
         if catalog.is_custom(self.stock):
-            return catalog.fingerprint(self.stock)
+            base = catalog.fingerprint(self.stock)
+            return partial_highlight.model(base, self.use_highlight_recovery)
         if self.use_area_grain:
             return self.grain_renderer.fingerprint(self.stock)
         return material.fingerprint(self.stock)
@@ -254,6 +263,12 @@ class Settings:
         camera_exposure.validate_version(self.raw_profile_version)
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
+        if self.highlight_recovery is None:
+            object.__setattr__(self, 'highlight_recovery', partial_highlight.supports_stock(self.stock))
+        else:
+            _check(type(self.highlight_recovery) is bool,'Highlight recovery must be on or off')
+            if not partial_highlight.supports_stock(self.stock):
+                object.__setattr__(self, 'highlight_recovery', False)
         _check(type(self.assist) is bool,'Assistance must be on or off')
         _check(not set(self.locks)-set(FIELDS),'Unknown control lock')
         _check(all(abs(x)<=limit for x,limit in zip(self.manual.vector(),(6,4,2,2))),'Control outside adjustment range')
@@ -304,6 +319,8 @@ class Recipe:
         if 'raw_profile_version' not in info:
             return True
         cfg = self.settings
+        if partial_highlight.supports_stock(cfg.stock) and bool(info.get('highlight_recovery')) != cfg.use_highlight_recovery:
+            return False
         camera = cfg.raw_exposure == 'camera' and not cfg.auto_exposure
         decoded = info.get('raw_exposure') == 'camera' and not info.get('auto_exposure')
         return camera == decoded and (not camera or cfg.raw_profile_version == info['raw_profile_version'])
@@ -311,6 +328,7 @@ class Recipe:
     def as_dict(self):
         settings=asdict(self.settings)
         if self.settings.stock_variant is None:settings.pop('stock_variant')
+        if not self.settings.use_highlight_recovery:settings.pop('highlight_recovery')
         if not self.settings.lightbox:settings.pop('slide_view')
         if self.settings.lens_filter is None:settings.pop('lens_filter')
         if not self.settings.one_light:settings.pop('one_light')
@@ -344,7 +362,9 @@ class Recipe:
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
         # Before the switch, RAWs were always metered, even with Lab Tech off.
+        # Recipes saved before cinestill800t-v6 omit highlight_recovery -> False.
         cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear','raw_profile_version':1,
+                            'highlight_recovery':False,
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         if d['schema'] == scan_mod.SCHEMA_V2:
             _check(scan_mod.supports_scan(cfg.material, cfg.slide_view),
@@ -435,9 +455,10 @@ class Darkroom:
             # camera baseline can be nonzero without Auto having run.
             info=self.photo.info
             automatic=bool(info.get('auto_exposure', self.photo.anchor or settings.auto_exposure))
+            hr=bool(info.get('highlight_recovery', False)) if partial_highlight.supports_stock(settings.stock) else settings.highlight_recovery
             settings=replace(settings,raw_exposure=info.get('raw_exposure',settings.raw_exposure),
                              raw_profile_version=info.get('raw_profile_version',settings.raw_profile_version),
-                             auto_exposure=automatic)
+                             auto_exposure=automatic,highlight_recovery=hr)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':
@@ -493,12 +514,15 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
     if sha256(photo.path)!=recipe.source: raise ValueError('Original changed since editing')
     if ((photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
             edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])))
-            or photo.info.get('highlight_variant')!=recipe.settings.highlight_variant):
+            or photo.info.get('highlight_variant')!=recipe.settings.highlight_variant
+            or (partial_highlight.supports_stock(recipe.settings.stock)
+                and bool(photo.info.get('highlight_recovery'))!=recipe.settings.use_highlight_recovery)):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
                    raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                    raw_profile_version=recipe.settings.raw_profile_version,
                    one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
-                   highlight_variant=recipe.settings.highlight_variant)
+                   highlight_variant=recipe.settings.highlight_variant,
+                   highlight_recovery=recipe.settings.use_highlight_recovery)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:
         raise ValueError('Use a reference export for a Stock Lab variation.')

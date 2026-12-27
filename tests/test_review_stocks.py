@@ -60,8 +60,13 @@ class UnderReviewStocksTests(unittest.TestCase):
             rec = reg[stock][-1]
             self.assertNotEqual(rec.get('status'), 'under_review', stock)
             if emulsions.is_custom(stock):
-                self.assertEqual(catalog.fingerprint(stock), rec['reference_sha256'], stock)
-                self.assertEqual(catalog.fingerprint(stock, accelerated=True), rec['accelerated_sha256'], stock)
+                if stock == 'cinestill800t':
+                    v5 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v5')
+                    self.assertEqual(catalog.fingerprint(stock), v5['reference_sha256'], stock)
+                    self.assertEqual(catalog.fingerprint(stock, accelerated=True), v5['accelerated_sha256'], stock)
+                else:
+                    self.assertEqual(catalog.fingerprint(stock), rec['reference_sha256'], stock)
+                    self.assertEqual(catalog.fingerprint(stock, accelerated=True), rec['accelerated_sha256'], stock)
             else:
                 v1 = reg[stock][0]
                 self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)

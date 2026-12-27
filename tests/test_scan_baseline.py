@@ -36,7 +36,7 @@ class BaselineCompatibilityTests(unittest.TestCase):
         profiles = stock_versions.check()
         self.assertGreaterEqual(len(profiles), 6)
         installed = list(stock_versions.installed_revisions())
-        self.assertEqual(len(installed), 38)
+        self.assertEqual(len(installed), 39)
 
     def test_legacy_v1_recipes_keep_schema_and_omitted_defaults(self):
         cases = [

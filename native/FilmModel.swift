@@ -91,6 +91,7 @@ struct StockVersion: Identifiable, Equatable {
     var slideView: String?
     var variant: String?
     var requiresRaw = false
+    var highlightRecovery: Bool?
 }
 
 struct StockVersions {
@@ -106,7 +107,8 @@ struct StockVersions {
         return current.stockGrain ? "Stock grain" : current.id
     }
 
-    init(stock: String, area: Bool?, grain: Bool?, view: String?, variant: String?, variants: [StockVariant]?) {
+    init(stock: String, area: Bool?, grain: Bool?, view: String?, variant: String?, variants: [StockVariant]?,
+         highlightRecovery: Bool? = nil) {
         let slides = view != nil
         let scan = slides ? "lab_scan" : nil
         let areaVersion = StockVersion(id: "v2", name: slides ? "v2 · Lab Scan" : "v2 · Area grain", slideView: scan)
@@ -119,15 +121,11 @@ struct StockVersions {
             experiments = []
         case "cinestill800t":
             let catalog = variants ?? []
-            if !catalog.isEmpty || variant != nil {
-                releases = [StockVersion(id: "v5", name: "v5 · Standard")]
-                experiments = catalog.map { item in
-                    StockVersion(id: item.id, name: item.name, variant: item.id,
-                                 requiresRaw: item.isHighlightRecovery)
-                }
-            } else {
-                releases = []
-                experiments = []
+            releases = [StockVersion(id: "v6", name: "v6 · Highlight recovery", highlightRecovery: true),
+                        StockVersion(id: "v5", name: "v5 · Standard", highlightRecovery: false)]
+            experiments = catalog.map { item in
+                StockVersion(id: item.id, name: item.name, variant: item.id,
+                             requiresRaw: item.isHighlightRecovery)
             }
         case "negative", "original", "ektachrome100", "provia100f", "velvia100", "kodachrome64":
             let lightbox = StockVersion(id: "v3", name: "v3 · Lightbox", slideView: "lightbox")
@@ -154,6 +152,9 @@ struct StockVersions {
         let fixedArea = stock == "velvia50" || stock == "cinestill800t"
         current = (releases + experiments).first { version in
             if let variant { return version.variant == variant }
+            if let hr = version.highlightRecovery {
+                return version.variant == nil && hr == (highlightRecovery == true)
+            }
             return version.variant == nil && version.slideView == view &&
                 (fixedArea || (version.stockGrain == (grain == true) &&
                     version.areaGrain == (area == true || grain == true)))

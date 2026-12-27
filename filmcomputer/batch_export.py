@@ -227,6 +227,7 @@ def atomic_export_single(
     try:
         is_raw = source_path.suffix.lower()[1:] in photo_mod.RAWS
         daylight_gate = catalog.needs_daylight_gate(settings.stock, settings.one_light, is_raw)
+        use_hr = settings.use_highlight_recovery and is_raw
         if frozen_recipe is not None:
             parsed = darkroom.Recipe.parse(frozen_recipe)
             if parsed.scene_wb is not None:
@@ -237,6 +238,7 @@ def atomic_export_single(
                 raw_profile_version=settings.raw_profile_version,
                 wide_tiff=settings.wide_tiff, one_light=settings.one_light, daylight_gate=daylight_gate,
                 highlight_variant=settings.highlight_variant,
+                highlight_recovery=use_hr,
             )
             rec = replace(parsed, settings=settings, model=settings.renderer_for(parsed.scene_wb))
         else:
@@ -246,6 +248,7 @@ def atomic_export_single(
                 raw_profile_version=settings.raw_profile_version,
                 wide_tiff=settings.wide_tiff, one_light=settings.one_light, daylight_gate=daylight_gate,
                 highlight_variant=settings.highlight_variant,
+                highlight_recovery=use_hr,
             )
             rec = darkroom.Darkroom(ph).resolve(settings)
 

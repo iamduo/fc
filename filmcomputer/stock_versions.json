@@ -272,6 +272,20 @@
       "uncertainty": "Inherits v4's modeled optical-stack and multi-bounce hypotheses; independent physical photographic validation remains pending."
     },
     {
+      "revision": "cinestill800t-v6",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-27",
+      "change": "Build deterministic zero-ML local color-line partial-clipping recovery (PartialHighlight.hpp) into CineStill 800T RAW decoding on Mac, CLI, and iPad. Unclipped pixels (< 95% saturation) are bit-unchanged; partially clipped RAW highlights (1-2 saturated sensor channels) recover missing linear Rec.2020 radiance from surviving channels weighted by nearby unclipped rim chromaticity, brightness, distance, variance and RGB triangle closure; 3-channel clipped colored emitters obey the continuous weakest-channel lower bound with zero boost on neutral white cores. Existing saved cinestill800t-v5 edits, earlier recipes, and all 32 other stocks remain unchanged, and v5 stays selectable in Film stock -> Version.",
+      "evidence": "174-scene bracketed RAW halation benchmark (zero ML): partial-only scenes (n=41) drop from 16.68% to 8.22% mean total halation error (37/41 wins vs clipped RAW); all 174 scenes drop from 44.43% to 33.90% total / 45.19% to 35.59% spatial with only 1/174 overshoots >1.25x (vs 22/174 for ML 15D). Verified analytical LibRaw camera-to-Rec.2020 matrix accuracy (0.0002-0.0012 median residual) and real-RAW rendering across Fuji X-Trans (.RAF), Sony (.ARW), Nikon (.NEF), DNG, and 102 MP Hasselblad X2D (.3FR), plus Mac/iPad C++ parity, Metal parity, legacy v5 recipe replay, and private visual log comparison.",
+      "reference_sha256": "bf23e7331ac68a2d9570321ee84642679e167f99c810b9bedb2439a78c638de1",
+      "accelerated_sha256": "bc60db53ebe4d30f4568cff25e9415a17bc0b58fe0e4680cabdb74f3158ebfdd",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Deterministic recovery cannot infer absolute intensity inside neutral 3-channel white-clipped light sources without underexposure or bracketing; non-RAW SDR/TIFF inputs bypass raw mosaic recovery. Inherits v4/v5 optical-stack hypotheses; independent physical photographic validation remains pending."
+    },
+    {
       "revision": "cinestill800t-15d-v1",
       "name": "15D · Highlight recovery",
       "date": "2026-12-27",

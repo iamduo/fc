@@ -26,6 +26,7 @@ struct CameraExposure: Equatable {
 struct MeterKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
+    let highlightRecovery: Bool
     let autoExposure: Bool
     let rawExposure: RAWExposure?
     let cameraCurve: [Double]?
@@ -43,6 +44,7 @@ struct MeterKey: Hashable {
     init(_ frame: Frame, _ edit: Edit) {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
+        highlightRecovery = frame.raw && edit.useHighlightRecovery
         autoExposure = frame.raw && edit.autoExposure == true
         rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
         cameraCurve = edit.cameraExposure(frame).curve
@@ -74,6 +76,7 @@ private struct WorkingKey: Hashable {
     let id: String
     let wideTIFF: Bool
     let oneLight: Bool
+    let highlightRecovery: Bool
     let anchor: Double?
     let cameraCurve: [Double]?
     let highlightVariant: String?
@@ -90,7 +93,7 @@ private struct WorkingKey: Hashable {
         // negative or Vision boxes when a camera curve is active.
         let profile = cameraCurve == nil ? "" : "-p\(RAWExposure.currentProfileVersion)"
         let hl = highlightVariant.map { "-h-\($0)" } ?? ""
-        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")" + suffix + profile + hl
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")" + suffix + profile + hl
     }
 }
 
@@ -599,7 +602,8 @@ private actor NativePrinter {
         malloc_zone_pressure_relief(nil, 0)
         let rgb = try Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
                                   daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
-                                  highlightPack: wkey.highlightPackPath)
+                                  highlightPack: wkey.highlightPackPath,
+                                  highlightRecovery: wkey.highlightRecovery)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -624,7 +628,8 @@ private actor NativePrinter {
         pad_gpu_trim()
         guard let rgb = try? Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
                                         daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
-                                        highlightPack: wkey.highlightPackPath),
+                                        highlightPack: wkey.highlightPackPath,
+                                        highlightRecovery: wkey.highlightRecovery),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -745,6 +750,7 @@ private actor NativePrinter {
                 tile = try Raster.withZoomRaw(frame.url, width: frame.width, height: frame.height,
                                               anchor: zoomAnchor, daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                               highlightPack: wkey.highlightPackPath,
+                                              highlightRecovery: wkey.highlightRecovery,
                                               cancelToken: cancelToken) { source, wb in
                     try renderTile(nil, source, 0, wb)
                 }
@@ -933,7 +939,9 @@ actor Darkroom {
     private func workingKey(_ frame: Frame, _ edit: Edit) -> WorkingKey {
         let isTIFF = ["tif", "tiff"].contains(frame.url.pathExtension.lowercased())
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
-                          oneLight: frame.raw && edit.daylightGate, anchor: edit.inputAnchor(frame),
+                          oneLight: frame.raw && edit.daylightGate,
+                          highlightRecovery: frame.raw && edit.useHighlightRecovery,
+                          anchor: edit.inputAnchor(frame),
                           cameraCurve: edit.cameraExposure(frame).curve,
                           highlightVariant: frame.raw ? edit.highlightVariant : nil)
     }
@@ -966,7 +974,8 @@ actor Darkroom {
         }
         let original = try Raster.read(frame.url, anchor: key.anchor, previewEdge: previewEdge,
                                        wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve,
-                                       highlightPack: key.highlightPackPath)
+                                       highlightPack: key.highlightPackPath,
+                                       highlightRecovery: key.highlightRecovery)
         return (key, cache(frame, original, key: key))
     }
 

@@ -147,6 +147,7 @@ def measure_frame_evidence(
         raw_profile_version=cfg.raw_profile_version,
         wide_tiff=cfg.wide_tiff, one_light=cfg.one_light, daylight_gate=daylight_gate,
         highlight_variant=cfg.highlight_variant,
+        highlight_recovery=cfg.use_highlight_recovery and is_raw,
     )
     sc = scene_mod.analyze(ph.rgb, subject=cfg.subject)
     room = Darkroom(ph)

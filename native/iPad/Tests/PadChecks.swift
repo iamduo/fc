@@ -417,6 +417,7 @@ import XCTest
         defer { try? FileManager.default.removeItem(at: rawFrame.url) }
 
         var editV5 = Edit(index: csIndex, assisted: false)
+        editV5.highlightRecovery = false
         editV5.finish.grain = 0
         editV5.finish.halation = 1.0
         editV5.finish.diffusion = 0
@@ -1480,7 +1481,29 @@ import XCTest
         let recipe = Recipe(frame, edit: edit, decision: decision)
         XCTAssertEqual(recipe.settings.material, "negative")
         XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
-        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v5")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v6")
+        XCTAssertEqual(recipe.settings.highlight_recovery, true)
+        // CineStill 800T version picker exposes v6 (default) and v5 (Standard)
+        XCTAssertEqual(edit.versions.releases.map(\.id), ["v6", "v5"])
+        XCTAssertEqual(edit.versions.current?.id, "v6")
+        XCTAssertNil(edit.versions.badge)
+        var v5Edit = edit
+        v5Edit.selectVersion(edit.versions.releases[1])
+        XCTAssertEqual(v5Edit.versions.current?.id, "v5")
+        XCTAssertEqual(v5Edit.versions.badge, "v5")
+        let v5Recipe = Recipe(frame, edit: v5Edit, decision: decision)
+        XCTAssertEqual(v5Recipe.stock_revision, "cinestill800t-v5")
+        XCTAssertNil(v5Recipe.settings.highlight_recovery)
+        let v5Restored = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(v5Recipe)).replay(on: frame)
+        XCTAssertEqual(v5Restored.highlightRecovery, false)
+        XCTAssertEqual(v5Restored.revision(stock), "cinestill800t-v5")
+        // Legacy saved CineStill 800T edits without highlightRecovery stay on v5 without silent change
+        var legacyV5Edit = Edit(index: index, assisted: true)
+        legacyV5Edit.highlightRecovery = nil
+        let restoredLegacyV5 = await MainActor.run { Session(frame, savedData: try? JSONEncoder().encode(legacyV5Edit)).edit }
+        XCTAssertNil(restoredLegacyV5.highlightRecovery)
+        XCTAssertFalse(restoredLegacyV5.useHighlightRecovery)
+        XCTAssertEqual(restoredLegacyV5.versions.current?.id, "v5")
         XCTAssertEqual(Finish().grain, 1.0)
         XCTAssertEqual(Finish().halation, 1.0)
         // Legacy saved edits without finishScale preserve Portra 0.7 and rescale CineStill 0.7 -> 1.0.
@@ -1588,11 +1611,24 @@ import XCTest
             let balURLs = try await cpu.export(rawFrame, bal, format: .jpeg, sidecar: true)
             let balRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: balURLs[1]))
             XCTAssertEqual(balRecipe.settings.auto_exposure, true)
-            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v5")
+            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v6")
+            XCTAssertEqual(balRecipe.settings.highlight_recovery, true)
             XCTAssertEqual(balRecipe.scene_wb?.count, 3)
             XCTAssertNotEqual(balRecipe.scene_wb, [1.0, 1.0, 1.0])
             let balReplayed = try await cpu.readRecipe(balURLs[1], for: rawFrame)
             XCTAssertNotEqual(balReplayed.oneLight, true)
+            XCTAssertEqual(balReplayed.highlightRecovery, true)
+            // Legacy v5 CineStill 800T on the same RAW replays as v5 without highlight recovery
+            var v5Bal = bal
+            v5Bal.highlightRecovery = false
+            let imgV5 = try await cpu.develop(rawFrame, v5Bal)
+            let v5URLs = try await cpu.export(rawFrame, v5Bal, format: .jpeg, sidecar: true)
+            let v5BalRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: v5URLs[1]))
+            XCTAssertEqual(v5BalRecipe.stock_revision, "cinestill800t-v5")
+            XCTAssertNil(v5BalRecipe.settings.highlight_recovery)
+            let v5BalReplayed = try await cpu.readRecipe(v5URLs[1], for: rawFrame)
+            XCTAssertEqual(v5BalReplayed.highlightRecovery, false)
+            XCTAssertEqual(imgV5.bitsPerComponent, 16)
             let urls = try await cpu.export(rawFrame, ol85b, format: .jpeg, sidecar: true)
             let replayed = try await cpu.readRecipe(urls[1], for: rawFrame)
             XCTAssertEqual(replayed.oneLight, true)

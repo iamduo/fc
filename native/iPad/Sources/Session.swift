@@ -97,6 +97,7 @@ struct Stock: Decodable, Identifiable {
     let baseline: StockProfile?
     let areaModel, areaRevision: String?
     let grainModel, grainRevision: String?
+    let highlightModel, highlightRevision: String?
     let grainScale: Double?
     var parent: String { id == "ektachrome100" ? "reversal" : id }
     var decision: Decision?
@@ -106,6 +107,7 @@ struct Stock: Decodable, Identifiable {
     var instant: Bool { family == "Instant" }
     var hasOneLightEnlarger: Bool { tungsten == true || id == "cinestill800t" }
     var usesLabTiming: Bool { tungsten == true || id == "cinestill800t" }
+    var supportsHighlightRecovery: Bool { highlightModel != nil || id == "cinestill800t" }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }
@@ -277,6 +279,8 @@ struct Edit: Codable, Hashable {
     var otherFamilyAssist: Bool?
     var stockGrain: Bool?
     var stockVariant: String?
+    // Missing in pre-v6 saved edits. Fresh edits default to highlight recovery on CineStill 800T.
+    var highlightRecovery: Bool? = true
     var virtual: VirtualStock?
     var frozen: Decision?
     var index = 0
@@ -293,6 +297,9 @@ struct Edit: Codable, Hashable {
     }
 
     var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
+    var useHighlightRecovery: Bool {
+        highlightRecovery == true && stockVariant == nil && parentStock.supportsHighlightRecovery
+    }
 
     func cameraExposure(_ frame: Frame) -> CameraExposure {
         guard frame.raw, autoExposure != true, rawExposure == .camera else { return .init() }
@@ -434,7 +441,8 @@ struct Edit: Codable, Hashable {
     var versions: StockVersions {
         StockVersions(stock: parentStock.id, area: areaGrain, grain: stockGrain,
                       view: parentStock.slide ? effectiveSlideView : nil,
-                      variant: stockVariant, variants: parentStock.variants)
+                      variant: stockVariant, variants: parentStock.variants,
+                      highlightRecovery: highlightRecovery)
     }
     var canBeRollStock: Bool {
         virtual == nil && stockVariant == nil &&
@@ -442,12 +450,14 @@ struct Edit: Codable, Hashable {
     }
     mutating func selectVersion(_ version: StockVersion) {
         preserveScanIfSupported()
-        if stockVariant != version.variant || areaGrain != version.areaGrain || (stockGrain == true) != version.stockGrain {
+        if stockVariant != version.variant || areaGrain != version.areaGrain || (stockGrain == true) != version.stockGrain ||
+            (version.highlightRecovery != nil && (highlightRecovery == true) != version.highlightRecovery) {
             frozen = nil
         }
         stockVariant = version.variant
         areaGrain = version.areaGrain
         stockGrain = version.stockGrain ? true : nil
+        if let hr = version.highlightRecovery { highlightRecovery = hr }
         if let view = version.slideView { slideView = view }
         restoreScanForCurrentOutput()
     }
@@ -456,8 +466,10 @@ struct Edit: Codable, Hashable {
         stockVariant = nil
         stockGrain = nil
         areaGrain = true
+        highlightRecovery = true
         if next != index {
             let oldGate = daylightGate
+            let oldHR = useHighlightRecovery
             let slide = Catalog.shared.stocks[next].slide
             if parentStock.slide != slide {
                 let previous = assisted
@@ -467,7 +479,7 @@ struct Edit: Codable, Hashable {
             }
             paper = nil
             index = next
-            if autoExposure == true && oldGate != daylightGate { replayAnchor = nil }
+            if autoExposure == true && (oldGate != daylightGate || oldHR != useHighlightRecovery) { replayAnchor = nil }
         }
         restoreScanForCurrentOutput()
     }
@@ -484,7 +496,7 @@ extension Edit {
         case crop, intent, subject, finish, filter, lens_filter
         case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
         case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
-        case otherFamilyAssist, stockGrain, stockVariant, virtual, frozen
+        case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery, virtual, frozen
         case index, individualStock, assisted, manual, pins
         case scan, scans
     }
@@ -510,6 +522,7 @@ extension Edit {
         otherFamilyAssist = try c.decodeIfPresent(Bool.self, forKey: .otherFamilyAssist)
         stockGrain = try c.decodeIfPresent(Bool.self, forKey: .stockGrain)
         stockVariant = try c.decodeIfPresent(String.self, forKey: .stockVariant)
+        highlightRecovery = try c.decodeIfPresent(Bool.self, forKey: .highlightRecovery)
         virtual = try c.decodeIfPresent(VirtualStock.self, forKey: .virtual)
         frozen = try c.decodeIfPresent(Decision.self, forKey: .frozen)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -542,6 +555,7 @@ extension Edit {
         try c.encodeIfPresent(otherFamilyAssist, forKey: .otherFamilyAssist)
         try c.encodeIfPresent(stockGrain, forKey: .stockGrain)
         try c.encodeIfPresent(stockVariant, forKey: .stockVariant)
+        try c.encodeIfPresent(highlightRecovery, forKey: .highlightRecovery)
         try c.encodeIfPresent(virtual, forKey: .virtual)
         try c.encodeIfPresent(frozen, forKey: .frozen)
         try c.encode(index, forKey: .index)
@@ -709,7 +723,7 @@ extension Edit {
             }
         }
         let anchorChanged = copy.autoExposure == true
-            ? edit.daylightGate != copy.daylightGate
+            ? (edit.daylightGate != copy.daylightGate || edit.useHighlightRecovery != copy.useHighlightRecovery)
             : edit.rawExposure != copy.rawExposure || edit.cameraExposure(frame) != copy.cameraExposure(frame)
         if !replay && (edit.autoExposure != copy.autoExposure || anchorChanged) {
             copy.replayAnchor = nil

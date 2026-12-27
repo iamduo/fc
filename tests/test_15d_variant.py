@@ -146,6 +146,7 @@ class CineStill15DVariantTests(unittest.TestCase):
         )).render(hl_auto, accelerated=True)
         p_v5 = Darkroom(base_auto).resolve(Settings(
             material="negative", negative_stock="cinestill800t", assist=False,
+            highlight_recovery=False,
             finish=Finish(grain=0.0, halation=1.0, diffusion=0.0),
         )).render(base_auto, accelerated=True)
         red_excess_15d = float(np.maximum(p_hal[..., 0] - p_nohal[..., 0], 0.0).sum())

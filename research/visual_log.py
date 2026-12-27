@@ -255,10 +255,23 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
     runs.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
+        hr_pair = None
         for params in materials():
             if params['material'] == 'reversal' and slide_view == 'lightbox':
                 params['slide_view'] = slide_view
-            stock, item = capture(folder, room, native, plan, params,
+            stock_room, stock_native = room, native
+            if not legacy and Settings(**params).use_highlight_recovery and plan['source'].get('latitude') == 'raw':
+                if hr_pair is None:
+                    src = plan['source']
+                    opts = dict(raw_exposure=src.get('raw_exposure', 'linear'),
+                                auto_exposure=src.get('auto_exposure', True),
+                                raw_profile_version=src.get('raw_profile_version', 1),
+                                highlight_recovery=True)
+                    hr_prev, hr_nat = photo.load(anchor / src['name'], edge=plan['edge'], with_native=True,
+                                                 expected=src['sha256'], anchor=src['anchor_ev'], **opts)
+                    hr_pair = (Darkroom(hr_prev), hr_nat)
+                stock_room, stock_native = hr_pair
+            stock, item = capture(folder, stock_room, stock_native, plan, params,
                                   isolate=isolate, grain_trial=grain_trial, stock_grain=stock_grain, legacy=legacy)
             run['stocks'][stock] = item
             print(run_id, item['revision'], flush=True)

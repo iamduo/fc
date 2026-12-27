@@ -30,7 +30,8 @@ extension Edit {
         let list = stockVariants(for: stockID)
         return StockVersions(stock: stockID, area: area_grain, grain: stock_grain,
                              view: material == "reversal" ? effectiveSlideView : nil,
-                             variant: stock_variant, variants: list.isEmpty ? nil : list)
+                             variant: stock_variant, variants: list.isEmpty ? nil : list,
+                             highlightRecovery: highlight_recovery)
     }
     var versionedName: String {
         guard virtual == nil, let badge = versions.badge else { return stockName }
@@ -45,6 +46,8 @@ extension Edit {
         stock_variant = version.variant
         area_grain = version.areaGrain
         stock_grain = version.stockGrain ? true : nil
+        if let hr = version.highlightRecovery { highlight_recovery = hr ? true : nil }
+        else if version.variant != nil { highlight_recovery = nil }
         if let view = version.slideView { slide_view = view }
         switchScanOutput(from: prevKey)
     }
@@ -52,10 +55,10 @@ extension Edit {
         stock_variant = nil
         stock_grain = nil
         area_grain = true
+        highlight_recovery = stockID == "cinestill800t" ? true : nil
     }
     mutating func setStock(_ id: String) {
         let prevKey = scanStorageKey
-        resetStockVersion()
         virtual = nil
         paper = nil
         if slideStocks.contains(where: { $0.0 == id }) {
@@ -73,6 +76,7 @@ extension Edit {
         } else {
             material = id
         }
+        resetStockVersion()
         switchScanOutput(from: prevKey)
     }
 }

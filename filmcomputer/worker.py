@@ -61,11 +61,12 @@ class Workspace:
 
     @staticmethod
     def _sample_or_decode(p,wide_tiff,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
-                          raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None):
+                          raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None,
+                          highlight_recovery=False):
         # Only the publicly credited included sample can use a disk preview.
         # User photos stay in memory except for the temporary display surfaces.
         from .photo import sha256
-        if (auto_exposure and not daylight_gate and not highlight_variant
+        if (auto_exposure and not daylight_gate and not highlight_variant and not highlight_recovery
                 and p.name=='p02.raf' and p.parent.name=='FilmComputerPublicRAWs'):
             from research.library import HOME, cached
             path=HOME/'.work/cache/sources.json'
@@ -80,7 +81,7 @@ class Workspace:
         decoded=load(p,with_native=with_native,wide_tiff=wide_tiff,
                      raw_profile_version=raw_profile_version,
                      daylight_gate=daylight_gate,auto_exposure=auto_exposure,raw_exposure=raw_exposure,
-                     highlight_variant=highlight_variant)
+                     highlight_variant=highlight_variant,highlight_recovery=highlight_recovery)
         return decoded if with_native else (decoded,None)
 
     @staticmethod
@@ -111,15 +112,16 @@ class Workspace:
             metal.trim()
 
     def _open(self,source,wide_tiff=True,*,with_native=True,daylight_gate=False,auto_exposure=False,raw_exposure='camera',
-              raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None):
+              raw_profile_version=camera_exposure.CURRENT_VERSION,highlight_variant=None,highlight_recovery=False):
         p=Path(source).expanduser().resolve(strict=True)
         stat=p.stat()
         is_raw=p.suffix.lower()[1:] in RAWS
         tiff_flag=bool(wide_tiff) and p.suffix.lower() in ('.tif','.tiff')
         raw_flag=bool(daylight_gate) and is_raw
-        meter=auto_exposure and is_raw
         hl_flag=highlight_variant if is_raw else None
-        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,meter,
+        hr_flag=bool(highlight_recovery) and is_raw and hl_flag is None
+        meter=auto_exposure and is_raw
+        key=(p,stat.st_mtime_ns,stat.st_size,tiff_flag,raw_flag,hr_flag,meter,
              raw_exposure if is_raw else None,raw_profile_version if is_raw else None,hl_flag)
         if key!=self.key:
             with self._cache_lock:
@@ -132,7 +134,7 @@ class Workspace:
                 working,full=self._sample_or_decode(p,wide_tiff,with_native=with_native,
                                                     raw_profile_version=raw_profile_version,
                                                     daylight_gate=raw_flag,auto_exposure=meter,raw_exposure=raw_exposure,
-                                                    highlight_variant=hl_flag)
+                                                    highlight_variant=hl_flag,highlight_recovery=hr_flag)
                 entry=_OpenedPhoto(Darkroom(working),NativeSource(full))
                 with self._cache_lock:
                     self._cache[key]=entry
@@ -203,7 +205,7 @@ class Workspace:
                 cfg=recipe.settings
             else:
                 cfg=replace(cfg,**{key:getattr(recipe.settings,key)
-                                   for key in ('wide_tiff','one_light','auto_exposure','raw_exposure','raw_profile_version','assist')
+                                   for key in ('wide_tiff','one_light','auto_exposure','raw_exposure','raw_profile_version','assist','highlight_recovery')
                                    if key not in settings})
         if cfg.one_light and not is_raw:
             raise ValueError('One-light mode requires a RAW photograph')
@@ -212,12 +214,14 @@ class Workspace:
         daylight_gate=catalog.needs_daylight_gate(cfg.stock,cfg.one_light,is_raw)
         if (mode=='load' or 'frozen' in request) and recipe.scene_wb is not None:
             daylight_gate=True
-        def open_source(daylight,with_native=False,highlight_variant=None):
+        use_hr=cfg.use_highlight_recovery and is_raw
+        def open_source(daylight,with_native=False,highlight_variant=None,highlight_recovery=False):
             return self._open(request['source'],cfg.wide_tiff,with_native=with_native,
                               raw_profile_version=cfg.raw_profile_version,
                               daylight_gate=daylight,auto_exposure=cfg.auto_exposure,raw_exposure=cfg.raw_exposure,
-                              highlight_variant=highlight_variant)
-        room=open_source(daylight_gate,with_native=not request.get('contact'),highlight_variant=cfg.highlight_variant)
+                              highlight_variant=highlight_variant,highlight_recovery=highlight_recovery)
+        room=open_source(daylight_gate,with_native=not request.get('contact'),
+                         highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
         photo=room.photo
         if mode=='load' or 'frozen' in request:
             if 'area_grain' not in saved['settings'] and 'area_grain' not in request.get('settings',{}):
@@ -305,7 +309,7 @@ class Workspace:
                                     raw_exposure=cfg.raw_exposure,auto_exposure=cfg.auto_exposure,
                                     raw_profile_version=cfg.raw_profile_version,
                                     wide_tiff=cfg.wide_tiff,one_light=cfg.one_light,daylight_gate=daylight_gate,
-                                    highlight_variant=cfg.highlight_variant)
+                                    highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
                         self._native.photo=loaded
                         with self._cache_lock:
                             self._trim_native()
@@ -374,10 +378,11 @@ class Workspace:
             images=[]
             for stock in request['stocks']:
                 checkpoint()
-                candidate=replace(cfg, **{'paper': None, 'stock_variant': None, **stock}, virtual=None)
+                candidate=replace(cfg, **{'paper': None, 'stock_variant': None, 'highlight_recovery': True, **stock}, virtual=None)
                 need_dg=catalog.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
                 cand_hl=candidate.highlight_variant
-                cand_room=room if (need_dg==daylight_gate and cand_hl==cfg.highlight_variant) else open_source(need_dg,highlight_variant=cand_hl)
+                need_hr=candidate.use_highlight_recovery and is_raw
+                cand_room=room if (need_dg==daylight_gate and cand_hl==cfg.highlight_variant and need_hr==use_hr) else open_source(need_dg,highlight_variant=cand_hl,highlight_recovery=need_hr)
                 cand_photo=cand_room.photo
                 result=recipe if (candidate==cfg and cand_room is room) else cand_room.resolve(candidate)
                 if cand_room is room:
@@ -397,7 +402,7 @@ class Workspace:
                     if result.settings.crop is not None:img=framed(img,result.settings.crop)
                     images.append(img)
             if self.room is not room:
-                open_source(daylight_gate,highlight_variant=cfg.highlight_variant)
+                open_source(daylight_gate,highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
             emit(images)
         elif mode=='lab':
             if cfg.stock_variant:
@@ -530,8 +535,8 @@ class Workspace:
                 reply['strips'].append(dict(delta=step,value=item.settings.manual.film_ev,**warning(frame)))
             emit(images)
         elif mode=='compare':
-            if cfg.highlight_variant:
-                plain_room=open_source(daylight_gate,highlight_variant=None)
+            if cfg.highlight_variant or use_hr:
+                plain_room=open_source(daylight_gate,highlight_variant=None,highlight_recovery=False)
                 plain_photo=plain_room.photo
                 plain_disp=replace(plain_photo,rgb=resize(plain_photo.rgb,760))
                 frames=[]
@@ -544,11 +549,11 @@ class Workspace:
                             img=framed(img,r.settings.crop)
                         frames.append(img)
                     else:
-                        open_source(daylight_gate,highlight_variant=cfg.highlight_variant)
+                        open_source(daylight_gate,highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
                         r=recipe if (assist and cfg.assist) else room.resolve(replace(cfg,assist=assist))
                         frames.append(preview(r,760))
                 if self.room is not room:
-                    open_source(daylight_gate,highlight_variant=cfg.highlight_variant)
+                    open_source(daylight_gate,highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
                 emit(frames)
             else:
                 pairs=dict(room.comparisons(cfg))

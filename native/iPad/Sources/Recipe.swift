@@ -78,7 +78,7 @@ struct Recipe: Codable {
         let instant_stock: String?
         let filter_81c: Bool
         let lens_filter: LensFilter?
-        let area_grain, stock_grain, wide_tiff, one_light, auto_exposure: Bool?
+        let area_grain, stock_grain, wide_tiff, one_light, auto_exposure, highlight_recovery: Bool?
         let raw_exposure: RAWExposure?
         let raw_profile_version: Int?
         let paper: String?
@@ -126,6 +126,7 @@ struct Recipe: Codable {
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false,
                             one_light: edit.oneLight == true ? true : nil, auto_exposure: frame.raw && edit.autoExposure == true,
+                            highlight_recovery: edit.useHighlightRecovery ? true : nil,
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
                             raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
@@ -205,7 +206,8 @@ struct Recipe: Codable {
                         paper: frame.stocks[index].overridePaper(s.paper),
                         slideView: frame.stocks[index].slide ? s.slide_view : nil,
                         otherFamilyAssist: frame.raw && s.auto_exposure != nil ? false : nil,
-                        stockGrain: s.stock_grain, stockVariant: s.stock_variant, virtual: s.virtual,
+                        stockGrain: s.stock_grain, stockVariant: s.stock_variant,
+                        highlightRecovery: s.highlight_recovery == true, virtual: s.virtual,
                         index: index, assisted: s.assist)
         // The curve replaces gain entirely. Only a scalar profile or meter
         // reading can carry the small rounding difference between platforms.

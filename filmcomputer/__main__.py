@@ -35,6 +35,8 @@ def main():
     parser.add_argument('--raw-exposure',choices=('camera','linear'),
                         help='Fixed camera baseline (default) or unscaled linear RAW. Auto overrides this setting.')
     parser.add_argument('--one-light',action='store_true',help='Decode RAWs with fixed daylight WB and strict native enlarger balance (RAW only)')
+    parser.add_argument('--no-highlight-recovery',dest='highlight_recovery',action='store_false',default=True,
+                        help='Disable CineStill 800T RAW partial-clipping highlight recovery (uses cinestill800t-v5)')
     parser.add_argument('--lock',action='append',choices=FIELDS,default=[])
     parser.add_argument('--film-ev',type=float,default=0.)
     parser.add_argument('--print-ev',type=float,default=0.,help='Positive means more exposure on the paper, darkening a print')
@@ -90,7 +92,8 @@ def main():
                        raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                        raw_profile_version=recipe.settings.raw_profile_version,
                        one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
-                       highlight_variant=recipe.settings.highlight_variant)
+                       highlight_variant=recipe.settings.highlight_variant,
+                       highlight_recovery=recipe.settings.use_highlight_recovery)
             jobs=[(args.output,recipe)]
         else:
             if args.material!='reversal' and (args.slide_stock!='ektachrome100' or args.slide_view):
@@ -104,7 +107,7 @@ def main():
             if args.material!='negative' and args.paper:
                 parser.error('Use --material negative for alternate print papers')
             edge=args.edge or 0
-            from . import catalog
+            from . import catalog, partial_highlight
             is_raw=args.source.suffix.lower()[1:] in RAWS
             if args.auto_exposure and not is_raw:
                 parser.error('--auto-exposure requires a RAW photograph')
@@ -119,9 +122,10 @@ def main():
                 from . import variants as _v
                 if _v.is_highlight_recovery(args.stock_variant):
                     hl_var=args.stock_variant
+            use_hr=args.highlight_recovery and not hl_var and partial_highlight.supports_stock(target_stock) and is_raw
             decoded=load(args.source,with_native=edge==0,one_light=args.one_light,
                          daylight_gate=dg,auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
-                         highlight_variant=hl_var)
+                         highlight_variant=hl_var,highlight_recovery=use_hr)
             working,photo=decoded if edge==0 else (decoded,decoded)
             desk=Darkroom(working)
             slide=args.material=='reversal'
@@ -148,6 +152,7 @@ def main():
                 slide_view=eff_slide_view,
                 auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
                 stock_variant=args.stock_variant,
+                highlight_recovery=args.highlight_recovery,
                 scan=None if scan_cfg.is_identity else scan_cfg)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
@@ -156,7 +161,7 @@ def main():
                     photo=load(args.source,edge=edge,anchor=photo.anchor,expected=photo.digest,
                                raw_exposure=settings.raw_exposure,auto_exposure=settings.auto_exposure,
                                raw_profile_version=settings.raw_profile_version,one_light=args.one_light,daylight_gate=dg,
-                               highlight_variant=hl_var)
+                               highlight_variant=hl_var,highlight_recovery=use_hr)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
             export(recipe,photo,target,edge=edge,accelerated=accelerated)

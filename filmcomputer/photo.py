@@ -13,7 +13,7 @@ import numpy as np
 import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
-from . import camera_exposure, camera_profile
+from . import camera_exposure, camera_profile, partial_highlight
 
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
@@ -160,7 +160,8 @@ class Photo:
 
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
-         raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None):
+         raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None,
+         highlight_recovery=False):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     camera_exposure.validate_version(raw_profile_version)
@@ -202,6 +203,10 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
                 active=highlight15d.model(hl_pack).apply_to_raw(path,hl_raw,a,use_daylight=use_daylight,gain=1.0)
                 info['highlight_variant']=highlight_variant
                 info['highlight_active']=bool(active)
+            elif highlight_recovery:
+                a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
+                partial_highlight.apply_raw_inplace(raw,a,use_daylight=use_daylight)
+                info['highlight_recovery']=True
         del sample, hl_raw
         if auto_exposure:
             pass
@@ -242,6 +247,13 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
         if a.dtype==np.uint16 and (not size or max(h,w)<=size):
             rgb=np.multiply(a,np.float32(1/65535),dtype=np.float32)
             rgb*=np.float32(2.**anchor)
+            rgb.setflags(write=False)
+            return Photo(path,digest,rgb,info,float(anchor))
+        if a.dtype==np.float32 and (not size or max(h,w)<=size):
+            rgb=a if (not with_native and anchor==0.) else a.copy()
+            np.maximum(rgb,0,out=rgb)
+            if anchor!=0.:rgb*=np.float32(2.**anchor)
+            if not np.isfinite(rgb).all(): raise ValueError('Invalid decoded pixels')
             rgb.setflags(write=False)
             return Photo(path,digest,rgb,info,float(anchor))
         rgb=resize(a,size)

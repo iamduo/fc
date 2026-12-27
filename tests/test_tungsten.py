@@ -19,7 +19,8 @@ from research.tungsten.__main__ import main
 class StudyBoundary(unittest.TestCase):
     def test_released_entry_is_last_and_research_is_separate(self):
         data = json.loads((identity.ROOT/"filmcomputer/stock_versions.json").read_text())["cinestill800t"]
-        self.assertEqual(data[-1]["revision"], "cinestill800t-v5")
+        self.assertEqual(data[-1]["revision"], "cinestill800t-v6")
+        self.assertIn("cinestill800t-v5", [e["revision"] for e in data])
         experiments = [x for x in data if x["revision"].startswith("cinestill800t-independent-")]
         self.assertEqual(len(experiments), 8)
         self.assertEqual(len({e["reference_sha256"] for e in experiments}), 8)

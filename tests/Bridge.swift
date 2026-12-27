@@ -208,6 +208,22 @@ import AppKit
         precondition(studio.edit == independent)
         studio.edit.setStock("provia100f")
         precondition(studio.edit.stock_variant == nil)
+
+        var cs = Edit()
+        cs.setStock("cinestill800t")
+        let csFresh = cs
+        precondition(cs.highlight_recovery == true && cs.json["highlight_recovery"] as? Bool == true)
+        precondition(cs.versions.releases.map(\.id) == ["v6", "v5"])
+        precondition(cs.versions.current?.id == "v6" && cs.versions.badge == nil)
+        cs.selectVersion(cs.versions.releases[1])
+        precondition(cs.highlight_recovery == nil && cs.json["highlight_recovery"] as? Bool == false)
+        precondition(cs.versions.current?.id == "v5" && cs.versions.badge == "v5")
+        let csDecodedV5 = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(cs))
+        precondition(csDecodedV5 == cs && csDecodedV5.versions.current?.id == "v5")
+        cs.selectVersion(cs.versions.releases[0])
+        precondition(cs == csFresh)
+        cs.setStock("negative")
+        precondition(cs.highlight_recovery == nil && cs.json["highlight_recovery"] == nil)
         studio.edit.selectVersion(studio.edit.versions.experiments[0])
         studio.edit.setStock("negative")
         precondition(studio.edit.stock_grain == nil && studio.edit.area_grain == true)
@@ -218,8 +234,8 @@ import AppKit
                                      model: "cs15d", stock: "cinestill800t", kind: "highlight_recovery")
         precondition(csVariant.isHighlightRecovery)
         let csVersions = StockVersions(stock: "cinestill800t", area: true, grain: nil, view: nil,
-                                       variant: nil, variants: [csVariant])
-        precondition(csVersions.releases.count == 1 && csVersions.releases[0].name == "v5 · Standard")
+                                       variant: nil, variants: [csVariant], highlightRecovery: true)
+        precondition(csVersions.releases.map(\.id) == ["v6", "v5"])
         precondition(csVersions.experiments.count == 1 && csVersions.experiments[0].requiresRaw)
         var csEdit = Edit()
         csEdit.setStock("cinestill800t")
@@ -396,6 +412,17 @@ import AppKit
         var state=try JSONDecoder().decode(Edit.self,from:json)
         state.finish_scale=edit.finish_scale
         precondition(edit==state)
+        for verIndex in [0, 1] {
+            var csEdit = Edit()
+            csEdit.setStock("cinestill800t")
+            csEdit.selectVersion(csEdit.versions.releases[verIndex])
+            let (csReply, csFrames) = try engine.call(["source":file,"settings":csEdit.json,"mode":"current","edge":160,"linear_surface":true])
+            precondition(csFrames.count == 1 && csFrames[0].count > 1000)
+            let csJSON = try JSONSerialization.data(withJSONObject: csReply["settings"]!)
+            var csState = try JSONDecoder().decode(Edit.self, from: csJSON)
+            csState.finish_scale = csEdit.finish_scale
+            precondition(csEdit == csState)
+        }
         let (refined,final)=try engine.call(["source":file,"settings":edit.json,"mode":"current","edge":320,"linear_surface":true,"settled":true])
         precondition(refined["settled"] as? Bool == true && final.first?.count==frames.first?.count)
         precondition(refined["resolved"] as? [String:Double]==theValues)

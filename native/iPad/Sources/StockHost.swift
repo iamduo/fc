@@ -70,10 +70,12 @@ extension Edit {
     private func baseModel(_ stock: Stock) -> String {
         if let variant { return variant.model }
         if let virtual {
-            guard areaGrain == true, let area = stock.areaModel else { return virtual.fingerprint }
+            let area = useHighlightRecovery ? (stock.highlightModel ?? stock.areaModel) : (areaGrain == true ? stock.areaModel : nil)
+            guard let area else { return virtual.fingerprint }
             return SHA256.hash(data: Data((virtual.fingerprint + area).utf8))
                 .map { String(format: "%02x", $0) }.joined()
         }
+        if useHighlightRecovery, let hm = stock.highlightModel { return hm }
         if useStockGrain { return stock.grainModel ?? stock.model }
         return areaGrain == true ? stock.areaModel ?? stock.model : stock.model
     }
@@ -81,6 +83,7 @@ extension Edit {
         if let variant { return variant.id }
         if let virtual { return virtual.revision + "-virtual-" + model(stock, sceneWB: sceneWB).prefix(12) }
         if lightbox, let view = stock.lightbox { return view.revision }
+        if useHighlightRecovery, let hr = stock.highlightRevision { return hr }
         if useStockGrain { return stock.grainRevision ?? stock.revision }
         return areaGrain == true ? stock.areaRevision ?? stock.revision : stock.revision
     }

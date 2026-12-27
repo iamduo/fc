@@ -51,12 +51,29 @@ def lightbox_entry(stock, entries):
     return record
 
 
+def highlight_recovery_entry(stock, entries):
+    if not Path(material.__file__).with_name('partial_highlight.py').exists():
+        return None
+    from filmcomputer import partial_highlight
+    if not partial_highlight.supports_stock(stock):
+        return None
+    base_ref, base_acc = default_renderer(stock)
+    renderer = partial_highlight.model(base_ref, True)
+    record = next((r for r in entries if r['reference_sha256'] == renderer), None)
+    if not record or record['accelerated_sha256'] != partial_highlight.model(base_acc, True):
+        raise ValueError(f'{stock} highlight recovery renderer differs from its registered revision')
+    return record
+
+
 def installed_revisions():
     for stock,entries in history().items():
         yield active_entry(stock,entries)
         lightbox=lightbox_entry(stock,entries)
         if lightbox:
             yield lightbox
+        highlight=highlight_recovery_entry(stock,entries)
+        if highlight:
+            yield highlight
 
 
 def check():
@@ -84,6 +101,9 @@ def check():
         lightbox=lightbox_entry(stock,entries)
         if lightbox and lightbox['profiles']!=active['profiles']:
             raise ValueError(f'{stock} Lightbox uses different profile data from {active["revision"]}')
+        highlight=highlight_recovery_entry(stock,entries)
+        if highlight and highlight['profiles']!=active['profiles']:
+            raise ValueError(f'{stock} highlight recovery uses different profile data from {active["revision"]}')
         if not catalog.is_custom(stock):
             original = next((r for r in entries if r['reference_sha256'] == material.fingerprint(stock)), None)
             if not original or original['profiles'] != active['profiles'] or original['accelerated_sha256'] != fast.fingerprint(stock):

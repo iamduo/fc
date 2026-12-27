@@ -50,6 +50,7 @@ struct Edit: Codable, Equatable {
     var stock_grain: Bool?
     var area_grain: Bool? = true
     var stock_variant: String?
+    var highlight_recovery: Bool? = nil
     var wide_tiff: Bool? = true
     // Edits made before this switch always metered the RAW on import.
     var auto_exposure: Bool? = false
@@ -81,6 +82,7 @@ struct Edit: Codable, Equatable {
         self.slide_view = material == "reversal" ? "lightbox" : nil
         self.slide_stock = slide_stock
         self.negative_stock = negative_stock
+        self.highlight_recovery = (material == "negative" && negative_stock == "cinestill800t") ? true : nil
         self.instant_stock = instant_stock
         self.virtual = virtual
     }
@@ -240,6 +242,11 @@ struct Edit: Codable, Equatable {
         settings["area_grain"] = area_grain ?? (stock_grain == true && virtual == nil)
         settings["wide_tiff"] = wide_tiff ?? false
         settings["auto_exposure"] = autoExposure
+        if material == "negative" && negativeStock == "cinestill800t" && stock_variant == nil {
+            settings["highlight_recovery"] = highlight_recovery ?? false
+        } else {
+            settings.removeValue(forKey: "highlight_recovery")
+        }
         settings.removeValue(forKey: "finish_scale")
         settings.removeValue(forKey: "inactiveAssist")
         settings.removeValue(forKey: "scans")
@@ -1614,7 +1621,7 @@ struct Inspection {
     }
     func select(_ key:String) {
         let prevKey = edit.scanStorageKey
-        edit.virtual=nil;edit.resetStockVersion();edit.material=key
+        edit.virtual=nil;edit.material=key;edit.resetStockVersion()
         edit.switchScanOutput(from: prevKey)
         changed()
     }

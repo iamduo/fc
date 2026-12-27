@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, partial_highlight, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 from filmcomputer import variants
@@ -192,6 +192,10 @@ def main():
                 stocks_list_entry["underReview"] = True
             if catalog.has_one_light_enlarger(key):
                 stocks_list_entry["tungsten"] = True
+            if partial_highlight.supports_stock(key):
+                hm = partial_highlight.model(model, True)
+                stocks_list_entry["highlightModel"] = hm
+                stocks_list_entry["highlightRevision"] = stock_revision(key, hm)
             if key != "neutral":
                 if catalog.is_custom(key):
                     stocks_list_entry.update(

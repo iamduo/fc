@@ -97,6 +97,9 @@ int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelTok
 int pad_zoom_open_profile_15d(const char *path, int daylightGate, uint64_t cancelToken,
                               PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
                               const double *curve, int curveCount, const char *highlightPack);
+int pad_zoom_open_highlight(const char *path, int daylightGate, int highlightRecovery, uint64_t cancelToken,
+                            PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB,
+                            const double *curve, int curveCount, const char *highlightPack);
 // Returns 1 on success, PAD_RAW_MEMORY for pressure, 0 otherwise. Close on failure.
 int pad_zoom_copy(const PadZoomRaw *raw, int x, int y, int w, int h, float *dst);
 void pad_zoom_close(PadZoomRaw *raw);
@@ -151,6 +154,10 @@ int pad_raw_timed_profile(const char *path, int previewEdge, int daylightGate, f
 int pad_raw_timed_profile_15d(const char *path, int previewEdge, int daylightGate, float **out, int *width, int *height,
                               int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
                               const double *curve, int curveCount, const char *highlightPack);
+int pad_raw_timed_highlight(const char *path, int previewEdge, int daylightGate, int highlightRecovery,
+                            float **out, int *width, int *height,
+                            int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                            const double *curve, int curveCount, const char *highlightPack);
 int pad_raw_region(const char *path, int daylightGate, int cropX, int cropY, int cropW, int cropH,
                    uint64_t cancelToken, float **out, int *width, int *height,
                    int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
