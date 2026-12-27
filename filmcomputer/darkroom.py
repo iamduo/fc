@@ -342,6 +342,22 @@ class Recipe:
             return variants.render(rgb,self)
         timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
         custom = self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper or self.settings.lightbox
+        if accelerated and not self.settings.virtual:
+            if self.settings.stock == 'neutral':
+                from . import fast_ops, fast, spectra as sp
+                ops = fast_ops.library()
+                if ops is not None:
+                    x = fast._f(rgb)
+                    if not x.size: return np.empty_like(x)
+                    out = np.empty_like(x)
+                    bias = np.array([self.final.warmth, self.final.tint])
+                    gains = fast._f(np.exp2(self.final.film_ev + material._NEUTRAL_BIAS @ bias))
+                    matrix = fast._f(sp.REC_TO_SCREEN)
+                    ops.fc_fast_neutral(x.shape[0] * x.shape[1], x.ctypes.data, out.ctypes.data, gains.ctypes.data, matrix.ctypes.data)
+                    return out
+            else:
+                from . import preview
+                return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
         if custom and accelerated:
             from . import preview
             return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)

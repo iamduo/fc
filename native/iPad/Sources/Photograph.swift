@@ -93,7 +93,8 @@ struct PrintView: View {
 
     var key: PrintKey { PrintKey(frame, edit, resolution) }
     private var proofKey: PrintKey {
-        PrintKey(frame, edit, resolution == .interactive ? .interactive : .proof)
+        let res: Resolution = (resolution == .interactive || resolution == .thumbnail) ? resolution : .proof
+        return PrintKey(frame, edit, res)
     }
     private var nativeKey: PrintKey { PrintKey(frame, edit, .native) }
     private var warmKey: PrintKey? {
@@ -143,7 +144,7 @@ struct PrintView: View {
         .task(id: proofKey, priority: secondary ? .utility : .userInitiated) {
             error = nil
             do {
-                let first: Resolution = resolution == .interactive ? .interactive : .proof
+                let first: Resolution = (resolution == .interactive || resolution == .thumbnail) ? resolution : .proof
                 if secondary, let hit = await Darkroom.shared.cachedProof(frame, edit, resolution: first) {
                     try Task.checkCancellation()
                     image = hit
@@ -151,7 +152,7 @@ struct PrintView: View {
                     return
                 }
                 // Leave the queue open for the active picture during loads and edits.
-                if secondary { try await Task.sleep(for: .milliseconds(65)) }
+                if secondary { try await Task.sleep(for: .milliseconds(15)) }
                 let proof = try await Darkroom.shared.develop(frame, edit, resolution: first)
                 try Task.checkCancellation()
                 image = proof
@@ -240,7 +241,8 @@ struct PrintView: View {
 extension Session {
     func printView(edit custom: Edit? = nil, stock alternate: Stock? = nil, native: Bool = false,
                    revealLens: Bool = false, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
-                   destRect: CGRect? = nil, pane: PrintView.Pane? = nil, moving: Bool = false) -> PrintView {
+                   destRect: CGRect? = nil, pane: PrintView.Pane? = nil, moving: Bool = false,
+                   resolution forcedResolution: Resolution? = nil) -> PrintView {
         var value = custom ?? live
         if let alternate, let index = frame.stocks.firstIndex(where: { $0.id == alternate.id }), index != value.index || value.virtual != nil {
             value.virtual = nil
@@ -248,8 +250,9 @@ extension Session {
             value.paper = nil
             value.frozen = nil
         }
+        let resolved = forcedResolution ?? (audition != nil ? .interactive : (native && !adjusting ? .native : .proof))
         return PrintView(frame: frame, edit: value, crop: crop, destRect: destRect,
-                         resolution: audition != nil ? .interactive : (native && !adjusting ? .native : .proof),
+                         resolution: resolved,
                          revealLens: revealLens, pane: pane, moving: moving || adjusting)
     }
     func variant(_ value: Double, axis: Control) -> PrintView {

@@ -1,11 +1,17 @@
 #pragma once
 #include "Bridge.h"
+#ifndef ACCELERATE_NEW_LAPACK
+#define ACCELERATE_NEW_LAPACK
+#endif
+#include <Accelerate/Accelerate.h>
+#include <dispatch/dispatch.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -69,6 +75,16 @@ struct Optics {
     V scatter,tail,fraction,inhibition,energy;
     double back,local,grain,rms,correlation;
 };
+struct TransFactor {
+    vector<double> ab; // (33*33) x 81
+    vector<double> d;  // 33 x 81
+};
+struct CopyableMutex {
+    mutex m;
+    CopyableMutex() = default;
+    CopyableMutex(const CopyableMutex &) {}
+    CopyableMutex &operator=(const CopyableMutex &) { return *this; }
+};
 struct Material {
     int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0,isScanner = 0;
     double scanUnmix[3][3]{}, scanMatrix[3][3]{}, scanStrength = 0., scanKHill = 1.;
@@ -82,13 +98,21 @@ struct Material {
     double strength,timingFraction = 0.;
     Spectrum view,lamp,oneLightLamp,lightBase,basis;
     Layer film,support;
-    shared_ptr<vector<double>> transmission;
+    shared_ptr<TransFactor> transFactor;
     vector<V> spectral[3];
     Optics optic;
-    vector<Texel> table,display,fine,light;
+    vector<Texel> table,display,light;
+    mutable vector<Texel> fine;
+    mutable CopyableMutex fineLock;
     vector<vector<Texel>> filtered;
     const vector<Texel>& exposure(int index) const {
         return index ? filtered.at(index-1) : table;
+    }
+    const vector<Texel>& displayFine() const {
+        if (grid == 81) return display;
+        lock_guard<mutex> guard(fineLock.m);
+        if (fine.empty()) buildDisplay(81, fine);
+        return fine;
     }
     vector<float> filmCurve,paperCurve;
     float finv[3],pinv[3],matrix[9],slideScan[9]{};
@@ -98,44 +122,54 @@ struct Material {
     streamoff draftOffset = 0;
 
     template<class Fn> static void parallelWork(int n, int chunk, Fn fn) {
-        unsigned hw = max(1u, min(8u, thread::hardware_concurrency()));
+        unsigned hw = max(1u, min(16u, thread::hardware_concurrency()));
         if (n <= chunk || hw <= 1) { fn(0, n); return; }
         int workers = min<int>(hw, (n + chunk - 1) / chunk);
-        vector<thread> pool;
-        pool.reserve(workers - 1);
-        for (int t = 1; t < workers; t++) {
-            int first = int((long long)n * t / workers);
-            int last = int((long long)n * (t + 1) / workers);
-            pool.emplace_back([&, first, last]() { fn(first, last); });
-        }
-        fn(0, int((long long)n / workers));
-        for (auto &th : pool) th.join();
+        struct Ctx { Fn *fn; int n, workers; };
+        Ctx ctx{&fn, n, workers};
+        dispatch_apply_f(size_t(workers), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &ctx,
+            [](void *p, size_t t) {
+                auto *c = static_cast<Ctx *>(p);
+                int first = int((long long)c->n * (long long)t / c->workers);
+                int last = int((long long)c->n * (long long)(t + 1) / c->workers);
+                (*c->fn)(first, last);
+            });
     }
 
     void buildTransmission() {
-        transmission = make_shared<vector<double>>(lampSize * 81);
         constexpr int n = 33;
-        vector<array<double, 81>> terms(3 * n);
-        for (int c = 0; c < 3; c++)
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < 81; j++)
-                    terms[c * n + i][j] = pow(10.0, -film.dye[c][j] * fmax[c] * i / double(n - 1));
-        double *trans = transmission->data();
-        parallelWork(lampSize, 1024, [&](int first, int last) {
-            for (int i = first; i < last; i++) {
-                const auto &a = terms[i / (n * n)];
-                const auto &b = terms[n + (i / n) % n];
-                const auto &d = terms[2 * n + i % n];
-                double *dst = &trans[i * 81];
-                for (int j = 0; j < 81; j++) dst[j] = a[j] * b[j] * d[j];
+        auto tf = make_shared<TransFactor>();
+        tf->ab.resize(n * n * 81);
+        tf->d.resize(n * 81);
+        constexpr double ln10 = 2.30258509299404568402;
+        double terms[3][n][81];
+        for (int c = 0; c < 3; c++) {
+            double scale = -ln10 * fmax[c] / double(n - 1);
+            for (int i = 0; i < n; i++) {
+                double s = scale * i;
+                for (int j = 0; j < 81; j++) terms[c][i][j] = film.dye[c][j] * s;
             }
-        });
+            int cnt = n * 81;
+            vvexp(&terms[c][0][0], &terms[c][0][0], &cnt);
+        }
+        double *ab = tf->ab.data();
+        for (int i0 = 0; i0 < n; i0++) {
+            const double *a = terms[0][i0];
+            for (int i1 = 0; i1 < n; i1++) {
+                const double *b = terms[1][i1];
+                double *dst = ab + (i0 * n + i1) * 81;
+                for (int j = 0; j < 81; j++) dst[j] = a[j] * b[j];
+            }
+        }
+        memcpy(tf->d.data(), &terms[2][0][0], sizeof(double) * n * 81);
+        transFactor = std::move(tf);
     }
 
     void buildDisplay(int n, vector<Texel> &target) const {
-        target.resize(n * n * n);
+        const int n3 = n * n * n;
+        target.resize(n3);
         if (isScanner) {
-            parallelWork(n * n * n, 4096, [&](int first, int last) {
+            parallelWork(n3, 4096, [&](int first, int last) {
                 for (int i = first; i < last; i++) {
                     double e0 = -2.2 + 4.4 * (i / (n * n)) / double(n - 1);
                     double e1 = -2.2 + 4.4 * ((i / n) % n) / double(n - 1);
@@ -156,35 +190,75 @@ struct Material {
         for (int j = 0; j < 81; j++)
             for (int c = 0; c < 3; c++)
                 obs[j][c] = view[j][0] * srgbToXyz[c][0] + view[j][1] * srgbToXyz[c][1] + view[j][2] * srgbToXyz[c][2];
-        vector<array<double, 81>> terms(3 * n);
-        for (int c = 0; c < 3; c++)
-            for (int i = 0; i < n; i++)
-                for (int j = 0; j < 81; j++)
-                    terms[c * n + i][j] = pow(10.0, -sup.dye[c][j] * pmax[c] * i / double(n - 1));
-        parallelWork(n * n * n, 4096, [&](int first, int last) {
+        constexpr double ln10 = 2.30258509299404568402;
+        vector<double> terms(3 * n * 81);
+        for (int c = 0; c < 3; c++) {
+            double scale = -ln10 * pmax[c] / double(n - 1);
+            double *tc = terms.data() + c * n * 81;
+            for (int i = 0; i < n; i++) {
+                double s = scale * i;
+                double *row = tc + i * 81;
+                for (int j = 0; j < 81; j++) row[j] = sup.dye[c][j] * s;
+            }
+            int cnt = n * 81;
+            vvexp(tc, tc, &cnt);
+        }
+        vector<double> AB(n * n * 81);
+        const double *t0 = terms.data();
+        const double *t1 = terms.data() + n * 81;
+        const double *t2 = terms.data() + 2 * n * 81;
+        for (int i0 = 0; i0 < n; i0++) {
+            const double *a = t0 + i0 * 81;
+            for (int i1 = 0; i1 < n; i1++) {
+                const double *b = t1 + i1 * 81;
+                double *dst = AB.data() + (i0 * n + i1) * 81;
+                for (int j = 0; j < 81; j++) dst[j] = a[j] * b[j];
+            }
+        }
+        const int cols = n * 3;
+        vector<double> M(81 * cols);
+        for (int j = 0; j < 81; j++) {
+            double o0 = obs[j][0], o1 = obs[j][1], o2 = obs[j][2];
+            double *row = M.data() + j * cols;
+            for (int i2 = 0; i2 < n; i2++) {
+                double d = t2[i2 * 81 + j];
+                row[i2 * 3 + 0] = d * o0;
+                row[i2 * 3 + 1] = d * o1;
+                row[i2 * 3 + 2] = d * o2;
+            }
+        }
+        vector<double> xyz(size_t(n3) * 3);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans,
+                    n * n, cols, 81, 1.0,
+                    AB.data(), 81, M.data(), cols, 0.0, xyz.data(), cols);
+        parallelWork(n3, 8192, [&](int first, int last) {
+            int cnt = (last - first) * 3;
+            double *p = xyz.data() + size_t(first) * 3;
+            vvlog2(p, p, &cnt);
             for (int i = first; i < last; i++) {
-                const auto &a = terms[i / (n * n)];
-                const auto &b = terms[n + (i / n) % n];
-                const auto &d = terms[2 * n + i % n];
-                V xyz{};
-                for (int j = 0; j < 81; j++) {
-                    double tr = a[j] * b[j] * d[j];
-                    for (int c = 0; c < 3; c++) xyz[c] += obs[j][c] * tr;
-                }
-                target[i] = Texel{float(log2(xyz[0])), float(log2(xyz[1])), float(log2(xyz[2])), 0.f};
+                const double *q = xyz.data() + size_t(i) * 3;
+                target[i] = Texel{float(q[0]), float(q[1]), float(q[2]), 0.f};
             }
         });
     }
 
     static void buildCurve(const Layer &layer, vector<float> &curve, double maxOut[3], float invOut[3]) {
         curve.resize(3 * 16385);
+        const int n = int(layer.x.size()) - 1;
+        const double xMin = layer.x.front(), xMax = layer.x.back();
+        const double *kx = layer.x.data();
+        const double *cf = layer.coeff.data();
         double mx[3] = {-1e300, -1e300, -1e300};
+        int seg = 0;
         for (int i = 0; i <= 16384; i++) {
-            double x = -3.0 + 7.0 * i / 16384.0;
-            V d = layer.develop({x, x, x});
+            double val = clamp(-3.0 + 7.0 * i / 16384.0, xMin, xMax);
+            while (seg + 1 < n && kx[seg + 1] <= val) seg++;
+            double t = val - kx[seg];
             for (int c = 0; c < 3; c++) {
-                curve[c * 16385 + i] = float(d[c]);
-                mx[c] = max(mx[c], d[c]);
+                const double *p = cf + c * 4 * n + seg;
+                double d = ((p[0] * t + p[n]) * t + p[2 * n]) * t + p[3 * n];
+                curve[c * 16385 + i] = float(d);
+                if (d > mx[c]) mx[c] = d;
             }
         }
         for (int c = 0; c < 3; c++) {
@@ -302,7 +376,6 @@ struct Material {
             copy_n(finv, 3, pinv);
         }
         buildDisplay(grid, display);
-        if (grid != 81) buildDisplay(81, fine);
         if (!oneLight && sceneWB && hasOneLight) applyLabTiming(sceneWB);
     }
     static bool solve3(double A[3][3], const double b[3], double x[3]) {

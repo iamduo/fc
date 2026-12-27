@@ -22,7 +22,10 @@ using Encoder = id<MTLComputeCommandEncoder>;
 struct Kernels {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
-    Pipeline expose, scatter, develop, finish, neutral, grainNoise, grainFilter;
+    Pipeline expose, scatter, scatterGaussV, scatterGaussH;
+    Pipeline boxChunk3V, boxChunk1V, transpose3, transpose1;
+    Pipeline downsampleBox3, upsampleCatmullBlend3, downsampleTileRGBA16;
+    Pipeline develop, finish, neutral, grainNoise, grainFilter, grainFilterVTiled, grainFilterHTiled;
 
     Kernels() {
         id<MTLLibrary> library = [device newDefaultLibrary];
@@ -32,14 +35,29 @@ struct Kernels {
         };
         expose = build(@"exposeFilm");
         scatter = build(@"scatterLight");
+        scatterGaussV = build(@"scatterGaussV");
+        scatterGaussH = build(@"scatterGaussH");
+        boxChunk3V = build(@"boxChunk3V");
+        boxChunk1V = build(@"boxChunk1V");
+        transpose3 = build(@"transpose3");
+        transpose1 = build(@"transpose1");
+        downsampleBox3 = build(@"downsampleBox3");
+        upsampleCatmullBlend3 = build(@"upsampleCatmullBlend3");
+        downsampleTileRGBA16 = build(@"downsampleTileRGBA16");
         develop = build(@"developFilm");
         finish = build(@"finishPrint");
         neutral = build(@"neutralPrint");
         grainNoise = build(@"grainNoise");
         grainFilter = build(@"grainFilter");
+        grainFilterVTiled = build(@"grainFilterVTiled");
+        grainFilterHTiled = build(@"grainFilterHTiled");
     }
     bool ready() const {
-        return queue && expose && scatter && develop && finish && neutral && grainNoise && grainFilter;
+        return queue && expose && scatter && scatterGaussV && scatterGaussH &&
+               boxChunk3V && boxChunk1V && transpose3 && transpose1 &&
+               downsampleBox3 && upsampleCatmullBlend3 && downsampleTileRGBA16 &&
+               develop && finish && neutral && grainNoise && grainFilter &&
+               grainFilterVTiled && grainFilterHTiled;
     }
 };
 
@@ -48,12 +66,47 @@ static const Kernels &sharedKernels() {
     return kernels;
 }
 
+static uint32_t boxChunkSize(uint32_t width, uint32_t length, uint32_t radius) {
+    if (length <= 256) return length;
+    uint32_t targetChunks = std::max(1u, std::min(16u, 65536u / std::max(width, 1u)));
+    uint32_t chunk = (length + targetChunks - 1u) / targetChunks;
+    chunk = std::max(chunk, std::max(128u, 3u * radius));
+    return std::min(length, chunk);
+}
+
+static int fold4Box(const int radii[4], float outTaps[25]) {
+    double cur[51] = {};
+    int curR = 0;
+    cur[0] = 1.0;
+    for (int k = 0; k < 4; ++k) {
+        int r = radii[k];
+        int nextR = curR + r;
+        double next[51] = {};
+        double inv = 1.0 / double(2 * r + 1);
+        for (int i = -curR; i <= curR; ++i) {
+            double v = cur[i + curR] * inv;
+            for (int j = -r; j <= r; ++j) next[i + j + nextR] += v;
+        }
+        for (int i = 0; i <= 2 * nextR; ++i) cur[i] = next[i];
+        curR = nextR;
+    }
+    for (int i = 0; i < 25; ++i) outTaps[i] = (i <= curR) ? float(cur[curR + i]) : 0.f;
+    return curR;
+}
+
+static void sigmaTo4Box(double sigma, int outRadii[4]) {
+    double v = 3.0 * sigma * sigma + 1.0;
+    int low = int((sqrt(v) - 1.0) / 2.0) * 2 + 1;
+    int count = int(lrint(4.0 * (v - low * low) / (4.0 * low + 4.0)));
+    for (int k = 0; k < 4; ++k) outRadii[k] = max(0, low / 2 + (k < count ? 1 : 0));
+}
+
 struct TileEngine {
     const Kernels &kernels;
     int w = 0, h = 0;
     size_t capacity = 0;
     Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve, exposureTable, lampBuffer;
-    Buffer halBuf, halTirTable, halPlateTable;
+    Buffer halBuf, halTirTable, halPlateTable, grainTapsBuf;
     bool grainShared = false;
     Material *stock = nullptr;
     int filtered = 0;
@@ -136,30 +189,76 @@ struct TileEngine {
         [encoder dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
     }
 
+    void dispatchGaussVH(Encoder e, Buffer srcField, Buffer dstField, OpticalPass &k, int blendMode) const {
+        k.horizontal = 0; k.blend = 0;
+        [e setComputePipelineState:kernels.scatterGaussV];
+        [e setBuffer:srcField offset:0 atIndex:1];
+        [e setBuffer:temp offset:0 atIndex:2];
+        [e setBytes:&k length:sizeof(k) atIndex:3];
+        [e dispatchThreadgroups:MTLSizeMake((w + 15) / 16, (h + 15) / 16, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+
+        k.horizontal = 1; k.blend = blendMode;
+        [e setComputePipelineState:kernels.scatterGaussH];
+        [e setBuffer:temp offset:0 atIndex:1];
+        [e setBuffer:dstField offset:0 atIndex:2];
+        [e setBytes:&k length:sizeof(k) atIndex:3];
+        [e dispatchThreadgroups:MTLSizeMake((w + 127) / 128, h, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+    }
+
+    void dispatchBox3V(Encoder e, uint32_t bw, uint32_t bh, int radius, Buffer src, Buffer dst) const {
+        uint32_t chunk = boxChunkSize(bw, bh, uint32_t(radius));
+        uint32_t chunksY = (bh + chunk - 1u) / chunk;
+        PadBoxPass bp{bw, bh, uint32_t(radius), chunk, 0u, 1.f / float(2 * radius + 1), 0u, 0u};
+        [e setComputePipelineState:kernels.boxChunk3V];
+        [e setBuffer:src offset:0 atIndex:1];
+        [e setBuffer:dst offset:0 atIndex:2];
+        [e setBytes:&bp length:sizeof(bp) atIndex:3];
+        [e dispatchThreads:MTLSizeMake(bw, chunksY, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+    }
+
+    void dispatchBox1V(Encoder e, uint32_t bw, uint32_t bh, int radius, uint32_t channel, Buffer src, Buffer dst) const {
+        uint32_t chunk = boxChunkSize(bw, bh, uint32_t(radius));
+        uint32_t chunksY = (bh + chunk - 1u) / chunk;
+        PadBoxPass bp{bw, bh, uint32_t(radius), chunk, channel, 1.f / float(2 * radius + 1), 0u, 0u};
+        [e setComputePipelineState:kernels.boxChunk1V];
+        [e setBuffer:src offset:0 atIndex:1];
+        [e setBuffer:dst offset:0 atIndex:2];
+        [e setBytes:&bp length:sizeof(bp) atIndex:3];
+        [e dispatchThreads:MTLSizeMake(bw, chunksY, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+    }
+
+    void dispatchTranspose(Encoder e, Pipeline pipe, uint32_t srcW, uint32_t srcH,
+                           uint32_t blend, uint32_t channel, V amount, Buffer src, Buffer dst) const {
+        PadTransposePass tp{srcW, srcH, blend, channel, {float(amount[0]), float(amount[1]), float(amount[2]), 0.f}};
+        [e setComputePipelineState:pipe];
+        [e setBuffer:src offset:0 atIndex:1];
+        [e setBuffer:dst offset:0 atIndex:2];
+        [e setBytes:&tp length:sizeof(tp) atIndex:3];
+        [e dispatchThreadgroups:MTLSizeMake((srcW + 15u) / 16u, (srcH + 15u) / 16u, 1)
+          threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+    }
+
     void blurBoxChannel(Encoder e, Buffer field, int c, double sigma, double amount, bool inhibit) {
         if (!boxes) boxes = privateBuffer(capacity * 16);
-        OpticalPass k{};
-        k.box = 2;
-        k.channel = c;
-        k.amount[c] = float(amount);
-        double v = 3 * sigma * sigma + 1;
-        int low = int((sqrt(v) - 1) / 2) * 2 + 1;
-        int count = int(lrint(4 * (v - low * low) / (4 * low + 4)));
-        auto run = [&](Buffer src, Buffer dst, bool horizontal, bool finalPass) {
-            k.horizontal = horizontal;
-            k.blend = finalPass ? (inhibit ? 2 : 1) : 0;
-            [e setBytes:&k length:sizeof(k) atIndex:3];
-            launch(e, kernels.scatter, src, dst);
-        };
-        for (int i = 0; i < 4; i++) {
-            k.radius = low / 2 + (i < count);
-            run(i == 0 ? field : boxes, temp, true, false);
-            run(temp, i == 3 ? field : boxes, false, i == 3);
-        }
+        int radii[4];
+        sigmaTo4Box(sigma, radii);
+        V amt{}; amt[c] = amount;
+        uint32_t W = uint32_t(w), H = uint32_t(h);
+        dispatchBox1V(e, W, H, radii[0], uint32_t(c), field, temp);
+        dispatchBox1V(e, W, H, radii[1], 4u, temp, boxes);
+        dispatchBox1V(e, W, H, radii[2], 4u, boxes, temp);
+        dispatchBox1V(e, W, H, radii[3], 4u, temp, boxes);
+        dispatchTranspose(e, kernels.transpose1, W, H, 0u, uint32_t(c), amt, boxes, temp);
+        dispatchBox1V(e, H, W, radii[0], 4u, temp, boxes);
+        dispatchBox1V(e, H, W, radii[1], 4u, boxes, temp);
+        dispatchBox1V(e, H, W, radii[2], 4u, temp, boxes);
+        dispatchBox1V(e, H, W, radii[3], 4u, boxes, temp);
+        dispatchTranspose(e, kernels.transpose1, H, W, inhibit ? 2u : 1u, uint32_t(c), amt, temp, field);
     }
 
     // Scalar CPU taps with RGB packed into each Metal pass. Broad backing
-    // reflections and high-MP asymmetric kernels use the four-box cascade.
+    // reflections and high-MP asymmetric kernels use the O(1) four-box cascade
+    // or Catmull-Rom pyramid for huge halos.
     void blur(Encoder e, Buffer field, V sigma, V amount, bool inhibit = false) {
         blurFrom(e, field, field, sigma, amount, inhibit ? 2 : 1);
     }
@@ -168,24 +267,74 @@ struct TileEngine {
         if (amount == V{}) return;
         bool inhibit = blendMode == 2;
         if (sigma[0] > 6 && sigma[0] == sigma[1] && sigma[1] == sigma[2]) {
-            if (!boxes) boxes = privateBuffer(capacity * 16);
-            OpticalPass k{};
-            for (int c = 0; c < 3; c++) k.amount[c] = float(amount[c]);
-            double v = 3 * sigma[0] * sigma[0] + 1;
-            int low = int((sqrt(v) - 1) / 2) * 2 + 1;
-            int count = int(lrint(4 * (v - low * low) / (4 * low + 4)));
-            k.box = 1;
-            auto run = [&](Buffer src, Buffer dst, bool horizontal, bool finalPass) {
-                k.horizontal = horizontal;
-                k.blend = finalPass ? blendMode : 0;
-                [e setBytes:&k length:sizeof(k) atIndex:3];
-                launch(e, kernels.scatter, src, dst);
-            };
-            for (int i = 0; i < 4; i++) {
-                k.radius = low / 2 + (i < count);
-                run(i == 0 ? srcField : boxes, temp, true, false);
-                run(temp, i == 3 ? dstField : boxes, false, i == 3);
+            int radii[4];
+            sigmaTo4Box(sigma[0], radii);
+            int sumR = radii[0] + radii[1] + radii[2] + radii[3];
+            if (sumR <= 24) {
+                float folded[25];
+                int fr = fold4Box(radii, folded);
+                OpticalPass k{};
+                k.radius = fr;
+                for (int c = 0; c < 3; c++) {
+                    k.amount[c] = float(amount[c]);
+                    for (int t = 0; t <= fr; t++) k.weights[t][c] = folded[t];
+                }
+                dispatchGaussVH(e, srcField, dstField, k, blendMode);
+                return;
             }
+            if (!boxes) boxes = privateBuffer(capacity * 16);
+            uint32_t W = uint32_t(w), H = uint32_t(h);
+            double totalVar = 0.0;
+            for (int k = 0; k < 4; ++k) {
+                double wid = 2.0 * radii[k] + 1.0;
+                totalVar += (wid * wid - 1.0) / 12.0;
+            }
+            double effSigma = sqrt(totalVar);
+            uint32_t ds = 1;
+            (void)effSigma;
+
+            if (ds > 1) {
+                uint32_t sw = max(4u, W / ds), sh = max(4u, H / ds);
+                double sx = double(W) / double(sw), sy = double(H) / double(sh);
+                double sigX = sqrt(max(0.25, totalVar - (sx * sx - 1.0) / 12.0)) / sx;
+                double sigY = sqrt(max(0.25, totalVar - (sy * sy - 1.0) / 12.0)) / sy;
+                int radX[4], radY[4];
+                sigmaTo4Box(sigX, radX);
+                sigmaTo4Box(sigY, radY);
+                PadPyramidPass pp{W, H, sw, sh, uint32_t(blendMode), 0u, 0u, 0u,
+                                  {float(amount[0]), float(amount[1]), float(amount[2]), 0.f}};
+                [e setComputePipelineState:kernels.downsampleBox3];
+                [e setBuffer:srcField offset:0 atIndex:1];
+                [e setBuffer:temp offset:0 atIndex:2];
+                [e setBytes:&pp length:sizeof(pp) atIndex:3];
+                [e dispatchThreads:MTLSizeMake(sw, sh, 1) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
+                dispatchBox3V(e, sw, sh, radY[0], temp, boxes);
+                dispatchBox3V(e, sw, sh, radY[1], boxes, temp);
+                dispatchBox3V(e, sw, sh, radY[2], temp, boxes);
+                dispatchBox3V(e, sw, sh, radY[3], boxes, temp);
+                dispatchTranspose(e, kernels.transpose3, sw, sh, 0u, 0u, amount, temp, boxes);
+                dispatchBox3V(e, sh, sw, radX[0], boxes, temp);
+                dispatchBox3V(e, sh, sw, radX[1], temp, boxes);
+                dispatchBox3V(e, sh, sw, radX[2], boxes, temp);
+                dispatchBox3V(e, sh, sw, radX[3], temp, boxes);
+                dispatchTranspose(e, kernels.transpose3, sh, sw, 0u, 0u, amount, boxes, temp);
+                [e setComputePipelineState:kernels.upsampleCatmullBlend3];
+                [e setBuffer:temp offset:0 atIndex:1];
+                [e setBuffer:dstField offset:0 atIndex:2];
+                [e setBytes:&pp length:sizeof(pp) atIndex:3];
+                [e dispatchThreads:MTLSizeMake(W, H, 1) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
+                return;
+            }
+            dispatchBox3V(e, W, H, radii[0], srcField, temp);
+            dispatchBox3V(e, W, H, radii[1], temp, boxes);
+            dispatchBox3V(e, W, H, radii[2], boxes, temp);
+            dispatchBox3V(e, W, H, radii[3], temp, boxes);
+            dispatchTranspose(e, kernels.transpose3, W, H, 0u, 0u, amount, boxes, temp);
+            dispatchBox3V(e, H, W, radii[0], temp, boxes);
+            dispatchBox3V(e, H, W, radii[1], boxes, temp);
+            dispatchBox3V(e, H, W, radii[2], temp, boxes);
+            dispatchBox3V(e, H, W, radii[3], boxes, temp);
+            dispatchTranspose(e, kernels.transpose3, H, W, uint32_t(blendMode), 0u, amount, temp, dstField);
             return;
         }
         Buffer field = dstField;
@@ -203,8 +352,20 @@ struct TileEngine {
                     continue;
                 }
                 if (sigma[c] > 6) {
-                    blurBoxChannel(e, field, c, sigma[c], amount[c], inhibit);
-                    k.weights[0][c] = 1.f;
+                    int radii[4];
+                    sigmaTo4Box(sigma[c], radii);
+                    int sumR = radii[0] + radii[1] + radii[2] + radii[3];
+                    if (sumR <= 24) {
+                        float folded[25];
+                        int fr = fold4Box(radii, folded);
+                        anySmall = true;
+                        k.amount[c] = float(amount[c]);
+                        k.radius = max(k.radius, fr);
+                        for (int i = 0; i <= fr; i++) k.weights[i][c] = folded[i];
+                    } else {
+                        blurBoxChannel(e, field, c, sigma[c], amount[c], inhibit);
+                        k.weights[0][c] = 1.f;
+                    }
                 } else {
                     double s = sigma[c];
                     if (!inhibit && s <= .001) {
@@ -220,12 +381,7 @@ struct TileEngine {
                 }
             }
             if (anySmall) {
-                k.horizontal = 0; k.blend = 0;
-                [e setBytes:&k length:sizeof(k) atIndex:3];
-                launch(e, kernels.scatter, field, temp);
-                k.horizontal = 1; k.blend = inhibit ? 2 : 1;
-                [e setBytes:&k length:sizeof(k) atIndex:3];
-                launch(e, kernels.scatter, temp, field);
+                dispatchGaussVH(e, field, field, k, inhibit ? 2 : 1);
             }
             return;
         }
@@ -241,17 +397,13 @@ struct TileEngine {
             k.radius = max(k.radius, int(taps.size()) - 1);
             for (size_t i = 0; i < taps.size(); i++) k.weights[i][c] = taps[i];
         }
-        k.horizontal = 0; k.blend = 0;
-        [e setBytes:&k length:sizeof(k) atIndex:3];
-        launch(e, kernels.scatter, srcField, temp);
-        k.horizontal = 1; k.blend = blendMode;
-        [e setBytes:&k length:sizeof(k) atIndex:3];
-        launch(e, kernels.scatter, temp, dstField);
+        dispatchGaussVH(e, srcField, dstField, k, blendMode);
     }
 
     bool renderInto(Material &m, const double *x, uint32_t seed, int filter,
                     double pitch, uint32_t originX, uint32_t originY, uint32_t fullW,
-                    bool allowCpuGrain, Buffer output) {
+                    bool allowCpuGrain, Buffer output,
+                    const PadDownsamplePass *dsPass = nullptr, Buffer dsOut = nil) {
         PrintParameters p{};
         p.width = w; p.height = h; p.paper = m.paper; p.grid = filter ? 81 : m.grid;
         p.originX = originX; p.originY = originY; p.fullWidth = fullW;
@@ -273,8 +425,6 @@ struct TileEngine {
                 double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
                 grainScale = grainKernel(grainTaps, t, rms, x[8]) * o.rms;
                 grainRadius = int(grainTaps.size()) - 1;
-                // Keep the existing whole-proof fallback. Native tiles need
-                // the full kernel at their absolute Philox coordinates.
                 if (!allowCpuGrain || grainRadius <= 24) {
                     useGpuGrain = true;
                 } else if (allowCpuGrain && originX == 0 && originY == 0 && fullW == uint32_t(w)) {
@@ -324,7 +474,7 @@ struct TileEngine {
                 temp = privateBuffer(capacity * 16);
             }
             if (changed) {
-                view = upload(filter && !m.fine.empty() ? m.fine : m.display);
+                view = upload(filter ? m.displayFine() : m.display);
                 filmCurve = upload(m.filmCurve);
                 paperCurve = upload(m.paperCurve);
                 exposureTable = upload(m.exposure(filter));
@@ -349,8 +499,6 @@ struct TileEngine {
                 p.shift[c] = float(m.offsets[c] + logTwo * x[0] + (m.paper ? 0 : m.bias(m.correction[c], controls)));
             [e setBytes:&p length:sizeof(p) atIndex:0];
 
-            // EV and printer adjustments happen after the optical exposure.
-            // Preserve that plane across all five steps and subsequent drags.
             bool opticalDirty = changed || !opticalValid || optPitch != pitch ||
                                 gate != x[7] || diffusion != x[6] || halation != x[5];
             if (opticalDirty) {
@@ -415,20 +563,45 @@ struct TileEngine {
                 launch(e, kernels.grainNoise, nil, grain);
                 GrainPass gp{};
                 gp.radius = grainRadius;
-                // Grain support varies with sensor resolution and film gate.
-                // Bind all coefficients for both axes, independent of OpticalPass.
-                [e setBuffer:upload(grainTaps) offset:0 atIndex:4];
-                gp.horizontal = 0;
-                [e setBytes:&gp length:sizeof(gp) atIndex:3];
-                launch(e, kernels.grainFilter, grain, temp);
-                gp.horizontal = 1;
-                [e setBytes:&gp length:sizeof(gp) atIndex:3];
-                launch(e, kernels.grainFilter, temp, grain);
+                size_t tapBytes = grainTaps.size() * sizeof(float);
+                if (!grainTapsBuf || grainTapsBuf.length < tapBytes) {
+                    grainTapsBuf = buffer(max<size_t>(tapBytes, 256));
+                }
+                memcpy(grainTapsBuf.contents, grainTaps.data(), tapBytes);
+                [e setBuffer:grainTapsBuf offset:0 atIndex:4];
+                if (grainRadius <= 24) {
+                    gp.horizontal = 0;
+                    [e setComputePipelineState:kernels.grainFilterVTiled];
+                    [e setBuffer:grain offset:0 atIndex:1];
+                    [e setBuffer:temp offset:0 atIndex:2];
+                    [e setBytes:&gp length:sizeof(gp) atIndex:3];
+                    [e dispatchThreadgroups:MTLSizeMake((w + 15) / 16, (h + 15) / 16, 1)
+                      threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+                    gp.horizontal = 1;
+                    [e setComputePipelineState:kernels.grainFilterHTiled];
+                    [e setBuffer:temp offset:0 atIndex:1];
+                    [e setBuffer:grain offset:0 atIndex:2];
+                    [e setBytes:&gp length:sizeof(gp) atIndex:3];
+                    [e dispatchThreadgroups:MTLSizeMake((w + 127) / 128, h, 1)
+                      threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+                } else {
+                    gp.horizontal = 0;
+                    [e setBytes:&gp length:sizeof(gp) atIndex:3];
+                    launch(e, kernels.grainFilter, grain, temp);
+                    gp.horizontal = 1;
+                    [e setBytes:&gp length:sizeof(gp) atIndex:3];
+                    launch(e, kernels.grainFilter, temp, grain);
+                }
             }
             Buffer lamp = view;
             if (m.paper) {
                 if (!lampBuffer || lampWarmth != x[2] || lampTint != x[3]) {
-                    lampBuffer = buffer(lampSize * sizeof(Texel), printerLUT(m, controls));
+                    const Texel *lut = printerLUT(m, controls);
+                    if (!lampBuffer || lampBuffer.length < lampSize * sizeof(Texel)) {
+                        lampBuffer = buffer(lampSize * sizeof(Texel), lut);
+                    } else {
+                        memcpy(lampBuffer.contents, lut, lampSize * sizeof(Texel));
+                    }
                     lampWarmth = x[2]; lampTint = x[3];
                 }
                 lamp = lampBuffer;
@@ -438,6 +611,14 @@ struct TileEngine {
             [e setBuffer:paperCurve offset:0 atIndex:5];
             [e setBuffer:view offset:0 atIndex:6];
             launch(e, kernels.finish, density, output);
+        }
+        if (dsPass && dsOut) {
+            [e setComputePipelineState:kernels.downsampleTileRGBA16];
+            [e setBuffer:output offset:0 atIndex:1];
+            [e setBuffer:dsOut offset:0 atIndex:2];
+            [e setBytes:dsPass length:sizeof(*dsPass) atIndex:3];
+            [e dispatchThreads:MTLSizeMake(dsPass->tw, dsPass->th, 1)
+         threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
         }
         [e endEncoding];
         [command commit];
@@ -484,6 +665,7 @@ struct RegionState {
     std::mutex mtx;
     std::unique_ptr<TileEngine> engine;
     Buffer tileOutput = nil;
+    Buffer dsOutput = nil;
     uint64_t cachedToken = 0;
     uint64_t cachedStockToken = 0;
     int cachedLeft = -1, cachedTop = -1, cachedW = 0, cachedH = 0;
@@ -491,6 +673,7 @@ struct RegionState {
     void resetLocked() {
         engine.reset();
         tileOutput = nil;
+        dsOutput = nil;
         cachedToken = 0;
         cachedStockToken = 0;
         cachedLeft = cachedTop = -1;
@@ -504,7 +687,7 @@ struct RegionState {
 
     uint64_t scratchBytes() {
         std::lock_guard<std::mutex> lock(mtx);
-        return tileOutput.length + (engine ? engine->tileBytes() : 0);
+        return tileOutput.length + dsOutput.length + (engine ? engine->tileBytes() : 0);
     }
 
     static int computePad(const Material &m, int fullW, int fullH, const double *x) {
@@ -548,8 +731,6 @@ struct RegionState {
                Material &m, uint64_t stockToken, const double *x, uint32_t seed, int filter,
                uint64_t cancelToken, uint16_t *outRGBA) {
         std::lock_guard<std::mutex> lock(mtx);
-        // Retain only a completed, reusable single tile. Release every buffer
-        // under the lock on cancellation, allocation failure or a RAW pass.
         struct ScratchGuard {
             RegionState &state;
             bool keep = false;
@@ -568,8 +749,20 @@ struct RegionState {
         int pad = computePad(m, fullW, fullH, x);
         if (pad < 0) return 0;
 
-        // Bound peak Metal scratch to ~180 MB (1.8M pixels * ~100 B/px across intermediates).
-        constexpr size_t kMaxTilePixels = 1800000;
+        // Avoid degenerate overlapping micro-tiles when optical halation padding is wide:
+        // size the tile budget to available headroom (capped at 16 MP on large-RAM devices,
+        // 4 MP when headroom is tight, 1.8 MP fallback).
+        constexpr size_t kBaseTilePixels = 1800000;
+        const uint64_t bytesPerPixel = m.hasSpectralHalation ? 132ULL : 116ULL;
+        const uint64_t available = pad_available_memory();
+        size_t maxTilePixels = kBaseTilePixels;
+        if (available == 0) {
+            maxTilePixels = 16000000;
+        } else if (available > (256ULL << 20)) {
+            uint64_t usable = (available - (256ULL << 20)) / 2;
+            maxTilePixels = max(kBaseTilePixels, min<size_t>(16000000, size_t(usable / bytesPerPixel)));
+        }
+
         const bool downsample = (dstW < regionW || dstH < regionH);
         const double scaleX = double(regionW) / double(dstW);
         const double scaleY = double(regionH) / double(dstH);
@@ -577,34 +770,31 @@ struct RegionState {
         int fullLeft = max(0, x0 - pad), fullTop = max(0, y0 - pad);
         int fullRight = min(fullW, x0 + regionW + pad), fullBottom = min(fullH, y0 + regionH + pad);
         size_t singlePixels = size_t(fullRight - fullLeft) * size_t(fullBottom - fullTop);
-        const bool multiTile = singlePixels > kMaxTilePixels;
+        const bool multiTile = singlePixels > maxTilePixels;
 
         int dStepW = dstW, dStepH = dstH;
         if (multiTile) {
-            int maxInnerSrc = max(192, 1340 - 2 * pad);
-            size_t tileBudget = kMaxTilePixels;
-            if (2 * pad >= 1024) {
-                size_t minTile = size_t(min(fullW, 2 * pad + 256)) * size_t(min(fullH, 2 * pad + 256));
-                tileBudget = max(kMaxTilePixels, minTile);
+            int sideBudget = int(sqrt(double(maxTilePixels)));
+            int maxInnerSrc = max(512, sideBudget - 2 * pad);
+            size_t tileBudget = maxTilePixels;
+            if (2 * pad >= sideBudget - 512) {
+                size_t minTile = size_t(min(fullW, 2 * pad + 512)) * size_t(min(fullH, 2 * pad + 512));
+                tileBudget = max(maxTilePixels, minTile);
             }
-            dStepW = max(32, min(dstW, int(floor(maxInnerSrc / scaleX))));
-            dStepH = max(32, min(dstH, int(floor(maxInnerSrc / scaleY))));
+            dStepW = max(64, min(dstW, int(floor(maxInnerSrc / scaleX))));
+            dStepH = max(64, min(dstH, int(floor(maxInnerSrc / scaleY))));
             auto tileArea = [&](int dw, int dh) -> size_t {
                 int sw = min(fullW, int(ceil(dw * scaleX)) + 1 + 2 * pad);
                 int sh = min(fullH, int(ceil(dh * scaleY)) + 1 + 2 * pad);
                 return size_t(sw) * size_t(sh);
             };
-            while (tileArea(dStepW, dStepH) > tileBudget && (dStepW > 32 || dStepH > 32)) {
-                if (dStepW >= dStepH && dStepW > 32) dStepW = max(32, dStepW * 3 / 4);
-                else if (dStepH > 32) dStepH = max(32, dStepH * 3 / 4);
+            while (tileArea(dStepW, dStepH) > tileBudget && (dStepW > 64 || dStepH > 64)) {
+                if (dStepW >= dStepH && dStepW > 64) dStepW = max(64, dStepW * 3 / 4);
+                else if (dStepH > 64) dStepH = max(64, dStepH * 3 / 4);
             }
-            // Very wide optical halos can exceed the normal tile budget.
-            // Keep full support or decline this pass before allocating it.
             const size_t largestTile = tileArea(dStepW, dStepH);
-            if (largestTile > kMaxTilePixels) {
+            if (largestTile > maxTilePixels) {
                 resetLocked();
-                constexpr uint64_t bytesPerPixel = 12 + 8 + 6 * 16;
-                const uint64_t available = pad_available_memory();
                 if (available && largestTile * bytesPerPixel + (128ULL << 20) > available) return PAD_RAW_MEMORY;
             }
         }
@@ -639,7 +829,24 @@ struct RegionState {
                 size_t outBytes = size_t(tileW) * tileH * 8;
                 if (!tileOutput || tileOutput.length < outBytes) {
                     tileOutput = nil;
+                    tileOutput = downsample ? engine->privateBuffer(outBytes) : engine->buffer(outBytes);
+                } else if (downsample && tileOutput.storageMode != MTLStorageModePrivate) {
+                    tileOutput = nil;
+                    tileOutput = engine->privateBuffer(outBytes);
+                } else if (!downsample && tileOutput.storageMode != MTLStorageModeShared) {
+                    tileOutput = nil;
                     tileOutput = engine->buffer(outBytes);
+                }
+                int tw = dx1 - dx0, th = dy1 - dy0;
+                PadDownsamplePass dsPass{};
+                if (downsample) {
+                    size_t dsBytes = size_t(tw) * th * 8;
+                    if (!dsOutput || dsOutput.length < dsBytes) {
+                        dsOutput = nil;
+                        dsOutput = engine->buffer(dsBytes);
+                    }
+                    dsPass = PadDownsamplePass{tileW, tileH, left, top, x0, y0, regionW, regionH,
+                                               dx0, dy0, tw, th, dstW, dstH, sx0, sx1, sy0, sy1};
                 }
                 if (!inputHit) {
                     auto *dst = static_cast<float *>(engine->input.contents);
@@ -663,40 +870,26 @@ struct RegionState {
 
                 bool rendered = engine->renderInto(m, x, seed, m.filtered.empty() ? 0 : filter,
                                                    pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
-                                                   false, tileOutput);
+                                                   false, tileOutput,
+                                                   downsample ? &dsPass : nullptr,
+                                                   downsample ? dsOutput : nil);
                 if (pad_zoom_is_cancelled(cancelToken)) return 2;
                 if (!rendered) return 0;
 
-                const auto *src = static_cast<const uint16_t *>(tileOutput.contents);
                 if (!downsample) {
+                    const auto *src = static_cast<const uint16_t *>(tileOutput.contents);
                     int ox = sx0 - left, oy = sy0 - top;
-                    int tw = dx1 - dx0, th = dy1 - dy0;
                     for (int row = 0; row < th; row++) {
                         const uint16_t *srcRow = src + (size_t(oy + row) * tileW + ox) * 4;
                         uint16_t *dstRow = outRGBA + (size_t(dy0 + row) * dstW + dx0) * 4;
                         memcpy(dstRow, srcRow, size_t(tw) * 8);
                     }
                 } else {
-                    for (int dy = dy0; dy < dy1; dy++) {
-                        int r0 = max(sy0, y0 + int(floor(dy * scaleY)));
-                        int r1 = min(sy1, max(r0 + 1, y0 + int(ceil((dy + 1) * scaleY))));
-                        uint16_t *dstRow = outRGBA + (size_t(dy) * dstW + dx0) * 4;
-                        for (int dx = dx0; dx < dx1; dx++, dstRow += 4) {
-                            int c0 = max(sx0, x0 + int(floor(dx * scaleX)));
-                            int c1 = min(sx1, max(c0 + 1, x0 + int(ceil((dx + 1) * scaleX))));
-                            uint64_t sr = 0, sg = 0, sb = 0;
-                            uint64_t count = uint64_t(r1 - r0) * uint64_t(c1 - c0);
-                            for (int ry = r0; ry < r1; ry++) {
-                                const uint16_t *p = src + (size_t(ry - top) * tileW + (c0 - left)) * 4;
-                                for (int rx = c0; rx < c1; rx++, p += 4) {
-                                    sr += p[0]; sg += p[1]; sb += p[2];
-                                }
-                            }
-                            dstRow[0] = uint16_t((sr + count / 2) / count);
-                            dstRow[1] = uint16_t((sg + count / 2) / count);
-                            dstRow[2] = uint16_t((sb + count / 2) / count);
-                            dstRow[3] = 65535;
-                        }
+                    const auto *src = static_cast<const uint16_t *>(dsOutput.contents);
+                    for (int row = 0; row < th; row++) {
+                        const uint16_t *srcRow = src + size_t(row) * tw * 4;
+                        uint16_t *dstRow = outRGBA + (size_t(dy0 + row) * dstW + dx0) * 4;
+                        memcpy(dstRow, srcRow, size_t(tw) * 8);
                     }
                 }
             }

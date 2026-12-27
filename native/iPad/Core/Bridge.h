@@ -1,3 +1,5 @@
+#ifndef FC_PAD_BRIDGE_H
+#define FC_PAD_BRIDGE_H
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -105,3 +107,4 @@ void pad_scale(const float *src, int w, int h, float *dst, int width, int height
 #ifdef __cplusplus
 }
 #endif
+#endif /* FC_PAD_BRIDGE_H */

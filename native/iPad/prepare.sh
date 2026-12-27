@@ -11,6 +11,7 @@ if [[ ! -f "$archive" ]]; then
 fi
 echo "de86b035655accff8d4010f1a221fdf50d353cb7b1422ba26f14a0db92612cfa  $archive" | shasum -a 256 -c -
 tar -xzf "$archive" -C "$root"
+"$PY" native/patch-libraw-gcd.py "$root/LibRaw-0.22.2"
 bash native/prepare-variants.sh
 "$PY" native/iPad/prepare.py "$@"
 # Render the full-bleed iPad mark before compiling the asset catalog.

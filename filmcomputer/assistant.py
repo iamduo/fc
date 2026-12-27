@@ -1,9 +1,10 @@
 """Bounded, stock-aware test strips. The assistant returns settings, never replacement pixels."""
 from __future__ import annotations
 from dataclasses import dataclass
+from functools import lru_cache
 import numpy as np
 
-from . import catalog as _catalog, material as _material, papers as _papers, spectra as _spectra
+from . import catalog as _catalog, fast_ops as _fast_ops, material as _material, papers as _papers, spectra as _spectra
 from .material import forward
 from .scene import Scene, _chroma
 from .types import Controls, FIELDS, STOCKS, NEGATIVES, SLIDES, INTENTS
@@ -199,6 +200,44 @@ def _eval_curves(curves, x, lo, hi):
     return out
 
 
+def _pack_layer(layer):
+    n_knots = len(layer.curves[0].x)
+    if any(len(c.x) != n_knots for c in layer.curves):
+        return None
+    knots = np.ascontiguousarray(np.stack([c.x for c in layer.curves], axis=0), dtype=np.float64)
+    coeffs = np.ascontiguousarray(np.stack([c.c for c in layer.curves], axis=0), dtype=np.float64)
+    dye = np.ascontiguousarray(layer.dye, dtype=np.float64)
+    return knots, coeffs, n_knots, float(layer.lo), float(layer.hi), dye
+
+
+@lru_cache(maxsize=64)
+def _pack_process(material_name, one_light, scene_wb, paper):
+    p = _catalog.balance_process(material_name, one_light=one_light, scene_wb=scene_wb, paper=paper)
+    film_pack = _pack_layer(p.film)
+    if film_pack is None:
+        return None
+    corr = np.ascontiguousarray(p.correction, dtype=np.float64) if p.correction is not None else np.zeros((3, 2), dtype=np.float64)
+    view = np.ascontiguousarray(p.view, dtype=np.float64) if p.view is not None else np.zeros((1, 3), dtype=np.float64)
+    scan_spec = _catalog.scan_spec(material_name, 'lab_scan_m') if _catalog.uses_scanner(material_name, paper) else None
+    if p.paper is not None:
+        lamp = np.ascontiguousarray(p.lamp, dtype=np.float64)
+        filt = np.ascontiguousarray(p.filters, dtype=np.float64)
+        paper_pack = None if scan_spec is not None else _pack_layer(p.paper)
+        if scan_spec is None and paper_pack is None:
+            return None
+    else:
+        lamp = filt = paper_pack = None
+    scan_pack = None
+    if scan_spec is not None:
+        scan_pack = (
+            np.ascontiguousarray(scan_spec.unmix, dtype=np.float64),
+            np.ascontiguousarray(scan_spec.matrix, dtype=np.float64),
+            float(scan_spec.strength),
+            float(scan_spec.k_hill),
+        )
+    return (p, film_pack, corr, lamp, filt, paper_pack, view, scan_pack)
+
+
 class _Objective:
     def __init__(self, plan, spectrum):
         self.plan = plan
@@ -208,6 +247,7 @@ class _Objective:
         self.calls = 0
         self.cache = {}
         self._fast = forward is _material.forward
+        self._cpp = None
         if self._fast:
             pts = np.maximum(np.asarray(plan.points, float), 0.)
             if not np.isfinite(pts).all():
@@ -216,19 +256,50 @@ class _Objective:
             if plan.material == 'neutral':
                 self._process = None
             else:
-                p = _catalog.balance_process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
+                wb = None if plan.scene_wb is None else tuple(plan.scene_wb)
+                packed = _pack_process(plan.material, plan.one_light, wb, plan.paper)
+                p = packed[0] if packed is not None else _catalog.balance_process(
+                    plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
                 self._process = p
                 self._scan_spec = _catalog.scan_spec(plan.material, 'lab_scan_m') if _catalog.uses_scanner(plan.material, plan.paper) else None
                 exposed = _spectra.expose(pts, _catalog.table(plan.material, spectrum, False))
                 log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
                 diff = log_x - log_x.mean(axis=1, keepdims=True)
-                self._base_h = log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7)
+                self._base_h = np.ascontiguousarray(log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7), dtype=np.float64)
+                ops = _fast_ops.library()
+                if ops is not None and packed is not None:
+                    self._cpp = (ops, packed)
         self.baseline = self(_ZERO)
 
     def _eval_forward(self, controls):
         if not self._fast:
             return forward(self.plan.points, self.plan.material, controls, spectrum=self.spectrum)
-        bias = np.array([controls.warmth, controls.tint])
+        bias = np.array([controls.warmth, controls.tint], dtype=np.float64)
+        if self._cpp is not None:
+            ops, (p, fp, corr, lamp, filt, pp, view, sp) = self._cpp
+            n_pts = self._base_h.shape[0]
+            out = np.empty((n_pts, 3), dtype=np.float64)
+            ops.fc_lab_eval_forward(
+                self._base_h.ctypes.data, n_pts, fp[5].shape[1],
+                float(controls.film_ev), float(controls.print_ev), bias.ctypes.data,
+                1 if p.paper is not None else 0, 1 if sp is not None else 0,
+                fp[0].ctypes.data, fp[1].ctypes.data, fp[2], fp[3], fp[4], fp[5].ctypes.data, corr.ctypes.data,
+                lamp.ctypes.data if lamp is not None else 0,
+                filt.ctypes.data if filt is not None else 0,
+                pp[0].ctypes.data if pp is not None else 0,
+                pp[1].ctypes.data if pp is not None else 0,
+                pp[2] if pp is not None else 0,
+                pp[3] if pp is not None else 0.0,
+                pp[4] if pp is not None else 0.0,
+                pp[5].ctypes.data if pp is not None else 0,
+                view.ctypes.data,
+                sp[0].ctypes.data if sp is not None else 0,
+                sp[1].ctypes.data if sp is not None else 0,
+                sp[2] if sp is not None else 0.0,
+                sp[3] if sp is not None else 1.0,
+                out.ctypes.data,
+            )
+            return out
         p = self._process
         if p is None:
             return _material._neutral(self._points, controls, bias)

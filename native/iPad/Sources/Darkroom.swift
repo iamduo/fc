@@ -345,7 +345,7 @@ private final class Film {
 }
 
 enum Resolution: Hashable {
-    case interactive, proof, native
+    case thumbnail, interactive, proof, native
 }
 
 struct PrintKey: Hashable {
@@ -723,6 +723,7 @@ actor Darkroom {
     private let printer = NativePrinter()
     private var metal: (WorkingKey, MetalPreview)?
     private var labPreview: (WorkingKey, Raster, MetalPreview?)?
+    private var thumbPreview: (WorkingKey, Raster, MetalPreview?)?
     private let backend: PreviewBackend
 
     private let gallery: Bool
@@ -745,6 +746,7 @@ actor Darkroom {
         }
         metal = nil
         labPreview = nil
+        thumbPreview = nil
         small = nil
         if let keepingWorking, let kept = workingCache[keepingWorking] {
             workingCache = [keepingWorking: kept]
@@ -779,6 +781,7 @@ actor Darkroom {
         if metal?.0.id == frame.id { metal = nil }
         if small?.0.id == frame.id { small = nil }
         if labPreview?.0.id == frame.id { labPreview = nil }
+        if thumbPreview?.0.id == frame.id { thumbPreview = nil }
         prints = prints.filter { $0.key.id != frame.id }
         order.removeAll { $0.id == frame.id }
         decisions = decisions.filter { $0.key.frame != frame.id }
@@ -796,6 +799,7 @@ actor Darkroom {
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
+            if let tp = thumbPreview { thumbPreview = (tp.0, tp.1, nil) }
             let parent = try film(stock, oneLight: ol, sceneWB: wb, paper: pcode)
             let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode)
             variation = (draft, ol, wbKey, pKey, result)
@@ -810,6 +814,7 @@ actor Darkroom {
             if timedKeys.count >= maxTimed {
                 metal = nil
                 if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
+                if let tp = thumbPreview { thumbPreview = (tp.0, tp.1, nil) }
                 for k in timedKeys { films.removeValue(forKey: k) }
             }
             let parent = try film(stock, oneLight: false, sceneWB: nil, paper: pcode)
@@ -1081,9 +1086,24 @@ actor Darkroom {
         let (_, item) = try await entry(frame, edit)
         let proof = item.raster
         let image: CGImage
-        // Metal keeps the full proof sharp during a gesture. Promote the
-        // last sample directly on release, without another development.
-        if resolution == .proof, let sample = cached(PrintKey(frame, edit, .interactive)),
+        if resolution == .thumbnail {
+            let process = try printFilm(stock, edit, sceneWB: timingWB(frame, edit, stock, proof))
+            let rgb: Raster
+            let gpu: MetalPreview?
+            if let cached = thumbPreview, cached.0 == wkey {
+                rgb = cached.1
+                gpu = process.variant == nil && backend != .cpu
+                    ? (cached.2 ?? MetalPreview(rgb))
+                    : nil
+                if cached.2 == nil && gpu != nil { thumbPreview = (wkey, rgb, gpu) }
+            } else {
+                rgb = proof.scaled(360)
+                gpu = process.variant == nil && backend != .cpu ? MetalPreview(rgb) : nil
+                thumbPreview = (wkey, rgb, gpu)
+            }
+            image = try render(rgb, stock: stock, process: process, edit: edit,
+                               metal: gpu, backend: backend, sourceEdge: max(frame.width, frame.height))
+        } else if resolution == .proof, let sample = cached(PrintKey(frame, edit, .interactive)),
            CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
             image = sample
         } else {
@@ -1114,8 +1134,8 @@ actor Darkroom {
             image = try render(rgb, stock: stock, process: process, edit: edit,
                                metal: gpu, backend: backend, sourceEdge: max(frame.width,frame.height))
         }
-        // Keep the five strip proofs and recent prints warm without bloating RAM.
-        let limit = resolution == .interactive ? 2 : 8
+        // Keep the five strip proofs, 33 stock thumbnails, and recent prints warm without bloating RAM.
+        let limit = resolution == .thumbnail ? 40 : (resolution == .interactive ? 2 : 8)
         let peers = order.filter { $0.resolution == resolution }
         if peers.count >= limit, let oldest = peers.first {
             prints.removeValue(forKey: oldest)

@@ -42,6 +42,24 @@ def _rect(x,y,w,h,c):
     return (float(x0),float(y0),float(x1-x0),float(y1-y0),float(c))
 
 
+def warm():
+    """Pre-spawn the local Vision face-detection daemon off the critical path."""
+    global _vision_proc
+    if VISION_DISABLED or not EXE.is_file() or os.getenv('FC_DETECTOR') == 'cascade':
+        return
+    with _vision_lock:
+        if _vision_proc is None or _vision_proc.poll() is not None:
+            try:
+                _vision_proc = subprocess.Popen(
+                    [EXE, '--daemon'],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+            except (subprocess.SubprocessError, OSError):
+                _vision_proc = None
+
+
 def _vision(a):
     global VISION_DISABLED, _vision_proc
     if VISION_DISABLED or not EXE.is_file() or os.getenv('FC_DETECTOR')=='cascade': return None

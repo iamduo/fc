@@ -6,9 +6,10 @@ all 20 Under Review stocks to review.py.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import numpy as np
 
-from . import balance, emulsions, filters, papers, review, spectra as sp
+from . import balance, emulsions, fast, fast_ops, filters, papers, review, spectra as sp
 from .types import Controls, INSTANTS, NEGATIVES, SLIDES, UNDER_REVIEW, UNDER_REVIEW_SET
 
 
@@ -92,13 +93,63 @@ def forward(rgb, stock: str, controls=Controls(), *, spectrum: int = 0, filter_8
     return emulsions.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
 
 
+@lru_cache(maxsize=64)
+def _fast_trans_factor(stock: str):
+    if fast_ops.library() is None:
+        return None
+    p = process(stock)
+    if not p.paper:
+        return None
+    _, fmax = fast._curves(p.film)
+    return fast_ops.build_trans_factor(p.film.dye, fmax, fast._GRID_LIGHT)
+
+
+@lru_cache(maxsize=64)
+def _fast_prepared(stock: str, view_grid: int, paper_code: str | None):
+    p = paper_process(stock, paper_code) if paper_code else process(stock)
+    fcurve, fmax = fast._curves(p.film)
+    exposure = fast._quad(table(stock, 0))
+    finv = fast._f(1. / fmax)
+    pcurve, pmax = fast._curves(p.paper) if p.paper else (fcurve, fmax)
+    pinv = fast._f(1. / pmax)
+    matrix = fast._f(np.linalg.inv(sp.SRGB_TO_XYZ).T)
+    if uses_scanner(stock, paper_code):
+        spec = scan_spec(stock, effective_paper(stock, paper_code))
+        view = fast_ops.build_scanner_lut(
+            spec.unmix, spec.matrix, spec.strength, spec.k_hill,
+            sp.SRGB_TO_XYZ, papers.SCAN_E_MIN, papers.SCAN_E_MAX, view_grid,
+        )
+    else:
+        support = p.paper or p.film
+        obs = p.view @ sp.SRGB_TO_XYZ.T
+        view = fast_ops.build_spectral_lut(support.dye, pmax, obs, view_grid, 0)
+    return (p, exposure, fcurve, finv, fmax, None, pcurve, pinv, view, matrix)
+
+
 def prepared(stock: str, view_grid: int = 81):
+    if fast_ops.library() is not None:
+        return _fast_prepared(stock, view_grid, None)
     if is_review(stock):
         return review.prepared(stock, view_grid)
     return emulsions.prepared(stock, view_grid)
 
 
+@lru_cache(maxsize=128)
+def _fast_print_lut(stock: str, warmth: float, tint: float, one_light: bool, scene_wb, paper: str | None):
+    fac = _fast_trans_factor(stock)
+    if fac is None:
+        return None
+    p = balance_process(stock, one_light=one_light, scene_wb=scene_wb, paper=paper)
+    bias = np.array([warmth, tint], dtype=float)
+    lamp = p.lamp * 10.0 ** (p.filters @ bias)[:, None]
+    return fast_ops.build_print_lut_from_factor(fac, lamp, fast._GRID_LIGHT)
+
+
 def print_lut(stock: str, warmth: float, tint: float):
+    if fast_ops.library() is not None:
+        res = _fast_print_lut(stock, float(warmth), float(tint), False, None, None)
+        if res is not None:
+            return res
     if is_review(stock):
         return review.print_lut(stock, warmth, tint)
     return emulsions.print_lut(stock, warmth, tint)
@@ -163,6 +214,9 @@ def paper_process(stock: str, code: str | None = None):
 
 
 def paper_prepared(stock: str, view_grid: int = 81, code: str | None = None):
+    pcode = override_paper(stock, code)
+    if fast_ops.library() is not None:
+        return _fast_prepared(stock, view_grid, pcode)
     if is_review(stock):
         return review.paper_prepared(stock, view_grid, code)
     return papers.prepared(stock, view_grid, code)
@@ -211,6 +265,12 @@ def balance_exposure(stock: str, sensitivity: np.ndarray, code: str) -> np.ndarr
 
 
 def balance_print_lut(stock: str, warmth: float, tint: float, one_light: bool = False, scene_wb=None, paper: str | None = None):
+    if fast_ops.library() is not None:
+        wb = balance.canonical_wb(scene_wb) if scene_wb is not None else None
+        pcode = override_paper(stock, paper)
+        res = _fast_print_lut(stock, float(warmth), float(tint), bool(one_light), wb, pcode)
+        if res is not None:
+            return res
     if is_review(stock):
         return review.print_lut(stock, warmth, tint, one_light=one_light, scene_wb=scene_wb, paper=paper)
     return balance.print_lut(stock, warmth, tint, one_light=one_light, scene_wb=scene_wb, paper=paper)

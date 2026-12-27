@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -268,11 +269,43 @@ final class PipeEngine: @unchecked Sendable {
     private var writer: FileHandle?
     private var reader: FileHandle?
     private var pending=Data()
+    private var shmMaps: [String: (ptr: UnsafeMutableRawPointer, size: Int)] = [:]
     var isRunning: Bool { child?.isRunning == true }
     deinit {
+        for (_, entry) in shmMaps { munmap(entry.ptr, entry.size) }
+        shmMaps.removeAll()
         try? writer?.close()
         try? reader?.close()
         if child?.isRunning == true { child?.terminate() }
+    }
+    private func readShm(_ shm: Object) throws -> [Data] {
+        guard let path = shm["path"] as? String,
+              let size = shm["size"] as? Int, size > 0,
+              let slots = shm["slots"] as? [[Int]] else {
+            throw Problem("Invalid shared surface metadata.")
+        }
+        var mapped = shmMaps[path]
+        if mapped == nil || mapped!.size < size {
+            if let old = mapped { munmap(old.ptr, old.size); shmMaps.removeValue(forKey: path) }
+            let fd = Darwin.open(path, O_RDONLY)
+            guard fd >= 0 else { throw Problem("Could not open shared surface.") }
+            defer { Darwin.close(fd) }
+            let ptr = mmap(nil, size, PROT_READ, MAP_SHARED, fd, 0)
+            guard ptr != MAP_FAILED, let valid = ptr else {
+                throw Problem("Could not map shared surface.")
+            }
+            mapped = (valid, size)
+            shmMaps[path] = mapped
+        }
+        guard let base = mapped?.ptr, let cap = mapped?.size else {
+            throw Problem("Shared surface unavailable.")
+        }
+        return try slots.map { slot in
+            guard slot.count == 2, slot[0] >= 0, slot[1] >= 0, slot[0] + slot[1] <= cap else {
+                throw Problem("Invalid shared surface slice.")
+            }
+            return Data(bytes: base.advanced(by: slot[0]), count: slot[1])
+        }
     }
     func call(_ payload:Object) throws -> (Object,[Data]) {
         if child?.isRunning != true {
@@ -281,6 +314,8 @@ final class PipeEngine: @unchecked Sendable {
             if let path = payload["source"] as? String {
                 try FileHandle(forReadingFrom: URL(fileURLWithPath: path)).close()
             }
+            for (_, entry) in shmMaps { munmap(entry.ptr, entry.size) }
+            shmMaps.removeAll()
             pending.removeAll()
             let task=Process(), input=Pipe(), output=Pipe()
             task.executableURL=URL(fileURLWithPath:"/bin/bash")
@@ -294,7 +329,9 @@ final class PipeEngine: @unchecked Sendable {
             try task.run()
             writer=input.fileHandleForWriting;reader=output.fileHandleForReading;child=task
         }
-        var line=try JSONSerialization.data(withJSONObject:payload)
+        var outgoing = payload
+        if outgoing["linear_surface"] as? Bool == true { outgoing["shm"] = true }
+        var line=try JSONSerialization.data(withJSONObject:outgoing)
         line.append(10)
         try writer?.write(contentsOf:line)
         while pending.firstIndex(of:10)==nil {
@@ -311,6 +348,10 @@ final class PipeEngine: @unchecked Sendable {
             throw Problem("The renderer returned unreadable settings.")
         }
         guard response["ok"] as? Bool == true else {throw Problem(response["error"] as? String ?? "Rendering failed.")}
+        if let shm = response["shm"] as? Object {
+            let images = try readShm(shm)
+            return (response, images)
+        }
         let images=try (response["paths"] as? [String] ?? []).map {try Data(contentsOf:URL(fileURLWithPath:$0))}
         return (response,images)
     }
@@ -722,10 +763,10 @@ struct Inspection {
         request["job"] = id
         do {
             var result = try await send(request)
-            var pollDelay = 3
+            var pollDelay = 1
             while result.0["pending"] as? Bool == true {
                 try await Task.sleep(for: .milliseconds(pollDelay))
-                pollDelay = min(12, pollDelay * 2)
+                pollDelay = min(4, pollDelay * 2)
                 result = try await send(["mode": "poll", "job": id])
             }
             try Task.checkCancellation()

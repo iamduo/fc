@@ -350,5 +350,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "test.dylib"
         subprocess.run(["clang++","-O3","-fno-math-errno","-std=c++17","-dynamiclib",
+                        "-framework","Accelerate",
                         CORE/"Render.cpp",CORE/"Lab.cpp","-o",binary],check=True)
         compare(c.CDLL(str(binary)))

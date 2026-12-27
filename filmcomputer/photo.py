@@ -13,7 +13,7 @@ import numpy as np
 import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
-from . import camera_exposure, camera_profile
+from . import camera_exposure, camera_profile, fast_ops, fast_raw
 
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
@@ -29,11 +29,10 @@ _XYZ_D65_TO_REC2020=np.array([[1.7166511880,-0.3556707838,-0.2533662814],
 _XYZ_D65=np.array([0.95047,1.0,1.08883],dtype=float)
 RAWS=set('arw cr2 cr3 crw dng erf fff iiQ mef mos mrw nef nrw orf pef raf raw rw2 rwl sr2 srf srw x3f 3fr'.lower().split())
 
-def _scene_wb_ratio(raw):
-    """Estimate Rec.2020 ratio (daylight-decoded / camera-WB-decoded) for a neutral scene gray."""
-    M=np.asarray(raw.rgb_xyz_matrix[:3,:3],dtype=float)
-    cw=np.asarray(raw.camera_whitebalance[:3],dtype=float)
-    dw=np.asarray(raw.daylight_whitebalance[:3],dtype=float)
+def _scene_wb_ratio_from(M, cw, dw):
+    M=np.asarray(M,dtype=float)
+    cw=np.asarray(cw,dtype=float)
+    dw=np.asarray(dw,dtype=float)
     if np.any(cw<=0) or np.any(dw<=0) or abs(float(np.linalg.det(M)))<1e-12:
         return None
     inv_m=np.linalg.inv(M)
@@ -50,6 +49,10 @@ def _scene_wb_ratio(raw):
         return None
     r=np.clip(r / y,0.05,10.0)
     return [round(float(v),6) for v in r]
+
+def _scene_wb_ratio(raw):
+    """Estimate Rec.2020 ratio (daylight-decoded / camera-WB-decoded) for a neutral scene gray."""
+    return _scene_wb_ratio_from(raw.rgb_xyz_matrix[:3,:3], raw.camera_whitebalance[:3], raw.daylight_whitebalance[:3])
 def sha256(path):
     h=hashlib.sha256()
     with open(path,'rb') as f:
@@ -79,13 +82,17 @@ def meter_ev(rgb):
     guard=math.log2(3.4/upper)
     return float(np.clip(min(ev,guard),-2.,6.))
 
-def resize(a,long_edge):
+def resize(a,long_edge,*,exact_oiio=False):
     h,w=a.shape[:2]
     if not long_edge or max(h,w)<=long_edge:
         if a.dtype==np.uint16: return np.multiply(a,np.float32(1/65535),dtype=np.float32)
         return np.asarray(a,dtype=np.float32)
     scale=long_edge/max(h,w)
-    dst=oiio.ImageBuf(oiio.ImageSpec(max(1,round(w*scale)),max(1,round(h*scale)),3,oiio.FLOAT))
+    dst_w,dst_h=max(1,round(w*scale)),max(1,round(h*scale))
+    if not exact_oiio:
+        fast=fast_raw.resize_lanczos3(a,dst_w,dst_h)
+        if fast is not None: return fast
+    dst=oiio.ImageBuf(oiio.ImageSpec(dst_w,dst_h,3,oiio.FLOAT))
     if not oiio.ImageBufAlgo.resize(dst,oiio.ImageBuf(np.ascontiguousarray(a)),filtername='lanczos3'):
         raise RuntimeError(dst.geterror() or 'Failed to scale photo')
     return dst.get_pixels(oiio.FLOAT)
@@ -171,6 +178,64 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
     if expected and digest!=expected:raise ValueError('Recipe belongs to a different source photo')
     use_daylight=bool(one_light) if daylight_gate is None else bool(daylight_gate or one_light)
     if path.suffix.lower()[1:] in RAWS:
+        curve_flag=False
+        if not auto_exposure and raw_exposure=='camera':
+            gain, curve_flag=camera_exposure.resolve(path,raw_profile_version)
+            if anchor is None:anchor=gain
+            if curve_flag and anchor!=0:raise ValueError('Camera tone profile requires a zero EV anchor')
+        # Fast GCD-parallel LibRaw 0.22.2 path (bit-identical native output to rawpy).
+        # When expected is given alongside edge > 0 (e.g. historical visual-log pins),
+        # keep exact OIIO resize on the overview while still accelerating the RAW decode.
+        exact_overview = bool(expected and edge > 0)
+        decoded = fast_raw.decode_raw(
+            path,
+            use_daylight=use_daylight,
+            want_meter_sample=bool(auto_exposure and anchor is None),
+            apply_curve=bool(curve_flag),
+            curve=camera_profile.CURVE if curve_flag else (0.0, 0.0),
+            edge=0 if exact_overview else edge,
+            want_native=bool(with_native or exact_overview or not edge),
+        )
+        if decoded is not None:
+            ratio=_scene_wb_ratio_from(decoded['rgb_xyz'],decoded['camera_wb'][:3],decoded['daylight_wb'][:3])
+            info=dict(profile='daylight WB to linear Rec.2020' if use_daylight else 'camera WB to linear Rec.2020',latitude='raw',
+                 camera_wb=decoded['camera_wb'],white_level=decoded['white_level'],
+                 source_peak_fraction=decoded['source_peak_fraction'],
+                 decoder=f'rawpy {rawpy.__version__} / LibRaw '+'.'.join(map(str,rawpy.libraw_version)))
+            if one_light:info['one_light']=True
+            if use_daylight:
+                info['daylight_gate']=True
+                if ratio is not None:info['scene_wb']=ratio
+            if curve_flag:info['camera_curve']=True
+            if auto_exposure and anchor is None:
+                anchor=meter_ev(decoded['meter'])
+            elif not auto_exposure and raw_exposure=='linear' and anchor:
+                auto_exposure=True
+            info.update(raw_exposure=raw_exposure, auto_exposure=auto_exposure,
+                        raw_profile_version=raw_profile_version,
+                        native_width=decoded['width'],native_height=decoded['height'])
+            if anchor is None:anchor=0.
+            if not math.isfinite(anchor) or not -8<=anchor<=8:raise ValueError('Invalid input anchor')
+            scale_ev=np.float32(2.**anchor)
+            def _finalize(arr, check_finite=False):
+                if anchor: arr*=scale_ev
+                if check_finite and not np.isfinite(arr).all(): raise ValueError('Invalid decoded pixels')
+                arr.setflags(write=False)
+                return Photo(path,digest,arr,info,float(anchor))
+            h,w=decoded['height'],decoded['width']
+            if exact_overview:
+                nat_arr=decoded['native']
+                prev_arr=resize(nat_arr,edge,exact_oiio=True)
+                np.maximum(prev_arr,0,out=prev_arr)
+                preview=_finalize(prev_arr, check_finite=True)
+                if not with_native: return preview
+                return preview, preview if preview.rgb.shape[:2]==(h,w) else _finalize(nat_arr)
+            if decoded['preview'] is not None:
+                preview=_finalize(decoded['preview'], check_finite=True)
+                if not with_native: return preview
+                return preview, _finalize(decoded['native'])
+            native=_finalize(decoded['native'])
+            return (native, native) if with_native else native
         with rawpy.imread(str(path)) as raw:
             ratio=_scene_wb_ratio(raw)
             a=raw.postprocess(use_camera_wb=not use_daylight,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
@@ -191,12 +256,7 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
                 step=max(1,round(max(a.shape[:2])/512))
                 anchor=meter_ev(a[::step,::step].astype('f')/65535)
         elif raw_exposure=='camera':
-            gain, curve=camera_exposure.resolve(path,raw_profile_version)
-            if anchor is None:anchor=gain
-            if curve:
-                if anchor!=0:raise ValueError('Camera tone profile requires a zero EV anchor')
-                # A nonlinear profile must see native samples, before resizing.
-                # Reuse the float raster for the native result.
+            if curve_flag:
                 a=np.multiply(a,np.float32(1/65535),dtype=np.float32)
                 camera_profile.apply_inplace(a)
                 info['camera_curve']=True
@@ -246,24 +306,30 @@ def write_image(path,rgb):
     h,w=rgb.shape[:2]
     if path.suffix.lower()!='.png':
         icc=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
-        def quantized(rows,levels):
-            chunk=rgb[rows]
-            if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
-            return np.rint(encode_srgb(chunk)*levels).astype('uint16' if levels>255 else 'uint8')
         if jpg:
-            raster=np.empty((h,w,3),dtype='u1')
-            for start in range(0,h,128):
-                sl=slice(start,start+128)
-                raster[sl]=quantized(sl,255)
+            raster=fast_ops.encode_srgb_u8(rgb)
+            if raster is None:
+                raster=np.empty((h,w,3),dtype='u1')
+                for start in range(0,h,128):
+                    sl=slice(start,start+128)
+                    chunk=rgb[sl]
+                    if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
+                    raster[sl]=np.rint(encode_srgb(chunk)*255).astype('uint8')
             Image.fromarray(raster).save(path,quality=96,subsampling=0,icc_profile=icc)
         else:
+            if fast_ops.write_tiff16(path,rgb,icc):
+                return
             import tifffile
             # Stream strips to bound working memory at native resolution.
             def strips():
                 for start in range(0,h,64):
-                    yield quantized(slice(start,start+64),65535).tobytes()
+                    chunk=rgb[slice(start,start+64)]
+                    if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
+                    yield np.rint(encode_srgb(chunk)*65535).astype('uint16').tobytes()
             tifffile.imwrite(path,strips(),shape=(h,w,3),dtype='uint16',rowsperstrip=64,
                               photometric='rgb',iccprofile=icc,metadata=None)
+        return
+    if fast_ops.write_png16(path,rgb,level=3):
         return
     spec=oiio.ImageSpec(w,h,3,oiio.UINT16)
     spec.attribute('oiio:ColorSpace','sRGB')

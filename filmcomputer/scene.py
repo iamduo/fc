@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 from scipy.ndimage import gaussian_filter
+from . import fast_ops
 
 LUMA = np.array([0.2627, 0.6780, 0.0593], dtype=np.float64)
 ANALYSIS_VERSION = "regions-1"
@@ -20,8 +21,12 @@ def _reduce(rgb, size=224):
     h, w, _ = rgb.shape
     scale = min(1., size / max(h, w))
     height, width = max(1, round(h*scale)), max(1, round(w*scale))
-    p = np.zeros((height, width, 3), dtype=np.float64)
     n = min(6, int(np.ceil(1/scale)))
+    if rgb.dtype == np.float32:
+        fast = fast_ops.scene_reduce(rgb, height, width, n)
+        if fast is not None:
+            return fast
+    p = np.zeros((height, width, 3), dtype=np.float64)
     for j in range(n):
         y = ((np.arange(height)+(j+.5)/n)*h/height).astype(int)
         for i in range(n):

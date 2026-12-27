@@ -23,7 +23,8 @@ using namespace pad;
 
 namespace {
 template<typename F> void parallelInput(int n, int threshold, F fn) {
-    int workers = min(10, max(1, n / max(1, threshold)));
+    int hw = int(max(1u, min(16u, thread::hardware_concurrency())));
+    int workers = min(hw, max(1, n / max(1, threshold)));
     if (workers <= 1) { fn(0, n); return; }
 #ifdef __APPLE__
     auto task = [&](size_t i) { fn(int(int64_t(i) * n / workers), int(int64_t(i + 1) * n / workers)); };
@@ -68,15 +69,27 @@ extern "C" void pad_sdr(const uint16_t *rgba,int n,float *dst) {
 
 extern "C" void pad_encode(const float *src,int n,uint16_t *rgba) {
     parallelInput(n, 16384, [&](int begin, int end) {
-        const float *in = src + size_t(begin) * 3;
-        uint16_t *out = rgba + size_t(begin) * 4;
-        for (int i=begin;i<end;i++,in+=3,out+=4) {
-            for (int c=0;c<3;c++) {
-                float v=clamp(in[c],0.f,1.f);
-                float code=v<=.0031308f?12.92f*v:1.055f*powf(v,1.f/2.4f)-.055f;
-                out[c]=uint16_t(lrintf(code*65535));
+        constexpr int CHUNK = 2048;
+        float buf[CHUNK * 3];
+        const float gamma = 1.f / 2.4f;
+        for (int pos = begin; pos < end; pos += CHUNK) {
+            int count = min(CHUNK, end - pos);
+            int total = count * 3;
+            const float *in = src + size_t(pos) * 3;
+            for (int k = 0; k < total; k++) {
+                float v = in[k];
+                buf[k] = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
             }
-            out[3]=65535;
+            vvpowsf(buf, &gamma, buf, &total);
+            uint16_t *out = rgba + size_t(pos) * 4;
+            for (int i = 0; i < count; i++, in += 3, out += 4) {
+                for (int c = 0; c < 3; c++) {
+                    float v = clamp(in[c], 0.f, 1.f);
+                    float code = v <= .0031308f ? 12.92f * v : 1.055f * buf[3 * i + c] - .055f;
+                    out[c] = uint16_t(lrintf(code * 65535.f));
+                }
+                out[3] = 65535;
+            }
         }
     });
 }
@@ -193,9 +206,17 @@ static vector<vector<Tap>> kernel(int src,int dst) {
 template<class ReadRow>
 static void resizeRows(ReadRow read,int w,int h,float *dst,int width,int height) {
     auto kx=kernel(w,width),ky=kernel(h,height);
+    vector<int> kxStart(width), kxLen(width);
+    vector<Tap> kxFlat;
+    kxFlat.reserve(size_t(width) * 16);
+    for (int x = 0; x < width; x++) {
+        kxStart[x] = int(kxFlat.size());
+        kxLen[x] = int(kx[x].size());
+        kxFlat.insert(kxFlat.end(), kx[x].begin(), kx[x].end());
+    }
     int capacity=0;
     for (const auto &taps:ky) capacity=max(capacity,taps.back().index-taps.front().index+1);
-    const int minRowsPerWorker = max(1, 24000 / max(1, width));
+    const int minRowsPerWorker = max(1, 16000 / max(1, width));
     parallelInput(height, minRowsPerWorker, [&](int yBegin, int yEnd) {
         vector<float> rows(size_t(3)*width*capacity);
         vector<float> scratch;
@@ -204,14 +225,16 @@ static void resizeRows(ReadRow read,int w,int h,float *dst,int width,int height)
             for (;next<=ky[y].back().index;next++) {
                 const float *src=read(next, scratch);
                 auto mid=rows.data()+size_t(3)*width*(next%capacity);
-                fill_n(mid,size_t(3)*width,0.f);
                 for (int x=0;x<width;x++) {
                     float r=0.f, g=0.f, b=0.f;
-                    for (auto tap:kx[x]) {
-                        const float *p = src + size_t(3)*tap.index;
-                        r += p[0]*tap.weight;
-                        g += p[1]*tap.weight;
-                        b += p[2]*tap.weight;
+                    const Tap *tp = kxFlat.data() + kxStart[x];
+                    const int n = kxLen[x];
+                    for (int k = 0; k < n; k++) {
+                        const float *p = src + size_t(3)*tp[k].index;
+                        const float wt = tp[k].weight;
+                        r += p[0]*wt;
+                        g += p[1]*wt;
+                        b += p[2]*wt;
                     }
                     mid[3*x] = r;
                     mid[3*x+1] = g;
@@ -222,10 +245,10 @@ static void resizeRows(ReadRow read,int w,int h,float *dst,int width,int height)
             fill_n(row,size_t(3)*width,0.f);
             for (auto tap:ky[y]) {
                 const float *mid=rows.data()+size_t(3)*width*(tap.index%capacity);
-                const float weight=tap.weight;
-                for (int x=0;x<width*3;x++) row[x]+=mid[x]*weight;
+                float weight=tap.weight;
+                vDSP_vsma(mid, 1, &weight, row, 1, row, 1, vDSP_Length(size_t(width)*3));
             }
-            for (int x=0;x<width*3;x++) row[x]=max(0.f,row[x]);
+            for (int x=0;x<width*3;x++) if (row[x]<0.f) row[x]=0.f;
         }
     });
 }

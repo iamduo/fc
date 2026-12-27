@@ -551,7 +551,7 @@ struct StockList: View {
     func thumbnail(_ item: Stock, size: CGSize, active: Bool) -> some View {
         let port = Viewport(size: size, aspect: session.aspect)
         let region = port.crop(point: session.point, tileAspect: size.width / max(1, size.height))
-        let print = detail ? session.printView(stock: item, crop: region) : session.printView(stock: item)
+        let print = detail ? session.printView(stock: item, crop: region) : session.printView(stock: item, resolution: .thumbnail)
         return print.aspectRatio(detail ? size.width / max(1, size.height) : print.aspect, contentMode: .fit)
             .frame(width: size.width, height: size.height).clipped()
             .background(Color.surround)

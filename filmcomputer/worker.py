@@ -4,11 +4,13 @@ from dataclasses import dataclass, field, replace
 from contextlib import closing
 from threading import Lock
 import json
+import mmap
 import os
 import subprocess
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import traceback
 
@@ -17,7 +19,7 @@ from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
 from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
-from . import camera_exposure, catalog, preview as renderer
+from . import camera_exposure, catalog, fast_ops, preview as renderer
 from .strips import exposure_choices, scale_choices, warning
 from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
@@ -49,6 +51,8 @@ class Workspace:
         self.sizes={}
         self._cache=OrderedDict()
         self._cache_lock=Lock()
+        self._shm_lock=Lock()
+        self._shm_pool={}
         try:
             ram=os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')
         except (AttributeError,ValueError,OSError):
@@ -154,8 +158,11 @@ class Workspace:
             self.last=None
             return dict(ok=True,mode='trim',seconds=time.monotonic()-start)
         if mode=='warmup':
-            from . import metal, material, spectra
+            from . import faces, fast_raw, metal, material, spectra
             metal.available()
+            fast_ops.library()
+            fast_raw.library()
+            threading.Thread(target=faces.warm, daemon=True).start()
             for k in (0, 1, 2):
                 spectra.reconstruction(k)
             material._process('negative')
@@ -246,7 +253,60 @@ class Workspace:
         # even if another photo or contact sheet has since displaced last.
         if mode=='load' or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare')):
             reply['frozen']=state
+        def _get_shm(need_bytes):
+            key=str(self.root)
+            with self._shm_lock:
+                entry=self._shm_pool.get(key)
+                if entry is not None and entry[2]>=need_bytes:
+                    return entry
+                if entry is not None:
+                    entry[1].close()
+                    os.close(entry[0])
+                shm_path=self.root/'shm.bin'
+                cap=max(need_bytes, entry[2]*2 if entry else (16<<20))
+                cap=(cap+4095)&~4095
+                fd=os.open(str(shm_path), os.O_RDWR|os.O_CREAT, 0o600)
+                os.ftruncate(fd, cap)
+                mm=mmap.mmap(fd, cap, access=mmap.ACCESS_WRITE)
+                entry=(fd, mm, cap, str(shm_path))
+                self._shm_pool[key]=entry
+                return entry
+
+        want_rgba16=bool(request.get('linear_surface') and mode not in ('proof','strips'))
+
+        def _to_rgba16(img):
+            if img.dtype==np.uint16 and img.ndim==3 and img.shape[2]==4:
+                return np.ascontiguousarray(img, dtype='<u2')
+            fast=fast_ops.linear_to_rgba16(img)
+            if fast is not None:
+                return fast
+            h,w=img.shape[:2]
+            surface=np.empty((h,w,4),dtype='<u2')
+            surface[:,:,:3]=np.rint(np.clip(img,0.,1.)*65535)
+            surface[:,:,3]=65535
+            return surface
+
         def emit(frames):
+            if request.get('shm') and request.get('linear_surface') and mode!='proof':
+                surfaces=[_to_rgba16(img) for img in frames]
+                total=sum(s.nbytes for s in surfaces)
+                _, mm, cap, shm_path=_get_shm(max(total, 4096))
+                mv=memoryview(mm)
+                slots=[]
+                sizes=[]
+                off=0
+                for s in surfaces:
+                    h,w=s.shape[:2]
+                    nb=s.nbytes
+                    mv[off:off+nb]=s.view(np.uint8).ravel()
+                    slots.append([off, nb])
+                    sizes.append([w, h])
+                    off+=nb
+                mv.release()
+                reply['shm']=dict(path=shm_path, size=cap, slots=slots)
+                reply['surface_sizes']=sizes
+                reply['paths']=[]
+                return
             paths=[]
             for i,img in enumerate(frames):
                 if request.get('linear_surface') and mode!='proof':
@@ -254,10 +314,7 @@ class Workspace:
                     # PNG compression on each slider event.
                     h,w=img.shape[:2]
                     path=self.root/f'proof-{i}.rgba16'
-                    surface=np.empty((h,w,4),dtype='<u2')
-                    surface[:,:,:3]=np.rint(np.clip(img,0.,1.)*65535)
-                    surface[:,:,3]=65535
-                    surface.tofile(path)
+                    _to_rgba16(img).tofile(path)
                     reply.setdefault('surface_sizes',[]).append([w,h])
                 else:
                     path=self.root/f'proof-{i}.png'
@@ -282,8 +339,10 @@ class Workspace:
                         return loaded
             return self.full
         backends=set()
-        def preview(item,edge,*,settled=False):
+        def preview(item,edge,*,settled=False,allow_rgba16=None):
             checkpoint()
+            if allow_rgba16 is None:
+                allow_rgba16=want_rgba16
             if settled:
                 display=original()
             else:
@@ -303,8 +362,9 @@ class Workspace:
                 try:
                     frame,backend=renderer.render(
                         item,display,settled,checkpoint,self._native.exposure,
-                        crop=crop,target_edge=edge if settled else None)
-                    gpu_final=settled and backend=='metal'
+                        crop=crop,target_edge=edge if settled else None,
+                        rgba16=bool(allow_rgba16))
+                    gpu_final=(settled and backend=='metal') or (frame is not None and frame.dtype==np.uint16)
                 except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                     self.preview_accelerated=False
             if frame is None:frame=item.full_frame(display)
@@ -328,6 +388,7 @@ class Workspace:
                                    sidecar=sidecar)
         elif mode=='films':
             images=[]
+            alt_disp={}
             for stock in request['stocks']:
                 checkpoint()
                 candidate=replace(cfg, **{'paper': None, 'stock_variant': None, **stock}, virtual=None)
@@ -338,18 +399,26 @@ class Workspace:
                 if cand_room is room:
                     images.append(preview(result,560))
                 else:
-                    disp=replace(cand_photo,rgb=resize(cand_photo.rgb,560))
+                    dkey=id(cand_photo)
+                    disp=alt_disp.get(dkey)
+                    if disp is None:
+                        disp=replace(cand_photo,rgb=resize(cand_photo.rgb,560))
+                        alt_disp[dkey]=disp
                     if result.settings.use_area_grain:
                         from .grain_preview import for_display
                         result=for_display(result,disp)
                     img=None
                     if self.preview_accelerated:
                         try:
-                            img,_=renderer.render(result,disp,False,checkpoint,None)
+                            img,_=renderer.render(result,disp,False,checkpoint,None,
+                                                  crop=result.settings.crop,rgba16=want_rgba16)
                         except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                             pass
-                    if img is None:img=result.full_frame(disp)
-                    if result.settings.crop is not None:img=framed(img,result.settings.crop)
+                    if img is None:
+                        img=result.full_frame(disp)
+                        if result.settings.crop is not None:img=framed(img,result.settings.crop)
+                    elif img.dtype!=np.uint16 and result.settings.crop is not None:
+                        img=framed(img,result.settings.crop)
                     images.append(img)
             if self.room is not room:
                 open_source(daylight_gate)
@@ -416,7 +485,7 @@ class Workspace:
                 frame=None
                 if self.preview_accelerated:
                     try:
-                        frame=renderer.detail(inspected,native_photo,left+x0,top+y0,cw,ch,checkpoint)
+                        frame=renderer.detail(inspected,native_photo,left+x0,top+y0,cw,ch,checkpoint,rgba16=want_rgba16)
                         if frame is not None:backends.add('cpu' if inspected.settings.stock_variant else 'metal')
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
