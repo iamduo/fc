@@ -152,6 +152,57 @@ import AppKit
         }
     }
 
+    @MainActor static func checkStockVersions() throws {
+        for id in ["negative", "original"] + slideStocks.map(\.0) {
+            var edit = Edit()
+            edit.setStock(id)
+            let fresh = edit, choices = edit.versions
+            precondition(choices.current == choices.releases.first && choices.badge == nil)
+            precondition(choices.releases.count == (edit.material == "reversal" && id != "velvia50" ? 3 : 2))
+            for version in choices.releases + choices.experiments {
+                edit.selectVersion(version)
+                precondition(edit.versions.current == version && edit.assist == fresh.assist)
+                precondition(edit.canBeRollStock == (version.variant == nil && version.areaGrain && !version.stockGrain))
+                precondition(edit.json["stock_variant"] as? String == version.variant)
+                if version.variant == nil { precondition(edit.json["stock_variant"] == nil) }
+                if version.id == "v1" { precondition(edit.area_grain == (id == "velvia50")) }
+                if version.stockGrain { precondition(edit.area_grain == true && edit.stock_grain == true) }
+                let saved = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
+                precondition(saved == edit)
+            }
+            edit.selectVersion(choices.releases[0])
+            precondition(edit == fresh)
+        }
+        var legacy = Edit(material: "reversal")
+        legacy.area_grain = nil
+        legacy.slide_view = nil
+        precondition(legacy.versions.current?.id == "v1" && legacy.json["area_grain"] as? Bool == false)
+        let trial = StockVariant(id: "test-version", name: "Test · Independent RGB", model: "test")
+        let choices = StockVersions(stock: legacy.stockID, area: nil, grain: nil, view: "lab_scan",
+                                    variant: nil, variants: [trial])
+        let studio = Studio()
+        studio.edit = legacy
+        studio.edit.manual["film_ev"] = 0.5
+        studio.changed()
+        let before = studio.edit
+        studio.edit.selectVersion(choices.experiments[0])
+        studio.changed()
+        let independent = studio.edit
+        precondition(independent.json["stock_variant"] as? String == trial.id)
+        precondition(independent.effectiveSlideView == "lab_scan" && independent.manual == before.manual)
+        precondition(independent.area_grain == true && independent.stock_grain == nil)
+        studio.undo()
+        precondition(studio.edit == before)
+        studio.undo(true)
+        precondition(studio.edit == independent)
+        studio.edit.setStock("provia100f")
+        precondition(studio.edit.stock_variant == nil)
+        studio.edit.selectVersion(studio.edit.versions.experiments[0])
+        studio.edit.setStock("negative")
+        precondition(studio.edit.stock_grain == nil && studio.edit.area_grain == true)
+        precondition(studio.edit.versions.current == studio.edit.versions.releases.first)
+    }
+
     @MainActor static func checkSlideViews() throws {
         let fresh = Edit(material: "reversal", raw: true)
         precondition(!fresh.assist && fresh.effectiveSlideView == "lightbox")
@@ -297,6 +348,7 @@ import AppKit
     static func main() throws {
         try checkAutoExposure()
         try checkRAWLibraryMigration()
+        try checkStockVersions()
         try checkSlideViews()
         let engine=PipeEngine()
         let file=CommandLine.arguments[1]

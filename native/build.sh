@@ -11,6 +11,8 @@ swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" 
 cp .work/FilmComputer "$app/MacOS/FilmComputer.new"
 mv "$app/MacOS/FilmComputer.new" "$app/MacOS/FilmComputer"
 cp native/Info.plist "$app/Info.plist"
+bash native/prepare-variants.sh
+cp .work/StockVariants.json "$app/Resources/StockVariants.json"
 # A linked checkout may not sit next to the lab. Store only explicit build overrides.
 printf '%s' "${FC_LAB:-}" > "$app/Resources/Lab.txt"
 bash native/build-icon.sh --mac "$app/Resources/Icon.icns"

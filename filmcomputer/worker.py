@@ -323,7 +323,7 @@ class Workspace:
             images=[]
             for stock in request['stocks']:
                 checkpoint()
-                candidate=replace(cfg, **{'paper': None, **stock}, virtual=None)
+                candidate=replace(cfg, **{'paper': None, 'stock_variant': None, **stock}, virtual=None)
                 need_dg=catalog.needs_daylight_gate(candidate.stock,candidate.one_light,is_raw)
                 cand_room=room if need_dg==daylight_gate else open_source(need_dg)
                 cand_photo=cand_room.photo
@@ -348,6 +348,8 @@ class Workspace:
                 open_source(daylight_gate)
             emit(images)
         elif mode=='lab':
+            if cfg.stock_variant:
+                raise ValueError('Choose a released version to use Stock Lab.')
             # Never remeter a candidate. Every frame inherits this photo's accepted
             # decision, print, filter, effect settings and grain seed.
             base=cfg.virtual or stock_lab.VirtualStock.draft(cfg.stock,{})
@@ -408,7 +410,7 @@ class Workspace:
                 if self.preview_accelerated:
                     try:
                         frame=renderer.detail(inspected,native_photo,left+x0,top+y0,cw,ch,checkpoint)
-                        if frame is not None:backends.add('metal')
+                        if frame is not None:backends.add('cpu' if inspected.settings.stock_variant else 'metal')
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
                 if frame is None:

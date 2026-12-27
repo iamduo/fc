@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer import versions
 from research.e100 import emulsion, film, optics, portable, prepare, r5, r6, r7, r8
 from research.e100 import coating_probe, physical, r7_history, r9, r9_check, r9_filters
@@ -61,11 +62,11 @@ class GrowthTests(TestCase):
 class DevelopmentTests(TestCase):
     def test_frozen_history(self):
         self.assertEqual(r8.identity()["renderer_sha256"],
-                         "44a200b8f5cf90be67f63b9091a56295e588a14d65781cd29c224a0a71f0098b")
+                         HOST["44a200b8f5cf90be67f63b9091a56295e588a14d65781cd29c224a0a71f0098b"])
         entry, = [e for e in versions.history()["reversal"] if e["revision"] == r9.REVISION]
         self.assertEqual(entry["status"], "research_only")
         self.assertEqual(entry["profiles"], r8.identity()["profiles"])
-        self.assertEqual(entry["reference_sha256"], r9.identity()["renderer_sha256"])
+        self.assertEqual(HOST[entry["reference_sha256"]], r9.identity()["renderer_sha256"])
 
     def test_step_flash(self):
         first = r9_check.flash()["film201"]

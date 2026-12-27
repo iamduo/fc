@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer.versions import history
 from research import e100_independent as e100
 
@@ -49,7 +50,7 @@ for camera in (None, "x2d", "q1"):
     def test_renderer_identity(self):
         model = e100.identity()
         row, = [r for r in history()["reversal"] if r["revision"] == model["revision"]]
-        self.assertEqual(model["renderer_sha256"], row["reference_sha256"])
+        self.assertEqual(model["renderer_sha256"], HOST[row["reference_sha256"]])
 
     def test_develop_status_a(self):
         s = e100.slide()

@@ -24,6 +24,10 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**Film stock → Version** switches the current photograph between available versions on Mac and iPad. Choose the version marked **default** to return to the released stock. New Ektachrome 100 edits still start at **v3 · Lightbox**. The picker also covers Portra 400, Original 01, Provia 100F, Velvia 100, Velvia 50 and Kodachrome 64. Earlier recipes keep their grain and viewing settings. Independent E100, point grain and stock grain experiments stay with the frame when a roll changes stock.
+
+Both apps offer [six independent E100 versions](#independent-e100-in-the-editor) when the local calibration is installed. The Mac editor and iPad simulator passed switching, inspection, export and replay checks. The simulator also exercised returning from R17 and R16 to v3. The signed Release installed and launched on the paired iPad. Pixel comparisons on physical hardware remain unverified.
+
 **Film Computer identity.** Mac and iPad share the [five-ray mark and controls](native/Brand.swift). White underlines show the active view. A light and dark outline identifies the current proof or frame. Coral highlights the value being edited, batch selections and frames that use a different stock from their roll. The angled ruler handle ends in a vertical line at the exact value. Stock colors, filter glass and wavelength curves keep their photographic meaning.
 
 The Mac icon has a desktop inset. iPadOS masks the full-bleed icon. Field uses a single dark ink on its light case. The main photograph matched pixel for pixel in before-and-after Develop captures on Mac and iPad Simulator. Files and Photos passed on a clean iPadOS 26.5 simulator. The picker check stalled on iPadOS 27 Simulator. The Release build installed on the paired iPad, which was locked for launch. Physical touch and display checks remain unverified.
@@ -46,7 +50,7 @@ Mac and iPad Simulator checks covered profile switching, reset, undo, library mi
 
 **[Slide 1 · E100](spec/)** publishes the Film Computer reference and an independent offline reader. The Mac and iPad apps keep their existing stocks, recipes and file formats. The iPad C++ renderer ran the cross-platform checks on Mac, including both E100 views. The Release app installed and launched on the paired iPad. Hardware pixel comparisons and on-device browser checks remain unverified. The new `.fcslide` exchange belongs to the standalone examples.
 
-**[Independent E100 R11–R17](research/Independent-E100-R17.md)** are offline research candidates. R16 tests layer interactions and R17 extends highlight development. The Mac and iPad editors retain v3 Lightbox, all existing controls and earlier recipe identities. The pinned log covers both viewing modes for every revision. Both signed builds, Mac GPU tests and iPad host comparisons across 33 stocks passed. The local app builds used the newer Camera Exposure code at `760ad84` and the research history to preserve existing controls. The Release iPad build installed and launched on the paired device. Interaction and physical-device export were not tested. A later input-only comparison against `8fb82fb` verifies the new X2D camera curve separately. Auto stays unchanged in the two study frames.
+**[Independent E100 R11–R17](research/Independent-E100-R17.md)** are the offline references for the later experiments. R16 tests layer interactions and R17 extends highlight development. The Mac and iPad editors retain v3 Lightbox, all existing controls and earlier recipe identities. The pinned log covers both viewing modes for every revision. Both signed builds, Mac GPU tests and iPad host comparisons across 33 stocks passed. The local app builds used the newer Camera Exposure code at `760ad84` and the research history to preserve existing controls. The Release iPad build installed and launched on the paired device. Interaction and physical-device export were not tested. A later input-only comparison against `8fb82fb` verifies the new X2D camera curve separately. Auto stays unchanged in the two study frames.
 
 **[Independent E100 R10](research/Independent-E100-R10.md)** compares two offline experiments. R10A keeps R8 development and changes how camera light reaches it. R10B uses the Film Computer slide process with an independent Kodak profile. Both are research-only. The Mac and iPad editors retain v3 Lightbox, earlier recipe identities and all existing controls. The private visual log covers both views. The Mac build, Mac GPU suite, Release iPad build and host renderer comparisons passed, including the released E100 paths. The paired iPad received a Release build based on main at `c4628b0` with the two research registry entries, preserving the newer RAW exposure and zoom changes. The device was locked at launch, so physical interaction remains unverified.
 
@@ -179,6 +183,26 @@ The [assistant](research/Intelligence.md) caches scene measurements, tries a gri
 ### Installation boundary
 
 This is a development build for this Mac. Keep the app alongside `env.sh`, `native/` and `filmcomputer/`. It reads the installed Python environment and external material data from `../pocketlab/.pocketlab-local/Proof-Map/stock-data`. The sample and public research photos are also external. In a linked checkout, export `FC_LAB` with the absolute path to the existing `.pocketlab-local` directory before running `bash native/build.sh`. The local app remembers that path. If the lab is in Documents, macOS may ask for access on first launch. No server or upload is required. See [environment variables](env.sh) and [profile and data credits](research/Materials.md). The profiles are supplied under CC BY-SA 4.0. A redistributable build would need dependency packaging and a distribution review.
+
+### Independent E100 in the editor
+
+Choose **Ektachrome 100 → Version → Experiments** to try **R10A, R11, R14, R15, R16 or R17**. These use the same Film Computer input as the released version. Start with Lab Tech off to compare film response at fixed exposure. Lab Tech suggestions use the released meter. You can change the slide view, grain, diffusion, gate, filters and exposure. The independent models use measured optical spread and have no separate halation stage. Switch to a released version to use Stock Lab.
+
+R12 and R13 change the direct camera path and share R11’s RGB response. The other offline studies, including R10B, have different processing paths. The menu lists the models the apps can reproduce. The [shared renderer](filmcomputer/Independent.hpp) interpolates layer coupling, fitted optical kernels and log XYZ transmission. It uses a dye-space approximation for grain compensation. This is an implementation check against research, with physical accuracy still uncertain.
+
+For a fresh checkout, prepare the local inputs once from the repository root using Python 3.13.12. The apps can build without these optional packs. A saved experimental edit requires the matching pack and renderer. It will report a missing version if either is unavailable.
+
+```bash
+uv venv --python 3.13.12 .work/e100-env
+uv pip install --python .work/e100-env/bin/python -r research/e100/requirements.txt
+source env.sh
+.work/e100-env/bin/python -m research.e100.prepare --fetch --r5
+.work/e100-env/bin/python -m research.e100.pack_variants
+bash native/build.sh
+bash native/iPad/prepare.sh
+```
+
+Keep the measurements and generated packs under the ignored `.work` directory. The [register](filmcomputer/stock_versions.json) pins the application variants separately from the offline runs. The [research checks](research/e100/host.py) preserve the original hashes and separately verify the source fingerprints after the RAW reader and recipe integration changed. The pinned visual log retains both slide views for each experiment and compares them with the first and last accepted views and their offline reference.
 
 ### Stock history and rollback
 

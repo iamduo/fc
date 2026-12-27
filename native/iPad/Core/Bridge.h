@@ -41,6 +41,16 @@ int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourc
 // A synchronous zoom pass owns one unpacked RAW. Eligible Bayer sources
 // develop each tile on demand. Open, copy and close on the same thread.
 typedef struct PadZoomRaw PadZoomRaw;
+// Independent reversal models have their own immutable, CPU-only renderer.
+// Pass one source (linear RGB or streamed RAW). The same entry point develops
+// whole prints and inspection regions with grain in full-frame coordinates.
+typedef struct PadVariant PadVariant;
+PadVariant *pad_variant_open(const char *path);
+void pad_variant_close(PadVariant *slide);
+int pad_variant_render(const PadVariant *slide, const float *rgb, const PadZoomRaw *raw,
+                       int fullW, int fullH, int x, int y, int w, int h, int dstW, int dstH,
+                       const double *controls, uint32_t seed, int filter, int lightbox,
+                       uint64_t cancelToken, uint16_t *outRGBA);
 int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
 int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,

@@ -264,7 +264,7 @@ struct LibraryBrowser: View {
         if let roll = library.owner(s) {
             if !roll.follows(s) {
                 Button("Use roll stock (\(roll.stockName))") { library.relink([s], to: roll) }
-                if s.edit.virtual == nil && s.edit.index != roll.stockIndex {
+                if s.edit.canBeRollStock && s.edit.index != roll.stockIndex {
                     Button("Make \(s.stock.name) roll default") {
                         library.makeRollDefault(s.edit.index, for: roll, including: s)
                     }

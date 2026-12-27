@@ -204,6 +204,9 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
     current = cfg.renderer_for(recipe.scene_wb)
     if current != recipe.model:
         raise ValueError('Material changed since resolution')
+    if cfg.stock_variant:
+        from . import variants
+        return variants.render(display.rgb, recipe, checkpoint=checkpoint), 'cpu'
     if cfg.stock == 'neutral':
         return recipe.full_frame(display, accelerated=True), 'cpu'
     device = metal.available()
@@ -247,6 +250,9 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     h, w = photo.rgb.shape[:2]
     if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
         raise ValueError('A crop must be inside the frame')
+    if cfg.stock_variant:
+        from . import variants
+        return variants.render(photo.rgb, recipe, (x, y, width, height), checkpoint)
     if cfg.stock == 'neutral' or not metal.available():
         return None
     f = cfg.finish

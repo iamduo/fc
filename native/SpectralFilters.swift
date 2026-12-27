@@ -1,5 +1,52 @@
 import SwiftUI
 
+struct StockVersionPicker: View {
+    let versions: StockVersions
+    let choose: (StockVersion) -> Void
+
+    private func choices(_ items: [StockVersion]) -> some View {
+        ForEach(items) { item in
+            Button { choose(item) } label: {
+                let name = item.name + (item == versions.releases.first ? " (default)" : "")
+                if item == versions.current { Label(name, systemImage: "checkmark") }
+                else { Text(name) }
+            }
+        }
+    }
+
+    var body: some View {
+        if !versions.releases.isEmpty {
+            HStack(spacing: 8) {
+                Text("Version")
+                Spacer()
+                Menu {
+                    Section { choices(versions.releases) }
+                    if !versions.experiments.isEmpty {
+                        Section("Experiments") { choices(versions.experiments) }
+                    }
+                } label: {
+                    #if os(iOS)
+                    HStack(spacing: 5) {
+                        Text(versions.title).lineLimit(1).minimumScaleFactor(0.8)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                    #else
+                    Text(versions.title)
+                    #endif
+                }
+                #if os(macOS)
+                .menuStyle(.button).fixedSize()
+                #else
+                .foregroundStyle(accent)
+                #endif
+                .accessibilityLabel("Stock version")
+                .accessibilityValue(versions.title)
+                .accessibilityIdentifier("stock-version")
+            }
+        }
+    }
+}
+
 struct SlideViewPicker: View {
     @Binding var selection: String
 

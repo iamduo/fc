@@ -1,5 +1,11 @@
 import SwiftUI
 
+private let e100Variants: [StockVariant] = {
+    guard let url = Bundle.main.url(forResource: "StockVariants", withExtension: "json"),
+          let data = try? Data(contentsOf: url) else { return [] }
+    return (try? JSONDecoder().decode([StockVariant].self, from: data)) ?? []
+}()
+
 extension Edit {
     var stockID: String {
         if material == "reversal" { return slide_stock }
@@ -7,7 +13,32 @@ extension Edit {
         if material == "instant" { return instantStock }
         return material
     }
+    var versions: StockVersions {
+        StockVersions(stock: stockID, area: area_grain, grain: stock_grain,
+                      view: material == "reversal" ? effectiveSlideView : nil,
+                      variant: stock_variant, variants: stockID == "ektachrome100" ? e100Variants : nil)
+    }
+    var versionedName: String {
+        guard virtual == nil, let badge = versions.badge else { return stockName }
+        return stockName + " · " + badge
+    }
+    var canBeRollStock: Bool {
+        virtual == nil && stock_variant == nil &&
+            ((area_grain == true && stock_grain != true) || !versions.supportsStockGrain)
+    }
+    mutating func selectVersion(_ version: StockVersion) {
+        stock_variant = version.variant
+        area_grain = version.areaGrain
+        stock_grain = version.stockGrain ? true : nil
+        if let view = version.slideView { slide_view = view }
+    }
+    mutating func resetStockVersion() {
+        stock_variant = nil
+        stock_grain = nil
+        area_grain = true
+    }
     mutating func setStock(_ id: String) {
+        resetStockVersion()
         virtual = nil
         paper = nil
         if slideStocks.contains(where: { $0.0 == id }) {
@@ -118,7 +149,7 @@ struct MacFrame: Codable, Identifiable, Equatable {
         return try? JSONSerialization.jsonObject(with: decision) as? Object
     }
     func follows(_ roll: FilmRoll) -> Bool {
-        !individual && edit.virtual == nil && edit.stockID == roll.stockID
+        !individual && edit.canBeRollStock && edit.stockID == roll.stockID
     }
 }
 

@@ -11,6 +11,7 @@ import numpy as np
 from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
+from filmcomputer import variants
 from filmcomputer.camera_exposure import PROFILES, baseline
 from filmcomputer.camera_profile import CAMERA_CURVES, CURVE
 
@@ -209,6 +210,11 @@ def main():
                         grainModel=grain, grainRevision=stock_revision(key, grain),
                         grainScale=grain_v2.SCALE.get(key, 1.),
                     )
+            if key == "reversal":
+                stocks_list_entry["variants"] = variants.available()
+                for item in stocks_list_entry["variants"]:
+                    path, _ = variants.resolve(item["id"])
+                    shutil.copyfile(path, folder / path.name)
             stocks_out.append(stocks_list_entry)
             pack(folder / (code + ".fcp"), key)
             print(name, stocks_out[-1]["revision"], flush=True)
@@ -235,6 +241,7 @@ def main():
         if dest.exists():
             expected = {"catalog.json", "shared.fcp", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
             expected.update(code + ".fcp" for code in STOCKS)
+            expected.update(e["revision"] + ".fcv" for e in variants.records())
             for code in STOCKS:
                 if catalog.is_negative(SLIDES.get(code, code)):
                     expected.update(f"{code}-{pcode}.fcp" for pcode in papers.CODES)

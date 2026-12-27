@@ -9,6 +9,7 @@ import colour
 import numpy as np
 from scipy.signal import fftconvolve
 
+from research.e100.host import HOST
 from filmcomputer.versions import history
 from research import e100_spatial as spatial
 from research.e100 import camera, charts, checks, detail, film, grain, optics, r3, r4, render, targets
@@ -144,7 +145,7 @@ class R3Checks(unittest.TestCase):
         for module in (render, r3, r4):
             record, = [i for i in history()["reversal"] if i["revision"] == module.REVISION]
             identity = module.identity()
-            self.assertEqual(identity["renderer_sha256"], record["reference_sha256"])
+            self.assertEqual(identity["renderer_sha256"], HOST[record["reference_sha256"]])
             self.assertEqual(identity["profiles"], record["profiles"])
 
     def test_without_released_code_or_evaluation_inputs(self):

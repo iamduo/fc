@@ -396,7 +396,7 @@ struct StockList: View {
                         .accessibilityIdentifier("follow-roll")
                     } else {
                         let otherOverrides = overrides.filter { $0.id != session.id }.count
-                        let canPromote = session.edit.virtual == nil && session.edit.index != roll.stockIndex
+                        let canPromote = session.edit.canBeRollStock && session.edit.index != roll.stockIndex
                         VStack(spacing: 0) {
                             Button {
                                 library.relink([session], to: roll)
@@ -463,11 +463,21 @@ struct StockList: View {
                 }
                 let stocks = session.frame.stocks
                 if let openLab, !changingRoll {
-                    Button { dismiss(); openLab() } label: {
-                        Label("Open in Stock Lab", systemImage: "waveform.path.ecg")
-                            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
-                    }.foregroundStyle(Color.marker).disabled(session.stock.axes == nil)
-                        .accessibilityIdentifier("open-stock-lab")
+                    if session.edit.virtual == nil {
+                        StockVersionPicker(versions: session.edit.versions) { version in
+                            session.update { $0.selectVersion(version) }
+                        }
+                    }
+                    if session.edit.stockVariant != nil {
+                        Text("Choose a released version to use Stock Lab or halation.")
+                            .font(.subheadline).foregroundStyle(Color.silver)
+                    } else {
+                        Button { dismiss(); openLab() } label: {
+                            Label("Open in Stock Lab", systemImage: "waveform.path.ecg")
+                                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
+                        }.foregroundStyle(Color.marker).disabled(session.stock.axes == nil)
+                            .accessibilityIdentifier("open-stock-lab")
+                    }
                     ForEach(VirtualStock.library(.standard), id: \.self) { film in
                         if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
                             Button(film.name) {

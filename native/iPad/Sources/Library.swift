@@ -5,7 +5,7 @@ extension FilmRoll {
     var stockName: String { Catalog.shared.stocks[stockIndex].name }
 
     func follows(_ session: Session) -> Bool {
-        session.edit.virtual == nil && session.edit.individualStock != true && session.edit.index == stockIndex
+        session.edit.canBeRollStock && session.edit.individualStock != true && session.edit.index == stockIndex
     }
 }
 
@@ -144,7 +144,7 @@ extension FilmRoll {
             if fresh.contains(item.id) {
                 item.useStock(roll.stockIndex, individual: false)
             } else if item.edit.virtual == nil && item.edit.index != roll.stockIndex {
-                item.useStock(item.edit.index, individual: true)
+                item.update { $0.individualStock = true }
             }
         }
         tab = .library

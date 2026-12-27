@@ -57,6 +57,30 @@ def capture(folder, plan, preview, native, model, view, key, e100=None):
                 views=views, recipes=recipes, profiles=model["profiles"], register=model)
 
 
+def capture_variant(folder, plan, preview, native, model, view, key):
+    """Exercise the editor's renderer, native detail and serializable recipe."""
+    from filmcomputer.darkroom import Darkroom, Settings, Finish, Recipe
+    from filmcomputer.detail import native_crop
+    room = Darkroom(preview)
+    recipes, views = {}, {}
+
+    def write(name, rgb):
+        views[name] = f"{key}-{name}.png"
+        photo.write_image(folder / views[name], rgb)
+
+    for mode, finish in plan["finishes"].items():
+        cfg = Settings(material="reversal", stock_variant=model["revision"], slide_view=view,
+                       assist=False, finish=Finish(**finish))
+        recipes[mode] = room.resolve(cfg).as_dict()
+        recipe = Recipe.parse(recipes[mode])
+        if mode == "plain":
+            write("frame", recipe.render(preview))
+        for i, crop in enumerate(plan["crops"]):
+            write(f"{i}-{mode}", native_crop(native, recipe, *crop["box"]))
+    return dict(name=model["name"], revision=model["revision"], views=views, recipes=recipes,
+                profiles=model["profiles"], register=model)
+
+
 def read_proof(path, stride):
     image = oiio.ImageInput.open(str(path))
     if not image:
@@ -90,8 +114,12 @@ def compare(root, prior, folder, candidate, key_name="reversal"):
 
 def record(root, note, precision=False, measured=False, daylight=False, emulsion=False,
            separate=False, formation=False, chemistry=False, physical=False, r10=None,
-           revision_number=None):
-    if revision_number is not None:
+           revision_number=None, variant=None):
+    if variant:
+        from filmcomputer import variants
+        variants.resolve(variant)
+        model, = [v for v in variants.records() if v["revision"] == variant]
+    elif revision_number is not None:
         from research.e100 import r11, r12, r13, r14, r15, r16, r17
         e100 = {11: r11, 12: r12, 13: r13, 14: r14, 15: r15, 16: r16, 17: r17}[revision_number]
     elif r10 is not None:
@@ -129,15 +157,13 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
         raise ValueError("Need the pinned historical Lab Scan and Lightbox runs")
 
     anchor = root / "anchor"
-    source = plan["source"]
-    preview, native = photo.load(anchor / source["name"], expected=source["sha256"],
-                                 anchor=source["anchor_ev"], edge=plan["edge"], with_native=True)
-    if (preview.summary() != source or log.pixels(preview) != plan["overview"]
-            or log.pixels(native) != plan["native"]):
-        raise ValueError("Pinned decode changed")
+    preview, native = log.pinned(root, plan)
 
-    model = e100.identity()
-    revision = 10 if r10 else int(model["revision"].removeprefix("ektachrome100-independent-r"))
+    if variant:
+        parent = model["parent"].removeprefix("ektachrome100-independent-r")
+    else:
+        model = e100.identity()
+        revision = 10 if r10 else int(model["revision"].removeprefix("ektachrome100-independent-r"))
     finish = "FC slide optics and grain." if r10 == "b" else "MTF with no separate halation."
     run_id = f"{int(runs[-1]['id']) + 1:06d}"
     entry = dict(id=run_id, created=datetime.now(timezone.utc).isoformat(),
@@ -149,14 +175,17 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
         for view, key in (("lightbox", "reversal"), ("lab_scan", "reversal_lab_scan")):
-            item = capture(folder, plan, preview, native, model, view, key, e100)
+            if variant:
+                item = capture_variant(folder, plan, preview, native, model, view, key)
+            else:
+                item = capture(folder, plan, preview, native, model, view, key, e100)
             entry["stocks"][key] = item
             # The initial Lab Scan run predates Lightbox. Compare like with like.
             controls = accepted[view]
             refs = [controls[0], controls[-1]] if len(controls) > 1 else controls
             entry["comparisons"][view] = [compare(root, r, folder, item) for r in refs]
-            earlier = list(range(1, revision))
-            if revision >= 11:
+            earlier = [parent] if variant else list(range(1, revision))
+            if not variant and revision >= 11:
                 earlier[9:10] = ["10a", "10b"]
             if r10 == "b":
                 earlier.append("10a")
@@ -192,7 +221,8 @@ if __name__ == "__main__":
     revisions.add_argument("--physical", action="store_true", help="Record independent R9")
     revisions.add_argument("--r10", choices=("a", "b"), help="Record independent R10A or R10B")
     revisions.add_argument("--revision", type=int, choices=(11, 12, 13, 14, 15, 16, 17), help="Later independent revision")
+    revisions.add_argument("--variant", help="Record a registered application experiment")
     args = parser.parse_args()
     print("Verified private run", record(log.PRIVATE, args.note, args.precision, args.measured,
                                          args.daylight, args.emulsion, args.separate, args.formation, args.chemistry,
-                                         args.physical, args.r10, args.revision))
+                                         args.physical, args.r10, args.revision, args.variant))

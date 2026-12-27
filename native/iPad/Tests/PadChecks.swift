@@ -280,6 +280,92 @@ import XCTest
         XCTAssertEqual(proofs.count, LensFilter.allCases.count)
     }
 
+    func testStockVersionPicker() async throws {
+        let frame = try await fixture()
+        let session = Session(frame)
+        for i in frame.stocks.indices where frame.stocks[i].slide || ["negative", "original"].contains(frame.stocks[i].id) {
+            let stock = frame.stocks[i]
+            session.useStock(i, individual: false)
+            let fresh = session.edit, choices = fresh.versions
+            XCTAssertEqual(choices.current, choices.releases.first)
+            XCTAssertNil(choices.badge)
+            let data = try JSONEncoder().encode(Recipe(frame, edit: fresh, decision: Decision()))
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("stock_variant"))
+            for version in choices.releases + choices.experiments {
+                session.update { $0.selectVersion(version) }
+                let edit = session.edit
+                XCTAssertEqual(edit.versions.current, version)
+                XCTAssertEqual(edit.canBeRollStock, version.variant == nil && version.areaGrain && !version.stockGrain)
+                XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(edit)).edit, edit)
+                let recipe = Recipe(frame, edit: edit, decision: Decision())
+                let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+                XCTAssertEqual(try decoded.replay(on: frame).versions.current, version)
+                XCTAssertEqual(recipe.settings.stock_variant, version.variant)
+                if let id = version.variant {
+                    XCTAssertEqual(recipe.stock_revision, id)
+                    XCTAssertNotEqual(PrintKey(frame, fresh, .proof), PrintKey(frame, edit, .proof))
+                    var scan = edit
+                    scan.slideView = "lab_scan"
+                    XCTAssertEqual(scan.model(stock), edit.variant?.model)
+                    scan.lens = .blue
+                    XCTAssertNotEqual(scan.model(stock), edit.variant?.model)
+                    scan.slideView = "lightbox"
+                    let lightbox = Recipe(frame, edit: scan, decision: Decision())
+                    XCTAssertEqual(lightbox.stock_revision, id)
+                    XCTAssertEqual(try lightbox.replay(on: frame).stockVariant, id)
+                } else if edit.lightbox {
+                    XCTAssertEqual(recipe.stock_revision, stock.lightbox?.revision)
+                } else if version.stockGrain {
+                    XCTAssertEqual(recipe.stock_revision, stock.grainRevision)
+                } else {
+                    XCTAssertEqual(recipe.stock_revision, version.areaGrain ? stock.areaRevision : stock.revision)
+                }
+            }
+            session.update { $0.selectVersion(choices.releases[0]) }
+            XCTAssertEqual(session.edit, fresh)
+        }
+    }
+
+    func testIndependentStockPersistence() async throws {
+        let frame = try await fixture()
+        let session = Session(frame)
+        let e100 = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "ektachrome100" })
+        session.useStock(e100, individual: false)
+        session.update { $0.manual[.exposure] = 0.35 }
+        let before = session.edit
+        let version = try XCTUnwrap(before.versions.experiments.first { $0.variant != nil })
+        session.update { $0.selectVersion(version) }
+        let independent = session.edit
+        XCTAssertTrue(independent.lightbox)
+        XCTAssertEqual(before.manual, independent.manual)
+        session.undo()
+        XCTAssertEqual(session.edit, before)
+        session.redo()
+        XCTAssertEqual(session.edit, independent)
+        let roll = FilmRoll(id: "roll", name: "Test", created: Date(), stockID: "ektachrome100")
+        XCTAssertFalse(roll.follows(session))
+        session.useStock(e100, individual: false)
+        XCTAssertTrue(roll.follows(session))
+        XCTAssertNil(session.edit.stockVariant)
+        session.undo()
+        session.useStock(0, individual: false)
+        XCTAssertNil(session.edit.stockVariant)
+        XCTAssertNil(session.printView(stock: frame.stocks[e100]).edit.stockVariant)
+        session.undo()
+        XCTAssertNil(session.printView(stock: frame.stocks[0]).edit.stockVariant)
+        XCTAssertEqual(session.printView(stock: frame.stocks[e100]).edit.stockVariant, independent.stockVariant)
+        let recipe = Recipe(frame, edit: independent, decision: Decision())
+        let data = try JSONEncoder().encode(recipe)
+        for (key, invalid) in ["stock_variant": "missing" as Any, "area_grain": false, "stock_grain": true] {
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var settings = try XCTUnwrap(object["settings"] as? [String: Any])
+            settings[key] = invalid
+            object["settings"] = settings
+            let decoded = try JSONDecoder().decode(Recipe.self, from: JSONSerialization.data(withJSONObject: object))
+            XCTAssertThrowsError(try decoded.replay(on: frame))
+        }
+    }
+
     func testSlideViewing() async throws {
         let frame = try await fixture()
         let session = Session(frame)
@@ -551,6 +637,9 @@ import XCTest
         let file = try XCTUnwrap(files.first { Catalog.shared.raw.contains($0.pathExtension.lowercased()) })
         let stock = try XCTUnwrap(pad_stock(Catalog.folder.appendingPathComponent("ektachrome100.fcp").path))
         defer { pad_close(stock); pad_gpu_trim() }
+        let version = try XCTUnwrap(Catalog.shared.stocks.first { $0.id == "ektachrome100" }?.variants?.first)
+        let variant = try XCTUnwrap(pad_variant_open(Catalog.folder.appendingPathComponent(version.id + ".fcv").path))
+        defer { pad_variant_close(variant) }
         let rgb = try Raster.read(file, anchor: 0.5)
         let w = Int32(rgb.w), h = Int32(rgb.h)
         let controls = [0.1, 0, 0, 0, 1.1, 1, 1, 36, 1]
@@ -578,6 +667,11 @@ import XCTest
                                                         stock, 0, controls, 123, 0, token, &result), 1)
                 XCTAssertTrue(result == ref)
                 XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
+                XCTAssertEqual(pad_variant_render(variant, rgb.data, nil, w, h, x, y, width, height, dw, dh,
+                                                   controls, 123, 3, 1, 0, &ref), 1)
+                XCTAssertEqual(pad_variant_render(variant, nil, source, w, h, x, y, width, height, dw, dh,
+                                                   controls, 123, 3, 1, token, &result), 1)
+                XCTAssertTrue(result == ref)
             }
             pad_zoom_cancel_token(token)
             var cancelled = [Float](repeating: -1, count: 3)
@@ -586,6 +680,8 @@ import XCTest
             var pixel = [UInt16](repeating: 0, count: 4)
             XCTAssertEqual(pad_gpu_render_subregion(nil, source, w, h, 0, 0, 0, 1, 1, 1, 1,
                                                     stock, 0, controls, 123, 0, token, &pixel), 2)
+            XCTAssertEqual(pad_variant_render(variant, nil, source, w, h, 0, 0, 1, 1, 1, 1,
+                                               controls, 123, 3, 1, token, &pixel), 2)
             XCTAssertEqual(pad_gpu_zoom_scratch_bytes(), 0)
         }
     }
@@ -1688,5 +1784,71 @@ import XCTest
             XCTAssertEqual(pad_zoom_copy(source, Int32(x), Int32(y), 1, 1, &zoomed), 1)
             XCTAssertEqual(zoomed, profiled)
         }
+    }
+
+    func testIndependentSlidePrinting() async throws {
+        let room = Darkroom()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let chart = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 384), format: format).pngData { ctx in
+            for i in 0..<16 {
+                let v = CGFloat(i) / 16
+                UIColor(red: v, green: 0.4, blue: 1 - v, alpha: 1).setFill()
+                ctx.fill(CGRect(x: i * 32, y: 0, width: 32, height: 384))
+            }
+        }
+        try chart.write(to: url)
+        let frame = try await room.importPhoto(url)
+        defer { if Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
+        let index = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "ektachrome100" })
+        let variants = try XCTUnwrap(frame.stocks[index].variants)
+        let released = Edit(slideView: "lightbox", index: index, assisted: false)
+        let original = try await room.develop(frame, released)
+        var trial = released
+        trial.stockVariant = try XCTUnwrap(variants.first).id
+        let proof = try await room.develop(frame, trial)
+        XCTAssertGreaterThan(meanAbsDiff(proof, original), 1)
+        let contact = try await room.contactPrint(frame, trial)
+        XCTAssertEqual(meanAbsDiff(proof, contact), 0)
+        var other = trial
+        other.stockVariant = try XCTUnwrap(variants.last).id
+        let alternate = try await room.develop(frame, other)
+        XCTAssertGreaterThan(meanAbsDiff(proof, alternate), 1)
+        var scan = trial
+        scan.slideView = "lab_scan"
+        let scanned = try await room.develop(frame, scan)
+        XCTAssertGreaterThan(meanAbsDiff(scanned, proof), 1)
+        trial.lens = .amber
+        trial.manual = [.exposure: 0.22, .warmth: -0.08, .tint: 0.05]
+        trial.finish.seed = 311
+        let interactive = try await room.develop(frame, trial, resolution: .interactive)
+        let native = try await room.develop(frame, trial, resolution: .native)
+        XCTAssertEqual(meanAbsDiff(interactive, native), 0)
+        XCTAssertGreaterThan(meanAbsDiff(proof, native), 1)
+        let rect = CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.5)
+        let (covered, tile) = try await room.developRegion(frame, trial, visible: rect)
+        XCTAssertEqual(covered, rect)
+        let reference = try XCTUnwrap(native.cropping(to: CGRect(x: 128, y: 48, width: 256, height: 192)))
+        XCTAssertLessThan(meanAbsDiff(tile, reference), 0.2)
+        let urls = try await room.export(frame, trial, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: urls[0].deletingLastPathComponent()) }
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(image.bitsPerComponent, 16)
+        XCTAssertLessThan(meanAbsDiff(image, native), 1)
+        let replay = try await room.readRecipe(urls[1], for: frame)
+        XCTAssertEqual(replay.stockVariant, trial.stockVariant)
+        await room.discard()
+        let replayed = try await room.develop(frame, replay, resolution: .native)
+        XCTAssertEqual(meanAbsDiff(replayed, native), 0)
+        let restored = try await room.develop(frame, released)
+        XCTAssertEqual(meanAbsDiff(original, restored), 0)
+        trial.stockVariant = "missing"
+        do {
+            _ = try await room.develop(frame, trial)
+            XCTFail("An unknown version must not render a released proof.")
+        } catch is Failure {}
     }
 }

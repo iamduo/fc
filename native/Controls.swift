@@ -23,7 +23,7 @@ struct FilmControl: View {
     let layout: DeckLayout
     @ViewState private var show = false
 
-    var name: String { m.edit.stockName }
+    var name: String { m.edit.versionedName }
     private var diverged: Bool {
         guard let id = m.currentID, let roll = m.currentRoll else { return false }
         return m.library.frames[id]?.follows(roll) == false
@@ -113,13 +113,19 @@ struct FilmControl: View {
                             Button("Use roll stock · \(rollStockName)") {
                                 m.relink([id], to: roll)
                             }.buttonStyle(.bordered).controlSize(.small)
-                            if m.edit.virtual == nil && m.edit.stockID != roll.stockID {
+                            if m.edit.canBeRollStock && m.edit.stockID != roll.stockID {
                                 Button("Make roll default") {
                                     m.makeRollDefault(m.edit.stockID, for: roll, including: id)
                                 }.buttonStyle(.bordered).controlSize(.small).tint(accent)
                             }
                         }
                     }
+                }
+            }
+            if m.edit.virtual == nil && (!applyRoll || m.currentRoll == nil) {
+                StockVersionPicker(versions: m.edit.versions) { version in
+                    m.edit.selectVersion(version)
+                    m.changed()
                 }
             }
             ScrollView {
@@ -236,13 +242,15 @@ struct FilmControl: View {
                     ForEach(FilmOptions.gates, id: \.self) { mm in Text("\(mm) mm").tag(Double(mm)) }
                 }.labelsHidden().pickerStyle(.segmented).frame(height: 26).help("Larger formats give finer grain and narrower halos.")
                 MeterSlider(label: "Grain", value: effect(\.grain), range: 0...2, editing: m.groupDrag)
-                if m.edit.material == "reversal" && m.edit.virtual == nil {
+                if m.edit.material == "reversal" && m.edit.virtual == nil && m.edit.stock_variant == nil && m.edit.versions.supportsStockGrain {
                     Toggle("Stock grain · Experimental", isOn: Binding(get: { m.edit.stock_grain == true }, set: {
                         m.edit.stock_grain = $0 ? true : nil
                         m.changed(slow: true)
                     })).help("Try a grain strength fitted to this slide film. New edits already account for pixel area.")
                 }
-                MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
+                if m.edit.stock_variant == nil {
+                    MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
+                }
                 MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
             }
             Divider()
@@ -260,7 +268,9 @@ struct FilmControl: View {
                     Button("Return to parent") { m.select(m.edit.material) }
                 }
             }
-            if m.edit.material != "neutral" {
+            if m.edit.stock_variant != nil {
+                Text("Choose a released version to use Stock Lab or halation.").font(.caption).foregroundStyle(silver)
+            } else if m.edit.material != "neutral" {
                 Button {
                     show = false
                     m.inStockLab = true

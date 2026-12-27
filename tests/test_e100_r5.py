@@ -5,6 +5,7 @@ from unittest import TestCase, skipUnless
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer import versions
 from research.e100 import balance, emulsion, optics, portable, prepare, r4, r5
 from research.e100 import r5_check, render, scan_check, spectral as spec, targets
@@ -49,10 +50,10 @@ class References(TestCase):
 class Emulsion(TestCase):
     def test_frozen_history_and_balance(self):
         self.assertEqual(r4.identity()["renderer_sha256"],
-                         "7243b1ecf949328b400ff02e1e17a1419e1cc62b13cdd6ce9fe33a4113c575dd")
+                         HOST["7243b1ecf949328b400ff02e1e17a1419e1cc62b13cdd6ce9fe33a4113c575dd"])
         reference = next(r for r in versions.history()["reversal"] if r["revision"] == r5.REVISION)
         self.assertEqual(reference["status"], "research_only")
-        self.assertEqual(reference["reference_sha256"], r5.identity()["renderer_sha256"])
+        self.assertEqual(HOST[reference["reference_sha256"]], r5.identity()["renderer_sha256"])
         self.assertEqual(reference["profiles"], r5.identity()["profiles"])
         check = r5_check.registration()
         lab = np.array(check["r5_lab"])

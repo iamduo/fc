@@ -9,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import tifffile
 
+from research.e100.host import HOST
 from filmcomputer import material, photo, versions
 from research.e100 import (emulsion, optics, prepare, r6, r7_history, r10a, r11, r12, r13, r14,
                            r15, r16, r17, reversal, series, series_agreement, series_archive, series_check,
@@ -212,7 +213,7 @@ class FrozenModels(TestCase):
                     info = model.identity()
                     rec, = [r for r in versions.history()["reversal"] if r["revision"] == info["revision"]]
                     self.assertEqual(rec["status"], "research_only")
-                    self.assertEqual(rec["reference_sha256"], info["renderer_sha256"])
+                    self.assertEqual(HOST[rec["reference_sha256"]], info["renderer_sha256"])
                     self.assertEqual(rec["profiles"], info["profiles"])
                     self.assertFalse(any(name.endswith(".zip") for name in info["profiles"]))
                     self.assertEqual(info["revision"], "ektachrome100-independent-"+key)

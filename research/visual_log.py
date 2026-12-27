@@ -209,6 +209,23 @@ def capture(folder, room, native, plan, params, *, isolate=False, grain_trial=No
                        profiles=profiles, register=entry)
 
 
+def pinned(root, plan):
+    """Replay the recorded RAW mode. Pre-profile pins used a scalar meter."""
+    source = plan['source']
+    options = dict(raw_exposure=source.get('raw_exposure', 'linear'),
+                   auto_exposure=source.get('auto_exposure', True),
+                   raw_profile_version=source.get('raw_profile_version', 1))
+    preview, native = photo.load(root / 'anchor' / source['name'], edge=plan['edge'], with_native=True,
+                                 expected=source['sha256'], anchor=source['anchor_ev'], **options)
+    summary = preview.summary()
+    for field in options:
+        if field not in source:
+            summary.pop(field, None)
+    if (summary != source or pixels(preview) != plan['overview'] or pixels(native) != plan['native']):
+        raise ValueError('Decoded input changed. Check the decoder before comparing stock versions.')
+    return preview, native
+
+
 def record(root, label, note, *, experiment=False, isolate=False, grain_trial=None, stock_grain=False,
            legacy=False, slide_view='lab_scan'):
     if not label.strip() or not note.strip():
@@ -217,12 +234,7 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
         raise ValueError('Unknown slide view')
     plan, previous = catalog(root)
     anchor = root / 'anchor'
-    source = plan['source']
-    preview, native = photo.load(anchor / source['name'], edge=plan['edge'], with_native=True,
-                                 expected=source['sha256'], anchor=source['anchor_ev'])
-    if (preview.summary() != source or pixels(preview) != plan['overview']
-            or pixels(native) != plan['native']):
-        raise ValueError('Decoded input changed. Check the decoder before comparing stock versions.')
+    preview, native = pinned(root, plan)
     room = Darkroom(preview)
     number = int(previous[-1]['id']) + 1 if previous else 1
     run_id = f'{number:06d}'

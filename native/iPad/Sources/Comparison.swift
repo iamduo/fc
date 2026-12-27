@@ -64,6 +64,7 @@ struct Wipe: View {
         if neutral, let index = session.frame.stocks.firstIndex(where: { $0.id == "neutral" }) {
             edit.index = index
             edit.virtual = nil
+            edit.stockVariant = nil
             edit.frozen = nil
         }
         if edit.assisted != enabled { edit.frozen = nil }

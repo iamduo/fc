@@ -44,6 +44,7 @@ struct Edit: Codable, Equatable {
     }
     var stock_grain: Bool?
     var area_grain: Bool? = true
+    var stock_variant: String?
     var wide_tiff: Bool? = true
     // Edits made before this switch always metered the RAW on import.
     var auto_exposure: Bool? = false
@@ -173,6 +174,9 @@ struct Edit: Codable, Equatable {
     }
     var json: Object {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
+        // Keep point sampling in a pre-v2 replay even after the next edit
+        // removes the frozen decision. New edits already have area_grain.
+        settings["area_grain"] = area_grain ?? (stock_grain == true && virtual == nil)
         settings["wide_tiff"] = wide_tiff ?? false
         settings["auto_exposure"] = autoExposure
         settings.removeValue(forKey: "finish_scale")
@@ -580,6 +584,7 @@ struct Inspection {
 
     func stockLabFrames(axis: String, changes: [String: Double], slideView: String?, includeSource: Bool) async throws -> (Object, [NSImage]) {
         guard let url = source, inStockLab else { throw Problem("Open Stock Lab first.") }
+        guard edit.stock_variant == nil else { throw Problem("Choose a released version to use Stock Lab.") }
         var draft = edit
         if let slideView { draft.slide_view = slideView }
         var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
@@ -611,6 +616,7 @@ struct Inspection {
             myStocks = library
         }
         revised.virtual = stock
+        revised.stock_variant = nil
         var applied = frozen
         applied["settings"] = revised.json
         groupDrag(false)
@@ -640,6 +646,7 @@ struct Inspection {
             edit.slide_stock = stock.parent == "reversal" ? "ektachrome100" : stock.parent
         }
         if edit.stockID != prevID { edit.paper = nil }
+        edit.resetStockVersion()
         edit.virtual = stock
         changed()
     }
@@ -667,10 +674,14 @@ struct Inspection {
         guard let source else { throw Problem("Open a photograph first.") }
         let stocks = selectableStocks.map { id, _ -> Object in
             var candidate = edit
-            candidate.setStock(id)
-            return ["material": candidate.material, "slide_stock": candidate.slide_stock,
-                    "negative_stock": candidate.negativeStock, "instant_stock": candidate.instantStock,
-                    "assist": candidate.assist, "slide_view": candidate.material == "reversal" ? candidate.effectiveSlideView : "lab_scan"]
+            if id != edit.stockID || edit.virtual != nil { candidate.setStock(id) }
+            var row: Object = ["material": candidate.material, "slide_stock": candidate.slide_stock,
+                               "negative_stock": candidate.negativeStock, "instant_stock": candidate.instantStock,
+                               "area_grain": candidate.area_grain ?? (candidate.stock_grain == true),
+                               "stock_grain": candidate.stock_grain == true, "assist": candidate.assist,
+                               "slide_view": candidate.material == "reversal" ? candidate.effectiveSlideView : "lab_scan"]
+            row["stock_variant"] = candidate.stock_variant
+            return row
         }
         var req: Object = ["source": source.path, "linear_surface": true, "settings": edit.json,
                            "mode": "films", "stocks": stocks]
@@ -963,7 +974,7 @@ struct Inspection {
     var slideViewSelection: Binding<String> {
         Binding(get: { self.edit.effectiveSlideView }, set: { self.applySlideView($0) })
     }
-    func select(_ key:String) { edit.virtual=nil;edit.material=key;changed() }
+    func select(_ key:String) { edit.virtual=nil;edit.resetStockVersion();edit.material=key;changed() }
     func lock(_ key:String){
         if edit.locks.contains(key){edit.locks.removeAll{$0==key}}
         else {

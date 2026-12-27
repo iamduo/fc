@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer import versions
 from research.e100 import balance, emulsion, film, optics, portable, prepare, r4, r5, r6
 from research.e100 import r6_check as audit, spectral as spec, targets
@@ -20,12 +21,12 @@ READY = (all((ROOT/name).exists() for name in spec.INPUTS)
 class E100SeparateMeasurements(TestCase):
     def test_frozen_revisions(self):
         self.assertEqual(r5.identity()["renderer_sha256"],
-                         "867bc70279b2439ba4334a7713c725d73fcb5dbdb3ffa88363dffa2fcb007bbe")
+                         HOST["867bc70279b2439ba4334a7713c725d73fcb5dbdb3ffa88363dffa2fcb007bbe"])
         for renderer in (r4, r5, r6):
             record, = [v for v in versions.history()["reversal"] if v["revision"] == renderer.REVISION]
             self.assertEqual(record["status"], "research_only")
             self.assertEqual(record["profiles"], renderer.identity()["profiles"])
-            self.assertEqual(record["reference_sha256"], renderer.identity()["renderer_sha256"])
+            self.assertEqual(HOST[record["reference_sha256"]], renderer.identity()["renderer_sha256"])
 
     def test_combined_trace_is_not_a_color_target(self):
         real = spec.table

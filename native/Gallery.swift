@@ -145,7 +145,7 @@ struct Gallery: View {
                 Divider()
                 Button("Follow roll") { m.setFilm(roll.stockID, ids: ids, individual: false); done() }
                 if ids.count == 1, let id = ids.first, let frame = m.library.frames[id],
-                   !frame.follows(roll), frame.edit.virtual == nil, frame.edit.stockID != roll.stockID {
+                   !frame.follows(roll), frame.edit.canBeRollStock, frame.edit.stockID != roll.stockID {
                     Button("Make \(frame.edit.stockName) roll default") {
                         m.makeRollDefault(frame.edit.stockID, for: roll, including: id)
                         done()
@@ -340,7 +340,7 @@ struct Gallery: View {
                 Spacer()
                 Button { m.pickFrames([id]) } label: { Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : silver) }
             }
-            Text(frame.edit.stockName).font(.caption)
+            Text(frame.edit.versionedName).font(.caption)
                 .foregroundStyle(roll.map { !frame.follows($0) } == true ? accent : silver)
         }
     }

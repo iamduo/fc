@@ -68,6 +68,7 @@ extension Edit {
         return digest
     }
     private func baseModel(_ stock: Stock) -> String {
+        if let variant { return variant.model }
         if let virtual {
             guard areaGrain == true, let area = stock.areaModel else { return virtual.fingerprint }
             return SHA256.hash(data: Data((virtual.fingerprint + area).utf8))
@@ -77,6 +78,7 @@ extension Edit {
         return areaGrain == true ? stock.areaModel ?? stock.model : stock.model
     }
     func revision(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
+        if let variant { return variant.id }
         if let virtual { return virtual.revision + "-virtual-" + model(stock, sceneWB: sceneWB).prefix(12) }
         if lightbox, let view = stock.lightbox { return view.revision }
         if useStockGrain { return stock.grainRevision ?? stock.revision }
@@ -102,6 +104,7 @@ extension Edit {
     }
 
     func stockLabFrames(_ job: LabRequest, previous: LabProof?) async throws -> LabProof {
+        guard edit.stockVariant == nil else { throw Failure("Choose a released version to use Stock Lab.") }
         let stock = session.stock
         guard let axes = stock.axes, let a = axes[job.key] else { throw Failure("Choose a film first.") }
         let x = job.changes[job.key, default: 0]
@@ -158,6 +161,7 @@ extension Edit {
             UserDefaults.standard.set(try JSONEncoder().encode(myStocks + [stock]), forKey: VirtualStock.libraryKey)
         }
         revised.virtual = stock
+        revised.stockVariant = nil
         session.update(replay: true) { $0 = revised }
         inStockLab = false
     }

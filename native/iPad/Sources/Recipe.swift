@@ -15,6 +15,7 @@ struct Recipe: Codable {
         let finish: Finish
         let slide_stock: String
         let slide_view: String?
+        let stock_variant: String?
         let negative_stock: String?
         let instant_stock: String?
         let filter_81c: Bool
@@ -59,6 +60,7 @@ struct Recipe: Codable {
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
                             slide_view: edit.lightbox ? "lightbox" : nil,
+                            stock_variant: edit.stockVariant,
                             negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
                             instant_stock: stock.instant && stock.id != "fp100c" ? stock.id : nil,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
@@ -103,6 +105,10 @@ struct Recipe: Codable {
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
+        if let variant = s.stock_variant {
+            guard frame.stocks[index].variants?.contains(where: { $0.id == variant }) == true,
+                  s.virtual == nil, s.area_grain == true, s.stock_grain != true else { throw invalid }
+        }
         if let view = s.slide_view, !["lightbox", "lab_scan"].contains(view) { throw invalid }
         guard s.lens_filter != .warm, !s.filter_81c || s.lens_filter == nil else { throw invalid }
         guard (8...200).contains(f.gate_mm), [f.grain, f.diffusion, f.halation].allSatisfy({ (0...2).contains($0) }),
@@ -125,7 +131,8 @@ struct Recipe: Codable {
                         paper: frame.stocks[index].overridePaper(s.paper),
                         slideView: frame.stocks[index].slide ? s.slide_view : nil,
                         otherFamilyAssist: frame.raw && s.auto_exposure != nil ? false : nil,
-                        stockGrain: s.stock_grain, virtual: s.virtual, index: index, assisted: s.assist)
+                        stockGrain: s.stock_grain, stockVariant: s.stock_variant, virtual: s.virtual,
+                        index: index, assisted: s.assist)
         // The curve replaces gain entirely. Only a scalar profile or meter
         // reading can carry the small rounding difference between platforms.
         let tolerance = edit.cameraExposure(frame).curve == nil ? 1e-7 : 0

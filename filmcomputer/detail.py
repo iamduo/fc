@@ -57,6 +57,9 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         raise ValueError('The source and material must match the recipe')
     if not (0<=x<x+width<=w and 0<=y<y+height<=h):
         raise ValueError('A crop must be inside the frame')
+    if cfg.stock_variant:
+        from . import variants
+        return variants.render(a,recipe,(x,y,width,height))
     ctl=recipe.final
     spatial=bool(f.grain or f.diffusion or f.halation)
     one_light=bool(cfg.use_one_light)

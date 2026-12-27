@@ -62,6 +62,70 @@ struct VirtualStock: Codable, Hashable {
     }
 }
 
+// An independent renderer has a catalog identity of its own. Historical
+// versions still use the original grain and viewing fields on the wire.
+struct StockVariant: Decodable, Identifiable {
+    let id, name, model: String
+}
+
+struct StockVersion: Identifiable, Equatable {
+    let id, name: String
+    var areaGrain = true
+    var stockGrain = false
+    var slideView: String?
+    var variant: String?
+}
+
+struct StockVersions {
+    let releases: [StockVersion]
+    let experiments: [StockVersion]
+    let current: StockVersion?
+    let title: String
+    var supportsStockGrain: Bool { experiments.contains(where: \.stockGrain) }
+    var badge: String? {
+        guard !releases.isEmpty, current != releases.first else { return nil }
+        guard let current else { return title.components(separatedBy: " · ").last }
+        if current.variant != nil { return current.name.components(separatedBy: " · ").first }
+        return current.stockGrain ? "Stock grain" : current.id
+    }
+
+    init(stock: String, area: Bool?, grain: Bool?, view: String?, variant: String?, variants: [StockVariant]?) {
+        let slides = view != nil
+        let scan = slides ? "lab_scan" : nil
+        let areaVersion = StockVersion(id: "v2", name: slides ? "v2 · Lab Scan" : "v2 · Area grain", slideView: scan)
+        let pointVersion = StockVersion(id: "v1", name: slides ? "v1 · Lab Scan, point grain" : "v1 · Point grain",
+                                        areaGrain: false, slideView: scan)
+        switch stock {
+        case "velvia50":
+            releases = [StockVersion(id: "v2", name: "v2 · Lightbox", slideView: "lightbox"),
+                        StockVersion(id: "v1", name: "v1 · Lab Scan", slideView: scan)]
+            experiments = []
+        case "negative", "original", "ektachrome100", "provia100f", "velvia100", "kodachrome64":
+            let lightbox = StockVersion(id: "v3", name: "v3 · Lightbox", slideView: "lightbox")
+            releases = (slides ? [lightbox] : []) + [areaVersion, pointVersion]
+            let grainTrial = StockVersion(id: "grain", name: slides ? "v2 · Lab Scan, stock grain" : "v2 · Stock grain",
+                                          stockGrain: true, slideView: scan)
+            experiments = (variants ?? []).map { StockVersion(id: $0.id, name: $0.name, variant: $0.id) } + [grainTrial]
+        default:
+            releases = []
+            experiments = []
+        }
+        // A view and a grain override can also be combined manually. Never
+        // label those edits as the default, or normalize them on open.
+        let fixedArea = stock == "velvia50"
+        current = (releases + experiments).first { version in
+            if let variant { return version.variant == variant }
+            return version.variant == nil && version.slideView == view &&
+                (fixedArea || (version.stockGrain == (grain == true) &&
+                    version.areaGrain == (area == true || grain == true)))
+        }
+        if let current { title = current.name + (current == releases.first ? " (default)" : "") }
+        else if variant != nil { title = "Unavailable version" }
+        else if releases.isEmpty { title = "" }
+        else { title = grain == true ? "Lightbox · Stock grain" : "Lightbox · Point grain" }
+    }
+}
+
 // Older edits and recipes have a single 81C flag. Preserve its wire format.
 enum LensFilter: String, Codable, CaseIterable {
     case warmLight = "81A", warmMed = "81B", warm = "81C", amber = "85B"

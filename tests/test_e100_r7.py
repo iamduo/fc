@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer import versions
 from research.e100 import balance, emulsion, film, optics, portable, prepare, r5, r6, r7
 from research.e100 import r7_check, r7_history, r7_k3, spectral as spec, targets
@@ -22,10 +23,10 @@ READY = (all((ROOT/name).exists() for name in spec.INPUTS)
 class DyeFormation(TestCase):
     def test_history_and_unchanged_spectra(self):
         self.assertEqual(r6.identity()["renderer_sha256"],
-                         "66c8bcc58553a6480e79fea87feb5ec1185c547ba68782bc700c4efcc0e511ee")
+                         HOST["66c8bcc58553a6480e79fea87feb5ec1185c547ba68782bc700c4efcc0e511ee"])
         record, = [x for x in versions.history()["reversal"] if x["revision"] == r7.REVISION]
         self.assertEqual(record["status"], "research_only")
-        self.assertEqual(record["reference_sha256"], r7.identity()["renderer_sha256"])
+        self.assertEqual(HOST[record["reference_sha256"]], r7.identity()["renderer_sha256"])
         self.assertEqual(record["profiles"], r6.identity()["profiles"])
         self.assertEqual(r7.identity()["profiles"], record["profiles"])
         np.testing.assert_array_equal(r7.formation().steps.basis,

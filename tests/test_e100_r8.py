@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer import versions
 from research.e100 import emulsion, film, optics, portable, prepare, r5, r6, r7, r8
 from research.e100 import r7_history, r8_check, reversal, spectral as spec, targets
@@ -56,11 +57,11 @@ class PhysicalBalances(TestCase):
 class ReversalTests(TestCase):
     def test_frozen_history(self):
         self.assertEqual(r7.identity()["renderer_sha256"],
-                         "b19d3c34bac287da2f6242573e79b0526d24782c90476452843879bcf3bea44b")
+                         HOST["b19d3c34bac287da2f6242573e79b0526d24782c90476452843879bcf3bea44b"])
         entry, = [e for e in versions.history()["reversal"] if e["revision"] == r8.REVISION]
         self.assertEqual(entry["status"], "research_only")
         self.assertEqual(entry["profiles"], r7.identity()["profiles"])
-        self.assertEqual(entry["reference_sha256"], r8.identity()["renderer_sha256"])
+        self.assertEqual(HOST[entry["reference_sha256"]], r8.identity()["renderer_sha256"])
 
     def test_step_flash(self):
         audit = r8_check.step_flash()

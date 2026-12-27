@@ -581,7 +581,7 @@ struct Overrides: View {
                             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
                             .contextMenu {
                                 Button("Use roll stock (\(activeRoll.stockName))") { library.relink([s], to: activeRoll) }
-                                if s.edit.virtual == nil && s.edit.index != activeRoll.stockIndex {
+                                if s.edit.canBeRollStock && s.edit.index != activeRoll.stockIndex {
                                     Button("Make \(s.stock.name) roll default") {
                                         library.makeRollDefault(s.edit.index, for: activeRoll, including: s)
                                     }

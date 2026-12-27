@@ -89,6 +89,7 @@ class Settings:
     auto_exposure: bool=False
     raw_exposure: str='camera'
     raw_profile_version: int=camera_exposure.CURRENT_VERSION
+    stock_variant: str | None=None
 
     @property
     def lightbox(self):
@@ -146,6 +147,8 @@ class Settings:
 
     @property
     def base_implementation(self):
+        if self.stock_variant:
+            return self.base_renderer
         if catalog.is_custom(self.stock):
             return catalog.fingerprint(self.stock, accelerated=True)
         if self.use_area_grain:
@@ -159,6 +162,9 @@ class Settings:
 
     @property
     def base_renderer(self):
+        if self.stock_variant:
+            from . import variants
+            return variants.resolve(self.stock_variant)[1]
         if self.virtual:
             if not self.use_area_grain:
                 return self.virtual.fingerprint
@@ -172,6 +178,8 @@ class Settings:
         return material.fingerprint(self.stock)
 
     def revision(self, model, scene_wb=None):
+        if self.stock_variant:
+            return self.stock_variant
         if self.virtual:
             return f'{self.virtual.revision}-virtual-{model[:12]}'
         if self.lightbox:
@@ -201,6 +209,11 @@ class Settings:
                'Unknown or conflicting lens filter')
         _check(self.paper is None or self.paper in papers.CODES, 'Unknown print paper')
         _check(self.slide_view in slide_view.VIEWS, 'Unknown slide view')
+        if self.stock_variant is not None:
+            from . import variants
+            _check(isinstance(self.stock_variant,str) and self.stock=='reversal' and self.virtual is None
+                   and self.area_grain and not self.stock_grain, 'Incompatible stock version')
+            variants.resolve(self.stock_variant)
         if self.virtual is not None:
             _check(isinstance(self.virtual,VirtualStock) and self.virtual.parent==self.stock,
                    'The virtual stock belongs to a different film.')
@@ -262,6 +275,7 @@ class Recipe:
 
     def as_dict(self):
         settings=asdict(self.settings)
+        if self.settings.stock_variant is None:settings.pop('stock_variant')
         if not self.settings.lightbox:settings.pop('slide_view')
         if self.settings.lens_filter is None:settings.pop('lens_filter')
         if not self.settings.one_light:settings.pop('one_light')
@@ -323,6 +337,9 @@ class Recipe:
         _check(self.matches_profile(photo),'Input profile differs from this recipe')
         _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
+        if self.settings.stock_variant:
+            from . import variants
+            return variants.render(rgb,self)
         timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
         custom = self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper or self.settings.lightbox
         if custom and accelerated:
@@ -404,6 +421,7 @@ class Darkroom:
         for label,film,assist in (('A','neutral',False),('B',cfg.material,False),
                                   ('C','neutral',True),('D',cfg.material,True)):
             yield label,self.resolve(replace(cfg,material=film,assist=assist,
+                                             stock_variant=cfg.stock_variant if film!='neutral' else None,
                                              virtual=cfg.virtual if film!='neutral' else None))
 
 def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=False, sidecar=True):

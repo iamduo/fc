@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from research.e100.host import HOST
 from filmcomputer import material, photo, spectra, versions
 from filmcomputer.darkroom import Darkroom, Finish, Settings
 from research.e100 import emulsion, optics, prepare, r6, r7, r8, r9, r10, r10a, r10b
@@ -57,15 +58,15 @@ class ResearchTests(TestCase):
     def test_register_and_lineage(self):
         if HISTORY:
             self.assertEqual(r8.identity()["renderer_sha256"],
-                             "44a200b8f5cf90be67f63b9091a56295e588a14d65781cd29c224a0a71f0098b")
+                             HOST["44a200b8f5cf90be67f63b9091a56295e588a14d65781cd29c224a0a71f0098b"])
             self.assertEqual(r9.identity()["renderer_sha256"],
-                             "58d30d4915db7cac1e4034975cba9a180275d98b7a33058956dc780f8a3cb567")
+                             HOST["58d30d4915db7cac1e4034975cba9a180275d98b7a33058956dc780f8a3cb567"])
         for key, module in r10.MODELS.items():
             with self.subTest(key=key):
                 actual = module.identity()
                 entry, = (e for e in versions.history()["reversal"] if e["revision"] == module.REVISION)
                 self.assertEqual(entry["status"], "research_only")
-                self.assertEqual(entry["reference_sha256"], actual["renderer_sha256"])
+                self.assertEqual(HOST[entry["reference_sha256"]], actual["renderer_sha256"])
                 self.assertEqual(entry["profiles"], actual["profiles"])
                 self.assertFalse(any(k.endswith(".zip") for k in actual["profiles"]))
 

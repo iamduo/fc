@@ -277,10 +277,37 @@ private final class WorkingEntry {
     init(_ raster: Raster) { self.raster = raster }
 }
 
+private extension Edit {
+    // The independent coating is immutable. Viewer, lens and finish are
+    // per-print parameters and remain part of the image cache's PrintKey.
+    func variantKey(_ stock: Stock) throws -> String? {
+        guard let stockVariant else { return nil }
+        guard virtual == nil, areaGrain == true, stockGrain != true else {
+            throw Failure("Incompatible film version.")
+        }
+        return "\(stock.id)@variant:\(stockVariant)"
+    }
+}
+
 private final class Film {
-    let pointer: UnsafeMutableRawPointer
+    let pointer: UnsafeMutableRawPointer?
+    let variant: OpaquePointer?
     let profile: StockProfile?
-    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil) throws {
+    init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false,
+         sceneWB: [Double]? = nil, paper: String? = nil, variantID: String? = nil) throws {
+        if let variantID {
+            guard stock.slide, draft == nil,
+                  let version = stock.variants?.first(where: { $0.id == variantID }) else {
+                throw Failure("Incompatible film version.")
+            }
+            let file = Catalog.folder.appendingPathComponent(version.id + ".fcv")
+            guard let p = pad_variant_open(file.path) else { throw Failure("Could not load \(version.name).") }
+            variant = p
+            pointer = nil
+            profile = nil
+            return
+        }
+        variant = nil
         let pcode = stock.overridePaper(paper)
         let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
         if let draft {
@@ -311,7 +338,10 @@ private final class Film {
             pointer = p
         }
     }
-    deinit { pad_close(pointer) }
+    deinit {
+        if let variant { pad_variant_close(variant) }
+        if let pointer { pad_close(pointer) }
+    }
 }
 
 enum Resolution: Hashable {
@@ -377,19 +407,19 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
     // Each serial render queue owns its films. Always set the final projection,
     // including on a cache hit after switching back to Lab Scan. Metering uses
     // the unchanged spectral observer and never reads this display matrix.
-    if stock.slide {
+    if stock.slide, let pointer = process.pointer {
         if edit.lightbox {
             guard let matrix = stock.lightbox?.matrix, matrix.count == 9 else { throw Failure("Missing lightbox calibration.") }
-            pad_slide_view(process.pointer, matrix)
+            pad_slide_view(pointer, matrix)
         } else {
-            pad_slide_view(process.pointer, nil)
+            pad_slide_view(pointer, nil)
         }
     }
     let finish = edit.finish
     let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
     var grain = finish.grain
-    if edit.areaScale(stock) > 0, grain > 0, sourceEdge > max(width, height) {
-        let gain = pad_preview_gain(process.pointer, finish.gate_mm, Int32(sourceEdge), Int32(max(width, height)))
+    if let pointer = process.pointer, edit.areaScale(stock) > 0, grain > 0, sourceEdge > max(width, height) {
+        let gain = pad_preview_gain(pointer, finish.gate_mm, Int32(sourceEdge), Int32(max(width, height)))
         grain = min(2, grain * gain)
     }
     let controls = values + [grain, finish.halation, finish.diffusion, finish.gate_mm, edit.areaScale(stock)]
@@ -401,11 +431,41 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
     return (controls, filter)
 }
 
+// Transfer the 16-bit surface directly to Core Graphics, including when a
+// large native print would otherwise need a second full-sized RGB buffer.
+private func renderSurface(_ w: Int, _ h: Int, paint: (UnsafeMutablePointer<UInt16>) -> Int32) throws -> CGImage? {
+    let size = w * h * 8
+    guard let bytes = malloc(size) else { throw RawMemoryFailure(message: "Insufficient memory for the print.") }
+    var owned = true
+    defer { if owned { free(bytes) } }
+    let status = paint(bytes.assumingMemoryBound(to: UInt16.self))
+    if status == 2 { throw CancellationError() }
+    if Int(status) == PAD_RAW_MEMORY { throw RawMemoryFailure(message: "Insufficient memory for the print.") }
+    try Task.checkCancellation()
+    guard status == 1, let provider = CGDataProvider(dataInfo: nil, data: bytes, size: size,
+        releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else { return nil }
+    owned = false
+    return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: w * 8,
+                   space: Raster.srgb, bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                   decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+}
+
 private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reuse: Bool = false,
                     metal: MetalPreview? = nil, backend: PreviewBackend = .cpu, sourceEdge: Int = 0) throws -> CGImage {
     try Task.checkCancellation()
     let (controls, filter) = try renderControls(stock: stock, process: process, edit: edit,
                                                 width: rgb.w, height: rgb.h, sourceEdge: sourceEdge)
+    if let variant = process.variant {
+        let w = Int32(rgb.w), h = Int32(rgb.h)
+        let image = try withExtendedLifetime((rgb, process)) {
+            try renderSurface(rgb.w, rgb.h) { pixels in
+                pad_variant_render(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
+                                   edit.finish.seed, filter, edit.lightbox ? 1 : 0, 0, pixels)
+            }
+        }
+        guard let image else { throw Failure("Could not develop this film version.") }
+        return try framed(image, edit)
+    }
     if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter) {
         try Task.checkCancellation()
         return try framed(image, edit)
@@ -471,10 +531,11 @@ private actor NativePrinter {
 
     private func obtainFilm(_ stock: Stock, edit: Edit, sceneWB: [Double]? = nil) throws -> (UInt64, Film) {
         let wb = (edit.oneLight != true && stock.usesLabTiming) ? sceneWB : nil
-        let model = edit.model(stock, sceneWB: wb)
+        let model = try edit.variantKey(stock) ?? edit.model(stock, sceneWB: wb)
         if let current = material, current.0 == model { return (current.1, current.2) }
         material = nil
-        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb, paper: edit.paper)
+        let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb,
+                            paper: edit.paper, variantID: edit.stockVariant)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -595,43 +656,24 @@ private actor NativePrinter {
             }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
                                                         width: frame.width, height: frame.height)
-            let byteCount = dstW * dstH * 8
-            guard let rawBytes = malloc(byteCount) else {
-                throw RawMemoryFailure(message: "Insufficient memory for the zoom image.")
-            }
-            do {
-                var owned: UnsafeMutableRawPointer? = rawBytes
-                defer { if let owned { free(owned) } }
-                let status = withExtendedLifetime(rgb) {
-                    pad_gpu_render_subregion(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
-                                             Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
-                                             Int32(dstW), Int32(dstH),
-                                             film.pointer, stockTok, controls, key.edit.finish.seed, filter,
-                                             cancelToken, rawBytes.assumingMemoryBound(to: UInt16.self))
-                }
-                if status == 2 { throw CancellationError() }
-                if Int(status) == PAD_RAW_MEMORY {
-                    throw RawMemoryFailure(message: "Insufficient memory for the zoom tile.")
-                }
-                if status == 1 {
-                    try Task.checkCancellation()
-                    if let provider = CGDataProvider(dataInfo: nil, data: rawBytes, size: byteCount,
-                                                     releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) {
-                        // CGDataProvider owns rawBytes from here, including if CGImage init returns nil.
-                        owned = nil
-                        if let cg = CGImage(width: dstW, height: dstH, bitsPerComponent: 16, bitsPerPixel: 64,
-                                            bytesPerRow: dstW * 8, space: Raster.srgb,
-                                            bitmapInfo: .init(rawValue: Raster.info), provider: provider,
-                                            decode: nil, shouldInterpolate: true, intent: .defaultIntent) {
-                            return cg
-                        }
+            return try withExtendedLifetime((rgb, film)) {
+                try renderSurface(dstW, dstH) { pixels in
+                    if let variant = film.variant {
+                        return pad_variant_render(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
+                                                  Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                  Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
+                                                  key.edit.lightbox ? 1 : 0, cancelToken, pixels)
                     }
+                    return pad_gpu_render_subregion(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
+                                                    Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                    Int32(dstW), Int32(dstH),
+                                                    film.pointer, stockTok, controls, key.edit.finish.seed, filter,
+                                                    cancelToken, pixels)
                 }
             }
-            return nil
         }
 
-        if backend != .cpu {
+        if backend != .cpu || key.edit.stockVariant != nil {
             // Do not retain an entire export behind a tiny CGImage crop.
             full = nil
             let tile: CGImage?
@@ -650,7 +692,9 @@ private actor NativePrinter {
                 tile = try renderTile(rgb, nil, retained ? tok : 0, frame.raw ? rgb.sceneWB : nil)
             }
             if let tile { return (covered, tile) }
-            if backend == .metal || pixels > 20_000_000 { throw Failure("Could not render native detail.") }
+            if key.edit.stockVariant != nil || backend == .metal || pixels > 20_000_000 {
+                throw Failure("Could not render native detail.")
+            }
         }
 
         let fullImage = try develop(frame, stock: stock, key: key, wkey: wkey, cached: cached)
@@ -667,6 +711,7 @@ actor Darkroom {
     static let nativeTileEdge = 2880
     private let previewEdge: Int32 = 1440
     private var variation: (VirtualStock, Bool, String, String, Film)?
+    private var independent: (String, Film)?
     private var films: [String: Film] = [:]
     private var workingCache: [WorkingKey: WorkingEntry] = [:]
     private var workingOrder: [WorkingKey] = []
@@ -710,6 +755,7 @@ actor Darkroom {
         }
         if negative?.0 != keepingWorking { negative = nil }
         variation = nil
+        independent = nil
         films.removeAll()
         await printer.discard()
         malloc_zone_pressure_relief(nil, 0)
@@ -774,6 +820,18 @@ actor Darkroom {
         let result = try Film(stock, oneLight: ol, sceneWB: nil, paper: pcode)
         films[key] = result
         return result
+    }
+
+    private func printFilm(_ stock: Stock, _ edit: Edit, sceneWB: [Double]?) throws -> Film {
+        if let key = try edit.variantKey(stock) {
+            // The optical tables are large. Keep just the active version.
+            if let (last, result) = independent, key == last { return result }
+            independent = nil
+            let result = try Film(stock, variantID: edit.stockVariant)
+            independent = (key, result)
+            return result
+        }
+        return try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: sceneWB, paper: edit.paper)
     }
     @discardableResult
     private func cache(_ frame: Frame, _ original: Raster, key: WorkingKey,
@@ -889,6 +947,8 @@ actor Darkroom {
         let (wkey, item) = try await entry(frame, edit)
         let rgb = item.raster
         let def = frame.stocks[edit.index]
+        // Lab Tech meters the same parent emulsion for every version.
+        // Apply the resolved offsets when the selected coating is printed.
         let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb), paper: edit.paper)
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
@@ -945,12 +1005,14 @@ actor Darkroom {
             item.contactRaster = scaled
             return scaled
         }()
-        let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster), paper: edit.paper)
-        return try render(rgb, stock: stock, process: process, edit: edit, metal: MetalPreview(rgb), sourceEdge: max(frame.width,frame.height))
+        let process = try printFilm(stock, edit, sceneWB: timingWB(frame, edit, stock, item.raster))
+        return try render(rgb, stock: stock, process: process, edit: edit,
+                          metal: process.variant == nil ? MetalPreview(rgb) : nil, sourceEdge: max(frame.width,frame.height))
     }
 
     func labFrame(_ frame: Frame, _ edit: Edit) async throws -> (CGImage, StockProfile) {
         try Task.checkCancellation()
+        guard edit.stockVariant == nil else { throw Failure("Stock Lab drafts require the released film.") }
         var stock = frame.stocks[edit.index]
         stock.decision = try await resolve(frame, edit)
         let (wkey, item) = try await entry(frame, edit)
@@ -1025,9 +1087,9 @@ actor Darkroom {
            CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
             image = sample
         } else {
-            let process = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, proof), paper: edit.paper)
+            let process = try printFilm(stock, edit, sceneWB: timingWB(frame, edit, stock, proof))
             let gpu: MetalPreview?
-            if backend != .cpu {
+            if process.variant == nil && backend != .cpu {
                 if let active = metal, active.0 == wkey {
                     gpu = active.1
                 } else if let created = MetalPreview(proof) {

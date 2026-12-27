@@ -88,6 +88,7 @@ struct Stock: Decodable, Identifiable {
         let revision: String
     }
     let id, name, family, model, fast, revision: String
+    let variants: [StockVariant]?
     let lightbox: Lightbox?
     let defaultPaper: String?
     let underReview: Bool?
@@ -268,6 +269,7 @@ struct Edit: Codable, Hashable {
     var slideView: String?
     var otherFamilyAssist: Bool?
     var stockGrain: Bool?
+    var stockVariant: String?
     var virtual: VirtualStock?
     var frozen: Decision?
     var index = 0
@@ -333,7 +335,31 @@ struct Edit: Codable, Hashable {
     var lightbox: Bool { parentStock.slide && effectiveSlideView == "lightbox" }
     var slideViewName: String { lightbox ? "Lightbox" : "Lab Scan" }
 
+    var variant: StockVariant? {
+        parentStock.variants?.first { $0.id == stockVariant }
+    }
+    var versions: StockVersions {
+        StockVersions(stock: parentStock.id, area: areaGrain, grain: stockGrain,
+                      view: parentStock.slide ? effectiveSlideView : nil,
+                      variant: stockVariant, variants: parentStock.variants)
+    }
+    var canBeRollStock: Bool {
+        virtual == nil && stockVariant == nil &&
+            ((areaGrain == true && stockGrain != true) || !versions.supportsStockGrain)
+    }
+    mutating func selectVersion(_ version: StockVersion) {
+        if stockVariant != version.variant || areaGrain != version.areaGrain || (stockGrain == true) != version.stockGrain {
+            frozen = nil
+        }
+        stockVariant = version.variant
+        areaGrain = version.areaGrain
+        stockGrain = version.stockGrain ? true : nil
+        if let view = version.slideView { slideView = view }
+    }
     mutating func selectStock(_ next: Int) {
+        stockVariant = nil
+        stockGrain = nil
+        areaGrain = true
         guard next != index else { return }
         let oldGate = daylightGate
         let slide = Catalog.shared.stocks[next].slide
@@ -386,7 +412,11 @@ struct Edit: Codable, Hashable {
         let region = Viewport(size: .zero, aspect: aspect).crop(point: point, tileAspect: 1)
         update { $0.subject = Framing($0.crop).source(region) }
     }
-    var filmName: String { edit.virtual?.name ?? stock.name }
+    var filmName: String {
+        if let virtual = edit.virtual { return virtual.name }
+        guard let badge = edit.versions.badge else { return stock.name }
+        return stock.name + " · " + badge
+    }
     var current: Double { edit.offset(axis) }
 
     var choices: [Double] {
