@@ -17,7 +17,7 @@ from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
 from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
-from . import camera_exposure, catalog, preview as renderer
+from . import camera_exposure, catalog, preview as renderer, scan as scan_mod, scan_render
 from .strips import exposure_choices, scale_choices, warning
 from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
@@ -169,7 +169,7 @@ class Workspace:
                     metadata=camera_metadata(path)
                     if metadata is not None:crops[name]=metadata
             return dict(ok=True,framing=crops)
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films'):
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale'):
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         settings=request.get('settings',{})
@@ -218,23 +218,28 @@ class Workspace:
                            for e in variants.records()):
                         expected = replace(expected, stock_variant=cfg.stock_variant)
                 if replace(expected, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter,
-                           slide_view=cfg.slide_view) != cfg:
+                           slide_view=cfg.slide_view, scan=cfg.scan) != cfg:
                     raise ValueError('Settings differ from the saved decision.')
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
             cfg=recipe.settings
         elif (self.last is not None and not request.get('resolve') and
-              replace(self.last.settings,slide_view=cfg.slide_view)==cfg):
+              replace(self.last.settings,slide_view=cfg.slide_view,scan=cfg.scan)==cfg):
             recipe=self.last
             if recipe.settings != cfg:
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
-        if mode not in ('scale','lab','films'):
+        if mode not in ('scale','lab','films','scan_scale'):
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
         reply=dict(ok=True,mode=mode,photo=photo.summary(),settings=state['settings'],
-                   decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict())
+                   decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict(),
+                   scan_active=cfg.active_scan is not None,
+                   scan_supported=scan_mod.supports_scan(cfg.material, cfg.slide_view),
+                   scan_output=cfg.scan_output)
+        if cfg.scan is not None:
+            reply['settings']=dict(reply['settings'], scan=cfg.scan.as_flat_dict())
         if mode=='load' and 'auto_exposure' not in saved['settings']:
             # Swift uses absence to preserve legacy secondary-family Lab Tech defaults.
             reply['settings']={k:v for k,v in state['settings'].items() if k!='auto_exposure'}
@@ -244,7 +249,7 @@ class Workspace:
             reply['camera_metadata']=camera_metadata(photo.path)
         # The editor can keep this exact decision across a viewer switch
         # even if another photo or contact sheet has since displaced last.
-        if mode=='load' or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare')):
+        if mode=='load' or request.get('freeze_decision') or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare','scan_scale')):
             reply['frozen']=state
         def emit(frames):
             paths=[]
@@ -376,6 +381,26 @@ class Workspace:
             if request.get('include_source'):
                 frames.append(preview(variation(base),680))
             emit(frames)
+        elif mode=='scan_scale':
+            axis=request.get('axis')
+            if axis not in scan_mod.ALL_FIELDS:
+                raise ValueError(f'Unknown scan control: {axis}')
+            stops=request.get('stops')
+            if not isinstance(stops,list) or not stops:
+                raise ValueError('Missing scan scale stops')
+            base_scan=cfg.scan or scan_mod.IDENTITY
+            base_val=getattr(base_scan, axis)
+            images=[]
+            reply['scale']=[]
+            edge=max(240,min(1160,int(request.get('edge',960))))
+            for val in stops:
+                checkpoint()
+                cand_scan=replace(base_scan, **{axis: float(val)})
+                cand_cfg=replace(cfg, scan=cand_scan)
+                cand_rec=replace(recipe, settings=cand_cfg)
+                images.append(preview(cand_rec, edge))
+                reply['scale'].append(dict(delta=float(val)-float(base_val), value=float(val)))
+            emit(images)
         elif mode=='scale':
             axis=request.get('axis')
             images=[]
@@ -413,6 +438,8 @@ class Workspace:
                 # Inspect the same version as the fitted view. Keep the active
                 # recipe intact so inspecting Without assist never alters export.
                 inspected=room.resolve(replace(cfg,assist=False)) if request.get('unassisted') else recipe
+                if request.get('bypass_scan'):
+                    inspected=replace(inspected, settings=replace(inspected.settings, scan=None))
                 frame=None
                 if self.preview_accelerated:
                     try:
@@ -421,7 +448,10 @@ class Workspace:
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
                 if frame is None:
-                    frame=native_crop(native_photo,inspected,left+x0,top+y0,cw,ch)
+                    if inspected.settings.active_scan is not None:
+                        frame=scan_render.render_native_crop(native_photo,inspected,left+x0,top+y0,cw,ch,checkpoint=checkpoint)
+                    else:
+                        frame=native_crop(native_photo,inspected,left+x0,top+y0,cw,ch)
                     backends.add('reference')
                 emit([frame])
             else:emit([resize(recipe.render(native_photo),2000)])
@@ -429,8 +459,9 @@ class Workspace:
             edge=max(240,min(1440,int(request.get('edge',1160))))
             if mode=='unassisted':
                 recipe=room.resolve(replace(cfg,assist=False))
+            shown=replace(recipe, settings=replace(recipe.settings, scan=None)) if request.get('bypass_scan') else recipe
             reply['settled']=bool(request.get('settled'))
-            emit([preview(recipe,edge,settled=reply['settled'])])
+            emit([preview(shown,edge,settled=reply['settled'])])
         reply['preview_accelerated']=self.preview_accelerated
         if backends:
             reply['preview_backends']=sorted(backends)

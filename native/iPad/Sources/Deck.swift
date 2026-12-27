@@ -66,11 +66,12 @@ struct Deck: View {
         let gate = session.edit.oneLight == true ? "  One-light" : ""
         let output = session.stock.slide ? "  " + session.edit.slideViewName
             : session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
+        let scanTag = session.edit.activeScan != nil ? "  Scan" : ""
         if let roll = library.editorRoll {
-            return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output
+            return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
         }
         if session.stock.id == "neutral" { return "sRGB" + gate }
-        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output
+        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
     }
 
     var stock: some View {

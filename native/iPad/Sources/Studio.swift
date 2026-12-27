@@ -16,6 +16,7 @@ struct Studio: View {
     @State private var zoom = Zoom()
     @State private var immersive = false
     @State private var cropping = false
+    @State private var scanning = false
     @State private var share = false
     @State private var viewport: CGSize = .zero
     @State private var problem: String?
@@ -128,6 +129,10 @@ struct Studio: View {
                             .keyboardShortcut("z", modifiers: [.command, .shift])
                         PickButton(session: session).keyboardShortcut("p", modifiers: [])
                         if layout.width > 900 { Rectangle().fill(Color.rule).frame(width: 1, height: 21).padding(.horizontal, 7) }
+                        scanButton(layout)
+                            .fullScreenCover(isPresented: $scanning) {
+                                ScanDeck(session: session)
+                            }
                         if mode == .develop {
                             symbol("arrow.up.left.and.arrow.down.right", "Hide tools") { immersive = true }
                         }
@@ -216,5 +221,46 @@ struct Studio: View {
             Image(systemName: name).font(.system(size: 19, weight: .regular))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel(label).disabled(!enabled).opacity(enabled ? 1 : 0.48)
+    }
+
+    func scanButton(_ layout: Layout) -> some View {
+        let enabled = session.edit.canOpenScanWorkspace
+        let active = session.edit.activeScan != nil
+        return Button { scanning = true } label: {
+            Group {
+                if layout.width > 820 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .regular))
+                        Text("Scan").font(.system(size: 15, weight: active ? .semibold : .medium))
+                        if active {
+                            Circle().fill(Color.marker).frame(width: 6, height: 6)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(active ? Color.marker.opacity(0.16) : Color.white.opacity(0.07),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(active ? Color.marker.opacity(0.55) : Color.rule, lineWidth: 0.75))
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 4)
+                } else {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 19, weight: .regular))
+                        .frame(width: 44, height: 44)
+                        .overlay(alignment: .topTrailing) {
+                            if active {
+                                Circle().fill(Color.marker).frame(width: 6, height: 6).offset(x: -9, y: 10)
+                            }
+                        }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("open-scan")
+        .accessibilityLabel(active ? "Scan, active" : "Scan")
+        .accessibilityHint(enabled ? "Open post-development Scan workspace" : session.edit.scanDisabledReason)
+        .help(enabled ? "Open Scan workspace" : session.edit.scanDisabledReason)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.48)
     }
 }

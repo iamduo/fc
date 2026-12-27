@@ -1933,4 +1933,249 @@ import XCTest
             XCTFail("An unknown version must not render a released proof.")
         } catch is Failure {}
     }
+
+    func testScanMilestone1ParityAndRecipe() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+        let ids = frame.stocks.map(\.id)
+        let e100Index = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+        let proviaIndex = try XCTUnwrap(ids.firstIndex(of: "provia100f"))
+        let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
+        let neutralIndex = try XCTUnwrap(ids.firstIndex(of: "neutral"))
+        let origIndex = try XCTUnwrap(ids.firstIndex(of: "original"))
+        let instantIndex = try XCTUnwrap(ids.firstIndex(of: "fp100c"))
+
+        XCTAssertEqual(Catalog.shared.scanImplementation.count, 64)
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) throws -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let w = a.width, h = a.height
+            var bufA = [UInt16](repeating: 0, count: w * h * 4)
+            var bufB = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            bufA.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.draw(a, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            bufB.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.draw(b, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            var worst = 0
+            for i in 0..<(w * h) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        let scanM1 = ScanFinish(exposure: 0.45, midtones: 38.0)
+
+        // 1. CPU vs Metal parity with Scan exposure & midtones on E100, Provia, and Portra 400 (max <= 2 LSB).
+        for idx in [e100Index, proviaIndex, portraIndex] {
+            let stock = frame.stocks[idx]
+            var base = Edit(finish: Finish(grain: 0.9, halation: 0.7, diffusion: 1.0, gate_mm: 36.0, seed: 137),
+                            slideView: stock.slide ? "lab_scan" : nil,
+                            index: idx, assisted: false)
+            base.manual = [.exposure: 0.15, .warmth: 0.04, .tint: -0.02]
+            let legacyCPU = try await cpu.develop(frame, base)
+            let legacyGPU = try await gpu.develop(frame, base)
+
+            // Identity scan matches legacy bit-for-bit and stays v1.
+            var ident = base
+            ident.scan = .identity
+            XCTAssertNil(ident.activeScan)
+            XCTAssertEqual(PrintKey(frame, base, .proof), PrintKey(frame, ident, .proof))
+            let identRecipe = Recipe(frame, edit: ident, decision: Decision())
+            XCTAssertEqual(identRecipe.schema, "filmcomputer.photo.1")
+            XCTAssertNil(identRecipe.scan)
+            let identCPU = try await cpu.develop(frame, ident)
+            let identGPU = try await gpu.develop(frame, ident)
+            XCTAssertEqual(try maxChannelDiff(legacyCPU, identCPU), 0, stock.id)
+            XCTAssertEqual(try maxChannelDiff(legacyGPU, identGPU), 0, stock.id)
+
+            // Active Scan M1 matches CPU vs Metal within 2 LSB and visibly changes output.
+            var adjusted = base
+            adjusted.storeScan(scanM1)
+            XCTAssertEqual(adjusted.activeScan, scanM1)
+            let scanCPU = try await cpu.develop(frame, adjusted)
+            let scanGPU = try await gpu.develop(frame, adjusted)
+            let worst = try maxChannelDiff(scanCPU, scanGPU)
+            XCTAssertLessThanOrEqual(worst, 2, "Scan Metal parity failed for \(stock.id): worst=\(worst) LSB")
+            XCTAssertGreaterThan(meanAbsDiff(legacyCPU, scanCPU), 200.0, "Scan had no effect on \(stock.id)")
+
+            // 1:1 native region Metal parity with Scan active.
+            let fullNativeCPU = try await cpu.develop(frame, adjusted, resolution: .native)
+            let rect = CGRect(x: 0.2, y: 0.15, width: 0.5, height: 0.5)
+            let (covered, tileGPU) = try await gpu.developRegion(frame, adjusted, visible: rect)
+            let pxRect = CGRect(x: (covered.minX * CGFloat(fullNativeCPU.width)).rounded(),
+                                y: (covered.minY * CGFloat(fullNativeCPU.height)).rounded(),
+                                width: CGFloat(tileGPU.width), height: CGFloat(tileGPU.height))
+            let refCrop = try XCTUnwrap(fullNativeCPU.cropping(to: pxRect))
+            XCTAssertLessThanOrEqual(try maxChannelDiff(refCrop, tileGPU), 2, "Scan native region Metal parity failed for \(stock.id)")
+        }
+
+        // Unsupported materials & Lightbox keep activeScan == nil and stay bit-identical to legacy + v1.
+        for (idx, view) in [(e100Index, "lightbox"), (neutralIndex, nil), (origIndex, nil), (instantIndex, nil)] {
+            let base = Edit(slideView: view, index: idx, assisted: false)
+            var withScan = base
+            withScan.scan = scanM1
+            XCTAssertNil(withScan.activeScan)
+            let r = Recipe(frame, edit: withScan, decision: Decision())
+            XCTAssertEqual(r.schema, "filmcomputer.photo.1")
+            XCTAssertNil(r.scan)
+            let baseCPU = try await cpu.develop(frame, base)
+            let scanCPU = try await cpu.develop(frame, withScan)
+            let baseGPU = try await gpu.develop(frame, base)
+            let scanGPU = try await gpu.develop(frame, withScan)
+            XCTAssertEqual(try maxChannelDiff(baseCPU, scanCPU), 0)
+            XCTAssertEqual(try maxChannelDiff(baseGPU, scanGPU), 0)
+        }
+
+        // 2. filmcomputer.photo.2 export & replay round-trip (base stock hash/revision untouched).
+        var e100Scan = Edit(crop: [0.1, 0.1, 0.8, 0.8], slideView: "lab_scan", index: e100Index, assisted: false)
+        e100Scan.storeScan(scanM1)
+        let e100Base = Edit(crop: [0.1, 0.1, 0.8, 0.8], slideView: "lab_scan", index: e100Index, assisted: false)
+        let exported = try await cpu.export(frame, e100Scan, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: exported[0].deletingLastPathComponent()) }
+        let sidecarData = try Data(contentsOf: exported[1])
+        let rawObj = try XCTUnwrap(JSONSerialization.jsonObject(with: sidecarData) as? [String: Any])
+        XCTAssertEqual(rawObj["schema"] as? String, ScanFinish.schemaV2)
+        XCTAssertEqual(rawObj["renderer_sha256"] as? String, e100Base.model(frame.stocks[e100Index]))
+        XCTAssertEqual(rawObj["stock_revision"] as? String, e100Base.revision(frame.stocks[e100Index]))
+        let scanDict = try XCTUnwrap(rawObj["scan"] as? [String: Any])
+        XCTAssertEqual(scanDict["version"] as? Int, 1)
+        XCTAssertEqual(scanDict["output"] as? String, "lab_scan")
+        XCTAssertEqual(scanDict["implementation_sha256"] as? String, Catalog.shared.scanImplementation)
+        let replayed = try await cpu.readRecipe(exported[1], for: frame)
+        XCTAssertEqual(replayed.activeScan, scanM1)
+        XCTAssertEqual(replayed.scans[replayed.scanStorageKey], scanM1)
+        let origImgCPU = try await cpu.develop(frame, e100Scan)
+        let replayImgCPU = try await cpu.develop(frame, replayed)
+        XCTAssertEqual(try maxChannelDiff(origImgCPU, replayImgCPU), 0)
+
+        // 3. Strict validation rejects invalid v2 recipes.
+        func assertRejected(_ mutate: (inout [String: Any]) -> Void, _ message: String) throws {
+            var bad = rawObj
+            mutate(&bad)
+            let data = try JSONSerialization.data(withJSONObject: bad)
+            do {
+                let decoded = try JSONDecoder().decode(Recipe.self, from: data)
+                _ = try decoded.replay(on: frame)
+                XCTFail("Expected invalid recipe to be rejected: \(message)")
+            } catch {
+                // Expected rejection
+            }
+        }
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]; sc["version"] = 99; d["scan"] = sc
+        }, "unknown scan version")
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]; sc["output"] = "endura"; d["scan"] = sc
+        }, "mismatched output")
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]; sc["implementation_sha256"] = String(repeating: "0", count: 64); d["scan"] = sc
+        }, "mismatched implementation hash")
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]
+            var tone = sc["tone"] as! [String: Any]; tone["exposure"] = 9.0; sc["tone"] = tone; d["scan"] = sc
+        }, "out-of-range exposure")
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]
+            var tone = sc["tone"] as! [String: Any]; tone["exposure"] = true; sc["tone"] = tone; d["scan"] = sc
+        }, "boolean exposure")
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]
+            var color = sc["color"] as! [String: Any]
+            color["shadow_end"] = 0.55; color["highlight_start"] = 0.45
+            sc["color"] = color; d["scan"] = sc
+        }, "inverted tonal color boundaries")
+        try assertRejected({ d in
+            var sc = d["scan"] as! [String: Any]
+            var tone = sc["tone"] as! [String: Any]; tone["extra_field"] = 1.0; sc["tone"] = tone; d["scan"] = sc
+        }, "extra field in tone")
+        try assertRejected({ d in
+            d.removeValue(forKey: "scan")
+        }, "missing scan block in v2")
+        try assertRejected({ d in
+            d["schema"] = "filmcomputer.photo.1"
+        }, "scan block in v1")
+        try assertRejected({ d in
+            var st = d["settings"] as! [String: Any]; st["slide_view"] = "lightbox"; d["settings"] = st
+        }, "v2 scan on Lightbox")
+
+        // 4. Lightbox <-> Lab Scan and stock/paper switches preserve dormant finishes without remetering.
+        let session = Session(frame, savedData: nil)
+        session.update {
+            $0.selectStock(e100Index)
+            $0.slideView = "lab_scan"
+            $0.assisted = true
+            $0.frozen = Decision(delta: ["film_ev": 0.12], reason: "Fixed", status: "apply", source: "scene")
+            $0.storeScan(scanM1)
+        }
+        let savedMeterKey = session.meterKey
+        let savedDecision = session.edit.frozen
+        XCTAssertEqual(session.edit.activeScan, scanM1)
+        session.update { $0.slideView = "lightbox" }
+        XCTAssertEqual(session.meterKey, savedMeterKey)
+        XCTAssertEqual(session.edit.frozen, savedDecision)
+        XCTAssertNil(session.edit.activeScan)
+        XCTAssertNil(session.edit.scan)
+        session.update { $0.slideView = "lab_scan" }
+        XCTAssertEqual(session.meterKey, savedMeterKey)
+        XCTAssertEqual(session.edit.frozen, savedDecision)
+        XCTAssertEqual(session.edit.activeScan, scanM1)
+
+        // Switching to Neutral and back preserves dormant finish.
+        session.update { $0.selectStock(neutralIndex) }
+        XCTAssertFalse(session.edit.canOpenScanWorkspace)
+        XCTAssertFalse(session.edit.scanDisabledReason.isEmpty)
+        XCTAssertNil(session.edit.activeScan)
+        session.update { $0.selectStock(e100Index); $0.slideView = "lab_scan" }
+        XCTAssertEqual(session.edit.activeScan, scanM1)
+
+        // Negative outputs store separate dormant finishes per paper.
+        let scanCA = ScanFinish(exposure: -0.25, midtones: -15.0)
+        session.update { $0.selectStock(portraIndex); $0.storeScan(scanM1) }
+        XCTAssertEqual(session.edit.activeScan, scanM1)
+        session.update { $0.paper = "crystal_archive" }
+        XCTAssertNil(session.edit.activeScan)
+        session.update { $0.storeScan(scanCA) }
+        XCTAssertEqual(session.edit.activeScan, scanCA)
+        session.update { $0.paper = nil }
+        XCTAssertEqual(session.edit.activeScan, scanM1)
+        session.update { $0.paper = "crystal_archive" }
+        XCTAssertEqual(session.edit.activeScan, scanCA)
+
+        // Backwards-compatible Edit Codable decode without scan/scans keys.
+        var editJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(e100Base)) as? [String: Any])
+        editJSON.removeValue(forKey: "scan")
+        editJSON.removeValue(forKey: "scans")
+        let decodedLegacyEdit = try JSONDecoder().decode(Edit.self, from: JSONSerialization.data(withJSONObject: editJSON))
+        XCTAssertNil(decodedLegacyEdit.scan)
+        XCTAssertTrue(decodedLegacyEdit.scans.isEmpty)
+
+        // 5. Cross-device replay of a Mac-exported filmcomputer.photo.2 recipe (no platform field, omitted slide_view).
+        var macObj = rawObj
+        macObj.removeValue(forKey: "platform")
+        var macSettings = try XCTUnwrap(macObj["settings"] as? [String: Any])
+        macSettings.removeValue(forKey: "slide_view")
+        macObj["settings"] = macSettings
+        let macData = try JSONSerialization.data(withJSONObject: macObj)
+        let macDecoded = try JSONDecoder().decode(Recipe.self, from: macData)
+        let macReplayed = try macDecoded.replay(on: frame)
+        XCTAssertEqual(macReplayed.effectiveSlideView, "lab_scan")
+        XCTAssertEqual(macReplayed.activeScan, scanM1)
+        let macReplayCPU = try await cpu.develop(frame, macReplayed)
+        let origImgGPU = try await gpu.develop(frame, e100Scan)
+        let macReplayGPU = try await gpu.develop(frame, macReplayed)
+        XCTAssertEqual(try maxChannelDiff(origImgCPU, macReplayCPU), 0)
+        XCTAssertEqual(try maxChannelDiff(origImgGPU, macReplayGPU), 0)
+    }
 }

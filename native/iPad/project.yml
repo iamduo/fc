@@ -19,6 +19,7 @@ targets:
       - Sources
       - ../Brand.swift
       - ../FilmModel.swift
+      - ../ScanModel.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift

@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, catalog, filters, grain_preview, optics, papers, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
+from filmcomputer import balance, catalog, filters, grain_preview, optics, papers, scan, scan_render, slide_view, stock_lab, preview, darkroom, grain_v2, fast, scene, assistant, stocks, types
 from filmcomputer.types import Controls, NEGATIVES, SLIDES, STOCKS
 
 
@@ -47,6 +47,8 @@ def compare(lib):
     lib.pad_preview_gain.restype = c.c_double
     lib.pad_close.argtypes = [P]
     lib.pad_render.argtypes = [P, P, I, I, P, c.c_uint32, I, P]
+    lib.pad_render_scan.argtypes = [P, P, I, I, P, c.c_uint32, I, P, P]
+    lib.pad_render_scan.restype = I
     lib.pad_draft.argtypes = [S, P, P]
     lib.pad_draft.restype = P
     lib.pad_draft_paper.argtypes = [S, S, P, P]
@@ -57,6 +59,7 @@ def compare(lib):
     rgb[:8] = 0
     cat = json.loads((DATA / 'catalog.json').read_text())
     assert cat['slideViewModel'] == slide_view.implementation()
+    assert cat['scan_implementation'] == scan.implementation()
     entries = {stock['id']: stock for stock in cat['stocks']}
     for key in sorted(STOCKS):
         code = "ektachrome100" if key == "reversal" else key
@@ -277,6 +280,45 @@ def compare(lib):
             check_lab(lib,film,key)
         finally:
             lib.pad_close(film)
+    check_scan(lib, rgb)
+
+
+def check_scan(lib, rgb):
+    h, w = rgb.shape[:2]
+    finish = darkroom.Finish(grain=1.0, halation=0.75, diffusion=1.1, gate_mm=36.0, seed=137)
+    active = scan.ScanFinish(exposure=0.45, midtones=38.0)
+    params_active = np.array(active.params28(), dtype=np.float32)
+    params_identity = np.array(scan.IDENTITY.params28(), dtype=np.float32)
+    cases = [
+        ("reversal", "ektachrome100", Controls(0.25, 0.0, 0.08, -0.04)),
+        ("provia100f", "provia100f", Controls(-0.15, 0.0, -0.05, 0.03)),
+        ("negative", "negative", Controls(0.30, -0.14, 0.12, -0.05)),
+    ]
+    for key, code, cfg in cases:
+        film = lib.pad_stock(bytes(DATA / (code + ".fcp")))
+        assert film
+        try:
+            xs = np.array((*cfg.vector(), finish.grain, finish.halation, finish.diffusion, finish.gate_mm, 1.0), "d")
+            # Identity scan must match legacy pad_render bit-for-bit.
+            legacy = np.empty_like(rgb)
+            ident = np.empty_like(rgb)
+            assert lib.pad_render(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, legacy.ctypes.data)
+            assert lib.pad_render_scan(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0,
+                                       params_identity.ctypes.data, ident.ctypes.data)
+            np.testing.assert_array_equal(ident, legacy)
+
+            # Active scan exposure + midtones must match Python scan_render.render_accelerated_cpu within 3e-6.
+            actual = np.empty_like(rgb)
+            assert lib.pad_render_scan(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0,
+                                       params_active.ctypes.data, actual.ctypes.data)
+            s = _settings_for(key, code, finish=finish, manual=cfg, area_grain=True, scan=active)
+            job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+            ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
+            err = float(np.max(np.abs(ref - actual)))
+            print(key, "Scan M1 max error", err, flush=True)
+            np.testing.assert_allclose(actual, ref, atol=3e-6, rtol=0)
+        finally:
+            lib.pad_close(film)
 
 
 def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):
@@ -350,5 +392,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "test.dylib"
         subprocess.run(["clang++","-O3","-fno-math-errno","-std=c++17","-dynamiclib",
-                        CORE/"Render.cpp",CORE/"Lab.cpp","-o",binary],check=True)
+                        CORE/"Render.cpp",CORE/"Lab.cpp",CORE/"Scan.cpp","-o",binary],check=True)
         compare(c.CDLL(str(binary)))

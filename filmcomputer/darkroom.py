@@ -15,6 +15,7 @@ from .scene import analyze
 from .assistant import recommend
 from .versions import stock_revision
 from .stock_lab import VirtualStock
+from . import scan as scan_mod
 
 SCHEMA = 'filmcomputer.photo.1'
 
@@ -90,6 +91,18 @@ class Settings:
     raw_exposure: str='camera'
     raw_profile_version: int=camera_exposure.CURRENT_VERSION
     stock_variant: str | None=None
+    scan: scan_mod.ScanFinish | None=None
+
+    @property
+    def active_scan(self):
+        if self.scan is None or self.scan.is_identity:
+            return None
+        return self.scan if scan_mod.supports_scan(self.material, self.slide_view) else None
+
+    @property
+    def scan_output(self):
+        eff_paper = catalog.effective_paper(self.stock, self.paper) if self.material == 'negative' else ''
+        return scan_mod.output_id(self.material, self.slide_view, eff_paper)
 
     @property
     def lightbox(self):
@@ -234,6 +247,7 @@ class Settings:
         if self.subject is not None:
             x,y,w,h=self.subject
             _check(0<=x<x+w<=1.0000001 and 0<=y<y+h<=1.0000001,'Select part of the photograph')
+        _check(self.scan is None or isinstance(self.scan, scan_mod.ScanFinish), 'Invalid scan finish')
 
     @classmethod
     def parse(cls,data):
@@ -241,6 +255,8 @@ class Settings:
         if src.get('virtual') is not None:src['virtual']=VirtualStock(**src['virtual'])
         if 'manual' in src:src['manual']=Controls(**src['manual'])
         if 'finish' in src:src['finish']=Finish(**src['finish'])
+        if src.get('scan') is not None and not isinstance(src['scan'], scan_mod.ScanFinish):
+            src['scan']=scan_mod.ScanFinish.parse_flat(src['scan'])
         for k in ('subject','locks','crop'):
             if src.get(k) is not None:src[k]=tuple(src[k])
         return cls(**src)
@@ -285,24 +301,37 @@ class Recipe:
         if self.settings.crop is None:settings.pop('crop')
         if not self.settings.stock_grain:settings.pop('stock_grain')
         if self.settings.virtual is None:settings.pop('virtual')
-        out=dict(schema=SCHEMA,source_sha256=self.source,renderer_sha256=self.model,
+        settings.pop('scan', None)
+        active_scan = self.settings.active_scan
+        out=dict(schema=scan_mod.SCHEMA_V2 if active_scan is not None else SCHEMA,
+                 source_sha256=self.source,renderer_sha256=self.model,
                  stock_revision=self.settings.revision(self.model,self.scene_wb),
                  input_version=INPUT_VERSION,anchor_ev=self.anchor,
                  settings=settings,suggested=self.suggested.as_dict(),
                  resolved=self.final.as_dict(),evidence=json.loads(self.evidence))
         if self.scene_wb is not None:
             out['scene_wb']=list(self.scene_wb)
+        if active_scan is not None:
+            out['scan']=active_scan.as_recipe_block(self.settings.scan_output)
         return out
 
     @classmethod
     def parse(cls,d):
-        _check(d['schema']==SCHEMA and d['input_version']==INPUT_VERSION,'Unsupported recipe version')
+        _check(d.get('schema') in (SCHEMA, scan_mod.SCHEMA_V2) and d.get('input_version')==INPUT_VERSION,
+               'Unsupported recipe version')
+        if d['schema'] == SCHEMA:
+            _check('scan' not in d, 'Scan finish requires filmcomputer.photo.2')
         # Fresh settings default to area sampling. Before that change only
         # the opt-in calibration used it. Preserve the original recipe path.
         saved=d['settings']
         # Before the switch, RAWs were always metered, even with Lab Tech off.
         cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear','raw_profile_version':1,
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
+        if d['schema'] == scan_mod.SCHEMA_V2:
+            _check(scan_mod.supports_scan(cfg.material, cfg.slide_view),
+                   'Scan finish is not supported for this material or viewing mode')
+            parsed_scan = scan_mod.ScanFinish.parse_recipe_block(d.get('scan'), cfg.scan_output)
+            cfg = replace(cfg, scan=parsed_scan)
         anchor=d['anchor_ev']
         camera = cfg.raw_exposure=='camera' and not cfg.auto_exposure
         # Native iPad recipes are checked against the original at load time.
@@ -336,6 +365,9 @@ class Recipe:
         _check(photo.anchor==self.anchor,'Input meter differs from this recipe')
         _check(self.matches_profile(photo),'Input profile differs from this recipe')
         _check(self.settings.renderer_for(self.scene_wb)==self.model,'Material changed since resolution')
+        if self.settings.active_scan is not None:
+            from . import scan_render
+            return scan_render.render_full_frame(photo,self,edge,accelerated=accelerated)
         rgb=photo.rgb if edge is None else resize(photo.rgb,edge)
         if self.settings.stock_variant:
             from . import variants

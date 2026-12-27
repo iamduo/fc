@@ -236,3 +236,170 @@ kernel void finishPrint(constant PrintParameters &p [[buffer(0)]],
     if (p.paper) a = develop(tri(light,33,a)+p.paperEV,paper)*triplet(p.support);
     out[i] = display(exp2(tri(view,p.grid,a)),p);
 }
+
+static float scanSmoothstep(float e0, float e1, float x) {
+    float span = e1 - e0;
+    float t = span > 1.0e-6f ? saturate((x - e0) / span) : (x >= e1 ? 1.0f : 0.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static float3 scanBalance(float3 s, float w, float t) {
+    if (w == 0.0f && t == 0.0f) return s;
+    float kr = exp2(0.5f * w + 0.35f * t);
+    float kg = exp2(-0.65f * t);
+    float kb = exp2(-0.5f * w + 0.35f * t);
+    float lw = max(0.2126390059f * kr + 0.7151686788f * kg + 0.0721923154f * kb, 1.0e-12f);
+    float3 gains = float3(kr, kg, kb) / lw;
+    float y0 = dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f));
+    float3 n = s * gains;
+    float y1 = dot(n, float3(0.2126390059f, 0.7151686788f, 0.0721923154f));
+    if (y0 > 1.0e-6f && y1 > 1.0e-6f) {
+        n *= clamp(y0 / y1, 0.5f, 2.0f);
+    }
+    return n;
+}
+
+static ushort4 displayScan(float3 value, constant PrintParameters &p, constant ScanParameters &sp) {
+    float3 s = value.x * triplet(p.matrix) + value.y * triplet(p.matrix + 3) + value.z * triplet(p.matrix + 6);
+    float exposure = sp.taps[0];
+    float midtones = sp.taps[1];
+    float contrast = sp.taps[2];
+    float shadows = sp.taps[3];
+    float highlights = sp.taps[4];
+    float blackClip = sp.taps[5];
+    float whiteClip = sp.taps[6];
+    float blacks = sp.taps[7];
+    float whites = sp.taps[8];
+    float shadowRoll = sp.taps[9];
+    float highlightRoll = sp.taps[10];
+    float warmth = sp.taps[11];
+    float tint = sp.taps[12];
+    float saturation = sp.taps[13];
+    float shW = sp.taps[14], shT = sp.taps[15];
+    float midW = sp.taps[16], midT = sp.taps[17];
+    float hiW = sp.taps[18], hiT = sp.taps[19];
+    float shEnd = sp.taps[20], hiStart = sp.taps[21], feather = sp.taps[22];
+
+    if (exposure != 0.0f) {
+        s *= exp2(exposure);
+    }
+    s = scanBalance(s, warmth, tint);
+
+    bool hasTone = (midtones != 0.0f || contrast != 0.0f || shadows != 0.0f || highlights != 0.0f
+                    || blackClip != 0.0f || whiteClip != 100.0f || blacks != 0.0f || whites != 100.0f
+                    || shadowRoll != 0.0f || highlightRoll != 0.0f);
+    if (hasTone) {
+        float y = dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f));
+        float y0 = max(y, 0.0f);
+        float u = y0;
+        if (blackClip > 0.0f || whiteClip != 100.0f) {
+            float bIn = blackClip * 0.01f;
+            float wIn = whiteClip * 0.01f;
+            u = saturate((u - bIn) / max(wIn - bIn, 0.05f));
+        }
+        if (midtones != 0.0f) {
+            float gm = exp2(-midtones * 0.01f);
+            u = u <= 0.0f ? 0.0f : (u <= 1.0f ? pow(u, gm) : (1.0f + gm * (u - 1.0f)));
+        }
+        if (contrast != 0.0f) {
+            float pivot = 0.18f;
+            float alpha = exp2(contrast * 0.01f);
+            if (u <= 0.0f) u = 0.0f;
+            else if (u <= pivot) u = pivot * pow(u / pivot, alpha);
+            else if (u <= 1.0f) u = 1.0f - (1.0f - pivot) * pow((1.0f - u) / (1.0f - pivot), alpha);
+            else u = 1.0f + (u - 1.0f) * min(1.0f, 1.0f / alpha);
+        }
+        if (shadows != 0.0f || highlights != 0.0f) {
+            float sn = shadows * 0.01f, hn = highlights * 0.01f;
+            if (u <= 1.0f) {
+                float t = sqrt(max(u, 0.0f));
+                if (sn != 0.0f) {
+                    float ks = sn >= 0.0f ? 1.60f * sn : 0.82f * sn;
+                    float om = 1.0f - t;
+                    float om2 = om * om;
+                    t = saturate(t + ks * t * om2 * om2);
+                }
+                if (hn != 0.0f) {
+                    float kh = hn >= 0.0f ? 0.82f * hn : 1.60f * hn;
+                    float t2 = t * t;
+                    t = saturate(t + kh * (1.0f - t) * t2 * t2);
+                }
+                u = t * t;
+            } else if (hn < 0.0f) {
+                u = 1.0f + (u - 1.0f) * (1.0f + 0.5f * hn);
+            }
+        }
+        if (shadowRoll > 0.0f) {
+            float as = shadowRoll * 0.01f;
+            float qs = 0.35f * as;
+            if (u > 0.0f && u < qs) {
+                float t = u / qs;
+                float m0 = 1.0f - 0.65f * as;
+                u = qs * t * (m0 + (1.0f - m0) * t * (2.0f - t));
+            }
+        }
+        if (highlightRoll > 0.0f) {
+            float ah = highlightRoll * 0.01f;
+            float qh = 1.0f - 0.45f * ah;
+            if (u > qh) {
+                float x = (u - qh) / max(1.0f - qh, 1.0e-6f);
+                u = qh + (1.0f - qh) * (x / (1.0f + ah * x));
+            }
+        }
+        float bOut = blacks * 0.01f;
+        float wOut = whites * 0.01f;
+        float yOut = (blacks > 0.0f || whites < 100.0f) ? (bOut + (wOut - bOut) * min(u, 1.0f)) : u;
+        float yNet = max(yOut - bOut, 0.0f);
+        if (y0 > 1.0e-6f) {
+            float ratio = yNet / y0;
+            float sc = ratio <= 1.5f ? ratio : (1.5f + (ratio - 1.5f) / (1.0f + 0.35f * (ratio - 1.5f)));
+            s = yOut + (s - y) * sc;
+        } else {
+            s = float3(yOut);
+        }
+    }
+    if (shW != 0.0f || shT != 0.0f || midW != 0.0f || midT != 0.0f || hiW != 0.0f || hiT != 0.0f) {
+        float yTone = dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f));
+        float t = sqrt(saturate(yTone));
+        float wSh = 1.0f - scanSmoothstep(shEnd - feather, shEnd + feather, t);
+        float wHi = scanSmoothstep(hiStart - feather, hiStart + feather, t);
+        float sum = wSh + wHi;
+        float wMid = 0.0f;
+        if (sum > 1.0f) { wSh /= sum; wHi /= sum; } else { wMid = 1.0f - sum; }
+        s = scanBalance(s, wSh * shW + wMid * midW + wHi * hiW, wSh * shT + wMid * midT + wHi * hiT);
+    }
+    if (saturation != 100.0f) {
+        float y = dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f));
+        s = y + (s - y) * (saturation * 0.01f);
+    }
+    float l = saturate(dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f)));
+    float edge = max((max3(s.x, s.y, s.z) - l) / max(1.0f - l, 1.0e-12f),
+                     (l - min3(s.x, s.y, s.z)) / max(l, 1.0e-12f));
+    if (edge > 0.85f) {
+        float over = edge - 0.85f;
+        s = l + (s - l) * ((0.85f + 0.15f * over / (0.15f + over)) / edge);
+    }
+    s = saturate(s);
+    float3 code = select(1.055f * pow(s, float3(1.0f / 2.4f)) - 0.055f, 12.92f * s, s <= 0.0031308f);
+    return ushort4(ushort3(rint(code * 65535.0f)), 65535);
+}
+
+kernel void finishPrintScan(constant PrintParameters &p [[buffer(0)]],
+                            device const float4 *density [[buffer(1)]], device ushort4 *out [[buffer(2)]],
+                            device const float4 *noise [[buffer(3)]],
+                            device const float4 *light [[buffer(4)]], device const float *paper [[buffer(5)]],
+                            device const float4 *view [[buffer(6)]],
+                            constant ScanParameters &sp [[buffer(7)]],
+                            uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    uint i = xy.y * p.width + xy.x;
+    float3 d = density[i].xyz;
+    float3 inv = triplet(p.film);
+    if (p.grain != 0) {
+        float3 v = saturate(d * inv);
+        d += p.grain * noise[i].xyz * sqrt(4.0f * v * (1.0f - v));
+    }
+    float3 a = d * inv;
+    if (p.paper) a = develop(tri(light, 33, a) + p.paperEV, paper) * triplet(p.support);
+    out[i] = displayScan(exp2(tri(view, p.grid, a)), p, sp);
+}

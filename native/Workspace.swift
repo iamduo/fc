@@ -96,6 +96,18 @@ private struct CommandBar: View {
             }.padding(.leading, inset).padding(.trailing, 24)
             HStack(spacing: font * 1.9) {
                 mode("current", "Develop")
+                let scanEnabled = m.hasImage && ScanSupport.canOpenScanWorkspace(material: m.edit.material)
+                Button { m.openScan() } label: {
+                    HStack(spacing: 5) {
+                        Text("Scan").font(.system(size: font, weight: .regular))
+                            .foregroundStyle(scanEnabled ? silver : silver.opacity(0.35))
+                        if m.edit.activeScan != nil {
+                            Circle().fill(accent).frame(width: 5, height: 5)
+                        }
+                    }.frame(height: 39).contentShape(Rectangle())
+                }
+                .disabled(!scanEnabled)
+                .help(scanEnabled ? "Finish the developed output with post-development Scan controls" : ScanSupport.disabledReason(material: m.edit.material))
                 mode("compare", "Compare")
                 mode("strips", "Test strips")
             }
@@ -270,6 +282,8 @@ struct Desktop: View {
         Group {
             if m.inStockLab {
                 StockLab(m: m, titleInset: titleInset)
+            } else if m.inScan {
+                ScanStudio(m: m, titleInset: titleInset)
             } else {
                 Group {
                     if m.browsing { Gallery(m: m, inset: titleInset) }

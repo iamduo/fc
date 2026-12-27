@@ -27,12 +27,17 @@ double pad_preview_gain(void *stock, double gate, int source, int display);
 // area-grain multiplier (zero preserves the original point-sampled kernel)
 int pad_render(void *stock, const float *rgb, int w, int h, const double *controls,
                uint32_t seed, int filter, float *linear_srgb);
+int pad_scan_apply_linear(float *rgb, int w, int h, const float *scan_params28, int apply_gamut);
+int pad_render_scan(void *stock, const float *rgb, int w, int h, const double *controls,
+                    uint32_t seed, int filter, const float *scan_params28, float *linear_srgb);
 // A preview owns one immutable input. The returned shared Metal buffer
 // stays alive independently until Core Graphics releases its provider.
 void *pad_gpu_create(const float *rgb, int w, int h);
 void pad_gpu_close(void *preview);
 void *pad_gpu_render(void *preview, void *stock, const double *controls, uint32_t seed,
                      int filter, const uint16_t **rgba);
+void *pad_gpu_render_scan(void *preview, void *stock, const double *controls, uint32_t seed,
+                          int filter, const float *scan_params28, const uint16_t **rgba);
 void pad_gpu_release(void *surface);
 int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
                           int x0, int y0, int regionW, int regionH, int dstW, int dstH,
@@ -51,6 +56,10 @@ int pad_variant_render(const PadVariant *slide, const float *rgb, const PadZoomR
                        int fullW, int fullH, int x, int y, int w, int h, int dstW, int dstH,
                        const double *controls, uint32_t seed, int filter, int lightbox,
                        uint64_t cancelToken, uint16_t *outRGBA);
+int pad_variant_render_scan(const PadVariant *slide, const float *rgb, const PadZoomRaw *raw,
+                            int fullW, int fullH, int x, int y, int w, int h, int dstW, int dstH,
+                            const double *controls, uint32_t seed, int filter, int lightbox,
+                            const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
 int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
 int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,
@@ -65,6 +74,11 @@ int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
                              int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                              void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                              uint64_t cancelToken, uint16_t *outRGBA);
+int pad_gpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
+                                  int fullW, int fullH, uint64_t sourceToken,
+                                  int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                  void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                                  const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
 void pad_gpu_trim(void);
 uint64_t pad_gpu_zoom_scratch_bytes(void);
 uint64_t pad_zoom_begin(int pane);

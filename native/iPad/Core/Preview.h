@@ -19,3 +19,8 @@ struct OpticalPass {
 struct GrainPass {
     int radius, horizontal;
 };
+
+struct ScanParameters {
+    int active;
+    float taps[25];
+};

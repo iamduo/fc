@@ -44,7 +44,8 @@ actor ContactCache {
         try Task.checkCancellation()
         let url = folder.appendingPathComponent(frame.id)
         let key = PrintKey(frame, edit, .proof).edit
-        let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion
+        let scanSuffix = key.activeScan != nil ? "|" + Catalog.shared.scanImplementation : ""
+        let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion + scanSuffix
         if let cached = memory.object(forKey: frame.id as NSString),
            cached.edit == key, cached.revision == revision {
             return cached.image

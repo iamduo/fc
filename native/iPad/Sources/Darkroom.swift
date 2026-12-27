@@ -359,6 +359,8 @@ struct PrintKey: Hashable {
         var canonical = edit
         canonical.individualStock = nil
         canonical.manual = edit.manual.filter { $0.value != 0 }
+        canonical.scan = edit.activeScan
+        canonical.scans = [:]
         self.edit = canonical
         self.resolution = resolution
     }
@@ -380,10 +382,17 @@ private final class MetalPreview {
 
     deinit { pad_gpu_close(pointer) }
 
-    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32) -> CGImage? {
+    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32, scan: ScanFinish? = nil) -> CGImage? {
         var bytes: UnsafePointer<UInt16>?
-        guard let surface = pad_gpu_render(pointer, film.pointer, controls, seed, filter, &bytes),
-              let bytes else { return nil }
+        let surface: UnsafeMutableRawPointer?
+        if let scan, !scan.isIdentity {
+            guard !scan.hasDetail else { return nil }
+            let params = scan.params28()
+            surface = pad_gpu_render_scan(pointer, film.pointer, controls, seed, filter, params, &bytes)
+        } else {
+            surface = pad_gpu_render(pointer, film.pointer, controls, seed, filter, &bytes)
+        }
+        guard let surface, let bytes else { return nil }
         guard let provider = CGDataProvider(dataInfo: surface, data: bytes, size: w * h * 8,
                                             releaseData: { info, _, _ in pad_gpu_release(info) }) else {
             pad_gpu_release(surface)
@@ -455,25 +464,39 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
     try Task.checkCancellation()
     let (controls, filter) = try renderControls(stock: stock, process: process, edit: edit,
                                                 width: rgb.w, height: rgb.h, sourceEdge: sourceEdge)
+    let activeScan = edit.activeScan
     if let variant = process.variant {
         let w = Int32(rgb.w), h = Int32(rgb.h)
         let image = try withExtendedLifetime((rgb, process)) {
             try renderSurface(rgb.w, rgb.h) { pixels in
-                pad_variant_render(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
-                                   edit.finish.seed, filter, edit.lightbox ? 1 : 0, 0, pixels)
+                if let activeScan {
+                    let params = activeScan.params28()
+                    return pad_variant_render_scan(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
+                                                   edit.finish.seed, filter, edit.lightbox ? 1 : 0, params, 0, pixels)
+                }
+                return pad_variant_render(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
+                                          edit.finish.seed, filter, edit.lightbox ? 1 : 0, 0, pixels)
             }
         }
         guard let image else { throw Failure("Could not develop this film version.") }
         return try framed(image, edit)
     }
-    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter) {
+    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter, scan: activeScan) {
         try Task.checkCancellation()
         return try framed(image, edit)
     }
-    if backend == .metal { throw Failure("Metal preview failed.") }
+    if backend == .metal && activeScan?.hasDetail != true { throw Failure("Metal preview failed.") }
     let result = reuse ? rgb : Raster(rgb.w, rgb.h)
-    guard pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
-                     edit.finish.seed, filter, result.data) == 1 else {
+    let ok: Int32
+    if let activeScan {
+        let params = activeScan.params28()
+        ok = pad_render_scan(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
+                             edit.finish.seed, filter, params, result.data)
+    } else {
+        ok = pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
+                        edit.finish.seed, filter, result.data)
+    }
+    guard ok == 1 else {
         throw Failure("The print could not be developed.")
     }
     try Task.checkCancellation()
@@ -656,13 +679,29 @@ private actor NativePrinter {
             }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
                                                         width: frame.width, height: frame.height)
+            let activeScan = key.edit.activeScan
             return try withExtendedLifetime((rgb, film)) {
                 try renderSurface(dstW, dstH) { pixels in
                     if let variant = film.variant {
+                        if let activeScan {
+                            let params = activeScan.params28()
+                            return pad_variant_render_scan(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
+                                                           Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                           Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
+                                                           key.edit.lightbox ? 1 : 0, params, cancelToken, pixels)
+                        }
                         return pad_variant_render(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
                                                   Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
                                                   Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
                                                   key.edit.lightbox ? 1 : 0, cancelToken, pixels)
+                    }
+                    if let activeScan {
+                        let params = activeScan.params28()
+                        return pad_gpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
+                                                             Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                             Int32(dstW), Int32(dstH),
+                                                             film.pointer, stockTok, controls, key.edit.finish.seed, filter,
+                                                             params, cancelToken, pixels)
                     }
                     return pad_gpu_render_subregion(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
                                                     Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
@@ -673,7 +712,7 @@ private actor NativePrinter {
             }
         }
 
-        if backend != .cpu || key.edit.stockVariant != nil {
+        if (backend != .cpu && key.edit.activeScan?.hasDetail != true) || key.edit.stockVariant != nil {
             // Do not retain an entire export behind a tiny CGImage crop.
             full = nil
             let tile: CGImage?

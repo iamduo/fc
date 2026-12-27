@@ -183,12 +183,14 @@ struct FilmControl: View {
                 Text("Film finish").font(.headline)
                 Spacer()
                 Button("Reset") {
+                    let prevKey = m.edit.scanStorageKey
                     m.edit.finish = Edit.Finish()
                     m.edit.lens = nil
                     m.edit.one_light = nil
                     m.edit.paper = nil
                     if m.edit.material == "reversal" { m.edit.slide_view = "lightbox" }
                     m.edit.stock_grain = nil
+                    m.edit.switchScanOutput(from: prevKey)
                     m.changed()
                 }
             }
@@ -223,7 +225,9 @@ struct FilmControl: View {
                 if m.edit.material == "negative" {
                     Text("Output")
                     Picker("Output", selection: Binding(get: { m.edit.effectivePaper ?? "endura" }, set: {
+                        let prevKey = m.edit.scanStorageKey
                         m.edit.paper = ($0 == m.edit.defaultPaper) ? nil : $0
+                        m.edit.switchScanOutput(from: prevKey)
                         m.changed()
                     })) {
                         ForEach(outputOptions, id: \.0) { code, title in

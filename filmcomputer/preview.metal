@@ -19,6 +19,156 @@ struct Pass {
 
 inline float bound(float v) { return min(1.f, max(0.f, v)); }
 
+inline float scanSmoothstep(float e0, float e1, float x) {
+    float span = e1 - e0;
+    float t = span > 1.e-6f ? bound((x - e0) / span) : (x >= e1 ? 1.f : 0.f);
+    return t * t * (3.f - 2.f * t);
+}
+
+inline void scanBalance(float s[3], float w, float t) {
+    if (w == 0.f && t == 0.f) return;
+    float kr = exp2(0.5f * w + 0.35f * t);
+    float kg = exp2(-0.65f * t);
+    float kb = exp2(-0.5f * w + 0.35f * t);
+    float lw = max(.2126390059f * kr + .7151686788f * kg + .0721923154f * kb, 1.e-12f);
+    kr /= lw; kg /= lw; kb /= lw;
+    float y0 = .2126390059f * s[0] + .7151686788f * s[1] + .0721923154f * s[2];
+    float nr = s[0] * kr, ng = s[1] * kg, nb = s[2] * kb;
+    float y1 = .2126390059f * nr + .7151686788f * ng + .0721923154f * nb;
+    if (y0 > 1.e-6f && y1 > 1.e-6f) {
+        float sc = min(max(y0 / y1, 0.5f), 2.f);
+        nr *= sc; ng *= sc; nb *= sc;
+    }
+    s[0] = nr; s[1] = ng; s[2] = nb;
+}
+
+inline void scanFinish(device float *rgb, constant Pass &op) {
+    float s[3] = {rgb[0], rgb[1], rgb[2]};
+    float exposure = op.taps[0];
+    float midtones = op.taps[1];
+    float contrast = op.taps[2];
+    float shadows = op.taps[3];
+    float highlights = op.taps[4];
+    float blackClip = op.taps[5];
+    float whiteClip = op.taps[6];
+    float blacks = op.taps[7];
+    float whites = op.taps[8];
+    float shadowRoll = op.taps[9];
+    float highlightRoll = op.taps[10];
+    float warmth = op.taps[11];
+    float tint = op.taps[12];
+    float saturation = op.taps[13];
+    float shW = op.taps[14], shT = op.taps[15];
+    float midW = op.taps[16], midT = op.taps[17];
+    float hiW = op.taps[18], hiT = op.taps[19];
+    float shEnd = op.taps[20], hiStart = op.taps[21], feather = op.taps[22];
+
+    if (exposure != 0.f) {
+        float g = exp2(exposure);
+        s[0] *= g; s[1] *= g; s[2] *= g;
+    }
+    scanBalance(s, warmth, tint);
+
+    bool hasTone = (midtones != 0.f || contrast != 0.f || shadows != 0.f || highlights != 0.f
+                    || blackClip != 0.f || whiteClip != 100.f || blacks != 0.f || whites != 100.f
+                    || shadowRoll != 0.f || highlightRoll != 0.f);
+    if (hasTone) {
+        float y = .2126390059f * s[0] + .7151686788f * s[1] + .0721923154f * s[2];
+        float y0 = max(y, 0.f);
+        float u = y0;
+        if (blackClip > 0.f || whiteClip != 100.f) {
+            float bIn = blackClip * 0.01f;
+            float wIn = whiteClip * 0.01f;
+            u = bound((u - bIn) / max(wIn - bIn, 0.05f));
+        }
+        if (midtones != 0.f) {
+            float gm = exp2(-midtones * 0.01f);
+            u = u <= 0.f ? 0.f : (u <= 1.f ? pow(u, gm) : (1.f + gm * (u - 1.f)));
+        }
+        if (contrast != 0.f) {
+            float pivot = 0.18f;
+            float alpha = exp2(contrast * 0.01f);
+            if (u <= 0.f) u = 0.f;
+            else if (u <= pivot) u = pivot * pow(u / pivot, alpha);
+            else if (u <= 1.f) u = 1.f - (1.f - pivot) * pow((1.f - u) / (1.f - pivot), alpha);
+            else u = 1.f + (u - 1.f) * min(1.f, 1.f / alpha);
+        }
+        if (shadows != 0.f || highlights != 0.f) {
+            float sn = shadows * 0.01f, hn = highlights * 0.01f;
+            if (u <= 1.f) {
+                float t = sqrt(max(u, 0.f));
+                if (sn != 0.f) {
+                    float ks = sn >= 0.f ? 1.60f * sn : 0.82f * sn;
+                    float om = 1.f - t;
+                    float om2 = om * om;
+                    t = bound(t + ks * t * om2 * om2);
+                }
+                if (hn != 0.f) {
+                    float kh = hn >= 0.f ? 0.82f * hn : 1.60f * hn;
+                    float t2 = t * t;
+                    t = bound(t + kh * (1.f - t) * t2 * t2);
+                }
+                u = t * t;
+            } else if (hn < 0.f) {
+                u = 1.f + (u - 1.f) * (1.f + 0.5f * hn);
+            }
+        }
+        if (shadowRoll > 0.f) {
+            float as = shadowRoll * 0.01f;
+            float qs = 0.35f * as;
+            if (u > 0.f && u < qs) {
+                float t = u / qs;
+                float m0 = 1.f - 0.65f * as;
+                u = qs * t * (m0 + (1.f - m0) * t * (2.f - t));
+            }
+        }
+        if (highlightRoll > 0.f) {
+            float ah = highlightRoll * 0.01f;
+            float qh = 1.f - 0.45f * ah;
+            if (u > qh) {
+                float x = (u - qh) / max(1.f - qh, 1.e-6f);
+                u = qh + (1.f - qh) * (x / (1.f + ah * x));
+            }
+        }
+        float bOut = blacks * 0.01f;
+        float wOut = whites * 0.01f;
+        float yOut = (blacks > 0.f || whites < 100.f) ? (bOut + (wOut - bOut) * min(u, 1.f)) : u;
+        float yNet = max(yOut - bOut, 0.f);
+        if (y0 > 1.e-6f) {
+            float ratio = yNet / y0;
+            float sc = ratio <= 1.5f ? ratio : (1.5f + (ratio - 1.5f) / (1.f + 0.35f * (ratio - 1.5f)));
+            s[0] = yOut + (s[0] - y) * sc;
+            s[1] = yOut + (s[1] - y) * sc;
+            s[2] = yOut + (s[2] - y) * sc;
+        } else {
+            s[0] = yOut; s[1] = yOut; s[2] = yOut;
+        }
+    }
+    if (shW != 0.f || shT != 0.f || midW != 0.f || midT != 0.f || hiW != 0.f || hiT != 0.f) {
+        float yTone = .2126390059f * s[0] + .7151686788f * s[1] + .0721923154f * s[2];
+        float t = sqrt(bound(yTone));
+        float wSh = 1.f - scanSmoothstep(shEnd - feather, shEnd + feather, t);
+        float wHi = scanSmoothstep(hiStart - feather, hiStart + feather, t);
+        float sum = wSh + wHi;
+        float wMid = 0.f;
+        if (sum > 1.f) { wSh /= sum; wHi /= sum; } else { wMid = 1.f - sum; }
+        scanBalance(s, wSh * shW + wMid * midW + wHi * hiW, wSh * shT + wMid * midT + wHi * hiT);
+    }
+    if (saturation != 100.f) {
+        float y = .2126390059f * s[0] + .7151686788f * s[1] + .0721923154f * s[2];
+        float sat = saturation * 0.01f;
+        s[0] = y + (s[0] - y) * sat;
+        s[1] = y + (s[1] - y) * sat;
+        s[2] = y + (s[2] - y) * sat;
+    }
+    float l = bound(.2126390059f * s[0] + .7151686788f * s[1] + .0721923154f * s[2]);
+    float hi = max(s[0], max(s[1], s[2])), lo = min(s[0], min(s[1], s[2]));
+    float edge = max((hi - l) / max(1.f - l, 1.e-12f), (l - lo) / max(l, 1.e-12f));
+    float over = max(0.f, edge - .85f);
+    float scale = edge <= .85f ? 1.f : (.85f + .15f * over / (.15f + over)) / edge;
+    for (uint c = 0; c < 3; c++) rgb[c] = bound(l + (s[c] - l) * scale);
+}
+
 inline float curve(float x, uint c, device const float *table) {
     float q = bound((x + 3.f) * (1.f/7.f)) * 16384.f;
     uint j = min(uint(q), 16383u);
@@ -115,7 +265,7 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         float mean = (h[0]+h[1]+h[2])/3.f;
         for (uint c=0; c<3; c++)
             rgb[c] = curve(h[c]+p.shift[c]+p.strength*.7f*tanh((h[c]-mean)/.7f), c, film);
-    } else if (op.kind == 2) {
+    } else if (op.kind == 2 || op.kind == 16) {
         float4 v = {0.f,0.f,0.f,0.f};
         for (uint c=0; c<3; c++) v[c] = rgb[c]*p.invFilm[c];
         if (p.lampSize) {
@@ -126,12 +276,16 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         float x = exp2(v[0]), y = exp2(v[1]), z = exp2(v[2]);
         float s[3];
         for (uint c=0; c<3; c++) s[c] = x*p.matrix[c]+y*p.matrix[3+c]+z*p.matrix[6+c];
-        float l = bound(.2126390059f*s[0]+.7151686788f*s[1]+.0721923154f*s[2]);
-        float hi = max(s[0],max(s[1],s[2])), lo = min(s[0],min(s[1],s[2]));
-        float edge = max((hi-l)/max(1.f-l,1.e-12f),(l-lo)/max(l,1.e-12f));
-        float over = max(0.f,edge-.85f);
-        float scale = edge <= .85f ? 1.f : (.85f+.15f*over/(.15f+over))/edge;
-        for (uint c=0; c<3; c++) rgb[c] = bound(l+(s[c]-l)*scale);
+        if (op.kind == 16) {
+            for (uint c=0; c<3; c++) rgb[c] = s[c];
+        } else {
+            float l = bound(.2126390059f*s[0]+.7151686788f*s[1]+.0721923154f*s[2]);
+            float hi = max(s[0],max(s[1],s[2])), lo = min(s[0],min(s[1],s[2]));
+            float edge = max((hi-l)/max(1.f-l,1.e-12f),(l-lo)/max(l,1.e-12f));
+            float over = max(0.f,edge-.85f);
+            float scale = edge <= .85f ? 1.f : (.85f+.15f*over/(.15f+over))/edge;
+            for (uint c=0; c<3; c++) rgb[c] = bound(l+(s[c]-l)*scale);
+        }
     } else if (op.kind == 3 || op.kind == 6) {
         // A two-pass separable blur. Keep the unblurred channel in pixels
         // through every box pass so only the last pass mixes the result.
@@ -249,7 +403,7 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
             float d = bound(rgb[c]*p.invFilm[c]);
             rgb[c] += p.gain*(p.common*value[3]+p.independent*value[c])*sqrt(4.f*d*(1.f-d));
         }
-    } else if (op.kind == 11) {
+    } else if (op.kind == 11 || op.kind == 17) {
         // Exact 81-band spectral contraction for native 1:1 inspection (matches reference without 3D LUT error).
         float d0 = min(max(rgb[0], 0.f), 1.f/p.invFilm[0]);
         float d1 = min(max(rgb[1], 0.f), 1.f/p.invFilm[1]);
@@ -272,14 +426,20 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
             }
         }
         float s0 = acc[0], s1 = acc[1], s2 = acc[2];
-        float l = bound(.2126390059f*s0 + .7151686788f*s1 + .0721923154f*s2);
-        float hi = max(s0, max(s1, s2)), lo = min(s0, min(s1, s2));
-        float edge = max((hi-l)/max(1.f-l, 1.e-12f), (l-lo)/max(l, 1.e-12f));
-        float over = max(0.f, edge-.85f);
-        float scale = edge <= .85f ? 1.f : (.85f + .15f*over/(.15f+over))/edge;
-        rgb[0] = bound(l + (s0-l)*scale);
-        rgb[1] = bound(l + (s1-l)*scale);
-        rgb[2] = bound(l + (s2-l)*scale);
+        if (op.kind == 17) {
+            rgb[0] = s0; rgb[1] = s1; rgb[2] = s2;
+        } else {
+            float l = bound(.2126390059f*s0 + .7151686788f*s1 + .0721923154f*s2);
+            float hi = max(s0, max(s1, s2)), lo = min(s0, min(s1, s2));
+            float edge = max((hi-l)/max(1.f-l, 1.e-12f), (l-lo)/max(l, 1.e-12f));
+            float over = max(0.f, edge-.85f);
+            float scale = edge <= .85f ? 1.f : (.85f + .15f*over/(.15f+over))/edge;
+            rgb[0] = bound(l + (s0-l)*scale);
+            rgb[1] = bound(l + (s1-l)*scale);
+            rgb[2] = bound(l + (s2-l)*scale);
+        }
+    } else if (op.kind == 18) {
+        scanFinish(rgb, op);
     } else {
         // op.kind == 5 (legacy vertical/horizontal+apply) or op.kind == 9 (horizontal -> a[i] for caching)
         device float4 *src = op.horizontal ? b : a;

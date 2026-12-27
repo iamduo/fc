@@ -152,9 +152,11 @@ struct Catalog: Decodable {
     let lenses: [LensFilter]
     let lensModel: String
     let slideViewModel: String
+    let scan_implementation: String
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
+    var scanImplementation: String { scan_implementation }
     static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
     static let shared: Catalog = {
         // These are required, signed application resources.
@@ -281,6 +283,8 @@ struct Edit: Codable, Hashable {
     var assisted = true
     var manual: [Control: Double] = [:]
     var pins: Set<Control> = []
+    var scan: ScanFinish? = nil
+    var scans: [String: ScanFinish] = [:]
 
     static func fresh(for frame: Frame) -> Edit {
         Edit(otherFamilyAssist: frame.raw ? false : nil, assisted: !frame.raw)
@@ -338,6 +342,70 @@ struct Edit: Codable, Hashable {
     var lightbox: Bool { parentStock.slide && effectiveSlideView == "lightbox" }
     var slideViewName: String { lightbox ? "Lightbox" : "Lab Scan" }
 
+    var scanMaterial: String {
+        if parentStock.paper { return "negative" }
+        if parentStock.slide { return "reversal" }
+        if parentStock.instant { return "instant" }
+        return parentStock.id
+    }
+    var supportsScan: Bool {
+        ScanSupport.supported(material: scanMaterial, slideView: effectiveSlideView)
+    }
+    var canOpenScanWorkspace: Bool {
+        ScanSupport.canOpenScanWorkspace(material: scanMaterial)
+    }
+    var scanDisabledReason: String {
+        ScanSupport.disabledReason(material: scanMaterial)
+    }
+    var scanOutputID: String {
+        if parentStock.slide { return effectiveSlideView }
+        if parentStock.paper { return parentStock.effectivePaper(paper) ?? "endura" }
+        return scanMaterial
+    }
+    var scanStockKey: String {
+        if let virtual { return "virtual:\(virtual.fingerprint)" }
+        if let stockVariant { return "\(parentStock.id):variant:\(stockVariant)" }
+        let grainTag = stockGrain == true ? "stock" : (areaGrain == true ? "area" : "point")
+        return "\(parentStock.id):\(grainTag)"
+    }
+    var scanStorageKey: String {
+        ScanSupport.outputKey(stockKey: scanStockKey, outputID: scanOutputID)
+    }
+    var activeScan: ScanFinish? {
+        guard supportsScan, let scan, !scan.isIdentity else { return nil }
+        return scan
+    }
+    mutating func preserveScanIfSupported() {
+        guard supportsScan else { return }
+        if let scan, !scan.isIdentity {
+            scans[scanStorageKey] = scan
+        } else {
+            scans.removeValue(forKey: scanStorageKey)
+        }
+    }
+    mutating func storeScan(_ finish: ScanFinish?) {
+        let normalized = finish.flatMap { $0.isIdentity ? nil : $0 }
+        scan = supportsScan ? normalized : nil
+        if supportsScan {
+            if let normalized {
+                scans[scanStorageKey] = normalized
+            } else {
+                scans.removeValue(forKey: scanStorageKey)
+            }
+        }
+    }
+    mutating func restoreScanForCurrentOutput() {
+        guard supportsScan else {
+            scan = nil
+            return
+        }
+        if let saved = scans[scanStorageKey], !saved.isIdentity {
+            scan = saved
+        } else {
+            scan = nil
+        }
+    }
+
     var variant: StockVariant? {
         parentStock.variants?.first { $0.id == stockVariant }
     }
@@ -351,6 +419,7 @@ struct Edit: Codable, Hashable {
             ((areaGrain == true && stockGrain != true) || !versions.supportsStockGrain)
     }
     mutating func selectVersion(_ version: StockVersion) {
+        preserveScanIfSupported()
         if stockVariant != version.variant || areaGrain != version.areaGrain || (stockGrain == true) != version.stockGrain {
             frozen = nil
         }
@@ -358,23 +427,27 @@ struct Edit: Codable, Hashable {
         areaGrain = version.areaGrain
         stockGrain = version.stockGrain ? true : nil
         if let view = version.slideView { slideView = view }
+        restoreScanForCurrentOutput()
     }
     mutating func selectStock(_ next: Int) {
+        preserveScanIfSupported()
         stockVariant = nil
         stockGrain = nil
         areaGrain = true
-        guard next != index else { return }
-        let oldGate = daylightGate
-        let slide = Catalog.shared.stocks[next].slide
-        if parentStock.slide != slide {
-            let previous = assisted
-            assisted = otherFamilyAssist ?? !slide
-            otherFamilyAssist = previous
-            if slideView == nil { slideView = slide ? "lightbox" : "lab_scan" }
+        if next != index {
+            let oldGate = daylightGate
+            let slide = Catalog.shared.stocks[next].slide
+            if parentStock.slide != slide {
+                let previous = assisted
+                assisted = otherFamilyAssist ?? !slide
+                otherFamilyAssist = previous
+                if slideView == nil { slideView = slide ? "lightbox" : "lab_scan" }
+            }
+            paper = nil
+            index = next
+            if autoExposure == true && oldGate != daylightGate { replayAnchor = nil }
         }
-        paper = nil
-        index = next
-        if autoExposure == true && oldGate != daylightGate { replayAnchor = nil }
+        restoreScanForCurrentOutput()
     }
 
     func offset(_ c: Control) -> Double { manual[c, default: 0] }
@@ -382,6 +455,49 @@ struct Edit: Codable, Hashable {
         assisted && !pins.contains(c) ? stock.lab[c.id, default: 0] : 0
     }
     func total(_ c: Control, _ stock: Stock) -> Double { offset(c) + contribution(c, stock) }
+}
+
+extension Edit {
+    enum CodingKeys: String, CodingKey {
+        case crop, intent, subject, finish, filter, lens_filter
+        case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
+        case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
+        case otherFamilyAssist, stockGrain, stockVariant, virtual, frozen
+        case index, individualStock, assisted, manual, pins
+        case scan, scans
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        crop = try c.decodeIfPresent([Double].self, forKey: .crop)
+        intent = try c.decodeIfPresent(Intent.self, forKey: .intent) ?? .auto
+        subject = try c.decodeIfPresent([Double].self, forKey: .subject)
+        finish = try c.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
+        filter = try c.decodeIfPresent(Bool.self, forKey: .filter) ?? false
+        lens_filter = try c.decodeIfPresent(LensFilter.self, forKey: .lens_filter)
+        areaGrain = try c.decodeIfPresent(Bool.self, forKey: .areaGrain)
+        wideTIFF = try c.decodeIfPresent(Bool.self, forKey: .wideTIFF)
+        finishScale = try c.decodeIfPresent(Int.self, forKey: .finishScale)
+        oneLight = try c.decodeIfPresent(Bool.self, forKey: .oneLight)
+        autoExposure = try c.decodeIfPresent(Bool.self, forKey: .autoExposure)
+        rawExposure = try c.decodeIfPresent(RAWExposure.self, forKey: .rawExposure)
+        rawProfileVersion = try c.decodeIfPresent(Int.self, forKey: .rawProfileVersion)
+        replayAnchor = try c.decodeIfPresent(Double.self, forKey: .replayAnchor)
+        paper = try c.decodeIfPresent(String.self, forKey: .paper)
+        slideView = try c.decodeIfPresent(String.self, forKey: .slideView)
+        otherFamilyAssist = try c.decodeIfPresent(Bool.self, forKey: .otherFamilyAssist)
+        stockGrain = try c.decodeIfPresent(Bool.self, forKey: .stockGrain)
+        stockVariant = try c.decodeIfPresent(String.self, forKey: .stockVariant)
+        virtual = try c.decodeIfPresent(VirtualStock.self, forKey: .virtual)
+        frozen = try c.decodeIfPresent(Decision.self, forKey: .frozen)
+        index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
+        individualStock = try c.decodeIfPresent(Bool.self, forKey: .individualStock)
+        assisted = try c.decodeIfPresent(Bool.self, forKey: .assisted) ?? true
+        manual = try c.decodeIfPresent([Control: Double].self, forKey: .manual) ?? [:]
+        pins = try c.decodeIfPresent(Set<Control>.self, forKey: .pins) ?? []
+        scan = try c.decodeIfPresent(ScanFinish.self, forKey: .scan)
+        scans = try c.decodeIfPresent([String: ScanFinish].self, forKey: .scans) ?? [:]
+    }
 }
 
 @Observable final class Session: Identifiable {
@@ -505,6 +621,17 @@ struct Edit: Codable, Hashable {
     func update(replay: Bool = false, _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
+        if !replay && (copy.scanStorageKey != edit.scanStorageKey || copy.supportsScan != edit.supportsScan) {
+            if copy.scan == edit.scan {
+                if edit.supportsScan {
+                    if let s = edit.scan, !s.isIdentity { copy.scans[edit.scanStorageKey] = s }
+                    else { copy.scans.removeValue(forKey: edit.scanStorageKey) }
+                }
+                copy.restoreScanForCurrentOutput()
+            } else {
+                copy.storeScan(copy.scan)
+            }
+        }
         let anchorChanged = copy.autoExposure == true
             ? edit.daylightGate != copy.daylightGate
             : edit.rawExposure != copy.rawExposure || edit.cameraExposure(frame) != copy.cameraExposure(frame)

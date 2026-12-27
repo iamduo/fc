@@ -137,6 +137,9 @@ class ExposureCache:
 
 def cpu(rgb, cfg, tables, checkpoint, cache=None):
     """Use the existing C++ kernels with a draft's tables or cancellable full-size pass."""
+    if getattr(cfg, 'active_scan', None) is not None:
+        from . import scan_render
+        return scan_render.render_accelerated_cpu(rgb, cfg, tables, checkpoint, cache)
     x = fast._f(rgb)
     h, w, channels = x.shape
     n = h*w
@@ -205,6 +208,9 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
     if current != recipe.model:
         raise ValueError('Material changed since resolution')
     if cfg.stock_variant:
+        if getattr(cfg, 'active_scan', None) is not None:
+            from . import scan_render
+            return scan_render.render_full_frame(display, recipe, accelerated=True, checkpoint=checkpoint), 'cpu'
         from . import variants
         return variants.render(display.rgb, recipe, checkpoint=checkpoint), 'cpu'
     if cfg.stock == 'neutral':
@@ -251,9 +257,14 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     if not (0 <= x < x + width <= w and 0 <= y < y + height <= h):
         raise ValueError('A crop must be inside the frame')
     if cfg.stock_variant:
+        if getattr(cfg, 'active_scan', None) is not None:
+            from . import scan_render
+            return scan_render.render_native_crop(photo, recipe, x, y, width, height, checkpoint=checkpoint)
         from . import variants
         return variants.render(photo.rgb, recipe, (x, y, width, height), checkpoint)
     if cfg.stock == 'neutral' or not metal.available():
+        return None
+    if getattr(cfg, 'active_scan', None) is not None and cfg.active_scan.has_detail:
         return None
     f = cfg.finish
     optic = catalog.optic(cfg.stock)

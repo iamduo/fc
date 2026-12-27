@@ -47,8 +47,10 @@ class PreviewJobs:
                 return dict(ok=True)
             raise ValueError('Preview superseded')
 
-        if mode in ('scale', 'lab'):
+        if mode in ('scale', 'lab', 'scan_scale'):
             lane = 'alternatives'
+        elif mode == 'current' and request.get('scan_preview'):
+            lane = 'scan_preview'
         elif mode == 'films':
             lane = 'films'
         elif mode == 'detail' and request.get('split'):

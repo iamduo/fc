@@ -1,0 +1,155 @@
+import AppKit
+import SwiftUI
+
+@main struct ScanChecks {
+    @MainActor static func main() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let studio = Studio()
+        let url = URL(fileURLWithPath: CommandLine.arguments[1])
+        let size = NSRect(x: 0, y: 0, width: 1440, height: 920)
+        let window = NSWindow(contentRect: size, styleMask: [.borderless], backing: .buffered, defer: false)
+
+        func pump(_ seconds: Double = 0.08) {
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        }
+
+        func waitStudio(_ label: String) throws {
+            let deadline = Date().addingTimeInterval(45)
+            repeat {
+                pump(0.05)
+                if !studio.error.isEmpty { throw Problem(studio.error) }
+                if Date() > deadline { throw Problem("Timeout " + label) }
+            } while studio.waiting || (["current", "unassisted"].contains(studio.mode) && !studio.settled)
+        }
+
+        // 1. Open photograph, select E100 (starts on Lightbox)
+        studio.load(url)
+        try waitStudio("open")
+        studio.edit.setStock("ektachrome100")
+        studio.changed()
+        try waitStudio("e100-lightbox")
+        precondition(studio.edit.material == "reversal" && studio.edit.effectiveSlideView == "lightbox")
+        precondition(studio.edit.activeScan == nil)
+
+        // 2. Open Scan workspace, render offscreen, adjust Exposure & Midtones, pin 2nd detail, capture PNG
+        let scanSession = ScanSession(studio: studio)
+        studio.openScan()
+        precondition(studio.inScan)
+        studio.placeScale(CGPoint(x: 0.44, y: 0.30))
+        scanSession.secondaryPoint = CGPoint(x: 0.56, y: 0.62)
+        scanSession.setValue(0.35, for: .exposure)
+        scanSession.activeControl = .midtones
+        scanSession.setValue(32.0, for: .midtones)
+
+        // Test draft undo/redo without touching committed Studio state
+        precondition(scanSession.canUndo)
+        precondition(studio.edit.activeScan == nil)
+        scanSession.undo()
+        precondition(scanSession.draft.midtones == 0.0)
+        scanSession.redo()
+        precondition(scanSession.draft.midtones == 32.0)
+
+        // Render live ScanStudio view offscreen to verify layout and capture visual proof
+        let host = NSHostingView(rootView: ScanStudio(m: studio, titleInset: 24))
+        window.contentView = host
+        host.frame = size
+        for _ in 0..<25 {
+            pump(0.08)
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+        }
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: ".work/scan-m1-mac.png"))
+
+        // 3. Test Cancel restores entry state untouched
+        let beforeCancel = studio.edit
+        let canUndoBefore = studio.canUndo
+        studio.cancelScanDraft()
+        precondition(!studio.inScan && studio.edit == beforeCancel && studio.canUndo == canUndoBefore)
+
+        // 4. Test Apply commits ONE undoable edit and selects Lab Scan
+        studio.openScan()
+        let finish = ScanFinish(exposure: 0.40, midtones: 35.0)
+        studio.applyScanDraft(finish)
+        try waitStudio("after-apply")
+        precondition(!studio.inScan)
+        precondition(studio.edit.effectiveSlideView == "lab_scan")
+        precondition(studio.edit.activeScan == finish)
+        precondition(studio.canUndo)
+
+        // 5. Switch to Lightbox (activeScan becomes nil) and back to Lab Scan (exact finish restored!)
+        studio.applySlideView("lightbox")
+        try waitStudio("lightbox-dormant")
+        precondition(studio.edit.activeScan == nil)
+        studio.applySlideView("lab_scan")
+        try waitStudio("labscan-restored")
+        precondition(studio.edit.activeScan == finish)
+
+        // 6. Switch to Provia 100F (starts unchanged), apply a different finish, return to E100 (exact restore!)
+        studio.edit.setStock("provia100f")
+        studio.changed()
+        try waitStudio("provia-fresh")
+        precondition(studio.edit.activeScan == nil)
+        let proviaFinish = ScanFinish(exposure: -0.25, midtones: 20.0)
+        studio.applyScanDraft(proviaFinish)
+        try waitStudio("provia-applied")
+        precondition(studio.edit.activeScan == proviaFinish)
+
+        // Return to E100 -> Lab Scan -> restores E100's finish!
+        studio.edit.setStock("ektachrome100")
+        studio.changed()
+        try waitStudio("e100-return")
+        studio.applySlideView("lab_scan")
+        try waitStudio("e100-restored")
+        precondition(studio.edit.activeScan == finish)
+
+        // 7. Export filmcomputer.photo.2 via worker and reload cleanly
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-scan-m1-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let outFile = tmpDir.appendingPathComponent("e100_scan.png")
+        let sidecar = tmpDir.appendingPathComponent("e100_scan.png.film.json")
+        let engine = PipeEngine()
+        _ = try engine.call([
+            "source": url.path,
+            "settings": studio.edit.json,
+            "mode": "export",
+            "target": outFile.path,
+            "accelerated": true,
+            "sidecar": true,
+        ])
+        let recipeJSON = try JSONSerialization.jsonObject(with: Data(contentsOf: sidecar)) as! [String: Any]
+        precondition(recipeJSON["schema"] as? String == "filmcomputer.photo.2")
+        let scanObj = recipeJSON["scan"] as! [String: Any]
+        let toneObj = scanObj["tone"] as! [String: Double]
+        precondition(toneObj["exposure"] == 0.40 && toneObj["midtones"] == 35.0)
+
+        let (loaded, _) = try engine.call([
+            "source": url.path,
+            "mode": "load",
+            "recipe": sidecar.path,
+        ])
+        let loadedSettings = try JSONSerialization.data(withJSONObject: loaded["settings"]!)
+        let decoded = try JSONDecoder().decode(Edit.self, from: loadedSettings)
+        precondition(decoded.activeScan == finish)
+
+        // 8. Undo restores previous stock & finish; redo restores E100 finish
+        studio.undo()
+        try waitStudio("undo")
+        precondition(studio.edit.stockID == "provia100f" && studio.edit.activeScan == proviaFinish)
+        studio.undo(true)
+        try waitStudio("redo")
+        precondition(studio.edit.stockID == "ektachrome100" && studio.edit.activeScan == finish)
+
+        // 9. Neutral/Original/Instant disable Scan cleanly
+        for unsupported in ["neutral", "original", "instant"] {
+            precondition(!ScanSupport.canOpenScanWorkspace(material: unsupported))
+            precondition(!ScanSupport.disabledReason(material: unsupported).isEmpty)
+        }
+
+        print("Mac Scan Milestone 1 checks passed · E100, Provia, Lightbox dormancy, undo/redo, v2 export & reload.")
+    }
+}

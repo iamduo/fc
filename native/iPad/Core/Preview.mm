@@ -1,6 +1,7 @@
 #import <Metal/Metal.h>
 #include "Material.hpp"
 #include "Preview.h"
+#include "../../../filmcomputer/ScanKernel.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -22,7 +23,7 @@ using Encoder = id<MTLComputeCommandEncoder>;
 struct Kernels {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
-    Pipeline expose, scatter, develop, finish, neutral, grainNoise, grainFilter;
+    Pipeline expose, scatter, develop, finish, finishScan, neutral, grainNoise, grainFilter;
 
     Kernels() {
         id<MTLLibrary> library = [device newDefaultLibrary];
@@ -34,14 +35,33 @@ struct Kernels {
         scatter = build(@"scatterLight");
         develop = build(@"developFilm");
         finish = build(@"finishPrint");
+        finishScan = build(@"finishPrintScan");
         neutral = build(@"neutralPrint");
         grainNoise = build(@"grainNoise");
         grainFilter = build(@"grainFilter");
     }
     bool ready() const {
-        return queue && expose && scatter && develop && finish && neutral && grainNoise && grainFilter;
+        return queue && expose && scatter && develop && finish && finishScan && neutral && grainNoise && grainFilter;
     }
 };
+
+static bool buildScanParameters(const Material &m, const float *scanParams28, ScanParameters &out, bool &needsCpu) {
+    out = ScanParameters{};
+    needsCpu = false;
+    if (!scanParams28 || m.neutral) return false;
+    fcscan::ScanParams sp{};
+    std::memcpy(&sp, scanParams28, sizeof(sp));
+    if (fcscan::is_identity(sp)) return false;
+    if (fcscan::has_detail(sp)) {
+        needsCpu = true;
+        return false;
+    }
+    out.active = 1;
+    std::memcpy(out.taps, scanParams28, 23 * sizeof(float));
+    out.taps[23] = 0.0f;
+    out.taps[24] = 0.0f;
+    return true;
+}
 
 static const Kernels &sharedKernels() {
     static const Kernels kernels;
@@ -251,7 +271,7 @@ struct TileEngine {
 
     bool renderInto(Material &m, const double *x, uint32_t seed, int filter,
                     double pitch, uint32_t originX, uint32_t originY, uint32_t fullW,
-                    bool allowCpuGrain, Buffer output) {
+                    bool allowCpuGrain, Buffer output, const ScanParameters *scan = nullptr) {
         PrintParameters p{};
         p.width = w; p.height = h; p.paper = m.paper; p.grid = filter ? 81 : m.grid;
         p.originX = originX; p.originY = originY; p.fullWidth = fullW;
@@ -437,7 +457,12 @@ struct TileEngine {
             [e setBuffer:lamp offset:0 atIndex:4];
             [e setBuffer:paperCurve offset:0 atIndex:5];
             [e setBuffer:view offset:0 atIndex:6];
-            launch(e, kernels.finish, density, output);
+            if (scan && scan->active != 0) {
+                [e setBytes:scan length:sizeof(*scan) atIndex:7];
+                launch(e, kernels.finishScan, density, output);
+            } else {
+                launch(e, kernels.finish, density, output);
+            }
         }
         [e endEncoding];
         [command commit];
@@ -469,10 +494,10 @@ struct Preview {
         engine.input = engine.buffer(engine.capacity * 12, rgb);
     }
 
-    Buffer render(Material &m, const double *x, uint32_t seed, int filter) {
+    Buffer render(Material &m, const double *x, uint32_t seed, int filter, const ScanParameters *scan = nullptr) {
         Buffer output = engine.buffer(size_t(engine.w) * engine.h * 8);
         double pitch = x[7] * 1000.0 / max(engine.h, engine.w);
-        if (!engine.renderInto(m, x, seed, filter, pitch, 0, 0, uint32_t(engine.w), true, output)) {
+        if (!engine.renderInto(m, x, seed, filter, pitch, 0, 0, uint32_t(engine.w), true, output, scan)) {
             engine.invalidate();
             return nil;
         }
@@ -546,7 +571,7 @@ struct RegionState {
                int fullW, int fullH, uint64_t sourceToken,
                int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                Material &m, uint64_t stockToken, const double *x, uint32_t seed, int filter,
-               uint64_t cancelToken, uint16_t *outRGBA) {
+               uint64_t cancelToken, uint16_t *outRGBA, const ScanParameters *scan = nullptr) {
         std::lock_guard<std::mutex> lock(mtx);
         // Retain only a completed, reusable single tile. Release every buffer
         // under the lock on cancellation, allocation failure or a RAW pass.
@@ -663,7 +688,7 @@ struct RegionState {
 
                 bool rendered = engine->renderInto(m, x, seed, m.filtered.empty() ? 0 : filter,
                                                    pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
-                                                   false, tileOutput);
+                                                   false, tileOutput, scan);
                 if (pad_zoom_is_cancelled(cancelToken)) return 2;
                 if (!rendered) return 0;
 
@@ -745,6 +770,25 @@ extern "C" void *pad_gpu_render(void *preview, void *stock, const double *x, uin
     }
 }
 
+extern "C" void *pad_gpu_render_scan(void *preview, void *stock, const double *x, uint32_t seed,
+                                     int filter, const float *scan_params28, const uint16_t **rgba) {
+    if (!scan_params28) return pad_gpu_render(preview, stock, x, seed, filter, rgba);
+    auto &gpu = *static_cast<pad::Preview *>(preview);
+    @autoreleasepool {
+        try {
+            auto &m = *static_cast<pad::Material *>(stock);
+            ScanParameters sp{};
+            bool needsCpu = false;
+            bool active = pad::buildScanParameters(m, scan_params28, sp, needsCpu);
+            if (needsCpu) return nullptr;
+            auto result = gpu.render(m, x, seed, m.filtered.empty() ? 0 : filter, active ? &sp : nullptr);
+            if (!result) return nullptr;
+            *rgba = static_cast<const uint16_t *>(result.contents);
+            return (__bridge_retained void *)result;
+        } catch (...) { gpu.engine.invalidate(); return nullptr; }
+    }
+}
+
 extern "C" int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
                                         int fullW, int fullH, uint64_t sourceToken,
                                         int x0, int y0, int regionW, int regionH, int dstW, int dstH,
@@ -760,6 +804,36 @@ extern "C" int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
             return pad::sharedRegion().render(rgb, raw, fullW, fullH, sourceToken,
                                               x0, y0, regionW, regionH, dstW, dstH,
                                               m, stockToken, controls, seed, filter, cancelToken, outRGBA);
+        } catch (const std::bad_alloc &) { return PAD_RAW_MEMORY; }
+        catch (...) { return 0; }
+    }
+}
+
+extern "C" int pad_gpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
+                                             int fullW, int fullH, uint64_t sourceToken,
+                                             int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                             void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                                             const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA) {
+    if (!scan_params28) {
+        return pad_gpu_render_subregion(rgb, raw, fullW, fullH, sourceToken,
+                                        x0, y0, regionW, regionH, dstW, dstH,
+                                        stock, stockToken, controls, seed, filter, cancelToken, outRGBA);
+    }
+    @autoreleasepool {
+        try {
+            if (!stock) {
+                pad::sharedRegion().trim();
+                return 0;
+            }
+            auto &m = *static_cast<pad::Material *>(stock);
+            ScanParameters sp{};
+            bool needsCpu = false;
+            bool active = pad::buildScanParameters(m, scan_params28, sp, needsCpu);
+            if (needsCpu) return 0;
+            return pad::sharedRegion().render(rgb, raw, fullW, fullH, sourceToken,
+                                              x0, y0, regionW, regionH, dstW, dstH,
+                                              m, stockToken, controls, seed, filter, cancelToken, outRGBA,
+                                              active ? &sp : nullptr);
         } catch (const std::bad_alloc &) { return PAD_RAW_MEMORY; }
         catch (...) { return 0; }
     }

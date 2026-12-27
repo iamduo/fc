@@ -230,7 +230,14 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=F
             fin_passes.append(Pass(10))
         else:
             grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
-    fin_passes.append(Pass(11 if exact_finish else 2))  # printing and viewing
+    active_scan = getattr(cfg, 'active_scan', None)
+    if active_scan is not None:
+        if active_scan.has_detail:
+            raise OverflowError('Scan detail runs on native CPU')
+        fin_passes.append(Pass(17 if exact_finish else 16))
+        fin_passes.append(Pass(18, taps=(_F*25)(*active_scan.taps25())))
+    else:
+        fin_passes.append(Pass(11 if exact_finish else 2))  # printing and viewing
     return p, opt_passes, den_passes, grain_passes, fin_passes, grain_meta
 
 
@@ -323,7 +330,10 @@ def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, 
     """Gate each stock and filter on this device before displaying GPU pixels."""
     global _disabled
     from .preview import cpu
-    key = cfg.stock, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)), cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False)), getattr(cfg, 'active_paper', None)
+    active_scan = getattr(cfg, 'active_scan', None)
+    key = (cfg.stock, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)),
+           cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False)),
+           getattr(cfg, 'active_paper', None), active_scan is not None)
     lib = _device()
     if lib is None or _disabled:
         return None

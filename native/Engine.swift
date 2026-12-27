@@ -66,6 +66,8 @@ struct Edit: Codable, Equatable {
     var finish = Finish()
     var finish_scale: Int? = 1
     var virtual: VirtualStock?
+    var scan: ScanFinish? = nil
+    var scans: [String: ScanFinish]? = nil
 
     init(material: String = "negative", assist: Bool? = nil, intent: String = "auto",
          slide_stock: String = "ektachrome100", negative_stock: String? = nil,
@@ -177,6 +179,60 @@ struct Edit: Codable, Equatable {
         default: return "Neutral"
         }
     }
+    var scanStockKey: String {
+        if let virtual { return "virtual:\(virtual.fingerprint)" }
+        if let variant = stock_variant { return "variant:\(variant)" }
+        return stockID
+    }
+    var scanOutputID: String {
+        if material == "reversal" { return effectiveSlideView }
+        if material == "negative" { return effectivePaper ?? "endura" }
+        return material
+    }
+    var scanStorageKey: String {
+        ScanSupport.outputKey(stockKey: scanStockKey, outputID: scanOutputID)
+    }
+    var activeScan: ScanFinish? {
+        guard let s = scan, !s.isIdentity,
+              ScanSupport.supported(material: material, slideView: effectiveSlideView) else {
+            return nil
+        }
+        return s
+    }
+    func scanForScanWorkspace() -> ScanFinish {
+        let targetOutput = material == "reversal" ? "lab_scan" : scanOutputID
+        let key = ScanSupport.outputKey(stockKey: scanStockKey, outputID: targetOutput)
+        if let stored = scans?[key] { return stored }
+        if scanOutputID == targetOutput, let current = scan { return current }
+        return .identity
+    }
+    mutating func storeScan(_ value: ScanFinish?, forOutput outputOverride: String? = nil) {
+        let targetOutput = outputOverride ?? scanOutputID
+        let key = ScanSupport.outputKey(stockKey: scanStockKey, outputID: targetOutput)
+        var map = scans ?? [:]
+        if let v = value, !v.isIdentity {
+            map[key] = v
+            if targetOutput == scanOutputID { scan = v }
+        } else {
+            map.removeValue(forKey: key)
+            if targetOutput == scanOutputID { scan = nil }
+        }
+        scans = map.isEmpty ? nil : map
+    }
+    mutating func switchScanOutput(from previousKey: String) {
+        var map = scans ?? [:]
+        if let current = scan, !current.isIdentity {
+            map[previousKey] = current
+        } else {
+            map.removeValue(forKey: previousKey)
+        }
+        scans = map.isEmpty ? nil : map
+        if ScanSupport.supported(material: material, slideView: effectiveSlideView) {
+            scan = scans?[scanStorageKey]
+        } else {
+            scan = nil
+        }
+    }
     var json: Object {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
         // Keep point sampling in a pre-v2 replay even after the next edit
@@ -186,6 +242,12 @@ struct Edit: Codable, Equatable {
         settings["auto_exposure"] = autoExposure
         settings.removeValue(forKey: "finish_scale")
         settings.removeValue(forKey: "inactiveAssist")
+        settings.removeValue(forKey: "scans")
+        if let active = activeScan {
+            settings["scan"] = active.flatJSON()
+        } else {
+            settings.removeValue(forKey: "scan")
+        }
         settings["slide_view"] = material == "reversal" ? effectiveSlideView : nil
         return settings
     }
@@ -530,6 +592,7 @@ struct Inspection {
     var canUndo: Bool { !past.isEmpty && !exporting && !inStockLab && !browsing }
     var canRedo: Bool { !future.isEmpty && !exporting && !inStockLab && !browsing }
     @Published var inStockLab = false
+    @Published var inScan = false
     @Published private(set) var myStocks = VirtualStock.library(.standard)
     @Published private(set) var session = 0
     @Published private(set) var document = 0
@@ -575,6 +638,8 @@ struct Inspection {
         var previous = active.edit
         let viewerChanged = previous.material == "reversal" && previous.effectiveSlideView != target.edit.effectiveSlideView
         previous.slide_view = target.edit.slide_view
+        previous.scan = target.edit.scan
+        previous.scans = target.edit.scans
         if redo { past.append(active) } else { future.append(active) }
         active = target
         storeActive()
@@ -585,6 +650,83 @@ struct Inspection {
         picking = false
         mode = "current"
         update(extra: ["resolve": !viewerChanged || previous != target.edit])
+    }
+
+    func openScan() {
+        guard hasImage, ScanSupport.canOpenScanWorkspace(material: edit.material) else { return }
+        inScan = true
+    }
+
+    func applyScanDraft(_ draft: ScanFinish) {
+        let prevKey = edit.scanStorageKey
+        var revised = edit
+        if revised.material == "reversal" {
+            revised.slide_view = "lab_scan"
+            revised.switchScanOutput(from: prevKey)
+        }
+        revised.storeScan(draft.isIdentity ? nil : draft)
+        groupDrag(false)
+        edit = revised
+        // Keep active.frozen untouched (worker.py preserves its metering decision across slide_view/scan switches).
+        remember(frozen: active.frozen)
+        inScan = false
+        session += 1
+        fileSaved = nil
+        setMode("current")
+    }
+
+    func cancelScanDraft() {
+        inScan = false
+    }
+
+    func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, bypass: Bool = false, edge: Int = 1160) async throws -> NSImage {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = bypass ? nil : scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "current", "edge": edge, "scan_preview": true]
+        if bypass { request["bypass_scan"] = true }
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
+        return img
+    }
+
+    func scanScaleFrames(axis: ScanControl, stops: [Double], scan: ScanFinish, slideViewOverride: String? = nil) async throws -> [ProofItem] {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "scan_scale", "axis": axis.rawValue, "stops": stops, "edge": 820]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5 else {
+            throw Problem("Incomplete Scan scale.")
+        }
+        return try proofImages(frames, reply: reply).enumerated().map { idx, image in
+            ProofItem(id: idx, image: image, metadata: rows[idx])
+        }
+    }
+
+    func renderScanDetail(scan: ScanFinish?, slideViewOverride: String? = nil, point: CGPoint, viewport: CGSize, bypass: Bool = false) async throws -> NSImage {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = bypass ? nil : scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "detail", "split": true,
+                               "point": [point.x, point.y],
+                               "viewport": [max(64, min(4096, Int(viewport.width))),
+                                            max(64, min(4096, Int(viewport.height)))]]
+        if bypass { request["bypass_scan"] = true }
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        guard let tile = try proofImages(frames, reply: reply, interpolate: false).first else {
+            throw Problem("Missing 1:1 Scan detail.")
+        }
+        return tile
     }
 
     func stockLabFrames(axis: String, changes: [String: Double], slideView: String?, includeSource: Bool) async throws -> (Object, [NSImage]) {
@@ -938,6 +1080,8 @@ struct Inspection {
         var previous = active.edit
         previous.lens = edit.lens
         previous.slide_view = edit.slide_view
+        previous.scan = edit.scan
+        previous.scans = edit.scans
         if edit != active.edit { remember(frozen: previous == edit ? active.frozen : nil) }
         fileSaved=nil
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
@@ -971,7 +1115,9 @@ struct Inspection {
     func applySlideView(_ view: String) {
         guard edit.material == "reversal", edit.effectiveSlideView != view else { return }
         inStockLab = false
+        let prevKey = edit.scanStorageKey
         edit.slide_view = view
+        edit.switchScanOutput(from: prevKey)
         remember(frozen: active.frozen)
         fileSaved = nil
         update()
@@ -979,7 +1125,12 @@ struct Inspection {
     var slideViewSelection: Binding<String> {
         Binding(get: { self.edit.effectiveSlideView }, set: { self.applySlideView($0) })
     }
-    func select(_ key:String) { edit.virtual=nil;edit.resetStockVersion();edit.material=key;changed() }
+    func select(_ key:String) {
+        let prevKey = edit.scanStorageKey
+        edit.virtual=nil;edit.resetStockVersion();edit.material=key
+        edit.switchScanOutput(from: prevKey)
+        changed()
+    }
     func lock(_ key:String){
         if edit.locks.contains(key){edit.locks.removeAll{$0==key}}
         else {
@@ -1068,6 +1219,9 @@ struct Inspection {
                 if request["mode"] as? String=="load",let s=reply["settings"] {
                     var loaded=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
                     loaded.finish_scale = 1
+                    if let active = loaded.activeScan {
+                        loaded.storeScan(active)
+                    }
                     // Recipes store only the active family. A new RAW slide should
                     // still start with Lab Tech off when switching to a negative.
                     if loaded.material == "reversal", loaded.auto_exposure != nil,
