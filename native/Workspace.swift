@@ -69,6 +69,16 @@ private struct CommandBar: View {
                 if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 2) }
                 documents
                 Spacer()
+                Button { m.showProofsSheet = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
+                            .font(.system(size: font - 2))
+                            .foregroundStyle(m.pinnedProof != nil ? accent : silver)
+                        Text("Proofs").font(.system(size: font - 1))
+                            .foregroundStyle(m.pinnedProof != nil ? .white : silver)
+                    }
+                    .frame(height: 28).contentShape(Rectangle())
+                }.disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
                 Button { m.undo() } label: {
                     Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
                 }.disabled(!m.canUndo).accessibilityLabel("Undo").help("Undo (⌘Z)")
@@ -85,6 +95,9 @@ private struct CommandBar: View {
                     Divider()
                     Button("Reference PNG and recipe…") { m.save() }
                     Button("Reference TIFF and recipe…") { m.save(tiff: true) }
+                    Divider()
+                    Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
+                    Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
                 } label: {
                     HStack(spacing: 6) {
                         Text("Export")
@@ -96,6 +109,18 @@ private struct CommandBar: View {
             }.padding(.leading, inset).padding(.trailing, 24)
             HStack(spacing: font * 1.9) {
                 mode("current", "Develop")
+                let scanEnabled = m.hasImage && ScanSupport.canOpenScanWorkspace(material: m.edit.material)
+                Button { m.openScan() } label: {
+                    HStack(spacing: 5) {
+                        Text("Scan").font(.system(size: font, weight: .regular))
+                            .foregroundStyle(scanEnabled ? silver : silver.opacity(0.35))
+                        if m.edit.activeScan != nil {
+                            Circle().fill(accent).frame(width: 5, height: 5)
+                        }
+                    }.frame(height: 39).contentShape(Rectangle())
+                }
+                .disabled(!scanEnabled)
+                .help(scanEnabled ? "Finish the developed output with post-development Scan controls" : ScanSupport.disabledReason(material: m.edit.material))
                 mode("compare", "Compare")
                 mode("strips", "Test strips")
             }
@@ -215,14 +240,18 @@ struct Desktop: View {
         } else if let tile = sheet.items.first {
             let main = sheet.region == nil ? tile.image : m.overview ?? tile.image
             let image = scale.audition(m)?.image ?? main
-            HStack(spacing: 16) {
-                Picture(m: m, image: image, linkAspect: m.mode == "current" ? layout.aspect : nil)
-                if m.splitDetail && m.mode == "current" {
-                    SplitDetail(m: m, image: image, audition: scale.audition(m) != nil)
+            if m.mode == "current", let pinned = m.pinnedProof {
+                PinnedComparisonStage(m: m, workingImage: image, pinnedRef: pinned)
+            } else {
+                HStack(spacing: 16) {
+                    Picture(m: m, image: image, linkAspect: m.mode == "current" ? layout.aspect : nil)
+                    if m.splitDetail && m.mode == "current" {
+                        SplitDetail(m: m, image: image, audition: scale.audition(m) != nil)
+                    }
                 }
+                    .accessibilityLabel(m.name)
+                    .help(m.mode == "current" ? "Click or drag to move the linked crops. Double-click for 1:1." : m.proofLabel)
             }
-                .accessibilityLabel(m.name)
-                .help(m.mode == "current" ? "Click or drag to move the linked crops. Double-click for 1:1." : m.proofLabel)
         } else if m.waiting {
             VStack(spacing: 14) {
                 ProgressView("Preparing photograph…")
@@ -270,6 +299,8 @@ struct Desktop: View {
         Group {
             if m.inStockLab {
                 StockLab(m: m, titleInset: titleInset)
+            } else if m.inScan {
+                ScanStudio(m: m, titleInset: titleInset)
             } else {
                 Group {
                     if m.browsing { Gallery(m: m, inset: titleInset) }
@@ -284,6 +315,12 @@ struct Desktop: View {
                     m.intake(urls)
                     return true
                 } isTargeted: { m.over = $0 }
+                .sheet(isPresented: $m.showProofsSheet) {
+                    ProofsHistorySheet(m: m)
+                }
+                .sheet(isPresented: $m.showBatchExportSheet) {
+                    MacBatchExportSheet(m: m, defaultScope: .current, repeatLast: m.batchExportRepeatLast)
+                }
             }
         }
         .onAppear {

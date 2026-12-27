@@ -12,6 +12,11 @@ actor ContactCache {
         c.totalCostLimit = 64 * 1024 * 1024
         return c
     }()
+    private let ephemeralMemory: NSCache<NSString, MemoryEntry> = {
+        let c = NSCache<NSString, MemoryEntry>()
+        c.totalCostLimit = 32 * 1024 * 1024
+        return c
+    }()
 
     private final class MemoryEntry {
         let edit: Edit
@@ -32,19 +37,41 @@ actor ContactCache {
 
     func remove(_ frame: Frame) {
         memory.removeObject(forKey: frame.id as NSString)
+        ephemeralMemory.removeAllObjects()
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(frame.id))
     }
 
     func discard() async {
         memory.removeAllObjects()
+        ephemeralMemory.removeAllObjects()
         await room.discard()
+    }
+
+    /// Renders a transient contact thumbnail (used by Hold Bypass and Batch Preview before/after tiles)
+    /// without overwriting the persisted single-proof slot on disk.
+    func ephemeralImage(_ frame: Frame, edit: Edit) async throws -> CGImage {
+        try Task.checkCancellation()
+        let key = PrintKey(frame, edit, .proof).edit
+        let scanSuffix = key.activeScan != nil ? "|" + Catalog.shared.scanImplementation : ""
+        let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion + scanSuffix
+        let cacheKey = "\(frame.id)|\(key.hashValue)|\(revision)" as NSString
+        if let cached = ephemeralMemory.object(forKey: cacheKey),
+           cached.edit == key, cached.revision == revision {
+            return cached.image
+        }
+        let proof = try await room.contactPrint(frame, key)
+        try Task.checkCancellation()
+        ephemeralMemory.setObject(MemoryEntry(edit: key, revision: revision, image: proof),
+                                  forKey: cacheKey, cost: proof.bytesPerRow * proof.height)
+        return proof
     }
 
     func image(_ frame: Frame, edit: Edit) async throws -> CGImage {
         try Task.checkCancellation()
         let url = folder.appendingPathComponent(frame.id)
         let key = PrintKey(frame, edit, .proof).edit
-        let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion
+        let scanSuffix = key.activeScan != nil ? "|" + Catalog.shared.scanImplementation : ""
+        let revision = key.revision(frame.stocks[key.index]) + Catalog.shared.inputVersion + scanSuffix
         if let cached = memory.object(forKey: frame.id as NSString),
            cached.edit == key, cached.revision == revision {
             return cached.image
@@ -82,10 +109,23 @@ actor ContactCache {
 struct ContactImage: View {
     let session: Session
     var fill = false
+    var bypassScan = false
+    var editOverride: Edit? = nil
     @State private var image: CGImage?
     @State private var failed = false
 
+    private var effectiveEdit: Edit {
+        if let editOverride { return editOverride }
+        if bypassScan { return session.edit.withScanBypassed }
+        return session.edit
+    }
+
+    private var useEphemeral: Bool {
+        editOverride != nil || (bypassScan && session.edit.activeScan != nil)
+    }
+
     var body: some View {
+        let edit = effectiveEdit
         GeometryReader { geo in
             ZStack {
                 Color(white: 0.095)
@@ -99,10 +139,15 @@ struct ContactImage: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
         }
-        .task(id: PrintKey(session.frame, session.edit, .proof), priority: .utility) {
+        .task(id: PrintKey(session.frame, edit, .proof), priority: .utility) {
             failed = false
             do {
-                let proof = try await ContactCache.shared.image(session.frame, edit: session.edit)
+                let proof: CGImage
+                if useEphemeral {
+                    proof = try await ContactCache.shared.ephemeralImage(session.frame, edit: edit)
+                } else {
+                    proof = try await ContactCache.shared.image(session.frame, edit: edit)
+                }
                 try Task.checkCancellation()
                 image = proof
             } catch is CancellationError {

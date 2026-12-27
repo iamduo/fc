@@ -17,7 +17,7 @@ from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
 from .framing import bounds, camera_metadata, frame as framed
 from .preview_jobs import PreviewJobs
-from . import camera_exposure, catalog, preview as renderer
+from . import camera_exposure, catalog, preview as renderer, scan as scan_mod, scan_render, scan_tools
 from .strips import exposure_choices, scale_choices, warning
 from .photo import RAWS,Photo,load,write_image,resize
 from . import stock_lab
@@ -169,7 +169,24 @@ class Workspace:
                     metadata=camera_metadata(path)
                     if metadata is not None:crops[name]=metadata
             return dict(ok=True,framing=crops)
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films'):
+        if mode=='lighting_groups':
+            from . import lighting_groups
+            items=request.get('frames') or []
+            evidence_rows=[]
+            for item in items:
+                ev=lighting_groups.measure_frame_evidence(
+                    frame_id=str(item['id']),
+                    title=str(item.get('title') or Path(item['source']).name),
+                    source_path=str(item['source']),
+                    settings_dict=dict(item.get('settings') or {}),
+                    frozen=item.get('frozen'),
+                    is_protected=bool(item.get('protected', False)),
+                    is_individual_override=bool(item.get('individual', False)),
+                    edge=int(request.get('edge', 320)),
+                )
+                evidence_rows.append(ev.as_dict())
+            return dict(ok=True,mode='lighting_groups',evidence=evidence_rows,seconds=time.monotonic()-start)
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes'):
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         settings=request.get('settings',{})
@@ -218,23 +235,28 @@ class Workspace:
                            for e in variants.records()):
                         expected = replace(expected, stock_variant=cfg.stock_variant)
                 if replace(expected, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter,
-                           slide_view=cfg.slide_view) != cfg:
+                           slide_view=cfg.slide_view, scan=cfg.scan) != cfg:
                     raise ValueError('Settings differ from the saved decision.')
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
             cfg=recipe.settings
         elif (self.last is not None and not request.get('resolve') and
-              replace(self.last.settings,slide_view=cfg.slide_view)==cfg):
+              replace(self.last.settings,slide_view=cfg.slide_view,scan=cfg.scan)==cfg):
             recipe=self.last
             if recipe.settings != cfg:
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
-        if mode not in ('scale','lab','films'):
+        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes'):
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
         reply=dict(ok=True,mode=mode,photo=photo.summary(),settings=state['settings'],
-                   decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict())
+                   decision=evidence['decision'],scene=evidence.get('scene'),resolved=recipe.final.as_dict(),
+                   scan_active=cfg.active_scan is not None,
+                   scan_supported=scan_mod.supports_scan(cfg.material, cfg.slide_view),
+                   scan_output=cfg.scan_output)
+        if cfg.scan is not None:
+            reply['settings']=dict(reply['settings'], scan=cfg.scan.as_flat_dict())
         if mode=='load' and 'auto_exposure' not in saved['settings']:
             # Swift uses absence to preserve legacy secondary-family Lab Tech defaults.
             reply['settings']={k:v for k,v in state['settings'].items() if k!='auto_exposure'}
@@ -244,7 +266,7 @@ class Workspace:
             reply['camera_metadata']=camera_metadata(photo.path)
         # The editor can keep this exact decision across a viewer switch
         # even if another photo or contact sheet has since displaced last.
-        if mode=='load' or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare')):
+        if mode=='load' or request.get('freeze_decision') or (cfg.material=='reversal' and mode in ('current','unassisted','proof','strips','compare','scan_scale')):
             reply['frozen']=state
         def emit(frames):
             paths=[]
@@ -318,14 +340,28 @@ class Workspace:
         if mode=='export':
             target=Path(request['target']).expanduser().absolute()
             sidecar=bool(request.get('sidecar',True))
-            side=target.with_name(target.name+'.film.json')
-            source_photo=self.full or photo
-            if (self.full is None and target.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif')
-                    and not target.exists() and (not sidecar or not side.exists())):
-                source_photo=original()
-            reply['export']=export(recipe,source_photo,request['target'],
-                                   accelerated=bool(request.get('accelerated',False)),
-                                   sidecar=sidecar)
+            expected_sha=request.get('expected_sha256')
+            if request.get('atomic'):
+                from . import batch_export
+                pub_img, pub_side = batch_export.atomic_export_single(
+                    source_path=Path(request['source']),
+                    target_path=target,
+                    settings=cfg,
+                    frozen_recipe=request.get('frozen'),
+                    expected_sha256=expected_sha,
+                    accelerated=bool(request.get('accelerated',False)) and cfg.virtual is None,
+                    include_recipe=sidecar,
+                )
+                reply['export']={'image': str(pub_img), 'sidecar': str(pub_side) if pub_side else None}
+            else:
+                side=target.with_name(target.name+'.film.json')
+                source_photo=self.full or photo
+                if (self.full is None and target.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif')
+                        and not target.exists() and (not sidecar or not side.exists())):
+                    source_photo=original()
+                reply['export']=export(recipe,source_photo,request['target'],
+                                       accelerated=bool(request.get('accelerated',False)),
+                                       sidecar=sidecar)
         elif mode=='films':
             images=[]
             for stock in request['stocks']:
@@ -376,6 +412,97 @@ class Workspace:
             if request.get('include_source'):
                 frames.append(preview(variation(base),680))
             emit(frames)
+        elif mode=='scan_outputs':
+            if cfg.material != 'negative':
+                raise ValueError('Four-output comparison applies to color negatives.')
+            from . import papers
+            edge=max(240,min(960,int(request.get('edge',640))))
+            compare_mode=request.get('compare_mode','same')
+            saved_map=request.get('saved_scans') or {}
+            native_paper=catalog.default_paper(cfg.stock)
+            active_paper=catalog.effective_paper(cfg.stock, cfg.paper)
+            outputs_meta=[]
+            images=[]
+            titles={'endura':'Endura','crystal_archive':'Crystal Archive',
+                    'kodak_2383':'Kodak 2383','lab_scan_m':'Lab Scan M'}
+            for code in papers.CODES:
+                checkpoint()
+                paper_override=None if code == native_paper else code
+                if compare_mode == 'saved':
+                    raw_scan=saved_map.get(code)
+                    tile_scan=scan_mod.ScanFinish.parse_flat(raw_scan) if raw_scan else None
+                else:
+                    tile_scan=cfg.scan
+                cand_cfg=replace(cfg, paper=paper_override, scan=tile_scan)
+                # Freeze the developed negative, grain seed, crop, Lab Tech totals, and locks
+                # across all four output tiles without re-metering!
+                cand_rec=replace(recipe, settings=cand_cfg, model=cand_cfg.renderer_for(recipe.scene_wb))
+                images.append(preview(cand_rec, edge))
+                outputs_meta.append({
+                    'code': code,
+                    'title': titles.get(code, code),
+                    'is_native': code == native_paper,
+                    'is_active': code == active_paper,
+                    'has_saved': bool(saved_map.get(code)),
+                    'print_ev': float(recipe.final.print_ev),
+                })
+            reply['outputs']=outputs_meta
+            reply['compare_mode']=compare_mode
+            emit(images)
+        elif mode=='scan_sample_neutral':
+            edge=max(240,min(960,int(request.get('edge',640))))
+            disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
+            base_rec=replace(recipe, settings=replace(cfg, scan=None))
+            if cfg.stock_variant:
+                pre_rgb=scan_render.pregamut_variant(disp.rgb, base_rec, None, checkpoint)
+            else:
+                t_pre=renderer.prepare(base_rec)
+                pre_rgb=scan_render.pregamut_accelerated(disp.rgb, base_rec.settings, t_pre, checkpoint)
+            if cfg.crop is not None and not request.get('uncropped'):
+                pre_rgb=framed(pre_rgb, cfg.crop)
+            pt=request.get('point',[0.5,0.5])
+            radius=float(request.get('radius',0.025))
+            reply['sample']=scan_tools.sample_neutral(pre_rgb, float(pt[0]), float(pt[1]), radius)
+        elif mode=='scan_suggest_balance':
+            edge=max(240,min(800,int(request.get('edge',560))))
+            disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
+            base_rec=replace(recipe, settings=replace(cfg, scan=None))
+            if cfg.stock_variant:
+                pre_rgb=scan_render.pregamut_variant(disp.rgb, base_rec, None, checkpoint)
+            else:
+                t_pre=renderer.prepare(base_rec)
+                pre_rgb=scan_render.pregamut_accelerated(disp.rgb, base_rec.settings, t_pre, checkpoint)
+            if cfg.crop is not None and not request.get('uncropped'):
+                pre_rgb=framed(pre_rgb, cfg.crop)
+            suggestion=scan_tools.suggest_balance(pre_rgb)
+            reply['suggestion']=suggestion
+            base_scan=cfg.scan or scan_mod.IDENTITY
+            frames=[]
+            for cand in suggestion['candidates']:
+                checkpoint()
+                cand_scan=replace(base_scan, warmth=float(cand['warmth']), tint=float(cand['tint']))
+                frames.append(scan_render.apply_scan_cpu(pre_rgb, cand_scan, apply_gamut=True))
+            emit(frames)
+        elif mode=='scan_scale':
+            axis=request.get('axis')
+            if axis not in scan_mod.ALL_FIELDS:
+                raise ValueError(f'Unknown scan control: {axis}')
+            stops=request.get('stops')
+            if not isinstance(stops,list) or not stops:
+                raise ValueError('Missing scan scale stops')
+            base_scan=cfg.scan or scan_mod.IDENTITY
+            base_val=getattr(base_scan, axis)
+            images=[]
+            reply['scale']=[]
+            edge=max(240,min(1160,int(request.get('edge',960))))
+            for val in stops:
+                checkpoint()
+                cand_scan=replace(base_scan, **{axis: float(val)})
+                cand_cfg=replace(cfg, scan=cand_scan)
+                cand_rec=replace(recipe, settings=cand_cfg)
+                images.append(preview(cand_rec, edge))
+                reply['scale'].append(dict(delta=float(val)-float(base_val), value=float(val)))
+            emit(images)
         elif mode=='scale':
             axis=request.get('axis')
             images=[]
@@ -413,6 +540,8 @@ class Workspace:
                 # Inspect the same version as the fitted view. Keep the active
                 # recipe intact so inspecting Without assist never alters export.
                 inspected=room.resolve(replace(cfg,assist=False)) if request.get('unassisted') else recipe
+                if request.get('bypass_scan'):
+                    inspected=replace(inspected, settings=replace(inspected.settings, scan=None))
                 frame=None
                 if self.preview_accelerated:
                     try:
@@ -421,7 +550,10 @@ class Workspace:
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
                 if frame is None:
-                    frame=native_crop(native_photo,inspected,left+x0,top+y0,cw,ch)
+                    if inspected.settings.active_scan is not None:
+                        frame=scan_render.render_native_crop(native_photo,inspected,left+x0,top+y0,cw,ch,checkpoint=checkpoint)
+                    else:
+                        frame=native_crop(native_photo,inspected,left+x0,top+y0,cw,ch)
                     backends.add('reference')
                 emit([frame])
             else:emit([resize(recipe.render(native_photo),2000)])
@@ -429,8 +561,31 @@ class Workspace:
             edge=max(240,min(1440,int(request.get('edge',1160))))
             if mode=='unassisted':
                 recipe=room.resolve(replace(cfg,assist=False))
+            bypass=bool(request.get('bypass_scan'))
+            shown=replace(recipe, settings=replace(recipe.settings, scan=None)) if bypass else recipe
             reply['settled']=bool(request.get('settled'))
-            emit([preview(recipe,edge,settled=reply['settled'])])
+            img=preview(shown,edge,settled=reply['settled'])
+            if request.get('scan_clipping') or request.get('clipping_overlay') or request.get('scan_scopes'):
+                clip_disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
+                active_f=None if bypass else cfg.active_scan
+                pre_rgb=None
+                if cfg.stock != 'neutral' and not cfg.stock_variant:
+                    t_pre=renderer.prepare(shown)
+                    pre_rgb=scan_render.pregamut_accelerated(clip_disp.rgb, shown.settings, t_pre, checkpoint)
+                    if shown.settings.crop is not None and not request.get('uncropped'):
+                        pre_rgb=framed(pre_rgb, shown.settings.crop)
+                reply['clipping']=scan_tools.clipping_stats(pre_rgb if pre_rgb is not None else img, active_f, final_rgb=img)
+                if request.get('scan_scopes'):
+                    reply['scopes']=scan_tools.compute_scopes(
+                        img, pre_rgb, active_f,
+                        cropped=bool(shown.settings.crop is not None and not request.get('uncropped')),
+                        settled=bool(reply['settled']),
+                    )
+                if request.get('clipping_overlay'):
+                    img=scan_tools.paint_clipping_overlay(img, pre_rgb, active_f)
+            if request.get('tonal_mask') and not bypass:
+                img=scan_tools.paint_tonal_mask(img, cfg.scan or scan_mod.IDENTITY, str(request['tonal_mask']))
+            emit([img])
         reply['preview_accelerated']=self.preview_accelerated
         if backends:
             reply['preview_backends']=sorted(backends)

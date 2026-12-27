@@ -62,8 +62,19 @@ struct PrintView: View {
     var revealLens = false
     var pane: Pane?
     var moving = false
+    private enum OverlayMode: Equatable {
+        case none
+        case clipping
+        case tonalMask(zone: String, shadowEnd: Double, highlightStart: Double, feather: Double)
+    }
+
+    var clippingOverlay = false
+    var tonalMaskZone: String? = nil
+    var tonalMaskFinish: ScanFinish = .identity
     @State private var image: CGImage?
     @State private var nativeTile: (NativeRequest, CGRect, CGImage)?
+    @State private var overlayBase: (CGImage, OverlayMode, CGImage)?
+    @State private var overlayTile: (CGImage, OverlayMode, CGImage)?
     @State private var paused = false
     @State private var error: String?
     @State private var refining = false
@@ -114,13 +125,29 @@ struct PrintView: View {
         return request
     }
 
+    private var overlayMode: OverlayMode {
+        if clippingOverlay { return .clipping }
+        if let zone = tonalMaskZone {
+            return .tonalMask(zone: zone,
+                              shadowEnd: tonalMaskFinish.shadow_end,
+                              highlightStart: tonalMaskFinish.highlight_start,
+                              feather: tonalMaskFinish.feather)
+        }
+        return .none
+    }
+
     var body: some View {
         let pending = nativeRequest
         let warm = warmKey
+        let activeOverlay = overlayMode
         ZStack {
             if let image {
                 let tile = (resolution == .native && nativeTile?.0.key == nativeKey) ? nativeTile : nil
-                let rendered = RenderedSurface(base: image, tileRect: tile?.1, tile: tile?.2)
+                let shownBase = (activeOverlay != .none && overlayBase?.0 === image && overlayBase?.1 == activeOverlay)
+                    ? (overlayBase?.2 ?? image) : image
+                let shownTile = (activeOverlay != .none && tile != nil && overlayTile?.0 === tile?.2 && overlayTile?.1 == activeOverlay)
+                    ? (overlayTile?.2 ?? tile?.2) : tile?.2
+                let rendered = RenderedSurface(base: shownBase, tileRect: tile?.1, tile: shownTile)
                 if revealLens {
                     LensReveal(image: rendered, edit: edit, source: frame.id) { surface($0) }
                 } else {
@@ -213,9 +240,14 @@ struct PrintView: View {
             }
         }
         .onChange(of: crop) { if paused { paused = false } }
+        .onChange(of: overlayMode, initial: true) { _, _ in refreshOverlay() }
+        .onChange(of: image.map(ObjectIdentifier.init)) { _, _ in refreshOverlay() }
+        .onChange(of: nativeTile.map { ObjectIdentifier($0.2) }) { _, _ in refreshOverlay() }
         .onDisappear {
             let hadTile = nativeTile != nil
             nativeTile = nil
+            overlayBase = nil
+            overlayTile = nil
             error = nil
             image = nil
             if pane != nil && (hadTile || resolution == .native) {
@@ -227,6 +259,39 @@ struct PrintView: View {
             // Clearing the tile alone makes the same region eligible again.
             // Wait for new framing or an edit before requesting native pixels.
             pauseRefinement()
+        }
+    }
+
+    private func refreshOverlay() {
+        let mode = overlayMode
+        guard mode != .none else {
+            overlayBase = nil
+            overlayTile = nil
+            return
+        }
+        func makeOverlay(_ src: CGImage) -> CGImage? {
+            switch mode {
+            case .none:
+                return nil
+            case .clipping:
+                return ScanClippingOverlay.apply(to: src)
+            case .tonalMask(let zone, _, _, _):
+                return ScanTonalMaskOverlay.apply(to: src, finish: tonalMaskFinish, zone: zone)
+            }
+        }
+        if let image {
+            if overlayBase?.0 !== image || overlayBase?.1 != mode {
+                overlayBase = makeOverlay(image).map { (image, mode, $0) }
+            }
+        } else {
+            overlayBase = nil
+        }
+        if let tile = nativeTile?.2, resolution == .native && nativeTile?.0.key == nativeKey {
+            if overlayTile?.0 !== tile || overlayTile?.1 != mode {
+                overlayTile = makeOverlay(tile).map { (tile, mode, $0) }
+            }
+        } else {
+            overlayTile = nil
         }
     }
 

@@ -152,9 +152,11 @@ struct Catalog: Decodable {
     let lenses: [LensFilter]
     let lensModel: String
     let slideViewModel: String
+    let scan_implementation: String
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
+    var scanImplementation: String { scan_implementation }
     static let folder = Bundle.main.bundleURL.appendingPathComponent("Materials")
     static let shared: Catalog = {
         // These are required, signed application resources.
@@ -177,13 +179,15 @@ struct Frame: Codable, Identifiable {
     // Keep the original gain available for older recipes on calibrated cameras.
     var cameraEV: Double?
     var cameraCurve: [Double]?
+    // Optional direct file URL override (used for relinked originals during batch export).
+    var externalURL: URL? = nil
     var cameraExposureEV: Double { CameraExposure(legacyEV: cameraEV ?? 0, curve: cameraCurve).anchor }
     var stocks: [Stock] { Catalog.shared.stocks }
     static let root: URL = Session.testing
         ? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         : URL.applicationSupportDirectory.appendingPathComponent("FilmComputer/Roll")
     var folder: URL { example ? Catalog.folder : Self.root.appendingPathComponent(id) }
-    var url: URL { folder.appendingPathComponent(file) }
+    var url: URL { externalURL ?? folder.appendingPathComponent(file) }
     var raw: Bool { Catalog.shared.raw.contains(url.pathExtension.lowercased()) }
     var editKey: String { "filmcomputer.photo.1." + id }
     var size: CGSize { CGSize(width: width, height: height) }
@@ -281,6 +285,8 @@ struct Edit: Codable, Hashable {
     var assisted = true
     var manual: [Control: Double] = [:]
     var pins: Set<Control> = []
+    var scan: ScanFinish? = nil
+    var scans: [String: ScanFinish] = [:]
 
     static func fresh(for frame: Frame) -> Edit {
         Edit(otherFamilyAssist: frame.raw ? false : nil, assisted: !frame.raw)
@@ -338,6 +344,81 @@ struct Edit: Codable, Hashable {
     var lightbox: Bool { parentStock.slide && effectiveSlideView == "lightbox" }
     var slideViewName: String { lightbox ? "Lightbox" : "Lab Scan" }
 
+    var scanMaterial: String {
+        if parentStock.paper { return "negative" }
+        if parentStock.slide { return "reversal" }
+        if parentStock.instant { return "instant" }
+        return parentStock.id
+    }
+    var supportsScan: Bool {
+        ScanSupport.supported(material: scanMaterial, slideView: effectiveSlideView)
+    }
+    var canOpenScanWorkspace: Bool {
+        ScanSupport.canOpenScanWorkspace(material: scanMaterial)
+    }
+    var scanDisabledReason: String {
+        ScanSupport.disabledReason(material: scanMaterial)
+    }
+    var scanOutputID: String {
+        if parentStock.slide { return effectiveSlideView }
+        if parentStock.paper { return parentStock.effectivePaper(paper) ?? "endura" }
+        return scanMaterial
+    }
+    var outputCaption: String {
+        if parentStock.slide { return slideViewName }
+        if parentStock.paper { return ScanOutputLabels.title(for: scanOutputID) }
+        if parentStock.instant { return "Instant print" }
+        return parentStock.name
+    }
+    var scanStockKey: String {
+        if let virtual { return "virtual:\(virtual.fingerprint)" }
+        if let stockVariant { return "\(parentStock.id):variant:\(stockVariant)" }
+        let grainTag = stockGrain == true ? "stock" : (areaGrain == true ? "area" : "point")
+        return "\(parentStock.id):\(grainTag)"
+    }
+    var scanStorageKey: String {
+        ScanSupport.outputKey(stockKey: scanStockKey, outputID: scanOutputID)
+    }
+    var activeScan: ScanFinish? {
+        guard supportsScan, let scan, !scan.isIdentity else { return nil }
+        return scan
+    }
+    var withScanBypassed: Edit {
+        var copy = self
+        copy.scan = nil
+        return copy
+    }
+    mutating func preserveScanIfSupported() {
+        guard supportsScan else { return }
+        if let scan, !scan.isIdentity {
+            scans[scanStorageKey] = scan
+        } else {
+            scans.removeValue(forKey: scanStorageKey)
+        }
+    }
+    mutating func storeScan(_ finish: ScanFinish?) {
+        let normalized = finish.flatMap { $0.isIdentity ? nil : $0 }
+        scan = supportsScan ? normalized : nil
+        if supportsScan {
+            if let normalized {
+                scans[scanStorageKey] = normalized
+            } else {
+                scans.removeValue(forKey: scanStorageKey)
+            }
+        }
+    }
+    mutating func restoreScanForCurrentOutput() {
+        guard supportsScan else {
+            scan = nil
+            return
+        }
+        if let saved = scans[scanStorageKey], !saved.isIdentity {
+            scan = saved
+        } else {
+            scan = nil
+        }
+    }
+
     var variant: StockVariant? {
         parentStock.variants?.first { $0.id == stockVariant }
     }
@@ -351,6 +432,7 @@ struct Edit: Codable, Hashable {
             ((areaGrain == true && stockGrain != true) || !versions.supportsStockGrain)
     }
     mutating func selectVersion(_ version: StockVersion) {
+        preserveScanIfSupported()
         if stockVariant != version.variant || areaGrain != version.areaGrain || (stockGrain == true) != version.stockGrain {
             frozen = nil
         }
@@ -358,23 +440,27 @@ struct Edit: Codable, Hashable {
         areaGrain = version.areaGrain
         stockGrain = version.stockGrain ? true : nil
         if let view = version.slideView { slideView = view }
+        restoreScanForCurrentOutput()
     }
     mutating func selectStock(_ next: Int) {
+        preserveScanIfSupported()
         stockVariant = nil
         stockGrain = nil
         areaGrain = true
-        guard next != index else { return }
-        let oldGate = daylightGate
-        let slide = Catalog.shared.stocks[next].slide
-        if parentStock.slide != slide {
-            let previous = assisted
-            assisted = otherFamilyAssist ?? !slide
-            otherFamilyAssist = previous
-            if slideView == nil { slideView = slide ? "lightbox" : "lab_scan" }
+        if next != index {
+            let oldGate = daylightGate
+            let slide = Catalog.shared.stocks[next].slide
+            if parentStock.slide != slide {
+                let previous = assisted
+                assisted = otherFamilyAssist ?? !slide
+                otherFamilyAssist = previous
+                if slideView == nil { slideView = slide ? "lightbox" : "lab_scan" }
+            }
+            paper = nil
+            index = next
+            if autoExposure == true && oldGate != daylightGate { replayAnchor = nil }
         }
-        paper = nil
-        index = next
-        if autoExposure == true && oldGate != daylightGate { replayAnchor = nil }
+        restoreScanForCurrentOutput()
     }
 
     func offset(_ c: Control) -> Double { manual[c, default: 0] }
@@ -384,15 +470,106 @@ struct Edit: Codable, Hashable {
     func total(_ c: Control, _ stock: Stock) -> Double { offset(c) + contribution(c, stock) }
 }
 
+extension Edit {
+    enum CodingKeys: String, CodingKey {
+        case crop, intent, subject, finish, filter, lens_filter
+        case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
+        case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
+        case otherFamilyAssist, stockGrain, stockVariant, virtual, frozen
+        case index, individualStock, assisted, manual, pins
+        case scan, scans
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        crop = try c.decodeIfPresent([Double].self, forKey: .crop)
+        intent = try c.decodeIfPresent(Intent.self, forKey: .intent) ?? .auto
+        subject = try c.decodeIfPresent([Double].self, forKey: .subject)
+        finish = try c.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
+        filter = try c.decodeIfPresent(Bool.self, forKey: .filter) ?? false
+        lens_filter = try c.decodeIfPresent(LensFilter.self, forKey: .lens_filter)
+        areaGrain = try c.decodeIfPresent(Bool.self, forKey: .areaGrain)
+        wideTIFF = try c.decodeIfPresent(Bool.self, forKey: .wideTIFF)
+        finishScale = try c.decodeIfPresent(Int.self, forKey: .finishScale)
+        oneLight = try c.decodeIfPresent(Bool.self, forKey: .oneLight)
+        autoExposure = try c.decodeIfPresent(Bool.self, forKey: .autoExposure)
+        rawExposure = try c.decodeIfPresent(RAWExposure.self, forKey: .rawExposure)
+        rawProfileVersion = try c.decodeIfPresent(Int.self, forKey: .rawProfileVersion)
+        replayAnchor = try c.decodeIfPresent(Double.self, forKey: .replayAnchor)
+        paper = try c.decodeIfPresent(String.self, forKey: .paper)
+        slideView = try c.decodeIfPresent(String.self, forKey: .slideView)
+        otherFamilyAssist = try c.decodeIfPresent(Bool.self, forKey: .otherFamilyAssist)
+        stockGrain = try c.decodeIfPresent(Bool.self, forKey: .stockGrain)
+        stockVariant = try c.decodeIfPresent(String.self, forKey: .stockVariant)
+        virtual = try c.decodeIfPresent(VirtualStock.self, forKey: .virtual)
+        frozen = try c.decodeIfPresent(Decision.self, forKey: .frozen)
+        index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
+        individualStock = try c.decodeIfPresent(Bool.self, forKey: .individualStock)
+        assisted = try c.decodeIfPresent(Bool.self, forKey: .assisted) ?? true
+        manual = try c.decodeIfPresent([Control: Double].self, forKey: .manual) ?? [:]
+        pins = try c.decodeIfPresent(Set<Control>.self, forKey: .pins) ?? []
+        scan = try c.decodeIfPresent(ScanFinish.self, forKey: .scan)
+        scans = try c.decodeIfPresent([String: ScanFinish].self, forKey: .scans) ?? [:]
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(crop, forKey: .crop)
+        try c.encode(intent, forKey: .intent)
+        try c.encodeIfPresent(subject, forKey: .subject)
+        try c.encode(finish, forKey: .finish)
+        try c.encode(filter, forKey: .filter)
+        try c.encodeIfPresent(lens_filter, forKey: .lens_filter)
+        try c.encodeIfPresent(areaGrain, forKey: .areaGrain)
+        try c.encodeIfPresent(wideTIFF, forKey: .wideTIFF)
+        try c.encodeIfPresent(finishScale, forKey: .finishScale)
+        try c.encodeIfPresent(oneLight, forKey: .oneLight)
+        try c.encodeIfPresent(autoExposure, forKey: .autoExposure)
+        try c.encodeIfPresent(rawExposure, forKey: .rawExposure)
+        try c.encodeIfPresent(rawProfileVersion, forKey: .rawProfileVersion)
+        try c.encodeIfPresent(replayAnchor, forKey: .replayAnchor)
+        try c.encodeIfPresent(paper, forKey: .paper)
+        try c.encodeIfPresent(slideView, forKey: .slideView)
+        try c.encodeIfPresent(otherFamilyAssist, forKey: .otherFamilyAssist)
+        try c.encodeIfPresent(stockGrain, forKey: .stockGrain)
+        try c.encodeIfPresent(stockVariant, forKey: .stockVariant)
+        try c.encodeIfPresent(virtual, forKey: .virtual)
+        try c.encodeIfPresent(frozen, forKey: .frozen)
+        try c.encode(index, forKey: .index)
+        try c.encodeIfPresent(individualStock, forKey: .individualStock)
+        try c.encode(assisted, forKey: .assisted)
+        // Encode manual dictionary and pins set in deterministic key order while
+        // preserving Swift's exact wire format so revision hashes never drift across rehashes.
+        var manualContainer = c.nestedUnkeyedContainer(forKey: .manual)
+        for key in manual.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+            try manualContainer.encode(key)
+            try manualContainer.encode(manual[key]!)
+        }
+        try c.encode(pins.sorted(by: { $0.rawValue < $1.rawValue }), forKey: .pins)
+        try c.encodeIfPresent(scan, forKey: .scan)
+        try c.encode(scans, forKey: .scans)
+    }
+}
+
 @Observable final class Session: Identifiable {
     let frame: Frame
+    let proofStore: ProofStore
     var id: String { frame.id }
     private(set) var edit = Edit()
     private var previous: [Edit] = []
     private var future: [Edit] = []
+    private var activeDragKey: String?
+    private var dragRecordedUndo = false
+    private var dragRecordedHistory = false
     var axis: Control = .exposure
     var point: CGPoint
     var detailVisible: Bool?
+    var pendingLabTechReEvaluation = false
+    var canReEvaluateLabTech: Bool { edit.assisted && edit.frozen != nil }
+    var pinnedProof: PinnedProofRef?
+    var pinnedLayout: ProofCompareLayout = .sideBySide
+    var pinnedLinkedView: Bool = true
+    var pinnedError: String?
     private(set) var audition: Double?
     var finishPreview: Finish?
     var adjusting: Bool { audition != nil || finishPreview != nil }
@@ -436,7 +613,7 @@ struct Edit: Codable, Hashable {
 
     func commitFinish() {
         guard let finishPreview else { return }
-        update { $0.finish = finishPreview }
+        update(historyLabel: "Film finish", coalesceKey: "develop:finish") { $0.finish = finishPreview }
     }
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !future.isEmpty }
@@ -450,11 +627,12 @@ struct Edit: Codable, Hashable {
         return copy
     }
     convenience init(_ frame: Frame) {
-        self.init(frame, savedData: Self.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey))
+        self.init(frame, savedData: Self.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey), proofStore: .shared)
     }
 
-    init(_ frame: Frame, savedData: Data?) {
+    init(_ frame: Frame, savedData: Data?, proofStore: ProofStore = .shared) {
         self.frame = frame
+        self.proofStore = proofStore
         var initial = Edit.fresh(for: frame)
         initial.crop = frame.initialCrop
         edit = initial
@@ -498,27 +676,369 @@ struct Edit: Codable, Hashable {
         audition = nil
         finishPreview = nil
         edit = value
+        if !value.assisted || value.frozen == nil {
+            pendingLabTechReEvaluation = false
+        }
         alignScales()
         saveEdit()
         if !stock.controls.contains(axis) { axis = .exposure }
     }
-    func update(replay: Bool = false, _ change: (inout Edit) -> Void) {
+    func update(replay: Bool = false, preserveFrozen: Bool = false, manageScan: Bool = true,
+                historyLabel: String? = nil, coalesceKey: String? = nil,
+                _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
+        if !replay && manageScan && (copy.scanStorageKey != edit.scanStorageKey || copy.supportsScan != edit.supportsScan) {
+            if copy.scan == edit.scan {
+                if edit.supportsScan {
+                    if let s = edit.scan, !s.isIdentity { copy.scans[edit.scanStorageKey] = s }
+                    else { copy.scans.removeValue(forKey: edit.scanStorageKey) }
+                }
+                copy.restoreScanForCurrentOutput()
+            } else {
+                copy.storeScan(copy.scan)
+            }
+        }
         let anchorChanged = copy.autoExposure == true
             ? edit.daylightGate != copy.daylightGate
             : edit.rawExposure != copy.rawExposure || edit.cameraExposure(frame) != copy.cameraExposure(frame)
         if !replay && (edit.autoExposure != copy.autoExposure || anchorChanged) {
             copy.replayAnchor = nil
         }
-        if !replay && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
+        if !replay && !preserveFrozen && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
         audition = nil
         finishPreview = nil
         guard copy != edit else { return }
-        previous.append(edit)
-        if previous.count > 80 { previous.removeFirst() }
-        future.removeAll()
+        let changedStock = copy.index != edit.index || copy.virtual != edit.virtual || copy.stockVariant != edit.stockVariant
+        if activeDragKey == nil || !dragRecordedUndo {
+            previous.append(edit)
+            if previous.count > 80 { previous.removeFirst() }
+            future.removeAll()
+            dragRecordedUndo = activeDragKey != nil
+        }
         restore(copy)
+        let resolvedLabel = historyLabel ?? inferHistoryLabel(changedStock: changedStock, edit: copy)
+        recordHistory(label: resolvedLabel, coalesceKey: coalesceKey ?? activeDragKey)
+    }
+
+    private func inferHistoryLabel(changedStock: Bool, edit: Edit) -> String {
+        if changedStock { return "Stock · \(edit.stockName)" }
+        if edit.activeScan != nil { return "Scan · \(edit.stockName) (\(edit.outputCaption))" }
+        return "Develop · \(edit.stockName)"
+    }
+
+    func beginDrag(coalesceKey: String) {
+        activeDragKey = coalesceKey
+        dragRecordedUndo = false
+        dragRecordedHistory = false
+    }
+
+    func endDrag() {
+        let hadDrag = activeDragKey != nil
+        activeDragKey = nil
+        dragRecordedUndo = false
+        dragRecordedHistory = false
+        if hadDrag { proofStore.persist() }
+    }
+
+    var historyRecord: FrameHistoryRecord {
+        proofStore.record(for: frame.id)
+    }
+
+    var activeDecision: Decision? {
+        effectiveDecisionForSnapshot()
+    }
+
+    func effectiveDecisionForSnapshot(override: Decision? = nil) -> Decision? {
+        override ?? edit.frozen ?? stock.decision
+    }
+
+    /// Atomically applies a batch edit state (used by commit, rollback, and single-step group undo/redo)
+    /// without disturbing the session's independent single-frame undo stack.
+    func applyBatchState(_ next: Edit, decision: Decision?, historyLabel: String?, recordHistory: Bool = true) {
+        endDrag()
+        restore(next)
+        if next.frozen == nil {
+            if let decision {
+                reading = (MeterKey(frame, next), decision)
+            } else if reading?.0 != MeterKey(frame, next) {
+                reading = nil
+            }
+        }
+        if recordHistory, let historyLabel {
+            self.recordHistory(
+                label: historyLabel,
+                coalesceKey: nil,
+                editOverride: next,
+                decisionOverride: decision ?? effectiveDecisionForSnapshot()
+            )
+        }
+    }
+
+    func recordHistory(label: String, coalesceKey: String? = nil, timestamp: Date = Date(),
+                       editOverride: Edit? = nil, decisionOverride: Decision? = nil) {
+        var snapshot = editOverride ?? edit
+        let dec = decisionOverride ?? (editOverride == nil ? effectiveDecisionForSnapshot() : snapshot.frozen)
+        if snapshot.assisted, let dec {
+            snapshot.frozen = dec
+        }
+        guard let editData = try? ProofCoding.encodeEdit(snapshot) else { return }
+        let decData = dec.flatMap { try? ProofCoding.encodeDecision($0) }
+        let key = coalesceKey ?? activeDragKey
+        let entry = FrameHistoryEntry(
+            timestamp: timestamp,
+            label: label,
+            coalesceKey: key,
+            stockID: snapshot.parentStock.id,
+            stockName: snapshot.stockName,
+            outputID: snapshot.scanOutputID,
+            outputLabel: snapshot.outputCaption,
+            hasScan: snapshot.activeScan != nil,
+            variantID: snapshot.stockVariant,
+            virtualFingerprint: snapshot.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        proofStore.appendHistory(
+            frameID: frame.id,
+            entry: entry,
+            persistNow: activeDragKey == nil,
+            forceCoalesce: activeDragKey != nil && dragRecordedHistory
+        )
+        if activeDragKey != nil { dragRecordedHistory = true }
+    }
+
+    func availability(
+        for proof: NamedProof,
+        originalExistsOverride: Bool? = nil,
+        knownStockIDsOverride: Set<String>? = nil,
+        availableVariantsOverride: Set<String>? = nil
+    ) -> ProofAvailability {
+        proofStore.availability(
+            for: proof,
+            frame: frame,
+            originalExistsOverride: originalExistsOverride,
+            knownStockIDsOverride: knownStockIDsOverride,
+            availableVariantsOverride: availableVariantsOverride
+        )
+    }
+
+    func availability(
+        for entry: FrameHistoryEntry,
+        originalExistsOverride: Bool? = nil,
+        knownStockIDsOverride: Set<String>? = nil,
+        availableVariantsOverride: Set<String>? = nil
+    ) -> ProofAvailability {
+        proofStore.availability(
+            for: entry,
+            frame: frame,
+            originalExistsOverride: originalExistsOverride,
+            knownStockIDsOverride: knownStockIDsOverride,
+            availableVariantsOverride: availableVariantsOverride
+        )
+    }
+
+    @discardableResult
+    func saveNamedProof(name: String, editOverride: Edit? = nil, decisionOverride: Decision? = nil) -> NamedProof? {
+        var snapshot = editOverride ?? edit
+        let dec = decisionOverride ?? (editOverride == nil ? effectiveDecisionForSnapshot() : snapshot.frozen)
+        if snapshot.assisted, let dec {
+            snapshot.frozen = dec
+        }
+        guard let editData = try? ProofCoding.encodeEdit(snapshot) else { return nil }
+        let decData = dec.flatMap { try? ProofCoding.encodeDecision($0) }
+        let proof = NamedProof(
+            name: name,
+            schemaVersion: snapshot.activeScan != nil ? 2 : 1,
+            sourceName: frame.name,
+            stockID: snapshot.parentStock.id,
+            stockName: snapshot.stockName,
+            outputID: snapshot.scanOutputID,
+            outputLabel: snapshot.outputCaption,
+            hasScan: snapshot.activeScan != nil,
+            variantID: snapshot.stockVariant,
+            virtualFingerprint: snapshot.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        return proofStore.saveProof(frameID: frame.id, proof: proof)
+    }
+
+    func renameNamedProof(id: String, to newName: String) {
+        proofStore.renameProof(frameID: frame.id, id: id, to: newName)
+    }
+
+    @discardableResult
+    func duplicateNamedProof(id: String) -> NamedProof? {
+        proofStore.duplicateProof(frameID: frame.id, id: id)
+    }
+
+    func deleteNamedProof(id: String) {
+        proofStore.deleteProof(frameID: frame.id, id: id)
+    }
+
+    /// Restores a Named Proof as a NEW undoable edit, keeping the working version on the undo stack.
+    func restoreNamedProof(_ proof: NamedProof) throws {
+        let avail = availability(for: proof)
+        if case .unavailable(let reason) = avail { throw Failure(reason) }
+        try restoreSnapshotData(editData: proof.editData, decisionData: proof.decisionData,
+                                label: "Restore proof · \(proof.name)")
+    }
+
+    /// Restores a history step as a NEW undoable edit, keeping the working version on the undo stack.
+    func restoreHistoryEntry(_ entry: FrameHistoryEntry) throws {
+        let avail = availability(for: entry)
+        if case .unavailable(let reason) = avail { throw Failure(reason) }
+        try restoreSnapshotData(editData: entry.editData, decisionData: entry.decisionData,
+                                label: "Restore · \(entry.label)")
+    }
+
+    private func restoreSnapshotData(editData: Data, decisionData: Data?, label: String) throws {
+        var decoded = try ProofCoding.decodeEdit(editData)
+        if decoded.assisted, let decisionData, let frozen = try? ProofCoding.decodeDecision(decisionData) {
+            decoded.frozen = frozen
+        }
+        endDrag()
+        update(replay: true, preserveFrozen: true, manageScan: false,
+               historyLabel: label, coalesceKey: nil) { $0 = decoded }
+    }
+
+    // MARK: - Pin & Compare (read-only; never modifies active edit or export)
+
+    func pinNamedProof(_ proof: NamedProof) {
+        let avail = availability(for: proof)
+        if case .unavailable(let reason) = avail {
+            pinnedError = reason
+            return
+        }
+        let decoded = try? ProofCoding.decodeEdit(proof.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "proof:\(proof.id)",
+            kind: .namedProof,
+            frameID: frame.id,
+            title: proof.name,
+            subtitle: "\(proof.stockName) · \(proof.outputLabel)",
+            editData: proof.editData,
+            decisionData: proof.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinHistoryEntry(_ entry: FrameHistoryEntry) {
+        let avail = availability(for: entry)
+        if case .unavailable(let reason) = avail {
+            pinnedError = reason
+            return
+        }
+        let decoded = try? ProofCoding.decodeEdit(entry.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "history:\(entry.id)",
+            kind: .historyStep,
+            frameID: frame.id,
+            title: entry.label,
+            subtitle: "\(entry.stockName) · \(entry.outputLabel)",
+            editData: entry.editData,
+            decisionData: entry.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinOtherFrame(_ other: Session) {
+        pinOtherFrame(frame: other.frame, edit: other.edit, decision: other.effectiveDecisionForSnapshot())
+    }
+
+    func pinOtherFrame(frame otherFrame: Frame, edit otherEdit: Edit, decision otherDecision: Decision? = nil) {
+        guard FileManager.default.fileExists(atPath: otherFrame.url.path) else {
+            pinnedError = "Original photograph ‘\(otherFrame.name)’ is missing or unreachable."
+            return
+        }
+        var snapshot = otherEdit
+        if snapshot.assisted, let otherDecision {
+            snapshot.frozen = otherDecision
+        }
+        guard let editData = try? ProofCoding.encodeEdit(snapshot) else {
+            pinnedError = "Could not freeze comparison snapshot for ‘\(otherFrame.name)’."
+            return
+        }
+        let decData = otherDecision.flatMap { try? ProofCoding.encodeDecision($0) }
+        let ref = PinnedProofRef(
+            id: "frame:\(otherFrame.id)",
+            kind: .otherFrame,
+            frameID: otherFrame.id,
+            title: otherFrame.name,
+            subtitle: "\(snapshot.stockName) · \(snapshot.outputCaption)",
+            editData: editData,
+            decisionData: decData,
+            sameComposition: false
+        )
+        installPinnedProof(ref)
+    }
+
+    func unpinProof() {
+        pinnedProof = nil
+        pinnedError = nil
+    }
+
+    private func installPinnedProof(_ ref: PinnedProofRef) {
+        pinnedProof = ref
+        pinnedLinkedView = ref.sameComposition
+        pinnedError = nil
+    }
+
+    func renderPinnedProof(
+        using darkroom: Darkroom = .shared,
+        framesByID: [String: Frame] = [:],
+        resolution: Resolution = .proof
+    ) async throws -> CGImage {
+        guard let ref = pinnedProof else {
+            throw Failure("No proof is currently pinned.")
+        }
+        return try await proofStore.renderPinned(
+            ref,
+            using: darkroom,
+            fallbackFrame: frame,
+            framesByID: framesByID,
+            resolution: resolution
+        )
+    }
+    /// Commits a Scan workspace draft (and optional negative output paper switch) as one
+    /// undoable edit while preserving proofed Lab Tech totals by default.
+    func applyScanDraft(_ finish: ScanFinish, outputPaper: String? = nil, frozenDecision: Decision? = nil) {
+        let prevOutput = edit.scanOutputID
+        let prevDecision = frozenDecision ?? edit.frozen ?? stock.decision
+        let outputChanged = edit.parentStock.paper && outputPaper != nil && outputPaper != prevOutput
+        let targetOutputLabel = outputPaper.map(ScanOutputLabels.title(for:)) ?? edit.outputCaption
+        let label = outputChanged
+            ? "Scan · \(edit.stockName) (\(targetOutputLabel))"
+            : (finish.isIdentity ? "Scan · Reset (\(targetOutputLabel))" : "Scan · \(edit.stockName) (\(targetOutputLabel))")
+        update(preserveFrozen: true, manageScan: false, historyLabel: label, coalesceKey: nil) { copy in
+            if copy.parentStock.slide {
+                copy.preserveScanIfSupported()
+                copy.slideView = "lab_scan"
+                copy.restoreScanForCurrentOutput()
+            } else if copy.parentStock.paper, let paperCode = outputPaper {
+                copy.preserveScanIfSupported()
+                let defaultPaper = copy.parentStock.defaultPaper ?? "endura"
+                copy.paper = (paperCode == defaultPaper) ? nil : paperCode
+                copy.restoreScanForCurrentOutput()
+            }
+            copy.storeScan(finish.isIdentity ? nil : finish)
+            if copy.assisted, outputChanged || copy.frozen != nil, let decision = prevDecision {
+                copy.frozen = decision
+            }
+        }
+        pendingLabTechReEvaluation = outputChanged && edit.assisted && edit.frozen != nil
+    }
+    /// Explicitly clears any frozen Lab Tech decision so Lab Tech evaluates fresh for the
+    /// current output paper, recorded as its own separate undoable action.
+    func reEvaluateLabTechForCurrentOutput() {
+        pendingLabTechReEvaluation = false
+        guard edit.assisted, edit.frozen != nil else { return }
+        update(preserveFrozen: true, manageScan: false, historyLabel: "Re-evaluate Lab Tech") { $0.frozen = nil }
     }
     func activate(_ newAxis: Control) {
         guard stock.controls.contains(newAxis) else { return }
@@ -546,7 +1066,8 @@ struct Edit: Codable, Hashable {
             return
         }
         if recenter { stripCenters[axis] = axis.center(around: value) }
-        update { $0.manual[axis] = value }
+        update(historyLabel: "\(axis.name) \(axis.shortLabel(value, unit: axis.ev))",
+               coalesceKey: "develop:\(axis.rawValue)") { $0.manual[axis] = value }
     }
     func nudge(_ amount: Double) {
         preview(current + amount)

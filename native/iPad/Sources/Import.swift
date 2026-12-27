@@ -86,7 +86,11 @@ private struct PickedPhoto: Transferable {
                     guard received.insert(frame.id).inserted else { continue }
                     let existing = library.byID[frame.id]
                     if existing == nil { fresh.insert(frame.id) }
-                    let s = existing ?? Session(frame)
+                    let s = existing ?? Session(
+                        frame,
+                        savedData: Session.testing ? nil : UserDefaults.standard.data(forKey: frame.editKey),
+                        proofStore: library.proofStore
+                    )
                     imported.append(s)
                     // Reuse the just-decoded negative before loading the next
                     // file. A cache miss is harmless and must not fail import.
@@ -204,6 +208,7 @@ struct Library: View {
             }
         }
         .environment(library).environment(intake)
+        .environment(library.proofStore).environment(library.presetStore)
         .task(id: loadAttempt) {
             guard !loaded else { return }
             do {

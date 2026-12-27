@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 from filmcomputer import variants
@@ -232,6 +232,7 @@ def main():
         paper_models = {pcode: papers.fingerprint(pcode) for pcode in papers.CODES}
         cat = dict(cameraProfiles=PROFILES, cameraCurves=CAMERA_CURVES,
                    lenses=filters.CODES, lensModel=filters.fingerprint(), slideViewModel=slide_view.implementation(),
+                   scan_implementation=scan.implementation(),
                    balanceModel=balance.fingerprint(), paperModels=paper_models, compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                    inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(cat, indent=2))

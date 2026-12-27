@@ -6,7 +6,6 @@ struct LibraryBrowser: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(Intake.self) private var intake
     @State private var selecting = false
-    @State private var selection = Set<String>()
     @State private var grouping: GroupRequest?
     @State private var renaming: FilmRoll?
     @State private var renamingHeader = false
@@ -14,6 +13,18 @@ struct LibraryBrowser: View {
     @State private var showingOverrides = false
     @State private var confirmingSplit = false
     @State private var removing: Session?
+    // Milestone 7 batch sheets & status feedback
+    @State private var copySource: Session?
+    @State private var showingSyncSheet = false
+    @State private var showingAdjustSheet = false
+    @State private var showingMatchSheet = false
+    @State private var batchReview: BatchReviewSession?
+    @State private var showingLightingGroupsSheet = false
+    @State private var showingProtectionSheet = false
+    @State private var protectionFocusID: String?
+    @State private var showingBatchExportSheet = false
+    @State private var repeatLastBatchExport = false
+    @State private var batchNotice: String?
     @AppStorage("contactSheetDensity") private var density = 1
     private var home: Bool { library.sheet == nil && library.tab == .library }
     private var rows: [Session] {
@@ -22,17 +33,37 @@ struct LibraryBrowser: View {
     }
     private var filtered: Bool { library.sheet == nil ? library.tab == .picks : library.onlyPicks }
     private var items: [Session] { filtered ? rows.filter { library.index.picks.contains($0.id) } : rows }
+    private var selection: Set<String> { library.selectedIDs }
     private var chosen: [Session] { items.filter { selection.contains($0.id) } }
+    private var activePrimary: Session? {
+        if let pid = library.primaryFrameID, let found = items.first(where: { $0.id == pid }) {
+            return found
+        }
+        return items.first
+    }
+    private var orderedTargetIDs: [String] {
+        let selectedOrdered = items.filter { selection.contains($0.id) }.map(\.id)
+        return selectedOrdered.isEmpty ? items.map(\.id) : selectedOrdered
+    }
 
     var body: some View {
         GeometryReader { geo in
             let layout = Layout(size: geo.size)
             let margin: CGFloat = layout.compact ? 14 : (layout.stacked ? 21 : 28)
             let width = geo.size.width - 2 * margin
-            let height = geo.size.height - (layout.compact ? 206 : 150)
+            let hasContextBar = !home && !items.isEmpty
+            let height = geo.size.height - (layout.compact ? 206 : 150) - (hasContextBar ? 50 : 0)
             VStack(spacing: 0) {
                 header(layout).padding(.horizontal, margin)
                 Divider()
+                if hasContextBar {
+                    contactSheetBar(layout).padding(.horizontal, margin)
+                    Divider()
+                }
+                if let batchNotice {
+                    batchNoticeBar(batchNotice).padding(.horizontal, margin)
+                    Divider()
+                }
                 if library.sessions.isEmpty {
                     emptyLibrary
                 } else if home {
@@ -52,6 +83,15 @@ struct LibraryBrowser: View {
         .statusBarHidden(true)
         .background(Color.surround).ignoresSafeArea(.container, edges: [.top, .bottom])
         .foregroundStyle(Color.white).buttonStyle(.plain)
+        .onAppear {
+            if !home { library.ensurePrimary(in: items) }
+        }
+        .onChange(of: items.map(\.id)) { _, _ in
+            if !home { library.ensurePrimary(in: items) }
+        }
+        .onDisappear {
+            library.contactBypassHeld = false
+        }
         .sheet(item: $grouping, onDismiss: {
             done()
             if intake.pendingImport {
@@ -68,6 +108,55 @@ struct LibraryBrowser: View {
         .sheet(item: $renaming) { roll in GroupPanel(request: .init(rename: roll)) }
         .sheet(isPresented: $showingOverrides) {
             if let roll = library.sheet { Overrides(roll: roll) }
+        }
+        .sheet(item: $copySource) { src in
+            let pasteIDs = chosen.map(\.id).filter { $0 != src.id }
+            BatchCopySheet(source: src, pasteTargets: pasteIDs) { review in
+                presentReview(review)
+            }
+        }
+        .sheet(isPresented: $showingSyncSheet) {
+            if let primary = activePrimary {
+                BatchSyncSettingsSheet(primary: primary, targetIDs: orderedTargetIDs) { review in
+                    presentReview(review)
+                }
+            }
+        }
+        .sheet(isPresented: $showingAdjustSheet) {
+            BatchAdjustSelectionSheet(targetIDs: orderedTargetIDs) { review in
+                presentReview(review)
+            }
+        }
+        .sheet(isPresented: $showingMatchSheet) {
+            if let ref = library.pinnedReference {
+                BatchMatchReferenceSheet(reference: ref, targetIDs: orderedTargetIDs) { review in
+                    presentReview(review)
+                }
+            }
+        }
+        .sheet(item: $batchReview) { review in
+            BatchPreviewSheet(review: review) { op in
+                batchNotice = "Applied: \(op.label)"
+            }
+        }
+        .sheet(isPresented: $showingLightingGroupsSheet) {
+            LightingGroupsSheet(frameIDs: orderedTargetIDs) { op in
+                batchNotice = "Applied: \(op.label)"
+            }
+        }
+        .sheet(isPresented: $showingProtectionSheet) {
+            BatchProtectionSheet(sessions: items, focusedFrameID: protectionFocusID)
+        }
+        .sheet(isPresented: $showingBatchExportSheet) {
+            let defaultScope: BatchExportScope = !selection.isEmpty
+                ? .selection
+                : (filtered ? .picks : (library.sheet != nil ? .roll : .current))
+            BatchExportSheet(
+                initialScope: defaultScope,
+                currentSession: activePrimary ?? library.sessions.first,
+                currentRoll: library.sheet,
+                applyLastSetup: repeatLastBatchExport
+            )
         }
         .confirmationDialog("Move \(selection.count) to Singles and keep all their edits?",
                             isPresented: $confirmingSplit, titleVisibility: .visible) {
@@ -87,6 +176,12 @@ struct LibraryBrowser: View {
         }
     }
 
+    private func presentReview(_ review: BatchReviewSession) {
+        DispatchQueue.main.async {
+            batchReview = review
+        }
+    }
+
     private var emptyLibrary: some View {
         VStack(spacing: 18) {
             Text("Photographs").font(.title2.weight(.semibold))
@@ -96,7 +191,7 @@ struct LibraryBrowser: View {
         }.frame(maxWidth: 380).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func done() { selecting = false; selection = [] }
+    private func done() { selecting = false; library.selectedIDs.removeAll() }
     private func header(_ layout: Layout) -> some View {
         @Bindable var intake = intake
         return VStack(spacing: 0) {
@@ -132,6 +227,21 @@ struct LibraryBrowser: View {
                     }
                     Spacer(minLength: 0)
                     if !library.sessions.isEmpty {
+                        Button {
+                            repeatLastBatchExport = false
+                            showingBatchExportSheet = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.and.arrow.up.on.square")
+                                    .foregroundStyle(Color.marker)
+                                if !layout.compact {
+                                    Text("Batch Export…")
+                                }
+                            }.frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Batch Export")
+                        .accessibilityIdentifier("library-batch-export")
+                        Divider().frame(height: 22)
                         Button(selecting ? "Done" : "Select") {
                             if selecting { done() }
                             else {
@@ -258,6 +368,230 @@ struct LibraryBrowser: View {
         }.font(.system(size: 16, weight: .medium))
     }
 
+    @ViewBuilder private func contactSheetBar(_ layout: Layout) -> some View {
+        let primary = activePrimary
+        let primaryIdx = primary.flatMap { p in items.firstIndex(where: { $0.id == p.id }) } ?? 0
+        let targetIDs = orderedTargetIDs
+        let eligibleCount = library.eligibleTargetCount(in: targetIDs)
+        let hasSelection = !selection.isEmpty
+
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: layout.compact ? 8 : 12) {
+                // Primary frame navigation (preserves selectedIDs!)
+                HStack(spacing: 2) {
+                    Button {
+                        library.movePrimary(by: -1, in: items)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 30, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(primaryIdx <= 0)
+                    .opacity(primaryIdx <= 0 ? 0.35 : 1)
+                    .accessibilityLabel("Previous primary frame")
+                    .accessibilityIdentifier("primary-prev")
+
+                    if let primary {
+                        Button {
+                            library.open(primary)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("PRIMARY")
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 5).padding(.vertical, 2)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 3))
+                                Text("\(padded(primaryIdx + 1)) · \(primary.frame.name)")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: layout.compact ? 110 : 170, alignment: .leading)
+                            }
+                            .padding(.horizontal, 6).frame(height: 34)
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("primary-open")
+                    }
+
+                    Button {
+                        library.movePrimary(by: 1, in: items)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 30, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(primaryIdx + 1 >= items.count)
+                    .opacity(primaryIdx + 1 >= items.count ? 0.35 : 1)
+                    .accessibilityLabel("Next primary frame")
+                    .accessibilityIdentifier("primary-next")
+                }
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.5))
+
+                // Pin / Unpin frozen reference finish
+                if let primary, primary.edit.supportsScan {
+                    let isPinnedPrimary = library.pinnedReference?.frameID == primary.id
+                    Button {
+                        if isPinnedPrimary { library.unpinReferenceFinish() }
+                        else { library.pinReferenceFinish(from: primary) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: isPinnedPrimary ? "pin.fill" : "pin")
+                                .font(.system(size: 12))
+                            Text(isPinnedPrimary ? "Ref pinned" : "Pin Ref")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(isPinnedPrimary ? Color.marker : .white)
+                        .padding(.horizontal, 9).frame(height: 34)
+                        .background(isPinnedPrimary ? Color.marker.opacity(0.14) : Color.white.opacity(0.05),
+                                    in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(isPinnedPrimary ? Color.marker.opacity(0.45) : Color.rule, lineWidth: 0.5))
+                    }
+                    .accessibilityIdentifier("pin-reference-finish")
+                }
+
+                if let ref = library.pinnedReference, ref.frameID != primary?.id {
+                    HStack(spacing: 5) {
+                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Color.marker)
+                        Text("Ref: \(ref.title)")
+                            .font(.caption.weight(.medium)).foregroundStyle(Color.marker)
+                            .lineLimit(1)
+                        Button { library.unpinReferenceFinish() } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13)).foregroundStyle(Color.silver)
+                        }
+                        .accessibilityLabel("Unpin reference finish")
+                    }
+                    .padding(.horizontal, 8).frame(height: 30)
+                    .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                }
+
+                // Eligible target counter
+                HStack(spacing: 5) {
+                    Text(hasSelection ? "\(selection.count) selected" : "\(items.count) frames")
+                        .foregroundStyle(.white)
+                    Text("·").foregroundStyle(Color.silver)
+                    Text("\(eligibleCount) eligible")
+                        .foregroundStyle(eligibleCount > 0 ? Color.marker : Color.silver)
+                }
+                .font(.system(size: 12, design: .monospaced))
+                .padding(.horizontal, 9).frame(height: 30)
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityIdentifier("eligible-target-count")
+
+                // Hold Bypass button (press-and-hold shows unadjusted Scan across all cards)
+                HStack(spacing: 5) {
+                    Image(systemName: library.contactBypassHeld ? "eye.slash.fill" : "eye.slash")
+                        .font(.system(size: 12))
+                    Text(library.contactBypassHeld ? "Bypassing Scan" : "Hold Bypass")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(library.contactBypassHeld ? .black : .white)
+                .padding(.horizontal, 10).frame(height: 34)
+                .background(library.contactBypassHeld ? Color.marker : Color.white.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(library.contactBypassHeld ? Color.marker : Color.rule, lineWidth: 0.5))
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { _ in
+                            if !library.contactBypassHeld { library.contactBypassHeld = true }
+                        }
+                        .onEnded { _ in
+                            library.contactBypassHeld = false
+                        }
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Hold Bypass")
+                .accessibilityValue(library.contactBypassHeld ? "Bypassing Scan" : "Off")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { library.contactBypassHeld.toggle() }
+                .accessibilityIdentifier("contact-hold-bypass")
+
+                // Protection settings button
+                Button {
+                    protectionFocusID = primary?.id
+                    showingProtectionSheet = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "lock.shield").font(.system(size: 12.5))
+                        Text("Protect").font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9).frame(height: 34)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.5))
+                }
+                .accessibilityIdentifier("batch-protect")
+
+                // One-tap Batch Undo / Redo buttons
+                if !library.batchUndoStack.isEmpty {
+                    Button {
+                        let res = library.undoLastBatch()
+                        if res.preservedNewer.isEmpty {
+                            batchNotice = "Undid batch (\(res.undone) \(res.undone == 1 ? "frame" : "frames") reverted)"
+                        } else {
+                            batchNotice = "Undid \(res.undone) frames · \(res.preservedNewer.count) with newer edits preserved"
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.uturn.backward.circle.fill")
+                                .font(.system(size: 13))
+                            Text("Undo Batch")
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .accessibilityIdentifier("batch-undo")
+                }
+
+                if !library.batchRedoStack.isEmpty {
+                    Button {
+                        let res = library.redoLastBatch()
+                        if res.preservedNewer.isEmpty {
+                            batchNotice = "Redid batch (\(res.redone) \(res.redone == 1 ? "frame" : "frames") updated)"
+                        } else {
+                            batchNotice = "Redid \(res.redone) frames · \(res.preservedNewer.count) with newer edits preserved"
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.uturn.forward.circle")
+                                .font(.system(size: 13))
+                            Text("Redo Batch")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(Color.marker)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.5))
+                    }
+                    .accessibilityIdentifier("batch-redo")
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .frame(height: 50)
+    }
+
+    private func batchNoticeBar(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(Color.marker)
+            Text(message).font(.caption.weight(.medium)).foregroundStyle(.white).lineLimit(1)
+            Spacer()
+            Button { batchNotice = nil } label: {
+                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Color.silver)
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Dismiss batch status")
+        }
+        .frame(height: 34)
+    }
+
     @ViewBuilder private func actions(_ s: Session) -> some View {
         Text("\(s.frame.width) × \(s.frame.height) · \(s.frame.raw ? "RAW" : "SDR")")
         Button(library.index.picks.contains(s.id) ? "Unpick" : "Pick") { library.toggle(s) }
@@ -274,6 +608,35 @@ struct LibraryBrowser: View {
         } else {
             Button("Add to roll") { grouping = GroupRequest(photos: [s]) }
         }
+        Divider()
+        Button("Set as primary frame") { library.setPrimary(s.id) }
+        if s.edit.supportsScan {
+            Button("Copy Scan settings…") { copySource = s }
+            let isPinned = library.pinnedReference?.frameID == s.id
+            Button(isPinned ? "Unpin reference finish" : "Pin as reference finish") {
+                if isPinned { library.unpinReferenceFinish() }
+                else { library.pinReferenceFinish(from: s) }
+            }
+        }
+        if library.clipboard != nil {
+            Button("Paste Scan settings…") {
+                let ids = [s.id]
+                if let prop = library.proposePaste(to: ids) {
+                    batchReview = BatchReviewSession(proposal: prop) {
+                        library.proposePaste(to: ids)
+                    }
+                }
+            }
+        }
+        let isProtected = library.protectionPolicy.isFrameProtected(s.id)
+        Button(isProtected ? "Unprotect frame" : "Protect frame") {
+            library.toggleFrameProtection(s.id)
+        }
+        Button("Group protections…") {
+            protectionFocusID = s.id
+            showingProtectionSheet = true
+        }
+        Divider()
         Button("Load recipe") { intake.recipe = s; intake.newName = nil; intake.files = true }
         Button("Reset edits") { library.reset(s) }
         if !s.frame.example {
@@ -289,35 +652,93 @@ struct LibraryBrowser: View {
         let ideal = (height - 26 - CGFloat(count - 1) * 32 - CGFloat(count - 2) * 10) / CGFloat(max(1, count - 1))
         let h = max(cell * 0.52, min(ideal, cell * 0.76))
         let displayed = items
+        let primaryID = activePrimary?.id
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(Array(displayed.enumerated()), id: \.element.id) { i, s in
                         let roll = library.owner(s)
                         let number = library.sheet != nil && !filtered ? i : roll?.frames.firstIndex(of: s.id)
+                        let isSelected = selection.contains(s.id)
+                        let isPrimary = s.id == primaryID
+                        let isPinnedRef = library.pinnedReference?.frameID == s.id
+                        let protectReason = library.protectionBadgeReason(for: s)
+                        let groupOnlyProtected = !library.protectionPolicy.protectedGroups(for: s.id).isEmpty
+                            && !library.protectionPolicy.isFrameProtected(s.id)
+                            && (ScanBatchEngine.skipReason(for: library.batchSnapshot(for: s), policy: library.protectionPolicy, requireMaterialMatch: nil) == nil)
                         VStack(spacing: 0) {
                             Button {
                                 if selecting {
-                                    if !selection.insert(s.id).inserted { selection.remove(s.id) }
-                                } else { library.open(s) }
+                                    if !library.selectedIDs.insert(s.id).inserted {
+                                        library.selectedIDs.remove(s.id)
+                                    }
+                                } else {
+                                    library.open(s)
+                                }
                             } label: {
-                                ContactImage(session: s)
+                                ContactImage(session: s, bypassScan: library.contactBypassHeld)
                                     .frame(height: h)
-                                    .overlay { if selection.contains(s.id) { Rectangle().strokeBorder(Color.marker, lineWidth: 2.5) } }
+                                    .overlay {
+                                        if isSelected {
+                                            Rectangle().strokeBorder(Color.marker, lineWidth: 2.5)
+                                        } else if isPrimary {
+                                            ProofOutline()
+                                        }
+                                    }
+                                    .overlay(alignment: .topLeading) {
+                                        HStack(spacing: 4) {
+                                            if isPrimary {
+                                                Text("PRIMARY")
+                                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                                    .foregroundStyle(.black)
+                                                    .padding(.horizontal, 5).padding(.vertical, 2)
+                                                    .background(.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 3))
+                                                    .shadow(radius: 2)
+                                            }
+                                            if isPinnedRef {
+                                                HStack(spacing: 2) {
+                                                    Image(systemName: "pin.fill").font(.system(size: 8))
+                                                    Text("REF").font(.system(size: 9, weight: .bold, design: .monospaced))
+                                                }
+                                                .foregroundStyle(.black)
+                                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                                .background(Color.marker, in: RoundedRectangle(cornerRadius: 3))
+                                                .shadow(radius: 2)
+                                            }
+                                        }
+                                        .padding(7)
+                                    }
+                                    .overlay(alignment: .bottomLeading) {
+                                        if protectReason != nil {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: groupOnlyProtected ? "shield.lefthalf.filled" : "lock.shield.fill")
+                                                    .font(.system(size: 10))
+                                                if !layout.compact {
+                                                    Text(groupOnlyProtected ? "Group" : "Protected")
+                                                        .font(.system(size: 9.5, weight: .semibold))
+                                                }
+                                            }
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6).padding(.vertical, 3)
+                                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 4))
+                                            .padding(7)
+                                        }
+                                    }
                                     .overlay(alignment: .topTrailing) {
                                         if selecting {
-                                            Image(systemName: selection.contains(s.id) ? "checkmark.circle.fill" : "circle")
-                                                .font(.title2).foregroundStyle(selection.contains(s.id) ? Color.marker : .white)
+                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                                .font(.title2).foregroundStyle(isSelected ? Color.marker : .white)
                                                 .shadow(radius: 4).padding(10)
                                         }
                                     }.contentShape(Rectangle())
                             }
                             .accessibilityLabel(s.frame.name)
                             .accessibilityIdentifier("frame-\(i)")
-                            .accessibilityAddTraits(selection.contains(s.id) ? .isSelected : [])
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .contextMenu { actions(s) }
                             HStack(spacing: 8) {
-                                FrameLabel(session: s, number: number, roll: roll, showTitle: library.sheet == nil)
+                                FrameLabel(session: s, number: number, roll: roll, showTitle: library.sheet == nil,
+                                           bypassed: library.contactBypassHeld)
                                 Spacer(minLength: 0)
                                 if !selecting { PickButton(session: s, small: true) }
                             }.frame(height: 32)
@@ -338,14 +759,15 @@ struct LibraryBrowser: View {
     }
 
     @ViewBuilder private func footer(_ layout: Layout) -> some View {
-        HStack(spacing: layout.compact ? 8 : 16) {
+        HStack(spacing: layout.compact ? 8 : 14) {
             if selecting {
                 Button(selection.count == items.count ? "Clear" : "Select all") {
-                    selection = selection.count == items.count ? [] : Set(items.map(\.id))
+                    library.selectedIDs = selection.count == items.count ? [] : Set(items.map(\.id))
                 }.frame(minHeight: 44)
                 Text("\(selection.count)").monospacedDigit().foregroundStyle(Color.silver)
                 Spacer(minLength: 0)
                 Group {
+                    batchActionMenu(layout)
                     Button {
                         library.flag(selection, on: !selection.isSubset(of: library.index.picks))
                         done()
@@ -401,6 +823,7 @@ struct LibraryBrowser: View {
                     .frame(minHeight: 44)
                 }
                 Spacer(minLength: 0)
+                batchActionMenu(layout)
                 if let resume, let offset = roll.frames.firstIndex(of: resume.id) {
                     Button { library.open(resume) } label: {
                         HStack { Text("Resume " + padded(offset + 1)); Image(systemName: "arrow.right") }
@@ -410,6 +833,7 @@ struct LibraryBrowser: View {
             } else {
                 Text("\(items.count) photographs").font(.subheadline.monospaced()).foregroundStyle(Color.silver)
                 Spacer()
+                batchActionMenu(layout)
                 newRoll
             }
         }
@@ -428,6 +852,95 @@ struct LibraryBrowser: View {
         }
         .font(.system(size: layout.compact ? 13 : 16, weight: .medium))
         .lineLimit(1).minimumScaleFactor(0.72).padding(.bottom, 8).frame(height: 81)
+    }
+
+    @ViewBuilder private func batchActionMenu(_ layout: Layout) -> some View {
+        let primary = activePrimary
+        let targets = orderedTargetIDs
+        Menu {
+            if let primary, primary.edit.supportsScan {
+                Button {
+                    copySource = primary
+                } label: {
+                    Label("Copy Scan settings from primary…", systemImage: "doc.on.doc")
+                }
+            }
+            if let clip = library.clipboard {
+                Button {
+                    if let prop = library.proposePaste(to: targets) {
+                        batchReview = BatchReviewSession(proposal: prop) {
+                            library.proposePaste(to: targets)
+                        }
+                    }
+                } label: {
+                    Label("Paste from \(clip.sourceName)…", systemImage: "doc.on.clipboard")
+                }
+            }
+            if let primary, primary.edit.supportsScan {
+                Button {
+                    showingSyncSheet = true
+                } label: {
+                    Label("Sync selected settings…", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+            Button {
+                showingAdjustSheet = true
+            } label: {
+                Label("Adjust selection…", systemImage: "slider.horizontal.3")
+            }
+            if let ref = library.pinnedReference {
+                Button {
+                    showingMatchSheet = true
+                } label: {
+                    Label("Match reference (\(ref.title))…", systemImage: "pin.fill")
+                }
+            } else if let primary, primary.edit.supportsScan {
+                Button {
+                    library.pinReferenceFinish(from: primary)
+                } label: {
+                    Label("Pin primary as reference finish", systemImage: "pin")
+                }
+            }
+            Divider()
+            Button {
+                showingLightingGroupsSheet = true
+            } label: {
+                Label("Lighting Groups…", systemImage: "sun.max")
+            }
+            .disabled(targets.isEmpty)
+            Divider()
+            Button {
+                repeatLastBatchExport = false
+                showingBatchExportSheet = true
+            } label: {
+                Label("Batch Export…", systemImage: "square.and.arrow.up.on.square")
+            }
+            if BatchExportSetup.loadLast() != nil {
+                Button {
+                    repeatLastBatchExport = true
+                    showingBatchExportSheet = true
+                } label: {
+                    Label("Repeat last export…", systemImage: "arrow.clockwise")
+                }
+            }
+            Divider()
+            Button {
+                protectionFocusID = primary?.id
+                showingProtectionSheet = true
+            } label: {
+                Label("Protection rules & masks…", systemImage: "lock.shield")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up")
+                Text(layout.compact ? "Sync" : "Batch Sync")
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, layout.compact ? 10 : 12).frame(height: 40)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.75))
+        }
+        .accessibilityIdentifier("batch-sync-menu")
     }
 }
 
@@ -472,6 +985,7 @@ struct FrameLabel: View {
     let number: Int?
     let roll: FilmRoll?
     var showTitle = false
+    var bypassed = false
     var body: some View {
         let override = roll?.follows(session) == false
         HStack(spacing: 8) {
@@ -480,6 +994,11 @@ struct FrameLabel: View {
             else if override { Text(session.filmName).lineLimit(1).foregroundStyle(Color.marker) }
             else if session.edit.offset(.exposure) != 0 {
                 Text(Control.exposure.label(session.edit.offset(.exposure), unit: true))
+            }
+            if session.edit.activeScan != nil {
+                Text(bypassed ? "Bypass" : "Scan")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(bypassed ? Color.silver : Color.marker)
             }
         }.font(.caption).foregroundStyle(Color.silver)
     }

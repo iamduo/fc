@@ -19,6 +19,13 @@ targets:
       - Sources
       - ../Brand.swift
       - ../FilmModel.swift
+      - ../ScanModel.swift
+      - ../ScanScopes.swift
+      - ../ScanPresets.swift
+      - ../ScanHistory.swift
+      - ../ScanBatch.swift
+      - ../ScanLightingGroups.swift
+      - ../ScanBatchExport.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift

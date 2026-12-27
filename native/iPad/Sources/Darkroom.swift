@@ -359,6 +359,8 @@ struct PrintKey: Hashable {
         var canonical = edit
         canonical.individualStock = nil
         canonical.manual = edit.manual.filter { $0.value != 0 }
+        canonical.scan = edit.activeScan
+        canonical.scans = [:]
         self.edit = canonical
         self.resolution = resolution
     }
@@ -380,10 +382,17 @@ private final class MetalPreview {
 
     deinit { pad_gpu_close(pointer) }
 
-    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32) -> CGImage? {
+    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32, scan: ScanFinish? = nil) -> CGImage? {
         var bytes: UnsafePointer<UInt16>?
-        guard let surface = pad_gpu_render(pointer, film.pointer, controls, seed, filter, &bytes),
-              let bytes else { return nil }
+        let surface: UnsafeMutableRawPointer?
+        if let scan, !scan.isIdentity {
+            guard !scan.hasDetail else { return nil }
+            let params = scan.params28()
+            surface = pad_gpu_render_scan(pointer, film.pointer, controls, seed, filter, params, &bytes)
+        } else {
+            surface = pad_gpu_render(pointer, film.pointer, controls, seed, filter, &bytes)
+        }
+        guard let surface, let bytes else { return nil }
         guard let provider = CGDataProvider(dataInfo: surface, data: bytes, size: w * h * 8,
                                             releaseData: { info, _, _ in pad_gpu_release(info) }) else {
             pad_gpu_release(surface)
@@ -455,25 +464,39 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
     try Task.checkCancellation()
     let (controls, filter) = try renderControls(stock: stock, process: process, edit: edit,
                                                 width: rgb.w, height: rgb.h, sourceEdge: sourceEdge)
+    let activeScan = edit.activeScan
     if let variant = process.variant {
         let w = Int32(rgb.w), h = Int32(rgb.h)
         let image = try withExtendedLifetime((rgb, process)) {
             try renderSurface(rgb.w, rgb.h) { pixels in
-                pad_variant_render(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
-                                   edit.finish.seed, filter, edit.lightbox ? 1 : 0, 0, pixels)
+                if let activeScan {
+                    let params = activeScan.params28()
+                    return pad_variant_render_scan(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
+                                                   edit.finish.seed, filter, edit.lightbox ? 1 : 0, params, 0, pixels)
+                }
+                return pad_variant_render(variant, rgb.data, nil, w, h, 0, 0, w, h, w, h, controls,
+                                          edit.finish.seed, filter, edit.lightbox ? 1 : 0, 0, pixels)
             }
         }
         guard let image else { throw Failure("Could not develop this film version.") }
         return try framed(image, edit)
     }
-    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter) {
+    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter, scan: activeScan) {
         try Task.checkCancellation()
         return try framed(image, edit)
     }
-    if backend == .metal { throw Failure("Metal preview failed.") }
+    if backend == .metal && activeScan?.hasDetail != true { throw Failure("Metal preview failed.") }
     let result = reuse ? rgb : Raster(rgb.w, rgb.h)
-    guard pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
-                     edit.finish.seed, filter, result.data) == 1 else {
+    let ok: Int32
+    if let activeScan {
+        let params = activeScan.params28()
+        ok = pad_render_scan(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
+                             edit.finish.seed, filter, params, result.data)
+    } else {
+        ok = pad_render(process.pointer, rgb.data, Int32(rgb.w), Int32(rgb.h), controls,
+                        edit.finish.seed, filter, result.data)
+    }
+    guard ok == 1 else {
         throw Failure("The print could not be developed.")
     }
     try Task.checkCancellation()
@@ -656,13 +679,36 @@ private actor NativePrinter {
             }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
                                                         width: frame.width, height: frame.height)
+            let activeScan = key.edit.activeScan
             return try withExtendedLifetime((rgb, film)) {
                 try renderSurface(dstW, dstH) { pixels in
                     if let variant = film.variant {
+                        if let activeScan {
+                            let params = activeScan.params28()
+                            return pad_variant_render_scan(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
+                                                           Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                           Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
+                                                           key.edit.lightbox ? 1 : 0, params, cancelToken, pixels)
+                        }
                         return pad_variant_render(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
                                                   Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
                                                   Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
                                                   key.edit.lightbox ? 1 : 0, cancelToken, pixels)
+                    }
+                    if let activeScan {
+                        let params = activeScan.params28()
+                        if activeScan.hasDetail {
+                            return pad_cpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height),
+                                                                 Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                                 Int32(dstW), Int32(dstH),
+                                                                 film.pointer, controls, key.edit.finish.seed, filter,
+                                                                 params, cancelToken, pixels)
+                        }
+                        return pad_gpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
+                                                             Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                             Int32(dstW), Int32(dstH),
+                                                             film.pointer, stockTok, controls, key.edit.finish.seed, filter,
+                                                             params, cancelToken, pixels)
                     }
                     return pad_gpu_render_subregion(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
                                                     Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
@@ -673,7 +719,7 @@ private actor NativePrinter {
             }
         }
 
-        if backend != .cpu || key.edit.stockVariant != nil {
+        if backend != .cpu || key.edit.activeScan?.hasDetail == true || key.edit.stockVariant != nil {
             // Do not retain an entire export behind a tiny CGImage crop.
             full = nil
             let tile: CGImage?
@@ -723,6 +769,7 @@ actor Darkroom {
     private let printer = NativePrinter()
     private var metal: (WorkingKey, MetalPreview)?
     private var labPreview: (WorkingKey, Raster, MetalPreview?)?
+    private var scanPregamut: (PrintKey, Raster)?
     private let backend: PreviewBackend
 
     private let gallery: Bool
@@ -745,6 +792,7 @@ actor Darkroom {
         }
         metal = nil
         labPreview = nil
+        scanPregamut = nil
         small = nil
         if let keepingWorking, let kept = workingCache[keepingWorking] {
             workingCache = [keepingWorking: kept]
@@ -779,6 +827,7 @@ actor Darkroom {
         if metal?.0.id == frame.id { metal = nil }
         if small?.0.id == frame.id { small = nil }
         if labPreview?.0.id == frame.id { labPreview = nil }
+        if scanPregamut?.0.id == frame.id { scanPregamut = nil }
         prints = prints.filter { $0.key.id != frame.id }
         order.removeAll { $0.id == frame.id }
         decisions = decisions.filter { $0.key.frame != frame.id }
@@ -806,7 +855,7 @@ actor Darkroom {
         if let result = films[key] { return result }
         if wb != nil {
             let timedKeys = films.keys.filter { $0.contains("#t:") }
-            let maxTimed = gallery ? 1 : 4
+            let maxTimed = gallery ? 1 : 8
             if timedKeys.count >= maxTimed {
                 metal = nil
                 if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
@@ -1167,5 +1216,532 @@ actor Darkroom {
         return try await printer.developRegion(frame, stock: stock, key: key, wkey: wkey,
                                                visible: visible, cached: original, backend: backend,
                                                zoomAnchor: zoomAnchor, cancelToken: cancelToken)
+    }
+
+    private func obtainScanPregamut(_ frame: Frame, _ edit: Edit) async throws -> Raster {
+        try Task.checkCancellation()
+        var base = edit
+        base.scan = nil
+        base.scans = [:]
+        let key = PrintKey(frame, base, .interactive)
+        if let cached = scanPregamut, cached.0 == key {
+            return cached.1
+        }
+        var stock = frame.stocks[base.index]
+        stock.decision = try await resolve(frame, base)
+        let (_, item) = try await entry(frame, base)
+        let src = item.raster.scaled(480)
+        let process = try printFilm(stock, base, sceneWB: timingWB(frame, base, stock, item.raster))
+        let (controls, filter) = try renderControls(stock: stock, process: process, edit: base,
+                                                    width: src.w, height: src.h,
+                                                    sourceEdge: max(frame.width, frame.height))
+        let rawPre = Raster(src.w, src.h)
+        let ok: Int32
+        if let variant = process.variant {
+            ok = pad_variant_render_pregamut(variant, src.data, Int32(src.w), Int32(src.h),
+                                             controls, base.finish.seed, filter,
+                                             base.lightbox ? 1 : 0, rawPre.data)
+        } else {
+            ok = pad_render_pregamut(process.pointer, src.data, Int32(src.w), Int32(src.h),
+                                     controls, base.finish.seed, filter, rawPre.data)
+        }
+        guard ok == 1 else { throw Failure("Could not analyze Scan output.") }
+        try Task.checkCancellation()
+        let pregamut: Raster
+        if let crop = base.crop {
+            let rect = Framing(crop).pixels(CGSize(width: rawPre.w, height: rawPre.h))
+            let x0 = max(0, min(rawPre.w - 1, Int(rect.minX)))
+            let y0 = max(0, min(rawPre.h - 1, Int(rect.minY)))
+            let cw = max(1, min(rawPre.w - x0, Int(rect.width)))
+            let ch = max(1, min(rawPre.h - y0, Int(rect.height)))
+            let cropped = Raster(cw, ch)
+            for row in 0..<ch {
+                let srcPtr = rawPre.data.advanced(by: ((y0 + row) * rawPre.w + x0) * 3)
+                let dstPtr = cropped.data.advanced(by: row * cw * 3)
+                dstPtr.update(from: srcPtr, count: cw * 3)
+            }
+            pregamut = cropped
+        } else {
+            pregamut = rawPre
+        }
+        scanPregamut = (key, pregamut)
+        return pregamut
+    }
+
+    func scanClippingStats(_ frame: Frame, _ edit: Edit, scan: ScanFinish?) async throws -> ScanClippingStats {
+        let pregamut = try await obtainScanPregamut(frame, edit)
+        try Task.checkCancellation()
+        var out = [Float](repeating: 0, count: 10)
+        let active = edit.supportsScan ? scan : nil
+        let ok: Int32
+        if let active, !active.isIdentity {
+            let params = active.params28()
+            ok = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), params, &out)
+        } else {
+            ok = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), nil, &out)
+        }
+        guard ok == 1 else { throw Failure("Could not measure clipping.") }
+        return ScanClippingStats(
+            input_low_pct: Double(out[0]),
+            input_high_pct: Double(out[1]),
+            output_low_pct: Double(out[2]),
+            output_high_pct: Double(out[3]),
+            r_low_pct: Double(out[4]),
+            g_low_pct: Double(out[5]),
+            b_low_pct: Double(out[6]),
+            r_high_pct: Double(out[7]),
+            g_high_pct: Double(out[8]),
+            b_high_pct: Double(out[9])
+        )
+    }
+
+    /// Computes read-only Histogram, Tone Curve input distribution, Waveform, RGB Parade,
+    /// Vectorscope, and Shadow/Midtone/Highlight color casts for the active Scan proof.
+    /// Never alters edits, Lab Tech state, or exported pixels.
+    func scanScopes(frame: Frame, edit: Edit, decision: Decision? = nil,
+                    scan: ScanFinish?, settled: Bool = false) async throws -> ScanScopesData {
+        var evalEdit = edit
+        if evalEdit.assisted, let decision {
+            evalEdit.frozen = decision
+        }
+        let pregamut = try await obtainScanPregamut(frame, evalEdit)
+        try Task.checkCancellation()
+
+        let active = evalEdit.supportsScan ? scan.flatMap({ $0.isIdentity ? nil : $0 }) : nil
+        let finalRaster = Raster(pregamut.w, pregamut.h)
+        finalRaster.data.update(from: pregamut.data, count: pregamut.count * 3)
+        let activeParams = active?.params28()
+        if let params = activeParams {
+            guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), params, 1) == 1 else {
+                throw Failure("Could not evaluate Scan scopes.")
+            }
+        } else if evalEdit.parentStock.id != "neutral" {
+            let identParams = ScanFinish.identity.params28()
+            guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), identParams, 1) == 1 else {
+                throw Failure("Could not evaluate Scan scopes.")
+            }
+        }
+        try Task.checkCancellation()
+
+        var clipOut = [Float](repeating: 0, count: 10)
+        let clipOk: Int32
+        if let params = activeParams {
+            clipOk = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), params, &clipOut)
+        } else {
+            clipOk = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), nil, &clipOut)
+        }
+        guard clipOk == 1 else { throw Failure("Could not measure scope clipping.") }
+
+        var clipping = ScanClippingStats(
+            input_low_pct: Double(clipOut[0]),
+            input_high_pct: Double(clipOut[1]),
+            output_low_pct: Double(clipOut[2]),
+            output_high_pct: Double(clipOut[3]),
+            r_low_pct: Double(clipOut[4]),
+            g_low_pct: Double(clipOut[5]),
+            b_low_pct: Double(clipOut[6]),
+            r_high_pct: Double(clipOut[7]),
+            g_high_pct: Double(clipOut[8]),
+            b_high_pct: Double(clipOut[9])
+        )
+        if active?.hasDetail == true {
+            let epsLo: Float = 0.002
+            let epsHi: Float = 0.998
+            var outLo = 0, outHi = 0, rLo = 0, gLo = 0, bLo = 0, rHi = 0, gHi = 0, bHi = 0
+            let n = finalRaster.count
+            let ptr = finalRaster.data
+            for i in 0..<n {
+                let r = ptr[3 * i], g = ptr[3 * i + 1], b = ptr[3 * i + 2]
+                let rl = r <= epsLo, gl = g <= epsLo, bl = b <= epsLo
+                let rh = r >= epsHi, gh = g >= epsHi, bh = b >= epsHi
+                if rl { rLo += 1 }; if gl { gLo += 1 }; if bl { bLo += 1 }
+                if rh { rHi += 1 }; if gh { gHi += 1 }; if bh { bHi += 1 }
+                if rl || gl || bl { outLo += 1 }
+                if rh || gh || bh { outHi += 1 }
+            }
+            let inv = 100.0 / Double(max(1, n))
+            clipping.output_low_pct = Double(outLo) * inv
+            clipping.output_high_pct = Double(outHi) * inv
+            clipping.r_low_pct = Double(rLo) * inv
+            clipping.g_low_pct = Double(gLo) * inv
+            clipping.b_low_pct = Double(bLo) * inv
+            clipping.r_high_pct = Double(rHi) * inv
+            clipping.g_high_pct = Double(gHi) * inv
+            clipping.b_high_pct = Double(bHi) * inv
+        }
+
+        var histR = [Float](repeating: 0, count: 64)
+        var histG = [Float](repeating: 0, count: 64)
+        var histB = [Float](repeating: 0, count: 64)
+        var histL = [Float](repeating: 0, count: 64)
+        var histIn = [Float](repeating: 0, count: 64)
+        var wfLuma = [Float](repeating: 0, count: 64 * 32)
+        var wfR = [Float](repeating: 0, count: 64 * 32)
+        var wfG = [Float](repeating: 0, count: 64 * 32)
+        var wfB = [Float](repeating: 0, count: 64 * 32)
+        var vecGrid = [Float](repeating: 0, count: 40 * 40)
+        var zoneCasts = [Float](repeating: 0, count: 6)
+
+        let scopesOk: Int32
+        if let params = activeParams {
+            scopesOk = pad_scan_scopes(finalRaster.data, pregamut.data,
+                                       Int32(finalRaster.w), Int32(finalRaster.h), params,
+                                       &histR, &histG, &histB, &histL, &histIn,
+                                       &wfLuma, &wfR, &wfG, &wfB, &vecGrid, &zoneCasts)
+        } else {
+            scopesOk = pad_scan_scopes(finalRaster.data, pregamut.data,
+                                       Int32(finalRaster.w), Int32(finalRaster.h), nil,
+                                       &histR, &histG, &histB, &histL, &histIn,
+                                       &wfLuma, &wfR, &wfG, &wfB, &vecGrid, &zoneCasts)
+        }
+        guard scopesOk == 1 else { throw Failure("Could not compute Scan scopes.") }
+
+        return ScanScopesData(
+            inputLabel: "Output · sRGB",
+            scopeLabel: evalEdit.crop == nil ? "Frame" : "Crop",
+            statusLabel: settled ? "Settled" : "Draft",
+            bins: 64,
+            histR: histR.map(Double.init),
+            histG: histG.map(Double.init),
+            histB: histB.map(Double.init),
+            histLuma: histL.map(Double.init),
+            histInput: histIn.map(Double.init),
+            clipping: clipping,
+            wfCols: 64,
+            wfRows: 32,
+            wfLuma: wfLuma.map(Double.init),
+            wfR: wfR.map(Double.init),
+            wfG: wfG.map(Double.init),
+            wfB: wfB.map(Double.init),
+            vecSize: 40,
+            vecGrid: vecGrid.map(Double.init),
+            shadowCast: (Double(zoneCasts[0]), Double(zoneCasts[1])),
+            midtoneCast: (Double(zoneCasts[2]), Double(zoneCasts[3])),
+            highlightCast: (Double(zoneCasts[4]), Double(zoneCasts[5]))
+        )
+    }
+
+    /// Sample neutral area on cached pre-gamut developed buffer (cropped to active crop).
+    /// Never mutates subject mark, Lab Tech state, or metering.
+    func sampleNeutral(_ frame: Frame, _ edit: Edit, x: Double, y: Double, radius: Double = 0.025) async throws -> ScanNeutralSample {
+        let pregamut = try await obtainScanPregamut(frame, edit)
+        try Task.checkCancellation()
+        var out = [Float](repeating: 0, count: 11)
+        var status: Int32 = 0
+        guard pad_scan_sample_neutral(pregamut.data, Int32(pregamut.w), Int32(pregamut.h),
+                                      Float(x), Float(y), Float(radius), &out, &status) == 1 else {
+            throw Failure("Could not sample neutral area.")
+        }
+        let box = CGRect(x: Double(out[7]), y: Double(out[8]), width: Double(out[9]), height: Double(out[10]))
+        switch status {
+        case 0:
+            let limited = out[6] > 0.5
+            let reason = limited ? "Cast exceeds safe scan correction limits; showing clamped correction." : ""
+            return ScanNeutralSample(
+                ok: true,
+                reason: reason,
+                limited: limited,
+                box: box,
+                fullWarmth: Double(out[2]),
+                fullTint: Double(out[3]),
+                halfWarmth: Double(out[4]),
+                halfTint: Double(out[5]),
+                requestedWarmth: Double(out[0]),
+                requestedTint: Double(out[1])
+            )
+        case 1:
+            return ScanNeutralSample(ok: false, reason: "Sampled area is too small. Pick a larger neutral surface.", box: box)
+        case 2:
+            return ScanNeutralSample(ok: false, reason: "Sampled area contains non-finite pixels.", box: box)
+        case 3:
+            return ScanNeutralSample(ok: false, reason: "Sampled area is too dark for reliable neutral balance.", box: box)
+        case 4:
+            return ScanNeutralSample(ok: false, reason: "Sampled area is clipped near white. Pick a midtone neutral surface.", box: box)
+        default:
+            return ScanNeutralSample(ok: false, reason: "Could not sample neutral balance at this point.", box: box)
+        }
+    }
+
+    /// Estimate conservative Original / Neutral / Warmer / Cooler proofs on explicit request.
+    /// Reads the cached pre-gamut developed buffer; never mutates subject mark or Lab Tech.
+    func suggestBalance(_ frame: Frame, _ edit: Edit) async throws -> ScanBalanceSuggestion {
+        let pregamut = try await obtainScanPregamut(frame, edit)
+        try Task.checkCancellation()
+        var out = [Float](repeating: 0, count: 6)
+        var withheldCode: Int32 = 0
+        guard pad_scan_suggest_balance(pregamut.data, Int32(pregamut.w), Int32(pregamut.h),
+                                       &out, &withheldCode) == 1 else {
+            throw Failure("Could not suggest scan balance.")
+        }
+        let withheld = withheldCode != 0
+        let reason: String
+        switch withheldCode {
+        case 1:
+            reason = "Insufficient neutral midtones (dominant colored light or sunset). Keeping original."
+        case 2:
+            reason = "Conflicting mixed illumination across regions. Use manual balance or Color by tone."
+        case 3:
+            reason = "Strong deliberate color light (sunset/neon). Keeping original selectable."
+        default:
+            reason = ""
+        }
+        let neutralW = Double(out[0])
+        let neutralT = Double(out[1])
+        let warmerW = Double(out[2])
+        let coolerW = Double(out[3])
+        let baseT = Double(out[4])
+        let confidence = Double(out[5])
+        let candidates = [
+            ScanBalanceCandidate(id: "original", title: "Original", warmth: 0.0, tint: 0.0, available: true),
+            ScanBalanceCandidate(id: "neutral", title: "Neutral", warmth: neutralW, tint: neutralT, available: !withheld),
+            ScanBalanceCandidate(id: "warmer", title: "Warmer", warmth: warmerW, tint: baseT, available: true),
+            ScanBalanceCandidate(id: "cooler", title: "Cooler", warmth: coolerW, tint: baseT, available: true),
+        ]
+        return ScanBalanceSuggestion(withheld: withheld, reason: reason, confidence: confidence, candidates: candidates)
+    }
+
+    /// Measure read-only scene lighting evidence (`Core/Scene.hpp`) + pre-scan neutral balance
+    /// (`pad_scan_suggest_balance`) for one frame without mutating active edits or Lab Tech decisions.
+    func measureLightEvidence(
+        frame: Frame,
+        edit: Edit,
+        decision: Decision? = nil,
+        isProtected: Bool = false,
+        isIndividualOverride: Bool = false
+    ) async throws -> FrameLightEvidence {
+        try Task.checkCancellation()
+        let (_, item) = try await entry(frame, edit)
+        let rgb = item.raster
+        try Task.checkCancellation()
+
+        var sceneOut = [Double](repeating: 0, count: 11)
+        let ok: Int32
+        if let subject = edit.subject, subject.count == 4 {
+            ok = subject.withUnsafeBufferPointer { ptr in
+                pad_measure_scene_evidence(rgb.data, Int32(rgb.w), Int32(rgb.h), ptr.baseAddress, &sceneOut)
+            }
+        } else {
+            ok = pad_measure_scene_evidence(rgb.data, Int32(rgb.w), Int32(rgb.h), nil, &sceneOut)
+        }
+        guard ok == 1 else { throw Failure("Could not measure scene lighting evidence.") }
+
+        var suggestedWarmth = 0.0
+        var suggestedTint = 0.0
+        var suggestReliable = false
+        if edit.supportsScan {
+            var evalEdit = edit
+            if evalEdit.assisted, let decision {
+                evalEdit.frozen = decision
+            }
+            let suggestion = try await suggestBalance(frame, evalEdit)
+            let neutral = suggestion.candidates.first { $0.id == "neutral" }
+            suggestedWarmth = neutral?.warmth ?? 0.0
+            suggestedTint = neutral?.tint ?? 0.0
+            suggestReliable = !suggestion.withheld
+        }
+
+        let currentScan = edit.activeScan ?? .identity
+        return FrameLightEvidence(
+            frame_id: frame.id,
+            title: frame.name,
+            material: edit.scanMaterial,
+            stock_id: edit.parentStock.id,
+            stock_name: edit.stockName,
+            output_id: edit.scanOutputID,
+            output_label: edit.outputCaption,
+            scene_warmth: sceneOut[0],
+            scene_tint: sceneOut[1],
+            confidence: sceneOut[2],
+            support: sceneOut[3],
+            spread: sceneOut[4],
+            regional_disagreement: sceneOut[5],
+            edge_disagreement: sceneOut[6],
+            mixed: sceneOut[7] > 0.5,
+            dark_fraction: sceneOut[8],
+            highlight_fraction: sceneOut[9],
+            ev_p50: sceneOut[10],
+            suggested_warmth: suggestedWarmth,
+            suggested_tint: suggestedTint,
+            suggest_reliable: suggestReliable,
+            current_warmth: currentScan.warmth,
+            current_tint: currentScan.tint,
+            intent: edit.intent.rawValue,
+            locks: edit.pins.map(\.id).sorted(),
+            is_protected: isProtected,
+            is_virtual: edit.virtual != nil,
+            is_individual_override: isIndividualOverride
+        )
+    }
+
+    /// Renders all four negative outputs (Endura, Crystal Archive, Kodak 2383, Lab Scan M)
+    /// from the exact same frozen working negative, exposure anchor, stock version,
+    /// developed film, grain seed, crop, Lab Tech decision/totals, and locks without
+    /// ever re-metering during preview.
+    func renderNegativeOutputGrid(frame: Frame, edit: Edit, decision: Decision,
+                                  compareMode: ScanOutputCompareMode,
+                                  draftScan: ScanFinish) async throws -> [NegativeOutputTile] {
+        try Task.checkCancellation()
+        var stock = frame.stocks[edit.index]
+        guard stock.paper else {
+            throw Failure("Four-output comparison applies to color negatives.")
+        }
+        stock.decision = decision
+        let defaultPaper = stock.defaultPaper ?? "endura"
+        let activePaper = stock.effectivePaper(edit.paper) ?? defaultPaper
+        let frozenPrintEV = edit.total(.paper, stock)
+        let (wkey, item) = try await entry(frame, edit)
+        let proof = item.raster
+        let wb = timingWB(frame, edit, stock, proof)
+        let sourceEdge = max(frame.width, frame.height)
+        let normalizedDraft = draftScan.isIdentity ? nil : draftScan
+
+        var tiles: [NegativeOutputTile] = []
+        tiles.reserveCapacity(NegativeOutputCode.allCases.count)
+        for code in NegativeOutputCode.allCases {
+            try Task.checkCancellation()
+            let isNative = code.rawValue == defaultPaper
+            let isActive = code.rawValue == activePaper
+            let outputKey = ScanSupport.outputKey(stockKey: edit.scanStockKey, outputID: code.rawValue)
+            let saved = edit.scans[outputKey].flatMap { $0.isIdentity ? nil : $0 }
+            let tileScan: ScanFinish?
+            switch compareMode {
+            case .same:
+                tileScan = normalizedDraft
+            case .saved:
+                tileScan = isActive ? (normalizedDraft ?? saved) : saved
+            }
+
+            var candEdit = edit
+            candEdit.paper = isNative ? nil : code.rawValue
+            candEdit.frozen = edit.assisted ? decision : edit.frozen
+            candEdit.scan = tileScan
+
+            let key = PrintKey(frame, candEdit, .proof)
+            let image: CGImage
+            if let hit = cached(key) {
+                image = hit
+            } else {
+                let process = try printFilm(stock, candEdit, sceneWB: wb)
+                let gpu: MetalPreview?
+                if process.variant == nil && backend != .cpu {
+                    if let active = metal, active.0 == wkey {
+                        gpu = active.1
+                    } else if let created = MetalPreview(proof) {
+                        metal = (wkey, created)
+                        gpu = created
+                    } else {
+                        gpu = nil
+                    }
+                } else {
+                    gpu = nil
+                }
+                image = try render(proof, stock: stock, process: process, edit: candEdit,
+                                   metal: gpu, backend: backend, sourceEdge: sourceEdge)
+                let limit = 8
+                let peers = order.filter { $0.resolution == .proof }
+                if peers.count >= limit, let oldest = peers.first {
+                    prints.removeValue(forKey: oldest)
+                    order.removeAll { $0 == oldest }
+                }
+                order.append(key)
+                prints[key] = image
+            }
+
+            tiles.append(NegativeOutputTile(
+                code: code,
+                image: image,
+                isNative: isNative,
+                isActive: isActive,
+                hasSavedFinish: saved != nil,
+                appliedScan: tileScan,
+                printEV: frozenPrintEV
+            ))
+        }
+        return tiles
+    }
+}
+
+struct NegativeOutputTile: Identifiable {
+    let code: NegativeOutputCode
+    let image: CGImage
+    let isNative: Bool
+    let isActive: Bool
+    let hasSavedFinish: Bool
+    let appliedScan: ScanFinish?
+    let printEV: Double
+    var id: String { code.rawValue }
+}
+
+enum ScanClippingOverlay {
+    /// Returns a temporary 16-bit sRGB copy with clipped low (<= 131) painted blue and
+    /// clipped high (>= 65404) painted coral-red. Never mutates the source image or exports.
+    static func apply(to image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return nil }
+        let size = w * h * 8
+        guard let bytes = malloc(size) else { return nil }
+        var owned = true
+        defer { if owned { free(bytes) } }
+        guard let ctx = CGContext(data: bytes, width: w, height: h,
+                                  bitsPerComponent: 16, bytesPerRow: w * 8,
+                                  space: Raster.srgb, bitmapInfo: Raster.info) else {
+            return nil
+        }
+        ctx.interpolationQuality = .none
+        ctx.setBlendMode(.copy)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        pad_scan_clipping_overlay(bytes.assumingMemoryBound(to: UInt16.self), Int32(w * h))
+        guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: size,
+                                            releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else {
+            return nil
+        }
+        owned = false
+        return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                       bytesPerRow: w * 8, space: Raster.srgb,
+                       bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+enum ScanTonalMaskOverlay {
+    static func zoneCode(_ zone: String) -> Int32 {
+        switch zone {
+        case "shadows": return 1
+        case "midtones": return 2
+        case "highlights": return 3
+        default: return 0
+        }
+    }
+
+    /// Returns a temporary 16-bit sRGB display copy showing continuous tonal color weights
+    /// (shadows=blue, midtones=green, highlights=amber) over grayscale.
+    /// Never mutates cached proofs or exported pixels.
+    static func apply(to image: CGImage, finish: ScanFinish, zone: String) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return nil }
+        let size = w * h * 8
+        guard let bytes = malloc(size) else { return nil }
+        var owned = true
+        defer { if owned { free(bytes) } }
+        guard let ctx = CGContext(data: bytes, width: w, height: h,
+                                  bitsPerComponent: 16, bytesPerRow: w * 8,
+                                  space: Raster.srgb, bitmapInfo: Raster.info) else {
+            return nil
+        }
+        ctx.interpolationQuality = .none
+        ctx.setBlendMode(.copy)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        pad_scan_tonal_mask(bytes.assumingMemoryBound(to: UInt16.self), Int32(w * h),
+                            Float(finish.shadow_end), Float(finish.highlight_start),
+                            Float(finish.feather), zoneCode(zone))
+        guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: size,
+                                            releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else {
+            return nil
+        }
+        owned = false
+        return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                       bytesPerRow: w * 8, space: Raster.srgb,
+                       bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }

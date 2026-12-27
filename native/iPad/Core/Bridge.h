@@ -27,12 +27,43 @@ double pad_preview_gain(void *stock, double gate, int source, int display);
 // area-grain multiplier (zero preserves the original point-sampled kernel)
 int pad_render(void *stock, const float *rgb, int w, int h, const double *controls,
                uint32_t seed, int filter, float *linear_srgb);
+int pad_scan_apply_linear(float *rgb, int w, int h, const float *scan_params28, int apply_gamut);
+int pad_render_pregamut(void *stock, const float *rgb, int w, int h, const double *controls,
+                        uint32_t seed, int filter, float *pregamut_srgb);
+int pad_render_scan(void *stock, const float *rgb, int w, int h, const double *controls,
+                    uint32_t seed, int filter, const float *scan_params28, float *linear_srgb);
+int pad_scan_detail_margin(const float *params28);
+int pad_scan_optical_margin(void *stock, int fullW, int fullH, const double *controls);
+int pad_render_scan_tile(void *stock, const float *tile_rgb, int tileW, int tileH,
+                         int originX, int originY, int fullW, int fullH,
+                         const double *controls, uint32_t seed, int filter,
+                         const float *scan_params28, float *linear_srgb);
+int pad_scan_scopes(const float *final_rgb, const float *pregamut_rgb, int w, int h,
+                    const float *params28,
+                    float *hist_r64, float *hist_g64, float *hist_b64,
+                    float *hist_l64, float *hist_in64,
+                    float *wf_luma, float *wf_r, float *wf_g, float *wf_b,
+                    float *vec_grid, float *zone_casts6);
+int pad_scan_clipping_stats(const float *linear_rgb, int count, const float *params28, float *out_stats10);
+void pad_scan_clipping_overlay(uint16_t *rgba16, int count);
+int pad_scan_sample_neutral(const float *pregamut_rgb, int w, int h, float x, float y, float radius,
+                            float *out11, int *status);
+int pad_scan_suggest_balance(const float *pregamut_rgb, int w, int h, float *out6, int *withheld_code);
+// Measure read-only scene lighting evidence via pad::Scene (mirrors scene.py).
+// out11: [scene_warmth, scene_tint, confidence, support, spread,
+//         regional_disagreement, edge_disagreement, mixed_flag,
+//         dark_fraction, highlight_fraction, ev_p50].
+int pad_measure_scene_evidence(const float *rgb, int w, int h,
+                               const double *subject4, double *out11);
+void pad_scan_tonal_mask(uint16_t *rgba16, int count, float sh_end, float hi_start, float feather, int zone);
 // A preview owns one immutable input. The returned shared Metal buffer
 // stays alive independently until Core Graphics releases its provider.
 void *pad_gpu_create(const float *rgb, int w, int h);
 void pad_gpu_close(void *preview);
 void *pad_gpu_render(void *preview, void *stock, const double *controls, uint32_t seed,
                      int filter, const uint16_t **rgba);
+void *pad_gpu_render_scan(void *preview, void *stock, const double *controls, uint32_t seed,
+                          int filter, const float *scan_params28, const uint16_t **rgba);
 void pad_gpu_release(void *surface);
 int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
                           int x0, int y0, int regionW, int regionH, int dstW, int dstH,
@@ -51,6 +82,13 @@ int pad_variant_render(const PadVariant *slide, const float *rgb, const PadZoomR
                        int fullW, int fullH, int x, int y, int w, int h, int dstW, int dstH,
                        const double *controls, uint32_t seed, int filter, int lightbox,
                        uint64_t cancelToken, uint16_t *outRGBA);
+int pad_variant_render_scan(const PadVariant *slide, const float *rgb, const PadZoomRaw *raw,
+                            int fullW, int fullH, int x, int y, int w, int h, int dstW, int dstH,
+                            const double *controls, uint32_t seed, int filter, int lightbox,
+                            const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
+int pad_variant_render_pregamut(const PadVariant *slide, const float *rgb, int w, int h,
+                                const double *controls, uint32_t seed, int filter, int lightbox,
+                                float *pregamut_srgb);
 int pad_zoom_open(const char *path, int daylightGate, uint64_t cancelToken,
                   PadZoomRaw **out, int *width, int *height, double *anchor, double *sceneWB);
 int pad_zoom_open_profile(const char *path, int daylightGate, uint64_t cancelToken,
@@ -65,6 +103,16 @@ int pad_gpu_render_subregion(const float *rgb, const PadZoomRaw *raw,
                              int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                              void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
                              uint64_t cancelToken, uint16_t *outRGBA);
+int pad_gpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
+                                  int fullW, int fullH, uint64_t sourceToken,
+                                  int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                  void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                                  const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
+int pad_cpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
+                                  int fullW, int fullH,
+                                  int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                  void *stock, const double *controls, uint32_t seed, int filter,
+                                  const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
 void pad_gpu_trim(void);
 uint64_t pad_gpu_zoom_scratch_bytes(void);
 uint64_t pad_zoom_begin(int pane);

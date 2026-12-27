@@ -234,11 +234,13 @@ private struct FinishScale: View {
 
 struct ExportPanel: View {
     let session: Session
+    var onBatchExport: ((Bool) -> Void)? = nil
     @State private var format = Format.tiff
     @State private var sidecar = true
     @State private var pending = false
     @State private var error: String?
     @State private var output: [URL] = []
+    private var hasLastBatchSetup: Bool { BatchExportSetup.loadLast() != nil }
     var body: some View {
         ToolPanel(width: 386) {
             VStack(alignment: .leading, spacing: 18) {
@@ -288,6 +290,44 @@ struct ExportPanel: View {
                             .font(.body.weight(.semibold)).foregroundStyle(.black)
                             .frame(maxWidth: .infinity).frame(height: 50)
                             .background(Color.marker, in: RoundedRectangle(cornerRadius: 9))
+                    }
+                }
+                if let onBatchExport {
+                    Divider().overlay(Color.rule)
+                    VStack(spacing: 8) {
+                        Button {
+                            onBatchExport(false)
+                        } label: {
+                            HStack {
+                                Label("Batch Export…", systemImage: "square.and.arrow.up.on.square")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(height: 42)
+                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .disabled(pending)
+                        .accessibilityIdentifier("studio-batch-export")
+                        if hasLastBatchSetup {
+                            Button {
+                                onBatchExport(true)
+                            } label: {
+                                HStack {
+                                    Label("Repeat last export…", systemImage: "arrow.clockwise")
+                                        .font(.subheadline.weight(.medium))
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
+                                }
+                                .foregroundStyle(Color.marker)
+                                .padding(.horizontal, 12).frame(height: 42)
+                                .background(Color.marker.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                            }
+                            .disabled(pending)
+                            .accessibilityIdentifier("studio-repeat-last-export")
+                        }
                     }
                 }
             }.padding(20)

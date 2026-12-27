@@ -14,20 +14,21 @@ actor ContactPrinter {
 
     init() { cache.totalCostLimit = 128 * 1024 * 1024 }
 
-    private static func digestKey(_ frame: MacFrame) throws -> String {
+    private static func digestKey(_ frame: MacFrame, bypassScan: Bool = false) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         var data = try encoder.encode(frame)
+        if bypassScan { data.append(contentsOf: [0x42, 0x59, 0x50]) }
         let values = try frame.url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         if let date = values.contentModificationDate { data.append(try encoder.encode(date)) }
         if let size = values.fileSize { data.append(try encoder.encode(size)) }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    func cached(_ frame: MacFrame) -> NSImage? {
-        guard let key = try? Self.digestKey(frame) else { return nil }
+    func cached(_ frame: MacFrame, bypassScan: Bool = false) -> NSImage? {
+        guard let key = try? Self.digestKey(frame, bypassScan: bypassScan) else { return nil }
         if let hit = cache.object(forKey: key as NSString) { return hit }
-        if let url = folder?.appendingPathComponent(key + ".jpg"),
+        if !bypassScan, let url = folder?.appendingPathComponent(key + ".jpg"),
            let data = try? Data(contentsOf: url),
            let img = NSImage(data: data) {
             cache.setObject(img, forKey: key as NSString, cost: data.count * 4)
@@ -56,30 +57,42 @@ actor ContactPrinter {
         }
     }
 
-    func image(_ frame: MacFrame) throws -> NSImage {
+    func image(_ frame: MacFrame, bypassScan: Bool = false) throws -> NSImage {
         try Task.checkCancellation()
-        let key = try Self.digestKey(frame)
+        let key = try Self.digestKey(frame, bypassScan: bypassScan)
         if let result = cache.object(forKey: key as NSString) { return result }
-        if let url = folder?.appendingPathComponent(key + ".jpg"),
+        if !bypassScan, let url = folder?.appendingPathComponent(key + ".jpg"),
            let data = try? Data(contentsOf: url),
            let img = NSImage(data: data) {
             cache.setObject(img, forKey: key as NSString, cost: data.count * 4)
             return img
         }
-        var job: Object = ["source": frame.id, "settings": frame.edit.json, "mode": "current",
+        var settings = frame.edit.json
+        if bypassScan { settings.removeValue(forKey: "scan") }
+        var job: Object = ["source": frame.id, "settings": settings, "mode": "current",
                            "edge": 480, "linear_surface": true, "contact": true]
+        if bypassScan { job["bypass_scan"] = true }
         job["frozen"] = frame.frozen
         let (reply, bytes) = try engine.call(job)
         guard let result = try proofImages(bytes, reply: reply).first else { throw Problem("Missing contact print") }
         cache.setObject(result, forKey: key as NSString, cost: bytes.first?.count ?? 0)
-        store(frame, image: result)
+        if !bypassScan { store(frame, image: result) }
         return result
     }
+}
+
+private struct PrintCardKey: Equatable {
+    let frame: MacFrame
+    let bypass: Bool
 }
 
 private struct PrintCard: View {
     let frame: MacFrame
     let picked, selected: Bool
+    var primary: Bool = false
+    var pinnedRef: Bool = false
+    var protectedBadge: Bool = false
+    var bypassScan: Bool = false
     @ViewState private var image: NSImage?
     @ViewState private var failed = false
     var body: some View {
@@ -89,20 +102,43 @@ private struct PrintCard: View {
             else if failed { Label("Unavailable", systemImage: "photo.badge.exclamationmark") }
             else { ProgressView().controlSize(.small) }
         }
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 4) {
+                if primary {
+                    Text("Primary").font(.system(size: 9, weight: .semibold)).foregroundStyle(.black)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 3))
+                }
+                if pinnedRef {
+                    Text("Ref").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(accent, lineWidth: 1))
+                }
+                if protectedBadge {
+                    Image(systemName: "lock.shield.fill").font(.system(size: 10)).foregroundStyle(.white)
+                        .padding(3).background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 3))
+                }
+            }.padding(5)
+        }
         .overlay(alignment: .topTrailing) {
             if picked { Image(systemName: "flag.fill").padding(6).background(.black.opacity(0.65)).padding(5) }
         }
-        .overlay { if selected { Rectangle().strokeBorder(accent, lineWidth: 2) } }
-        .task(id: frame) {
+        .overlay {
+            if primary { Rectangle().strokeBorder(.white, lineWidth: 2) }
+            else if selected { Rectangle().strokeBorder(accent, lineWidth: 2) }
+        }
+        .task(id: PrintCardKey(frame: frame, bypass: bypassScan)) {
             failed = false
-            if let hit = await ContactPrinter.shared.cached(frame) {
+            let useBypass = bypassScan && frame.edit.activeScan != nil
+            if let hit = await ContactPrinter.shared.cached(frame, bypassScan: useBypass) {
                 if !Task.isCancelled { image = hit }
                 return
             }
-            image = nil
+            if !useBypass { image = nil }
             do {
-                try await Task.sleep(for: .milliseconds(30))
-                let result = try await ContactPrinter.shared.image(frame)
+                try await Task.sleep(for: .milliseconds(25))
+                let result = try await ContactPrinter.shared.image(frame, bypassScan: useBypass)
                 if !Task.isCancelled { image = result }
             } catch { if !Task.isCancelled { failed = true } }
         }
@@ -115,11 +151,18 @@ struct Gallery: View {
     @ViewState private var tab = 0
     @ViewState private var width = 235.0
     @ViewState private var selecting = false
-    @ViewState private var selection: Set<String> = []
     @ViewState private var renamingHeader = false
     @ViewState private var renamingRoll: FilmRoll?
     @ViewState private var newRollIDs: [String]?
     @ViewState private var removal: [String] = []
+    @ViewState private var copySyncSheetMode: ScanBatchActionKind? = nil
+    @ViewState private var showAdjustSheet = false
+    @ViewState private var showLightingGroupsSheet = false
+    @ViewState private var showBatchExportSheet = false
+    @ViewState private var activeProposal: BatchProposal? = nil
+    @ViewState private var lastProposalBuilder: (() -> BatchProposal?)? = nil
+    @ViewState private var matchIncludeOutput = false
+
     var index: LibraryIndex { m.library.index }
     var roll: FilmRoll? { m.sheet }
     var frames: [String] {
@@ -129,10 +172,35 @@ struct Gallery: View {
         let members = Set(index.rolls.flatMap(\.frames))
         return m.library.order.filter { !members.contains($0) }
     }
+    var selectedOrderedIDs: [String] { frames.filter(m.contactSelection.contains) }
+    var activePrimaryID: String? {
+        if let p = m.primaryFrameID, frames.contains(p) { return p }
+        return selectedOrderedIDs.first ?? frames.first
+    }
     var columns: [GridItem] { [GridItem(.adaptive(minimum: width), spacing: 18)] }
-    func done() { selecting = false; selection.removeAll() }
+    func done() { selecting = false; m.contactSelection.removeAll() }
+    private func openPreview(_ builder: @escaping () -> BatchProposal?) {
+        if let p = builder() {
+            lastProposalBuilder = builder
+            activeProposal = p
+        }
+    }
     @ViewBuilder func actions(_ ids: [String]) -> some View {
         Button(Set(ids).isSubset(of: index.picks) ? "Unpick" : "Pick") { m.pickFrames(ids); done() }
+        if ids.count == 1, let id = ids.first {
+            Button("Set as primary") { m.primaryFrameID = id }
+            Button("Pin as reference finish") { m.pinReferenceFinish(from: id) }
+            Button("Copy Scan settings…") { m.primaryFrameID = id; copySyncSheetMode = .paste }
+            let isProt = m.protectionPolicy.isFrameProtected(id)
+            Button(isProt ? "Unprotect frame" : "Protect frame") { m.toggleFrameProtection(id) }
+            Menu("Protect group") {
+                ForEach(ScanFieldGroup.allCases) { grp in
+                    let on = m.protectionPolicy.protectedGroups(for: id).contains(grp)
+                    Button((on ? "✓ " : "") + grp.title) { m.toggleGroupProtection(grp, for: id) }
+                }
+            }
+            Divider()
+        }
         Menu("Set film") {
             ForEach(stockGroups, id: \.0) { group in
                 Section(group.0) {
@@ -207,7 +275,36 @@ struct Gallery: View {
                 Button("Sample") { m.sample() }
             }
             Spacer()
+            if !frames.isEmpty {
+                Text("Bypass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(m.contactBypassHeld ? accent : silver)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(m.contactBypassHeld ? accent.opacity(0.20) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { _ in if !m.contactBypassHeld { m.contactBypassHeld = true } }
+                            .onEnded { _ in m.contactBypassHeld = false }
+                    )
+                    .help("Press and hold to compare neighboring frames without Scan adjustments")
+            }
+            if let lastUndo = m.batchUndoStack.last {
+                Button { _ = m.undoLastBatch() } label: {
+                    Label("Undo \(lastUndo.label)", systemImage: "arrow.uturn.backward")
+                        .font(.system(size: 11))
+                }.help("Undo last batch operation in one step (preserving newer unrelated edits)")
+            }
+            if let lastRedo = m.batchRedoStack.last {
+                Button { _ = m.redoLastBatch() } label: {
+                    Label("Redo", systemImage: "arrow.uturn.forward")
+                        .font(.system(size: 11))
+                }.help("Redo \(lastRedo.label)")
+            }
             Slider(value: $width, in: 150...380).frame(width: 92).accessibilityLabel("Thumbnail size")
+            if !frames.isEmpty {
+                Button("Batch Export…") { showBatchExportSheet = true }
+                    .font(.system(size: 12))
+            }
             Button(selecting ? "Done" : "Select") { if selecting { done() } else { selecting = true } }
             Button { m.open() } label: { Label(roll == nil ? "Import" : "Add frames", systemImage: "plus") }
                 .buttonStyle(.plain).foregroundStyle(.black).fontWeight(.medium)
@@ -223,11 +320,62 @@ struct Gallery: View {
                 tabButton(1, "All frames")
                 tabButton(2, "Picks")
                 Spacer()
-                if selecting {
-                    let ids = frames.filter(selection.contains)
-                    Button("Select all") { selection = Set(frames) }
-                    Text("\(ids.count) selected").foregroundStyle(silver)
-                    Group { actions(ids) }.disabled(ids.isEmpty).fixedSize()
+                if !frames.isEmpty {
+                    let ids = selectedOrderedIDs
+                    let targetIDs = ids.isEmpty ? (activePrimaryID.map { [$0] } ?? []) : ids
+                    let eligible = m.eligibleBatchTargets(in: targetIDs)
+                    HStack(spacing: 10) {
+                        if let ref = m.pinnedReference {
+                            HStack(spacing: 4) {
+                                Text("Ref: \(ref.title)").font(.system(size: 11)).foregroundStyle(accent).lineLimit(1)
+                                Button { m.unpinReferenceFinish() } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.system(size: 10)).foregroundStyle(silver)
+                                }
+                            }
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(accent.opacity(0.14), in: Capsule())
+                        }
+                        if selecting {
+                            Button("Select all") { m.contactSelection = Set(frames) }
+                            Text("\(ids.count) selected · \(eligible) eligible").font(.system(size: 11)).foregroundStyle(silver)
+                        } else if let primary = activePrimaryID, let pf = m.library.frames[primary] {
+                            Text("Primary: \(pf.url.lastPathComponent)").font(.system(size: 11)).foregroundStyle(silver).lineLimit(1)
+                            Button("Develop primary") { m.develop(primary) }.font(.system(size: 11))
+                        }
+                        Menu("Batch Scan") {
+                            if let p = activePrimaryID {
+                                Button("Copy settings from primary…") { copySyncSheetMode = .paste }
+                                Button("Pin primary as reference") { m.pinReferenceFinish(from: p) }
+                            }
+                            if m.scanClipboard != nil {
+                                Button("Paste clipboard to \(targetIDs.count) frame(s)…") {
+                                    openPreview { m.proposePaste(to: targetIDs) }
+                                }
+                            }
+                            if let p = activePrimaryID, targetIDs.filter({ $0 != p }).count > 0 {
+                                Button("Sync selected settings from primary…") { copySyncSheetMode = .syncSelected }
+                            }
+                            Button("Adjust selection (relative)…") { showAdjustSheet = true }
+                                .disabled(targetIDs.isEmpty)
+                            Button("Lighting groups (opt-in)…") { showLightingGroupsSheet = true }
+                                .disabled(frames.isEmpty)
+                            if m.pinnedReference != nil {
+                                Divider()
+                                Button("Match reference finish…") {
+                                    matchIncludeOutput = false
+                                    openPreview { m.proposeMatchReference(to: targetIDs, includeOutput: false) }
+                                }
+                                Button("Match reference + output choice…") {
+                                    matchIncludeOutput = true
+                                    openPreview { m.proposeMatchReference(to: targetIDs, includeOutput: true) }
+                                }
+                            }
+                        }
+                        .menuStyle(.borderedButton).fixedSize()
+                        if selecting {
+                            Group { actions(ids) }.disabled(ids.isEmpty).fixedSize()
+                        }
+                    }
                 }
             }.frame(height: 52).padding(.horizontal, 28)
             if !m.libraryIssue.isEmpty {
@@ -303,6 +451,13 @@ struct Gallery: View {
         .buttonStyle(.plain).background(graphite).foregroundStyle(.white).tint(accent)
         .preferredColorScheme(.dark).ignoresSafeArea().frame(minWidth: 1000, minHeight: 680)
         .onChange(of: m.sheetID, initial: true) { tab = roll == nil ? 0 : 1; done() }
+        .background {
+            // Arrow keys move Primary focus while strictly preserving selection!
+            Button("Prev primary") { m.stepPrimaryFrame(by: -1, in: frames) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next primary") { m.stepPrimaryFrame(by: 1, in: frames) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+        }
         .confirmationDialog("Remove the selected frames and their edits from the library? Your original files will stay in place.",
                             isPresented: Binding(get: { !removal.isEmpty }, set: { if !$0 { removal = [] } }),
                             titleVisibility: .visible, presenting: removal) { ids in
@@ -315,6 +470,46 @@ struct Gallery: View {
         .sheet(isPresented: Binding(get: { newRollIDs != nil }, set: { if !$0 { newRollIDs = nil } })) {
             MacNewRollSheet(m: m, initialIDs: newRollIDs ?? []) { newRollIDs = nil }
         }
+        .sheet(item: $copySyncSheetMode) { mode in
+            if let primary = activePrimaryID {
+                MacBatchCopySyncSheet(
+                    m: m, mode: mode, primaryID: primary,
+                    targetIDs: selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs
+                ) { prop in
+                    let capturedTargets = selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs
+                    lastProposalBuilder = { m.proposeSyncSelected(from: primary, to: capturedTargets, fields: ScanFieldGroup.allFields) }
+                    activeProposal = prop
+                }
+            }
+        }
+        .sheet(isPresented: $showAdjustSheet) {
+            let targets = selectedOrderedIDs.isEmpty ? (activePrimaryID.map { [$0] } ?? []) : selectedOrderedIDs
+            MacBatchAdjustSheet(m: m, targetIDs: targets) { prop in
+                lastProposalBuilder = { prop }
+                activeProposal = prop
+            }
+        }
+        .sheet(isPresented: $showLightingGroupsSheet) {
+            let targets = selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs
+            MacLightingGroupsSheet(m: m, frameIDs: targets)
+        }
+        .sheet(isPresented: $showBatchExportSheet) {
+            let defaultScope: BatchExportScope = !selectedOrderedIDs.isEmpty ? .selection : (roll != nil ? .roll : (tab == 2 ? .picks : .selection))
+            MacBatchExportSheet(m: m, defaultScope: defaultScope, rollOverride: roll,
+                                explicitSelectionIDs: selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs)
+        }
+        .sheet(isPresented: Binding(get: { activeProposal != nil }, set: { if !$0 { activeProposal = nil } })) {
+            if let prop = activeProposal {
+                MacBatchPreviewSheet(
+                    m: m,
+                    proposal: Binding(
+                        get: { activeProposal ?? prop },
+                        set: { activeProposal = $0 }
+                    ),
+                    onRefresh: { lastProposalBuilder?() }
+                )
+            }
+        }
     }
     func tabButton(_ value: Int, _ title: String) -> some View {
         Button { tab = value; done() } label: {
@@ -326,13 +521,23 @@ struct Gallery: View {
     func card(_ frame: MacFrame) -> some View {
         let id = frame.id
         let picked = index.picks.contains(id)
+        let isPrimary = activePrimaryID == id
+        let isPinnedRef = m.pinnedReference?.frameID == id
+        let isProtected = m.protectionPolicy.isFrameProtected(id)
+            || !m.protectionPolicy.protectedGroups(for: id).isEmpty
+            || (m.protectionPolicy.protectLocks && !frame.edit.locks.isEmpty)
+            || (m.protectionPolicy.protectPreserveAndSilhouette && ScanBatchEngine.protectedIntents.contains(frame.edit.intent))
+            || (m.protectionPolicy.protectStockOverrides && (frame.edit.virtual != nil || frame.individual))
         return VStack(alignment: .leading, spacing: 6) {
             Button {
+                m.primaryFrameID = id
                 if selecting {
-                    if selection.remove(id) == nil { selection.insert(id) }
+                    if m.contactSelection.remove(id) == nil { m.contactSelection.insert(id) }
                 } else { m.develop(id) }
             } label: {
-                PrintCard(frame: frame, picked: false, selected: selection.contains(id))
+                PrintCard(frame: frame, picked: false, selected: m.contactSelection.contains(id),
+                          primary: isPrimary, pinnedRef: isPinnedRef, protectedBadge: isProtected,
+                          bypassScan: m.contactBypassHeld)
                     .aspectRatio(1.48, contentMode: .fit)
             }.contextMenu { actions([id]) }
             HStack {

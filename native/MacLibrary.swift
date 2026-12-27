@@ -27,10 +27,12 @@ extension Edit {
             ((area_grain == true && stock_grain != true) || !versions.supportsStockGrain)
     }
     mutating func selectVersion(_ version: StockVersion) {
+        let prevKey = scanStorageKey
         stock_variant = version.variant
         area_grain = version.areaGrain
         stock_grain = version.stockGrain ? true : nil
         if let view = version.slideView { slide_view = view }
+        switchScanOutput(from: prevKey)
     }
     mutating func resetStockVersion() {
         stock_variant = nil
@@ -38,6 +40,7 @@ extension Edit {
         area_grain = true
     }
     mutating func setStock(_ id: String) {
+        let prevKey = scanStorageKey
         resetStockVersion()
         virtual = nil
         paper = nil
@@ -56,6 +59,7 @@ extension Edit {
         } else {
             material = id
         }
+        switchScanOutput(from: prevKey)
     }
 }
 
@@ -158,6 +162,7 @@ struct MacLibrary: Codable {
     var index = LibraryIndex()
     var frames: [String: MacFrame] = [:]
     var order: [String] = []
+    var protection: BatchProtectionPolicy? = nil
 
     func owner(_ id: String) -> FilmRoll? {
         index.rolls.first { $0.frames.contains(id) }

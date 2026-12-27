@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from .types import Controls,FAMILIES,NEGATIVES,SLIDES,INSTANTS,FIELDS,INTENTS
 from .photo import load,RAWS
-from . import slide_view
+from . import scan as scan_mod, slide_view
 from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
 
 def main():
@@ -40,6 +40,25 @@ def main():
     parser.add_argument('--print-ev',type=float,default=0.,help='Positive means more exposure on the paper, darkening a print')
     parser.add_argument('--warmth',type=float,default=0.)
     parser.add_argument('--tint',type=float,default=0.)
+    parser.add_argument('--scan-exposure',type=float,default=0.,help='Post-development scan exposure (-3..+3 EV)')
+    parser.add_argument('--scan-midtones',type=float,default=0.,help='Post-development scan midtones (-100..+100)')
+    parser.add_argument('--scan-contrast',type=float,default=0.)
+    parser.add_argument('--scan-shadows',type=float,default=0.)
+    parser.add_argument('--scan-highlights',type=float,default=0.)
+    parser.add_argument('--scan-black-clip',type=float,default=0.)
+    parser.add_argument('--scan-white-clip',type=float,default=100.)
+    parser.add_argument('--scan-blacks',type=float,default=0.)
+    parser.add_argument('--scan-whites',type=float,default=100.)
+    parser.add_argument('--scan-shadow-rolloff',type=float,default=0.)
+    parser.add_argument('--scan-highlight-rolloff',type=float,default=0.)
+    parser.add_argument('--scan-warmth',type=float,default=0.)
+    parser.add_argument('--scan-tint',type=float,default=0.)
+    parser.add_argument('--scan-saturation',type=float,default=100.)
+    parser.add_argument('--scan-sharpen',type=float,default=0.)
+    parser.add_argument('--scan-sharpen-radius',type=float,default=1.2)
+    parser.add_argument('--scan-sharpen-threshold',type=float,default=0.02)
+    parser.add_argument('--scan-grain-smooth',type=float,default=0.)
+    parser.add_argument('--scan-chroma-smooth',type=float,default=0.)
     parser.add_argument('--gate',type=float,default=36.,help='Long edge of film in mm')
     parser.add_argument('--seed',type=int,default=137)
     parser.add_argument('--stock-grain',action='store_true',help='Try experimental slide-specific grain strengths. Pixel-area sampling is standard.')
@@ -99,13 +118,28 @@ def main():
             desk=Darkroom(working)
             slide=args.material=='reversal'
             assist=args.assist if args.assist is not None else not (slide or is_raw)
+            scan_cfg = scan_mod.ScanFinish(
+                exposure=args.scan_exposure, midtones=args.scan_midtones,
+                contrast=args.scan_contrast, shadows=args.scan_shadows, highlights=args.scan_highlights,
+                black_clip=args.scan_black_clip, white_clip=args.scan_white_clip,
+                blacks=args.scan_blacks, whites=args.scan_whites,
+                shadow_rolloff=args.scan_shadow_rolloff, highlight_rolloff=args.scan_highlight_rolloff,
+                warmth=args.scan_warmth, tint=args.scan_tint, saturation=args.scan_saturation,
+                sharpen_amount=args.scan_sharpen, sharpen_radius=args.scan_sharpen_radius,
+                sharpen_threshold=args.scan_sharpen_threshold,
+                grain_smooth=args.scan_grain_smooth, chroma_smooth=args.scan_chroma_smooth,
+            )
+            eff_slide_view = args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN)
+            if not scan_cfg.is_identity and not scan_mod.supports_scan(args.material, eff_slide_view):
+                parser.error(scan_mod.unsupported_reason(args.material, eff_slide_view))
             settings=Settings(args.material,assist,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
                 args.slide_stock,args.negative_stock,args.instant_stock,args.filter=='81C',stock_grain=args.stock_grain,
                 lens_filter=None if args.filter=='81C' else args.filter,one_light=args.one_light,paper=args.paper,
-                slide_view=args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN),
-                auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera')
+                slide_view=eff_slide_view,
+                auto_exposure=args.auto_exposure,raw_exposure=args.raw_exposure or 'camera',
+                scan=None if scan_cfg.is_identity else scan_cfg)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

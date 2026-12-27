@@ -2,8 +2,66 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// The same filmcomputer.photo.1 document that Darkroom.Recipe.parse reads.
-// A replay keeps the saved decision until a metering input changes.
+// The same filmcomputer.photo.1 and filmcomputer.photo.2 documents that
+// Darkroom.Recipe.parse reads. A replay keeps the saved decision until a
+// metering input changes.
+enum AnyJSON: Codable {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case double(Double)
+    case string(String)
+    case array([AnyJSON])
+    case object([String: AnyJSON])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let i = try? c.decode(Int.self) { self = .int(i) }
+        else if let d = try? c.decode(Double.self) { self = .double(d) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([AnyJSON].self) { self = .array(a) }
+        else if let o = try? c.decode([String: AnyJSON].self) { self = .object(o) }
+        else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unsupported JSON value") }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .int(let i): try c.encode(i)
+        case .double(let d): try c.encode(d)
+        case .string(let s): try c.encode(s)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        }
+    }
+
+    var foundationValue: Any {
+        switch self {
+        case .null: return NSNull()
+        case .bool(let b): return b
+        case .int(let i): return i
+        case .double(let d): return d
+        case .string(let s): return s
+        case .array(let a): return a.map(\.foundationValue)
+        case .object(let o): return o.mapValues(\.foundationValue)
+        }
+    }
+
+    static func from(_ value: Any) -> AnyJSON {
+        if let b = value as? Bool { return .bool(b) }
+        if let i = value as? Int { return .int(i) }
+        if let d = value as? Double { return .double(d) }
+        if let s = value as? String { return .string(s) }
+        if let a = value as? [Any] { return .array(a.map(from)) }
+        if let o = value as? [String: Any] { return .object(o.mapValues(from)) }
+        return .null
+    }
+}
+
 struct Recipe: Codable {
     struct Settings: Codable {
         let material: String
@@ -42,11 +100,13 @@ struct Recipe: Codable {
     let settings: Settings
     let suggested, resolved: [String: Double]
     let evidence: Evidence
+    let scan: [String: AnyJSON]?
 
     init(_ frame: Frame, edit: Edit, decision: Decision, anchor: Double? = nil, sceneWB: [Double]? = nil) {
         let stock = frame.stocks[edit.index]
+        let activeScan = edit.activeScan
         platform = "ipad"
-        schema = "filmcomputer.photo.1"
+        schema = activeScan != nil ? ScanFinish.schemaV2 : "filmcomputer.photo.1"
         input_version = Catalog.shared.inputVersion
         source_sha256 = frame.id
         renderer_sha256 = edit.model(stock, sceneWB: sceneWB)
@@ -76,6 +136,13 @@ struct Recipe: Codable {
         })
         evidence = Evidence(decision: .init(reason: decision.reason, status: decision.status,
                                             subject_source: decision.source, gain: decision.gain, risk: decision.risk))
+        if let activeScan {
+            let block = activeScan.recipeBlock(output: edit.scanOutputID,
+                                               implementation: Catalog.shared.scanImplementation)
+            scan = block.mapValues(AnyJSON.from)
+        } else {
+            scan = nil
+        }
     }
 
     func replay(on frame: Frame) throws -> Edit {
@@ -93,7 +160,8 @@ struct Recipe: Codable {
         else if s.material == "negative", let neg = s.negative_stock, neg != "portra400" { id = neg }
         else if s.material == "instant" { id = s.instant_stock ?? "fp100c" }
         else { id = s.material }
-        guard schema == "filmcomputer.photo.1", input_version == Catalog.shared.inputVersion,
+        guard (schema == "filmcomputer.photo.1" || schema == ScanFinish.schemaV2),
+              input_version == Catalog.shared.inputVersion,
               (1...RAWExposure.currentProfileVersion).contains(profileVersion),
               (-8...8).contains(anchor_ev), automatic || camera || anchor_ev == 0,
               let index = frame.stocks.firstIndex(where: { $0.id == id }),
@@ -104,6 +172,9 @@ struct Recipe: Codable {
               s.instant_stock == nil || frame.stocks.contains(where: { $0.instant && $0.id == s.instant_stock }),
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
+        if schema == "filmcomputer.photo.1" && scan != nil {
+            throw Failure("Scan finish requires filmcomputer.photo.2.")
+        }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
         if let variant = s.stock_variant {
             guard frame.stocks[index].variants?.contains(where: { $0.id == variant }) == true,
@@ -157,6 +228,38 @@ struct Recipe: Codable {
         let d = evidence.decision
         edit.frozen = Decision(delta: suggested, reason: d.reason, status: d.status, source: d.subject_source ?? "scene",
                                gain: d.gain ?? 0, risk: d.risk ?? 0)
+        if schema == ScanFinish.schemaV2 {
+            guard edit.supportsScan else {
+                throw Failure("Scan finish is not supported for this material or viewing mode.")
+            }
+            guard let scanObj = scan else {
+                throw Failure("Missing scan finish block in recipe.")
+            }
+            let block = scanObj.mapValues(\.foundationValue)
+            guard Set(block.keys) == Set(["version", "output", "implementation_sha256", "tone", "color", "detail"]),
+                  let tone = block["tone"] as? [String: Any],
+                  let color = block["color"] as? [String: Any] else {
+                throw Failure("The scan finish in this recipe is invalid.")
+            }
+            func rawNum(_ dict: [String: Any], _ key: String) -> Double? {
+                if let d = dict[key] as? Double, d.isFinite { return d }
+                if let n = dict[key] as? NSNumber, !(dict[key] is Bool), n.doubleValue.isFinite { return n.doubleValue }
+                return nil
+            }
+            guard let bClip = rawNum(tone, "black_clip"), let wClip = rawNum(tone, "white_clip"),
+                  let blacks = rawNum(tone, "blacks"), let whites = rawNum(tone, "whites"),
+                  let shEnd = rawNum(color, "shadow_end"), let hiStart = rawNum(color, "highlight_start"),
+                  wClip >= bClip + 5.0 - 1e-9,
+                  whites >= blacks + 5.0 - 1e-9,
+                  hiStart >= shEnd + 0.05 - 1e-9 else {
+                throw Failure("The scan finish ranges in this recipe are inverted or out of bounds.")
+            }
+            guard let parsed = ScanFinish.parseRecipeBlock(block, expectedOutput: edit.scanOutputID,
+                                                           expectedImplementation: Catalog.shared.scanImplementation) else {
+                throw Failure("The scan finish in this recipe is invalid or requires a different version.")
+            }
+            edit.storeScan(parsed)
+        }
         return edit
     }
 }

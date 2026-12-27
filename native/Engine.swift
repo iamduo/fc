@@ -66,6 +66,8 @@ struct Edit: Codable, Equatable {
     var finish = Finish()
     var finish_scale: Int? = 1
     var virtual: VirtualStock?
+    var scan: ScanFinish? = nil
+    var scans: [String: ScanFinish]? = nil
 
     init(material: String = "negative", assist: Bool? = nil, intent: String = "auto",
          slide_stock: String = "ektachrome100", negative_stock: String? = nil,
@@ -177,6 +179,60 @@ struct Edit: Codable, Equatable {
         default: return "Neutral"
         }
     }
+    var scanStockKey: String {
+        if let virtual { return "virtual:\(virtual.fingerprint)" }
+        if let variant = stock_variant { return "variant:\(variant)" }
+        return stockID
+    }
+    var scanOutputID: String {
+        if material == "reversal" { return effectiveSlideView }
+        if material == "negative" { return effectivePaper ?? "endura" }
+        return material
+    }
+    var scanStorageKey: String {
+        ScanSupport.outputKey(stockKey: scanStockKey, outputID: scanOutputID)
+    }
+    var activeScan: ScanFinish? {
+        guard let s = scan, !s.isIdentity,
+              ScanSupport.supported(material: material, slideView: effectiveSlideView) else {
+            return nil
+        }
+        return s
+    }
+    func scanForScanWorkspace() -> ScanFinish {
+        let targetOutput = material == "reversal" ? "lab_scan" : scanOutputID
+        let key = ScanSupport.outputKey(stockKey: scanStockKey, outputID: targetOutput)
+        if let stored = scans?[key] { return stored }
+        if scanOutputID == targetOutput, let current = scan { return current }
+        return .identity
+    }
+    mutating func storeScan(_ value: ScanFinish?, forOutput outputOverride: String? = nil) {
+        let targetOutput = outputOverride ?? scanOutputID
+        let key = ScanSupport.outputKey(stockKey: scanStockKey, outputID: targetOutput)
+        var map = scans ?? [:]
+        if let v = value, !v.isIdentity {
+            map[key] = v
+            if targetOutput == scanOutputID { scan = v }
+        } else {
+            map.removeValue(forKey: key)
+            if targetOutput == scanOutputID { scan = nil }
+        }
+        scans = map.isEmpty ? nil : map
+    }
+    mutating func switchScanOutput(from previousKey: String) {
+        var map = scans ?? [:]
+        if let current = scan, !current.isIdentity {
+            map[previousKey] = current
+        } else {
+            map.removeValue(forKey: previousKey)
+        }
+        scans = map.isEmpty ? nil : map
+        if ScanSupport.supported(material: material, slideView: effectiveSlideView) {
+            scan = scans?[scanStorageKey]
+        } else {
+            scan = nil
+        }
+    }
     var json: Object {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
         // Keep point sampling in a pre-v2 replay even after the next edit
@@ -186,6 +242,12 @@ struct Edit: Codable, Equatable {
         settings["auto_exposure"] = autoExposure
         settings.removeValue(forKey: "finish_scale")
         settings.removeValue(forKey: "inactiveAssist")
+        settings.removeValue(forKey: "scans")
+        if let active = activeScan {
+            settings["scan"] = active.flatJSON()
+        } else {
+            settings.removeValue(forKey: "scan")
+        }
         settings["slide_view"] = material == "reversal" ? effectiveSlideView : nil
         return settings
     }
@@ -427,10 +489,41 @@ struct Inspection {
     }
 
     let libraryURL: URL?
+    let proofHistoryURL: URL?
+    let presetLibraryURL: URL?
     var readOnly = false
     @Published var library = MacLibrary()
+    @Published var proofHistory = ProofHistoryStore()
+    @Published var presetLibrary = ScanPresetLibrary()
+    @Published var pinnedProof: PinnedProofRef? = nil
+    @Published var pinnedProofImage: NSImage? = nil
+    @Published var pinnedProofError: String? = nil
+    @Published var pinnedLayout: ProofCompareLayout = .sideBySide
+    @Published var pinnedLinkedView = true
+    @Published var pinnedWipeSplit: Double = 0.5
+    @Published var showProofsSheet = false
+    @Published var showBatchExportSheet = false
+    @Published var batchExportRepeatLast = false
+    @Published var primaryFrameID: String? = nil
+    @Published var contactSelection: Set<String> = []
+    @Published var pinnedReference: PinnedReferenceFinish? = nil
+    @Published var scanClipboard: ScanClipboard? = nil
+    @Published var protectionPolicy = BatchProtectionPolicy()
+    @Published var batchUndoStack: [BatchUndoOperation] = []
+    @Published var batchRedoStack: [BatchUndoOperation] = []
+    @Published var batchAuditLog: [BatchAuditRecord] = []
+    @Published var contactBypassHeld = false
     @Published var libraryIssue = ""
     @Published var importing = false
+
+    func callWorkerDirect(_ payload: Object) async throws -> (Object, [Data]) {
+        let transport = engine
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result { try transport.call(payload) })
+            }
+        }
+    }
 
     func importFraming(_ paths: [String]) async throws -> [String: [Int]] {
         let transport = engine
@@ -454,8 +547,18 @@ struct Inspection {
 
     static var onPreviewRendered: ((MacFrame, NSImage) -> Void)?
 
-    init(libraryURL: URL? = nil) {
+    init(libraryURL: URL? = nil, proofHistoryURL: URL? = nil, presetLibraryURL: URL? = nil) {
         self.libraryURL = libraryURL
+        let defaultHistory = libraryURL != nil ? ProofHistoryStore.defaultURL(appFolder: "Film Computer") : nil
+        let defaultPresets = libraryURL != nil ? ScanPresetLibrary.defaultURL(appFolder: "Film Computer") : nil
+        self.proofHistoryURL = proofHistoryURL ?? defaultHistory
+        self.presetLibraryURL = presetLibraryURL ?? defaultPresets
+        if let hURL = self.proofHistoryURL {
+            self.proofHistory = ProofHistoryStore.load(from: hURL)
+        }
+        if let pURL = self.presetLibraryURL {
+            self.presetLibrary = ScanPresetLibrary.load(from: pURL)
+        }
         guard let libraryURL else { return }
         browsing = true
         let transport = engine
@@ -470,6 +573,7 @@ struct Inspection {
             }
             restored.index.reconcile(Set(restored.frames.keys))
             library = restored
+            if let prot = restored.protection { protectionPolicy = prot }
             if migrated { persist() }
         } catch {
             readOnly = true
@@ -530,6 +634,7 @@ struct Inspection {
     var canUndo: Bool { !past.isEmpty && !exporting && !inStockLab && !browsing }
     var canRedo: Bool { !future.isEmpty && !exporting && !inStockLab && !browsing }
     @Published var inStockLab = false
+    @Published var inScan = false
     @Published private(set) var myStocks = VirtualStock.library(.standard)
     @Published private(set) var session = 0
     @Published private(set) var document = 0
@@ -555,10 +660,13 @@ struct Inspection {
         gesture += 1
         grouping = dragging
         recordedDrag = false
-        if !dragging { persist() }
+        if !dragging {
+            persist()
+            persistProofHistory()
+        }
         if finishPreview { update() }
     }
-    private func remember(frozen: Object? = nil) {
+    private func remember(frozen: Object? = nil, label: String? = nil, coalesceKey: String? = nil) {
         guard edit != active.edit || frozen != nil else { return }
         if !grouping || !recordedDrag {
             past.append(active)
@@ -569,12 +677,368 @@ struct Inspection {
         let changedStock = active.edit.stockID != edit.stockID || active.edit.virtual != edit.virtual
         active = Snapshot(edit: edit, frozen: frozen, individual: active.individual || (changedStock && currentRoll != nil))
         storeActive()
+        recordPersistentHistory(label: label ?? inferHistoryLabel(changedStock: changedStock),
+                                coalesceKey: coalesceKey ?? (grouping ? "drag:\(active.edit.stockID):\(active.edit.scanOutputID)" : nil))
+    }
+
+    private func inferHistoryLabel(changedStock: Bool) -> String {
+        if changedStock { return "Stock · \(edit.stockName)" }
+        if edit.activeScan != nil { return "Scan · \(edit.stockName) (\(edit.outputCaption))" }
+        return "Develop · \(edit.stockName)"
+    }
+
+    var currentFrameKey: String? { source?.path }
+
+    var currentHistoryRecord: FrameHistoryRecord {
+        guard let key = currentFrameKey else { return FrameHistoryRecord() }
+        return proofHistory.record(for: key)
+    }
+
+    func persistProofHistory() {
+        guard let url = proofHistoryURL, !readOnly else { return }
+        do { try proofHistory.save(to: url) }
+        catch { libraryIssue = "Could not save proof history. " + error.localizedDescription }
+    }
+
+    func persistPresetLibrary() {
+        guard let url = presetLibraryURL, !readOnly else { return }
+        do { try presetLibrary.save(to: url) }
+        catch { libraryIssue = "Could not save finish presets. " + error.localizedDescription }
+    }
+
+    func reloadPersistentStores() {
+        if let hURL = proofHistoryURL { proofHistory = ProofHistoryStore.load(from: hURL) }
+        if let pURL = presetLibraryURL { presetLibrary = ScanPresetLibrary.load(from: pURL) }
+    }
+
+    private func recordPersistentHistory(label: String, coalesceKey: String?) {
+        guard let key = currentFrameKey,
+              let editData = try? JSONEncoder().encode(active.edit) else { return }
+        let decData = active.frozen.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let entry = FrameHistoryEntry(
+            label: label,
+            coalesceKey: coalesceKey,
+            stockID: active.edit.stockID,
+            stockName: active.edit.stockName,
+            outputID: active.edit.scanOutputID,
+            outputLabel: active.edit.outputCaption,
+            hasScan: active.edit.activeScan != nil,
+            variantID: active.edit.stock_variant,
+            virtualFingerprint: active.edit.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        proofHistory.appendHistory(frameID: key, entry: entry)
+        if !grouping { persistProofHistory() }
+    }
+
+    private static let knownStockIDs: Set<String> = {
+        var ids = Set(selectableStocks.map(\.0))
+        ids.formUnion(["portra400", "fp100c", "negative", "reversal", "instant", "original", "neutral"])
+        return ids
+    }()
+
+    func availability(for proof: NamedProof, framePath: String? = nil) -> ProofAvailability {
+        let path = framePath ?? currentFrameKey ?? ""
+        let exists = !path.isEmpty && FileManager.default.fileExists(atPath: path)
+        let variants = Set(e100Variants.map(\.id))
+        return proof.availability(originalExists: exists, knownStockIDs: Self.knownStockIDs, availableVariants: variants)
+    }
+
+    func availability(for entry: FrameHistoryEntry, framePath: String? = nil) -> ProofAvailability {
+        let path = framePath ?? currentFrameKey ?? ""
+        let exists = !path.isEmpty && FileManager.default.fileExists(atPath: path)
+        let variants = Set(e100Variants.map(\.id))
+        return entry.availability(originalExists: exists, knownStockIDs: Self.knownStockIDs, availableVariants: variants)
+    }
+
+    @discardableResult
+    func saveNamedProof(name: String) -> NamedProof? {
+        guard let key = currentFrameKey,
+              let editData = try? JSONEncoder().encode(active.edit) else { return nil }
+        let decData = active.frozen.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+        let proof = NamedProof(
+            name: name,
+            schemaVersion: active.edit.activeScan != nil ? 2 : 1,
+            sourceName: self.name,
+            stockID: active.edit.stockID,
+            stockName: active.edit.stockName,
+            outputID: active.edit.scanOutputID,
+            outputLabel: active.edit.outputCaption,
+            hasScan: active.edit.activeScan != nil,
+            variantID: active.edit.stock_variant,
+            virtualFingerprint: active.edit.virtual?.fingerprint,
+            editData: editData,
+            decisionData: decData
+        )
+        let saved = proofHistory.saveProof(frameID: key, proof: proof)
+        persistProofHistory()
+        return saved
+    }
+
+    func renameNamedProof(id: String, to newName: String) {
+        guard let key = currentFrameKey else { return }
+        proofHistory.renameProof(frameID: key, id: id, to: newName)
+        persistProofHistory()
+    }
+
+    @discardableResult
+    func duplicateNamedProof(id: String) -> NamedProof? {
+        guard let key = currentFrameKey else { return nil }
+        let dup = proofHistory.duplicateProof(frameID: key, id: id)
+        persistProofHistory()
+        return dup
+    }
+
+    func deleteNamedProof(id: String) {
+        guard let key = currentFrameKey else { return }
+        proofHistory.deleteProof(frameID: key, id: id)
+        persistProofHistory()
+    }
+
+    /// Restore a saved proof as a NEW undoable edit, preserving the current working edit on the undo stack.
+    func restoreNamedProof(_ proof: NamedProof) throws {
+        let avail = availability(for: proof)
+        if case .unavailable(let reason) = avail { throw Problem(reason) }
+        try restoreSnapshotData(editData: proof.editData, decisionData: proof.decisionData,
+                                label: "Restore proof · \(proof.name)")
+    }
+
+    /// Restore a history step as a NEW undoable edit, preserving the current working edit on the undo stack.
+    func restoreHistoryEntry(_ entry: FrameHistoryEntry) throws {
+        let avail = availability(for: entry)
+        if case .unavailable(let reason) = avail { throw Problem(reason) }
+        try restoreSnapshotData(editData: entry.editData, decisionData: entry.decisionData,
+                                label: "Restore · \(entry.label)")
+    }
+
+    private func restoreSnapshotData(editData: Data, decisionData: Data?, label: String) throws {
+        let decoded = try JSONDecoder().decode(Edit.self, from: editData)
+        let frozen = decisionData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? Object }
+        groupDrag(false)
+        edit = decoded
+        remember(frozen: frozen, label: label)
+        session += 1
+        fileSaved = nil
+        picking = false
+        mode = "current"
+        update(extra: ["resolve": frozen == nil])
+    }
+
+    // MARK: - Pin & Compare (never overwrites pinned proof or active export)
+
+    private var pinnedTask: Task<Void, Never>?
+
+    func pinNamedProof(_ proof: NamedProof) {
+        guard let key = currentFrameKey else { return }
+        let avail = availability(for: proof, framePath: key)
+        if case .unavailable(let reason) = avail {
+            pinnedProofError = reason
+            return
+        }
+        let decoded = try? JSONDecoder().decode(Edit.self, from: proof.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "proof:\(proof.id)",
+            kind: .namedProof,
+            frameID: key,
+            title: proof.name,
+            subtitle: "\(proof.stockName) · \(proof.outputLabel)",
+            editData: proof.editData,
+            decisionData: proof.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinHistoryEntry(_ entry: FrameHistoryEntry) {
+        guard let key = currentFrameKey else { return }
+        let avail = availability(for: entry, framePath: key)
+        if case .unavailable(let reason) = avail {
+            pinnedProofError = reason
+            return
+        }
+        let decoded = try? JSONDecoder().decode(Edit.self, from: entry.editData)
+        let sameCrop = decoded?.crop == edit.crop
+        let ref = PinnedProofRef(
+            id: "history:\(entry.id)",
+            kind: .historyStep,
+            frameID: key,
+            title: entry.label,
+            subtitle: "\(entry.stockName) · \(entry.outputLabel)",
+            editData: entry.editData,
+            decisionData: entry.decisionData,
+            sameComposition: sameCrop
+        )
+        installPinnedProof(ref)
+    }
+
+    func pinOtherFrame(_ frameID: String) {
+        guard let frame = library.frames[frameID],
+              let editData = try? JSONEncoder().encode(frame.edit) else {
+            pinnedProofError = "Selected frame is no longer in the library."
+            return
+        }
+        guard FileManager.default.fileExists(atPath: frame.url.path) else {
+            pinnedProofError = "Original photograph ‘\(frame.url.lastPathComponent)’ is missing."
+            return
+        }
+        let ref = PinnedProofRef(
+            id: "frame:\(frameID)",
+            kind: .otherFrame,
+            frameID: frame.url.path,
+            title: frame.url.lastPathComponent,
+            subtitle: "\(frame.edit.stockName) · \(frame.edit.outputCaption)",
+            editData: editData,
+            decisionData: frame.decision,
+            sameComposition: false
+        )
+        installPinnedProof(ref)
+    }
+
+    func unpinProof() {
+        pinnedTask?.cancel()
+        pinnedTask = nil
+        pinnedProof = nil
+        pinnedProofImage = nil
+        pinnedProofError = nil
+    }
+
+    private func installPinnedProof(_ ref: PinnedProofRef) {
+        pinnedProof = ref
+        pinnedLinkedView = ref.sameComposition
+        pinnedProofError = nil
+        pinnedProofImage = nil
+        renderPinnedProof(ref)
+    }
+
+    /// Render the pinned reference directly from its frozen Edit & Decision without mutating active state.
+    func renderPinnedProof(_ ref: PinnedProofRef) {
+        pinnedTask?.cancel()
+        pinnedTask = Task {
+            do {
+                guard FileManager.default.fileExists(atPath: ref.frameID) else {
+                    if !Task.isCancelled { pinnedProofError = "Pinned original file is unavailable." }
+                    return
+                }
+                let pinnedEdit = try JSONDecoder().decode(Edit.self, from: ref.editData)
+                var req: Object = [
+                    "source": ref.frameID, "linear_surface": true,
+                    "settings": pinnedEdit.json, "mode": "current", "edge": 1160,
+                    "scan_preview": true,
+                ]
+                if let d = ref.decisionData,
+                   let frozen = try? JSONSerialization.jsonObject(with: d) as? Object {
+                    req["frozen"] = frozen
+                }
+                let (reply, frames) = try await requestFrames(req)
+                guard !Task.isCancelled else { return }
+                pinnedProofImage = try proofImages(frames, reply: reply).first
+            } catch {
+                if !Task.isCancelled { pinnedProofError = error.localizedDescription }
+            }
+        }
+    }
+
+    // MARK: - Reusable Finish Presets
+
+    @discardableResult
+    func createFinishPreset(
+        name: String,
+        group: String = "General",
+        from finish: ScanFinish,
+        groups: Set<ScanFieldGroup>,
+        extraFields: Set<String> = [],
+        compatibleOutputs: [String] = ScanFieldGroup.validOutputs,
+        preferredOutput: String? = nil
+    ) throws -> (preset: FinishPreset, renamed: Bool) {
+        let preset = try FinishPreset.create(
+            name: name, group: group, from: finish,
+            groups: groups, extraFields: extraFields,
+            compatibleOutputs: compatibleOutputs, preferredOutput: preferredOutput
+        )
+        let added = presetLibrary.add(preset, renameOnConflict: true)
+        persistPresetLibrary()
+        return added
+    }
+
+    func updateFinishPreset(_ preset: FinishPreset, from finish: ScanFinish) {
+        let updated = preset.updated(from: finish)
+        presetLibrary.update(updated)
+        persistPresetLibrary()
+    }
+
+    @discardableResult
+    func saveAsFinishPreset(name: String, group: String, basedOn preset: FinishPreset, from finish: ScanFinish) throws -> (preset: FinishPreset, renamed: Bool) {
+        let created = try FinishPreset.create(
+            name: name, group: group, from: finish,
+            fields: preset.fields,
+            compatibleOutputs: preset.compatible_outputs,
+            preferredOutput: preset.preferred_output
+        )
+        let added = presetLibrary.add(created, renameOnConflict: true)
+        persistPresetLibrary()
+        return added
+    }
+
+    func renameFinishPreset(id: String, to newName: String) {
+        presetLibrary.rename(id: id, to: newName)
+        persistPresetLibrary()
+    }
+
+    func deleteFinishPreset(id: String) {
+        presetLibrary.delete(id: id)
+        persistPresetLibrary()
+    }
+
+    func setPersonalDefaultPreset(id: String?) {
+        presetLibrary.personalDefaultID = id
+        persistPresetLibrary()
+    }
+
+    @discardableResult
+    func importFinishPreset(from data: Data) throws -> (preset: FinishPreset, renamed: Bool) {
+        let imported = try presetLibrary.importData(data)
+        persistPresetLibrary()
+        return imported
+    }
+
+    func exportFinishPresetPanel(_ preset: FinishPreset) {
+        let panel = NSSavePanel()
+        panel.title = "Export Finish Preset"
+        panel.allowedContentTypes = [.json]
+        let safe = preset.name.replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = "\(safe).\(FinishPreset.fileExtension)"
+        if panel.runModal() == .OK, let out = panel.url {
+            do {
+                try preset.exportJSON().write(to: out, options: .atomic)
+            } catch {
+                libraryIssue = "Could not export preset: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func importFinishPresetPanel() -> (preset: FinishPreset, renamed: Bool)? {
+        let panel = NSOpenPanel()
+        panel.title = "Import Finish Preset"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        do {
+            let data = try Data(contentsOf: url)
+            return try importFinishPreset(from: data)
+        } catch {
+            libraryIssue = error.localizedDescription
+            return nil
+        }
     }
     func undo(_ redo: Bool = false) {
         guard !exporting, !inStockLab, let target = redo ? future.popLast() : past.popLast() else { return }
         var previous = active.edit
         let viewerChanged = previous.material == "reversal" && previous.effectiveSlideView != target.edit.effectiveSlideView
         previous.slide_view = target.edit.slide_view
+        previous.scan = target.edit.scan
+        previous.scans = target.edit.scans
         if redo { past.append(active) } else { future.append(active) }
         active = target
         storeActive()
@@ -585,6 +1049,155 @@ struct Inspection {
         picking = false
         mode = "current"
         update(extra: ["resolve": !viewerChanged || previous != target.edit])
+    }
+
+    func openScan() {
+        guard hasImage, ScanSupport.canOpenScanWorkspace(material: edit.material) else { return }
+        inScan = true
+    }
+
+    func applyScanDraft(_ draft: ScanFinish, outputPaper: String? = nil) {
+        let prevKey = edit.scanStorageKey
+        let prevPaper = edit.effectivePaper
+        var revised = edit
+        if revised.material == "reversal" {
+            revised.slide_view = "lab_scan"
+            revised.switchScanOutput(from: prevKey)
+        } else if revised.material == "negative", let p = outputPaper, p != prevPaper {
+            revised.paper = (p == revised.defaultPaper) ? nil : p
+            revised.switchScanOutput(from: prevKey)
+        }
+        revised.storeScan(draft.isIdentity ? nil : draft)
+        groupDrag(false)
+        edit = revised
+        // Preserve proofed Lab Tech totals on commit (fresh Lab Tech evaluation is offered separately).
+        let label = draft.isIdentity ? "Clear Scan · \(revised.outputCaption)" : "Scan · \(revised.outputCaption)"
+        remember(frozen: active.frozen, label: label)
+        inScan = false
+        session += 1
+        fileSaved = nil
+        setMode("current")
+    }
+
+    func reEvaluateLabTechForCurrentOutput() {
+        guard hasImage, edit.assist else { return }
+        remember(frozen: nil)
+        fileSaved = nil
+        update(extra: ["resolve": true])
+    }
+
+    func renderNegativeOutputs(compareMode: ScanOutputCompareMode, draftScan: ScanFinish, savedScans: [String: ScanFinish]) async throws -> ([Object], [NSImage]) {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        draft.scan = draftScan.isIdentity ? nil : draftScan
+        var savedDict: [String: [String: Double]] = [:]
+        for (k, v) in savedScans where !v.isIdentity {
+            savedDict[k] = v.flatJSON()
+        }
+        var request: Object = [
+            "source": url.path, "linear_surface": true, "settings": draft.json,
+            "mode": "scan_outputs", "compare_mode": compareMode.rawValue,
+            "saved_scans": savedDict, "edge": 640, "freeze_decision": true,
+        ]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        let meta = reply["outputs"] as? [Object] ?? []
+        let imgs = try proofImages(frames, reply: reply)
+        return (meta, imgs)
+    }
+
+    func cancelScanDraft() {
+        inScan = false
+    }
+
+    func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, paperOverride: String? = nil, bypass: Bool = false, edge: Int = 1160,
+                           clippingOverlay: Bool = false, tonalMask: String? = nil, includeScopes: Bool = false) async throws -> (NSImage, ScanClippingStats, ScanScopesData?) {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        if let paperOverride, draft.material == "negative" {
+            draft.paper = (paperOverride == draft.defaultPaper) ? nil : paperOverride
+        }
+        draft.scan = bypass ? nil : scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "current", "edge": edge, "scan_preview": true, "scan_clipping": true]
+        if bypass { request["bypass_scan"] = true }
+        if clippingOverlay { request["clipping_overlay"] = true }
+        if let tonalMask { request["tonal_mask"] = tonalMask }
+        if includeScopes { request["scan_scopes"] = true }
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
+        return (img, ScanClippingStats.parse(reply["clipping"] as? Object), ScanScopesData.parse(reply["scopes"] as? Object))
+    }
+
+    func sampleScanNeutral(at point: CGPoint, slideViewOverride: String? = nil) async throws -> ScanNeutralSample {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = nil
+        var request: Object = ["source": url.path, "settings": draft.json,
+                               "mode": "scan_sample_neutral",
+                               "point": [point.x, point.y], "radius": 0.025]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, _) = try await requestFrames(request)
+        return ScanNeutralSample.parse(reply["sample"] as? Object)
+    }
+
+    func suggestScanBalance(scan: ScanFinish, slideViewOverride: String? = nil) async throws -> (ScanBalanceSuggestion, [NSImage]) {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "scan_suggest_balance", "edge": 480]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        let suggestion = ScanBalanceSuggestion.parse(reply["suggestion"] as? Object)
+        let images = try proofImages(frames, reply: reply)
+        return (suggestion, images)
+    }
+
+    func scanScaleFrames(axis: ScanControl, stops: [Double], scan: ScanFinish, slideViewOverride: String? = nil, paperOverride: String? = nil) async throws -> [ProofItem] {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        if let paperOverride, draft.material == "negative" {
+            draft.paper = (paperOverride == draft.defaultPaper) ? nil : paperOverride
+        }
+        draft.scan = scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "scan_scale", "axis": axis.rawValue, "stops": stops, "edge": 820]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5 else {
+            throw Problem("Incomplete Scan scale.")
+        }
+        return try proofImages(frames, reply: reply).enumerated().map { idx, image in
+            ProofItem(id: idx, image: image, metadata: rows[idx])
+        }
+    }
+
+    func renderScanDetail(scan: ScanFinish?, slideViewOverride: String? = nil, paperOverride: String? = nil, point: CGPoint, viewport: CGSize, bypass: Bool = false) async throws -> NSImage {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        if let paperOverride, draft.material == "negative" {
+            draft.paper = (paperOverride == draft.defaultPaper) ? nil : paperOverride
+        }
+        draft.scan = bypass ? nil : scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "detail", "split": true,
+                               "point": [point.x, point.y],
+                               "viewport": [max(64, min(4096, Int(viewport.width))),
+                                            max(64, min(4096, Int(viewport.height)))]]
+        if bypass { request["bypass_scan"] = true }
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        guard let tile = try proofImages(frames, reply: reply, interpolate: false).first else {
+            throw Problem("Missing 1:1 Scan detail.")
+        }
+        return tile
     }
 
     func stockLabFrames(axis: String, changes: [String: Double], slideView: String?, includeSource: Bool) async throws -> (Object, [NSImage]) {
@@ -708,7 +1321,7 @@ struct Inspection {
         return tile
     }
 
-    private func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
+    func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
         let transport = engine, id = UUID().uuidString
         func send(_ message: Object) async throws -> (Object, [Data]) {
             try await withCheckedThrowingContinuation { continuation in
@@ -938,6 +1551,8 @@ struct Inspection {
         var previous = active.edit
         previous.lens = edit.lens
         previous.slide_view = edit.slide_view
+        previous.scan = edit.scan
+        previous.scans = edit.scans
         if edit != active.edit { remember(frozen: previous == edit ? active.frozen : nil) }
         fileSaved=nil
         if mode=="proof" || mode=="strips" || (mode=="compare" && edit.material=="neutral") {mode="current"}
@@ -971,7 +1586,9 @@ struct Inspection {
     func applySlideView(_ view: String) {
         guard edit.material == "reversal", edit.effectiveSlideView != view else { return }
         inStockLab = false
+        let prevKey = edit.scanStorageKey
         edit.slide_view = view
+        edit.switchScanOutput(from: prevKey)
         remember(frozen: active.frozen)
         fileSaved = nil
         update()
@@ -979,7 +1596,12 @@ struct Inspection {
     var slideViewSelection: Binding<String> {
         Binding(get: { self.edit.effectiveSlideView }, set: { self.applySlideView($0) })
     }
-    func select(_ key:String) { edit.virtual=nil;edit.resetStockVersion();edit.material=key;changed() }
+    func select(_ key:String) {
+        let prevKey = edit.scanStorageKey
+        edit.virtual=nil;edit.resetStockVersion();edit.material=key
+        edit.switchScanOutput(from: prevKey)
+        changed()
+    }
     func lock(_ key:String){
         if edit.locks.contains(key){edit.locks.removeAll{$0==key}}
         else {
@@ -1068,6 +1690,9 @@ struct Inspection {
                 if request["mode"] as? String=="load",let s=reply["settings"] {
                     var loaded=try JSONDecoder().decode(Edit.self,from:JSONSerialization.data(withJSONObject:s))
                     loaded.finish_scale = 1
+                    if let active = loaded.activeScan {
+                        loaded.storeScan(active)
+                    }
                     // Recipes store only the active family. A new RAW slide should
                     // still start with Lab Tech off when switching to a negative.
                     if loaded.material == "reversal", loaded.auto_exposure != nil,
