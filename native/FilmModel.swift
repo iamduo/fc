@@ -109,7 +109,7 @@ struct StockVersions {
         let pointVersion = StockVersion(id: "v1", name: slides ? "v1 · Lab Scan, point grain" : "v1 · Point grain",
                                         areaGrain: false, slideView: scan)
         switch stock {
-        case "velvia50":
+        case "velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200":
             releases = [StockVersion(id: "v2", name: "v2 · Lightbox", slideView: "lightbox"),
                         StockVersion(id: "v1", name: "v1 · Lab Scan", slideView: scan)]
             experiments = []
@@ -135,7 +135,7 @@ struct StockVersions {
         }
         // A view and a grain override can also be combined manually. Never
         // label those edits as the default, or normalize them on open.
-        let fixedArea = stock == "velvia50"
+        let fixedArea = ["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"].contains(stock)
         current = (releases + experiments).first { version in
             if let variant { return version.variant == variant }
             return version.variant == nil && version.slideView == view &&

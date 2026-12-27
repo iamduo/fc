@@ -300,12 +300,16 @@ let outputOptions = [("endura","Endura"),("crystal_archive","Crystal Archive"),
                      ("kodak_2383","Kodak 2383"),("lab_scan_m","Lab Scan M")]
 let slideStocks = [("ektachrome100","Kodak Ektachrome 100"),("provia100f","Fujifilm Provia 100F"),
                    ("velvia100","Fujifilm Velvia 100"),("kodachrome64","Kodak Kodachrome 64"),
-                   ("velvia50","Fujifilm Velvia 50")]
+                   ("velvia50","Fujifilm Velvia 50"),
+                   ("astia100f","Fujichrome Astia 100F"),("provia400x","Fujichrome Provia 400X"),
+                   ("t64","Fujichrome T64"),("e100vs","Kodak Ektachrome E100VS"),
+                   ("kodachrome25","Kodak Kodachrome 25"),("kodachrome200","Kodak Kodachrome 200")]
 let underReviewStocks: Set<String> = [
     "gold200", "portra160", "portra800", "ultramax400", "superia400", "fujic200",
     "vision3_50d", "vision3_200t", "vision3_500t", "velvia50",
     "natura1600", "reala100", "pro160s", "pro160c", "eterna500", "eterna_vivid500",
-    "agfa_vista100", "vericolor3", "exr_100t", "eastman_5247"
+    "agfa_vista100", "vericolor3", "exr_100t", "eastman_5247",
+    "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"
 ]
 let intents = [("auto","Auto"),("preserve","Preserve"),("portrait","Portrait"),("low-key","Low Key"),("high-key","High Key"),("silhouette","Silhouette")]
 

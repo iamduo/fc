@@ -155,7 +155,7 @@
       "date": "2026-12-25",
       "status": "research_only",
       "change": "Model local interimage inhibition in the film layers before R2 granulation. Apply the same response to the printer reference. Study only, with v5 retained in both apps.",
-      "evidence": "Frozen before the eight extra chart pairs. A bounded synthetic fit to 306 analytic surfaces at 3200 K leaves the neutral Cs41 wedge unchanged. On 18 different synthetic chart colors at equal luminance, median print ΔE00 to the scene fell from 10.17 to 5.27. See research/Independent-800T.md.",
+      "evidence": "Frozen before the eight extra chart pairs. A bounded synthetic fit to 306 analytic surfaces at 3200 K leaves the neutral Cs41 wedge unchanged. On 18 different synthetic chart colors at equal luminance, median print \u0394E00 to the scene fell from 10.17 to 5.27. See research/Independent-800T.md.",
       "reference_sha256": "8fbf9a3470894a7c2a5d50f3b516ac6aa4b179f45158013104998a409cfa5d0c",
       "accelerated_sha256": null,
       "profiles": {
@@ -172,7 +172,7 @@
       "name": "CineStill 800T study with Portra Endura",
       "date": "2026-12-25",
       "status": "research_only",
-      "change": "Reprint the unchanged R3 negative at 8× through a finite f/8 pupil. Include paper scatter during exposure and a second, nonlinear pass when viewing the print. Keep the ideal R3 projection available.",
+      "change": "Reprint the unchanged R3 negative at 8\u00d7 through a finite f/8 pupil. Include paper scatter during exposure and a second, nonlinear pass when viewing the print. Keep the ideal R3 projection available.",
       "evidence": "Engeldrum PICS 2003 paper example. Independent 401-band direct comparison on random dye images bounds the accelerated viewing approximation below 0.000001 RGB in that check. The high spatial frequency share drops in a flat field. See research/Independent-800T.md.",
       "reference_sha256": "8ac7666aabaea0c2ac3c22c9a288f2684a4076ddcd46d3dd84c1abafb59f5626",
       "accelerated_sha256": null,
@@ -191,7 +191,7 @@
       "date": "2026-12-25",
       "status": "research_only",
       "change": "Use the R3 negative, grain and ideal print with a directional clear-base model. Infer ray slopes from a measured 500T layer depth and Kodak MTF, refract escaping light through an air gap and integrate the separate plate return.",
-      "evidence": "Montméa, Study of Film Texture, Appendix 4 and Kodak H-1-5219. This model returns 10.3% of red-layer exposure at 3200 K while preserving every wavelength on a flat field. No scan coefficients. See research/Independent-800T.md.",
+      "evidence": "Montm\u00e9a, Study of Film Texture, Appendix 4 and Kodak H-1-5219. This model returns 10.3% of red-layer exposure at 3200 K while preserving every wavelength on a flat field. No scan coefficients. See research/Independent-800T.md.",
       "reference_sha256": "461e6dc7f2b8101a603fd72e1bb1918ecf3726555876d5e37d54470c49d89b91",
       "accelerated_sha256": null,
       "profiles": {
@@ -209,7 +209,7 @@
       "date": "2026-12-25",
       "status": "research_only",
       "change": "Keep R5 directional halation and R3 development. Vary the fine and clustered contributions by local developed dye and film record, with delayed recruitment of fine blue grain. Recalibrate integrated transmission at the actual sample pitch.",
-      "evidence": "Stephenson and Saunders' two example scales, Montméa's observed blue and exposure trends for 500T, and Kodak H-1-5219 diffuse RMS. Mid-gray checks at 3.08 and 6.60 µm within 1% per record. Midtone print chroma-to-lightness RMS falls from 1.84 to 1.16. See research/Independent-800T.md.",
+      "evidence": "Stephenson and Saunders' two example scales, Montm\u00e9a's observed blue and exposure trends for 500T, and Kodak H-1-5219 diffuse RMS. Mid-gray checks at 3.08 and 6.60 \u00b5m within 1% per record. Midtone print chroma-to-lightness RMS falls from 1.84 to 1.16. See research/Independent-800T.md.",
       "reference_sha256": "a2acadc7523451f1ec34a46cc675202a6f13c44ed2aedbfdd2bfab8024787610",
       "accelerated_sha256": null,
       "profiles": {
@@ -226,7 +226,7 @@
       "name": "CineStill 800T study with Portra Endura",
       "date": "2026-12-25",
       "status": "research_only",
-      "change": "Reprint the unchanged R6 negative with the existing 8× f/8 lens, paper scatter and reflective viewing path from R4. Keep the R6 ideal projection and all earlier entries available.",
+      "change": "Reprint the unchanged R6 negative with the existing 8\u00d7 f/8 lens, paper scatter and reflective viewing path from R4. Keep the R6 ideal projection and all earlier entries available.",
       "evidence": "R6 has excessive fine-scale power compared with the light-box and neutral-step positives. Test the separate contribution of finite projection on the same archived dyes with the PICS 2003 example optical constants. See research/Independent-800T.md.",
       "reference_sha256": "d8ad8d73f9a6d01c031152f7eef3c57a6814b38401da38291281b9b52ff0a7d0",
       "accelerated_sha256": null,
@@ -237,7 +237,7 @@
         "paper.txt": "b797136426c0213d1882041611cf4c992dd3f851658a80117d5c3db4ba753c65",
         "readers.txt": "15b685a1a4b144dea0765148b20cd2160ece92fbdf363b4d206194f374b8c538"
       },
-      "uncertainty": "The 8× print is one viewing scenario. Lens, substrate and print size are assumptions. A processed scanner positive does not uniquely constrain paper optics or negative grain. No matched physical capture."
+      "uncertainty": "The 8\u00d7 print is one viewing scenario. Lens, substrate and print size are assumptions. A processed scanner positive does not uniquely constrain paper optics or negative grain. No matched physical capture."
     },
     {
       "revision": "cinestill800t-independent-r8",
@@ -551,7 +551,7 @@
       "date": "2026-12-26",
       "status": "research_only",
       "change": "Model the developed amount of each dye as a bounded fraction of its range. Assume unit amounts at the same D50 luminance as the sum of the three Kodak dyes. Keep R6 absorption spectra, exposures, optics and R5 grain. No released look changes.",
-      "evidence": "K3 matched-lightness median gray error falls from R6 7.85 to 1.80 ΔE00. R5 scores 1.48. Ten distinct older datasets give R6 7.11, R7 1.66 and R5 1.22. R7 departs from the Kodak blue density steps by up to 0.1731 D. Five-seed visual RMS is 8.004 and 8.009. See research/Independent-E100-R7.md.",
+      "evidence": "K3 matched-lightness median gray error falls from R6 7.85 to 1.80 \u0394E00. R5 scores 1.48. Ten distinct older datasets give R6 7.11, R7 1.66 and R5 1.22. R7 departs from the Kodak blue density steps by up to 0.1731 D. Five-seed visual RMS is 8.004 and 8.009. See research/Independent-E100-R7.md.",
       "reference_sha256": "b19d3c34bac287da2f6242573e79b0526d24782c90476452843879bcf3bea44b",
       "accelerated_sha256": null,
       "profiles": {
@@ -576,7 +576,7 @@
       "date": "2026-12-26",
       "status": "research_only",
       "change": "Simulate first-developer silver formation, mobile iodide, reversal and effective dye yield in six coats. Use a historical Kodak coating as a proxy. Preserve R7 neutral response, R6 optics, R5 grain and all released defaults.",
-      "evidence": "US5399466A Film 201 red-on-green density change 0.310 D fitted at D=1. R8 predicts 0.297 D against 0.350 D at D=2. K3 gray median errors remain 1.80 and 1.66 ΔE00 by design. R7 and R8 can both explain 3304 target density triples with unknown exposure. See research/Independent-E100-R8.md.",
+      "evidence": "US5399466A Film 201 red-on-green density change 0.310 D fitted at D=1. R8 predicts 0.297 D against 0.350 D at D=2. K3 gray median errors remain 1.80 and 1.66 \u0394E00 by design. R7 and R8 can both explain 3304 target density triples with unknown exposure. See research/Independent-E100-R8.md.",
       "reference_sha256": "44a200b8f5cf90be67f63b9091a56295e588a14d65781cd29c224a0a71f0098b",
       "accelerated_sha256": null,
       "profiles": {
@@ -626,7 +626,7 @@
       "date": "2026-12-26",
       "status": "research_only",
       "change": "Map the FC metered mean to a visual-density midpoint, retain both camera white coordinates and reference grain to the R8 D=1 neutral. Keep R8 development and the E-4000 dye spectra.",
-      "evidence": "72 Kodak neutral steps give 0.0590 D pooled Status A RMSE. Approximate 48 µm granularity 8.02 at both sampling rates. K3 gray median ΔE00 1.80 and 1.66 on six comparison and ten older batches.",
+      "evidence": "72 Kodak neutral steps give 0.0590 D pooled Status A RMSE. Approximate 48 \u00b5m granularity 8.02 at both sampling rates. K3 gray median \u0394E00 1.80 and 1.66 on six comparison and ten older batches.",
       "reference_sha256": "7d4fca946ef9025585882c61893b847ded4f1b87ee850378c993561760e14fe2",
       "accelerated_sha256": null,
       "profiles": {
@@ -648,7 +648,7 @@
       "date": "2026-12-26",
       "status": "research_only",
       "change": "Supply Film Computer slide processing with a 5 nm Kodak E-4000 sensitivity, dye and monotone step profile. Preserve FC gray calibration, chromatic response, optics and area grain.",
-      "evidence": "Kodak Status A RMSE 0.0013 D before registration and 0.0537 D under the common meter assumption. K3 gray median ΔE00 2.94 and 2.51 on six comparison and ten older batches. Granularity 5.39 to 5.52 against 8.",
+      "evidence": "Kodak Status A RMSE 0.0013 D before registration and 0.0537 D under the common meter assumption. K3 gray median \u0394E00 2.94 and 2.51 on six comparison and ten older batches. Granularity 5.39 to 5.52 against 8.",
       "reference_sha256": "f0bbd2177f7397a15f37048a7138bd7c68df40e4d31a230022bba3df81ded386",
       "accelerated_sha256": null,
       "profiles": {
@@ -664,7 +664,7 @@
       "date": "2026-12-26",
       "status": "research_only",
       "change": "Register relative first-development rates against the unit dye mixture. Keep R10A input placement, individual E-4000 dye spectra and the endpoints.",
-      "evidence": "The 72-step pooled Status A error falls from 0.0590 to 0.0560 D. Median bright K3 gray error drops from 8.11 to 4.73 ΔE00 on six newer files.",
+      "evidence": "The 72-step pooled Status A error falls from 0.0590 to 0.0560 D. Median bright K3 gray error drops from 8.11 to 4.73 \u0394E00 on six newer files.",
       "reference_sha256": "a7cb788b6e30679214ee9c6176fb022ae7cc160cf1c2f4b355a4baed863b4972",
       "accelerated_sha256": null,
       "profiles": {
@@ -774,7 +774,7 @@
       "date": "2026-12-26",
       "status": "research_only",
       "change": "Limit the release rate of the additional signal. Retain the R11 neutral ladder, R14 spectral inversion and R10A grain.",
-      "evidence": "Kodak threshold RMS 0.107 stop. Isolated red-to-blue change 0.223 D. Newer and older K3 gray medians 1.77 and 1.36 ΔE00. On 15 reserved Kodak E3 strips the pooled median is 1.54. Granularity 8.02 at both native pitches.",
+      "evidence": "Kodak threshold RMS 0.107 stop. Isolated red-to-blue change 0.223 D. Newer and older K3 gray medians 1.77 and 1.36 \u0394E00. On 15 reserved Kodak E3 strips the pooled median is 1.54. Granularity 8.02 at both native pitches.",
       "reference_sha256": "69a1f032d43492d857b4c833e7f8e95879ba114ededd3263496795970e13fa0a",
       "accelerated_sha256": null,
       "profiles": {
@@ -1651,6 +1651,162 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    }
+  ],
+  "astia100f": [
+    {
+      "revision": "astia100f-v1",
+      "name": "Fujichrome Astia 100F",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Add Fujichrome Astia 100F under Under Review from official AF3-149E native vector PDF curves (E-6, ISO 100, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
+      "evidence": "Native vector extraction from AF3-149E (Status A inversion RMSE 0.00034 D; 2 um sinusoidal MTF replay RMSE 0.0200; simulated 48 um RMS granularity 7.00 vs published 7; base Status A [0.1046, 0.1161, 0.1381]). Wolf Faust fresh-era N-series (N040401, N060527, N100606, N140903) IT8.7/1 PSHC clear-base spectrum; 288-patch dye-optics median 0.51 dE00 (p95 1.09); 24-step gray balance median 1.98 dE00. Interlayer strength calibrated to 0.10 to prevent PSHC+MCCL double-counting on portraits/skin.",
+      "reference_sha256": "de71369a44ff76dbb4850e88fab793012c1543fd40dcc4ca03d64abc01c4cd34",
+      "accelerated_sha256": "f17be385bf8629275ee1a947364e52ed45a2de436647d89e26251fa8ff0c7eb5",
+      "profiles": {},
+      "uncertainty": "Single combined MTF curve published by Fujifilm (not per-channel RGB); interlayer strength (0.10) and grain size/correlation remain modeled hypotheses. Discontinued stock \u2014 no fresh physical validation possible. Under Review."
+    },
+    {
+      "revision": "astia100f-v2-lightbox",
+      "name": "Fujichrome Astia 100F",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Fujichrome Astia 100F clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 clear-base luminance transmission is 76.60%. Under daylight reference light with effects off, an 18% neutral input gives 13.78% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "4149b8a5060a42a2414935d21dc1bd0058999816db3a730ce87d3a718296dc84",
+      "accelerated_sha256": "dceda2b9b86e9cbbda8c76fa2fc76dd666a4ed4d4233641599decd09850f9c76",
+      "profiles": {},
+      "uncertainty": "Single combined MTF curve published by Fujifilm (not per-channel RGB); interlayer strength (0.10) and grain size/correlation remain modeled hypotheses. Discontinued stock \u2014 no fresh physical validation possible. Under Review."
+    }
+  ],
+  "provia400x": [
+    {
+      "revision": "provia400x-v1",
+      "name": "Fujichrome Provia 400X",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Add Fujichrome Provia 400X under Under Review from official AF3-0213E native vector PDF curves (E-6, ISO 400, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
+      "evidence": "Native vector extraction from AF3-0213E (Status A inversion RMSE 0.00023 D; 2 um sinusoidal MTF replay RMSE 0.0100; simulated 48 um RMS granularity 11.01 vs published 11; base Status A [0.1046, 0.1161, 0.1381]). Wolf Faust fresh-era N-series (N040401, N060527, N100606, N140903) IT8.7/1 PSHC clear-base spectrum; 288-patch dye-optics median 0.51 dE00 (p95 1.10); 24-step gray balance median 1.94 dE00. Standard reversal interlayer strength 0.28.",
+      "reference_sha256": "7cacbba405285a0acbc7b53ec13164f57b9a560533d7c194105d0e73a024dc60",
+      "accelerated_sha256": "af2fe5af4c2c371b95387ac091ee9dd0c0efa1c46f126b8536b9262f65f716d4",
+      "profiles": {},
+      "uncertainty": "Single combined MTF curve published by Fujifilm; interlayer strength (0.28) and density-dependent grain remain modeled hypotheses. Discontinued stock \u2014 no fresh physical validation possible. Under Review."
+    },
+    {
+      "revision": "provia400x-v2-lightbox",
+      "name": "Fujichrome Provia 400X",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Fujichrome Provia 400X clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 clear-base luminance transmission is 76.60%. Under daylight reference light with effects off, an 18% neutral input gives 13.78% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "f5599f8e68b765fe3d472dcd3f2df48b235cf171f505085e43c4a420c4939a95",
+      "accelerated_sha256": "b9d2e30aaf79fb1ffecf6acf46a0e6d1a68eace181bed859485ec994698ec54a",
+      "profiles": {},
+      "uncertainty": "Single combined MTF curve published by Fujifilm; interlayer strength (0.28) and density-dependent grain remain modeled hypotheses. Discontinued stock \u2014 no fresh physical validation possible. Under Review."
+    }
+  ],
+  "t64": [
+    {
+      "revision": "t64-v1",
+      "name": "Fujichrome T64",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Add Fujichrome T64 under Under Review from official AF3-178E native vector PDF curves (E-6, ISO 64, 3200 K tungsten) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
+      "evidence": "Native vector extraction from AF3-178E (Status A inversion RMSE 0.00032 D; 2 um sinusoidal MTF replay RMSE 0.0068; simulated 48 um RMS granularity 7.00 vs published 7; base Status A [0.1046, 0.1161, 0.1381]). 3200 K tungsten reference white (cool cyan-blue under unfiltered daylight; warms toward neutral with Wratten 85B; neutral under 3200 K tungsten light). Wolf Faust N-series PSHC clear-base spectrum matches AF3-178E PSHC couplers (288-patch median 0.51 dE00 vs 1.29 dE00 on older F-series RTP II). Interlayer strength 0.14 for faithful studio/repro balance.",
+      "reference_sha256": "c710db8ba3ec91f85470455d4076e2c8223b4848ec6c454a33125522b97de93e",
+      "accelerated_sha256": "724661a4728ea3ed3005a0ee5da1091107b10605dbb4a4843fcb2e95b7a1fa09",
+      "profiles": {},
+      "uncertainty": "AF3-178E p.7 contains a Fujifilm typesetting typo ('Exposure: Dayloght') on the tungsten-aligned characteristic curves; single luminance MTF curve; interlayer strength (0.14) and grain coupling remain modeled hypotheses. Discontinued stock. Under Review."
+    },
+    {
+      "revision": "t64-v2-lightbox",
+      "name": "Fujichrome T64",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Fujichrome T64 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 clear-base luminance transmission is 76.60%. Under 3200 K tungsten reference light with effects off, an 18% neutral input gives 13.78% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "da3d5aa58fdb74271e7952fa97f53c780e51d29f321f4e537b16515e57327701",
+      "accelerated_sha256": "0ff0c1c876ddbbfa33c586f747738c8a6898d3840042c5b75bd3b42cc5ed68fb",
+      "profiles": {},
+      "uncertainty": "AF3-178E p.7 contains a Fujifilm typesetting typo ('Exposure: Dayloght') on the tungsten-aligned characteristic curves; single luminance MTF curve; interlayer strength (0.14) and grain coupling remain modeled hypotheses. Discontinued stock. Under Review."
+    }
+  ],
+  "e100vs": [
+    {
+      "revision": "e100vs-v1",
+      "name": "Kodak Ektachrome E100VS",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Add Kodak Ektachrome E100VS under Under Review from official E-163 native vector PDF curves (E-6, ISO 100, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
+      "evidence": "Native vector extraction from E-163 (Status A inversion RMSE 0.00000 D; 2 um sinusoidal MTF replay RMSE 0.0144; simulated 48 um RMS granularity 11.00 vs published 11; base Status A [0.0824, 0.1057, 0.0965]). 3-channel RGB MTF curves extracted directly from Kodak E-163. Wolf Faust 2004-2010 E-series (E040227, E060829, E100505) clear-base spectrum gives 288-patch dye-optics median 0.39 dE00 (p95 0.81, max 0.97) vs 8.62 max with unfinished PDF endpoint. Smooth C1 highlight decay past log H +0.04. Interlayer strength 0.50 models Kodak Color Amplifying Technology with 0.000 D gray change.",
+      "reference_sha256": "b6e3ec103b97727cbaa3ed1e16a72e5a553c80f4703c2ecbf9121f19673cd1f9",
+      "accelerated_sha256": "bb67f873dee5a516c28671c9e236863909f3474fedfdd0e2f2292305e9b7060e",
+      "profiles": {},
+      "uncertainty": "Kodak E-163 neutral curves closely mirror E100; Color Amplifying Technology strength (0.50) is an explicit chroma-amplification hypothesis not directly tabulated in the PDF. Discontinued stock \u2014 no fresh physical validation possible. Under Review."
+    },
+    {
+      "revision": "e100vs-v2-lightbox",
+      "name": "Kodak Ektachrome E100VS",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Kodak Ektachrome E100VS clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 clear-base luminance transmission is 80.44%. Under daylight reference light with effects off, an 18% neutral input gives 14.47% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "73294a6c4e8a6897bca000f4f07e01adb98bbbba07afa5dd6c6e287e85a02ad6",
+      "accelerated_sha256": "405b4f080e09db7100b26e373a0dfd701771b5c314e0e47169774e53753b038b",
+      "profiles": {},
+      "uncertainty": "Kodak E-163 neutral curves closely mirror E100; Color Amplifying Technology strength (0.50) is an explicit chroma-amplification hypothesis not directly tabulated in the PDF. Discontinued stock \u2014 no fresh physical validation possible. Under Review."
+    }
+  ],
+  "kodachrome25": [
+    {
+      "revision": "kodachrome25-v1",
+      "name": "Kodak Kodachrome 25",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Add Kodak Kodachrome 25 under Under Review from official E-88 native vector PDF curves (K-14, ISO 25, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
+      "evidence": "Native vector extraction from E-88 (Status A inversion RMSE 0.00000 D; 2 um sinusoidal MTF replay RMSE 0.0131; simulated 48 um RMS granularity 9.01 vs published 9; base Status A [0.1152, 0.121, 0.1357]). Native vector extraction from Kodak E-88 (p.5); Visual Neutral dye-sum check RMSE 0.012 D. Short-wave Blue sensitivity (<420 nm) uses 0.018 log/nm UV-blue rolloff verified to 99.47% D55 overlap on E-88 K64 vs released kodachrome64. Captures 122% MTF adjacency peak (inhibition 0.298). Smooth C1 highlight decay past log H +0.63 toward K-14 clear base (~75.9% D50 Y).",
+      "reference_sha256": "25bfa1a834c4163b903f86bd55ce930f7c88139c12230e5c8c9917791e42089b",
+      "accelerated_sha256": "e49bd54167e06024851cf7220453d935017cb22365e90300cb7fe8a7ee41fcce",
+      "profiles": {},
+      "uncertainty": "No Wolf Faust or public IT8.7/1 spectral archive exists for K-14 Kodachrome; clear-base spectrum scaled from K64 K-14 shape; highlight tail past +0.63 (slope -0.69 D/logH) is extrapolated; single visual MTF curve; K-14 processing ended in 2010. Under Review."
+    },
+    {
+      "revision": "kodachrome25-v2-lightbox",
+      "name": "Kodak Kodachrome 25",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Kodak Kodachrome 25 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 clear-base luminance transmission is 75.94%. Under daylight reference light with effects off, an 18% neutral input gives 13.66% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "bb3e856b13a926860c2087db5a69f4c7eda7d1087cee09277033c7a66269b515",
+      "accelerated_sha256": "4c363d07d03dd13d3f1f7e6f4744809e00204f65bf6c4f4b8c1df091e647d0b2",
+      "profiles": {},
+      "uncertainty": "No Wolf Faust or public IT8.7/1 spectral archive exists for K-14 Kodachrome; clear-base spectrum scaled from K64 K-14 shape; highlight tail past +0.63 (slope -0.69 D/logH) is extrapolated; single visual MTF curve; K-14 processing ended in 2010. Under Review."
+    }
+  ],
+  "kodachrome200": [
+    {
+      "revision": "kodachrome200-v1",
+      "name": "Kodak Kodachrome 200",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Add Kodak Kodachrome 200 under Under Review from official E-88 native vector PDF curves (K-14, ISO 200, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
+      "evidence": "Native vector extraction from E-88 (Status A inversion RMSE 0.00000 D; 2 um sinusoidal MTF replay RMSE 0.0093; simulated 48 um RMS granularity 16.01 vs published 16; base Status A [0.1552, 0.163, 0.1828]). Native vector extraction from Kodak E-88 (p.7); Visual Neutral dye-sum check RMSE 0.023 D. Short-wave Blue sensitivity (<410 nm) uses 0.018 log/nm UV-blue rolloff verified on E-88 K64. 48 um RMS granularity calibrated to published RMS 16 (simulated 16.01). Smooth C1 highlight decay past log H -0.15 toward K-14 clear base (~69.0% D50 Y).",
+      "reference_sha256": "56841d5e9d96366d2a2dc418838846686eb51d41c604e56cb2d766adbdfa4fa9",
+      "accelerated_sha256": "885e700ffd4650692df201f76997e95748e0bfdc44f199bbb9451f5b0e1a16d4",
+      "profiles": {},
+      "uncertainty": "Kodak E-55 (1996) and E-88 (1998/2002) printed an identical MTF vector curve on K64 and K200 despite K200's lower 1.6:1 resolving power (50 vs 63 lp/mm); no public K-14 IT8.7/1 spectral archive exists; clear-base spectrum scaled from K64; K-14 processing ended in 2010. Under Review."
+    },
+    {
+      "revision": "kodachrome200-v2-lightbox",
+      "name": "Kodak Kodachrome 200",
+      "status": "under_review",
+      "date": "2026-12-27",
+      "change": "Lightbox uses the uncovered D50 lamp as white and retains Kodak Kodachrome 200 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
+      "evidence": "Modeled D50 clear-base luminance transmission is 69.03%. Under daylight reference light with effects off, an 18% neutral input gives 12.42% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
+      "reference_sha256": "1888f2457d0671148cf1e898f00c80900a72b827fc31e50d75a40dd4cdc7e24e",
+      "accelerated_sha256": "7921b45594051131f69f8eb6cfd4d6fcb1061169cadb11ee2abdff03f11d004b",
+      "profiles": {},
+      "uncertainty": "Kodak E-55 (1996) and E-88 (1998/2002) printed an identical MTF vector curve on K64 and K200 despite K200's lower 1.6:1 resolving power (50 vs 63 lp/mm); no public K-14 IT8.7/1 spectral archive exists; clear-base spectrum scaled from K64; K-14 processing ended in 2010. Under Review."
     }
   ]
 }

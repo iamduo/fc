@@ -801,7 +801,7 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 33)
+        XCTAssertEqual(frame.stocks.count, 39)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
@@ -812,19 +812,20 @@ import XCTest
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 33)
+        XCTAssertEqual(results.count, 39)
     }
 
     func testUnderReviewStocks() async throws {
         let frame = try await fixture()
         let review = frame.stocks.filter(\.isUnderReview)
-        XCTAssertEqual(review.count, 20)
+        XCTAssertEqual(review.count, 26)
         XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview }.count, 13)
         let tungsten = Set(["vision3_200t", "vision3_500t", "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247"])
+        let reviewSlides = Set(["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"])
         for stock in review {
             XCTAssertEqual(stock.usesLabTiming, tungsten.contains(stock.id), stock.id)
             XCTAssertEqual(stock.hasOneLightEnlarger, tungsten.contains(stock.id), stock.id)
-            if stock.id == "velvia50" {
+            if reviewSlides.contains(stock.id) {
                 XCTAssertTrue(stock.slide)
                 XCTAssertFalse(stock.paper)
             } else {
@@ -834,7 +835,8 @@ import XCTest
         }
         let cpu = Darkroom(backend: .cpu)
         let gpu = Darkroom(backend: .metal)
-        for id in ["gold200", "superia400", "vision3_500t", "velvia50", "eastman_5247"] {
+        for id in ["gold200", "superia400", "vision3_500t", "velvia50", "eastman_5247",
+                   "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"] {
             let idx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == id })
             let stock = frame.stocks[idx]
             var edit = Edit(index: idx, assisted: true)
@@ -2473,8 +2475,11 @@ import XCTest
             shadow_end: 0.34, highlight_start: 0.66, feather: 0.12
         )
 
-        // 1. All 5 reversal stocks with M3 Color controls + CPU vs Metal parity (<= 2 LSB) + recipe round-trip.
-        let reversalIDs = ["ektachrome100", "provia100f", "velvia100", "kodachrome64", "velvia50"]
+        // 1. All 11 reversal stocks with M3 Color controls + CPU vs Metal parity (<= 2 LSB) + recipe round-trip.
+        let reversalIDs = [
+            "ektachrome100", "provia100f", "velvia100", "kodachrome64", "velvia50",
+            "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200",
+        ]
         for stockID in reversalIDs {
             let idx = try XCTUnwrap(ids.firstIndex(of: stockID), "Missing reversal stock \(stockID)")
             var base = Edit(finish: Finish(grain: 0.8, halation: 0.65, diffusion: 0.9, gate_mm: 36.0, seed: 137),

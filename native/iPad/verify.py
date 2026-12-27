@@ -341,6 +341,12 @@ def check_scan(lib, rgb):
         ("velvia100", "velvia100", Controls(0.10, 0.0, -0.06, 0.02)),
         ("kodachrome64", "kodachrome64", Controls(-0.10, 0.0, 0.04, -0.02)),
         ("velvia50", "velvia50", Controls(0.05, 0.0, 0.03, 0.01)),
+        ("astia100f", "astia100f", Controls(0.10, 0.0, 0.02, -0.01)),
+        ("provia400x", "provia400x", Controls(-0.10, 0.0, -0.02, 0.02)),
+        ("t64", "t64", Controls(0.05, 0.0, 0.04, -0.01)),
+        ("e100vs", "e100vs", Controls(0.15, 0.0, -0.03, 0.01)),
+        ("kodachrome25", "kodachrome25", Controls(-0.05, 0.0, 0.03, -0.02)),
+        ("kodachrome200", "kodachrome200", Controls(0.12, 0.0, 0.01, 0.02)),
         ("negative", "negative", Controls(0.30, -0.14, 0.12, -0.05)),
     ]
     e100_pregamut = None

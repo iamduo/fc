@@ -1,4 +1,4 @@
-"""Regression tests for the 20 datasheet-proven Under Review film stocks."""
+"""Regression tests for the 26 datasheet-proven Under Review film stocks."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from filmcomputer import balance, catalog, darkroom, derivatives, emulsions, fast, filters, material, metal, papers, preview, review, stock_lab, stocks
+from filmcomputer import balance, catalog, darkroom, derivatives, emulsions, fast, filters, material, metal, papers, preview, review, slide_stocks, stock_lab, stocks
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
 from filmcomputer.types import Controls, INSTANTS, MATERIALS, NEGATIVES, RELEASED_NEGATIVES, RELEASED_SLIDES, REVIEW_NEGATIVES, REVIEW_SLIDES, SLIDES, STOCKS, UNDER_REVIEW, UNDER_REVIEW_SET
@@ -49,8 +49,8 @@ class UnderReviewStocksTests(unittest.TestCase):
         cls.room = darkroom.Darkroom(cls.photo)
 
     def test_all_13_released_stocks_and_shared_fingerprints_unchanged(self):
-        self.assertEqual(len(UNDER_REVIEW), 20)
-        self.assertEqual(len(STOCKS), 33)
+        self.assertEqual(len(UNDER_REVIEW), 26)
+        self.assertEqual(len(STOCKS), 39)
         reg = history()
         released = (*MATERIALS, *RELEASED_SLIDES.values(), 'cinestill800t',
                     'pro400h', 'ektar100', 'vision3_250d', 'aerocolor125', 'fp100c')
@@ -88,8 +88,8 @@ class UnderReviewStocksTests(unittest.TestCase):
                 self.assertTrue(catalog.is_custom(stock))
                 self.assertTrue(stock_revision(stock, cfg.base_renderer).endswith('-v1'))
                 out_gray = catalog.forward(gray, stock, Controls())
-                if stock in review.TUNGSTEN:
-                    # 4050 K fallback lab-balanced tungsten print is cool under D55 (B > G > R).
+                if stock in review.TUNGSTEN or slide_stocks.is_tungsten(stock):
+                    # Tungsten-balanced stocks (4050 K fallback lab-balanced negative or 3200 K slide) are cool under D55 (B > G > R).
                     self.assertTrue(out_gray[0, 0, 2] > out_gray[0, 0, 1] > out_gray[0, 0, 0], (stock, out_gray[0, 0]))
                 else:
                     np.testing.assert_allclose(out_gray[0, 0], np.full(3, 0.18), atol=1e-5)
@@ -201,6 +201,9 @@ class UnderReviewStocksTests(unittest.TestCase):
                 {'material': 'negative', 'negative_stock': 'superia400'},
                 {'material': 'negative', 'negative_stock': 'vision3_500t'},
                 {'material': 'reversal', 'slide_stock': 'velvia50'},
+                {'material': 'reversal', 'slide_stock': 'astia100f'},
+                {'material': 'reversal', 'slide_stock': 't64'},
+                {'material': 'reversal', 'slide_stock': 'kodachrome25'},
                 {'material': 'negative', 'negative_stock': 'eastman_5247'},
             ]
             reply = ws.execute({
@@ -217,6 +220,9 @@ class UnderReviewStocksTests(unittest.TestCase):
             (['--material', 'negative', '--negative-stock', 'superia400', '--paper', 'endura'], 'negative', 'superia400', 'endura'),
             (['--material', 'negative', '--negative-stock', 'vision3_500t'], 'negative', 'vision3_500t', None),
             (['--material', 'reversal', '--slide-stock', 'velvia50', '--filter-81c'], 'reversal', None, None),
+            (['--material', 'reversal', '--slide-stock', 'astia100f'], 'reversal', None, None),
+            (['--material', 'reversal', '--slide-stock', 't64', '--filter', '85B'], 'reversal', None, None),
+            (['--material', 'reversal', '--slide-stock', 'e100vs', '--slide-view', 'lightbox'], 'reversal', None, None),
             (['--material', 'negative', '--negative-stock', 'eastman_5247', '--paper', 'lab_scan_m'], 'negative', 'eastman_5247', 'lab_scan_m'),
         ]
         for idx, (flags, mat, neg, paper) in enumerate(cases):

@@ -153,19 +153,20 @@ import AppKit
     }
 
     @MainActor static func checkStockVersions() throws {
+        let reviewSlides: Set<String> = ["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"]
         for id in ["negative", "original"] + slideStocks.map(\.0) {
             var edit = Edit()
             edit.setStock(id)
             let fresh = edit, choices = edit.versions
             precondition(choices.current == choices.releases.first && choices.badge == nil)
-            precondition(choices.releases.count == (edit.material == "reversal" && id != "velvia50" ? 3 : 2))
+            precondition(choices.releases.count == (edit.material == "reversal" && !reviewSlides.contains(id) ? 3 : 2))
             for version in choices.releases + choices.experiments {
                 edit.selectVersion(version)
                 precondition(edit.versions.current == version && edit.assist == fresh.assist)
                 precondition(edit.canBeRollStock == (version.variant == nil && version.areaGrain && !version.stockGrain))
                 precondition(edit.json["stock_variant"] as? String == version.variant)
                 if version.variant == nil { precondition(edit.json["stock_variant"] == nil) }
-                if version.id == "v1" { precondition(edit.area_grain == (id == "velvia50")) }
+                if version.id == "v1" { precondition(edit.area_grain == reviewSlides.contains(id)) }
                 if version.stockGrain { precondition(edit.area_grain == true && edit.stock_grain == true) }
                 let saved = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
                 precondition(saved == edit)
@@ -436,7 +437,8 @@ import AppKit
         precondition(other.count==1 && other[0].count>1000)
         // Exercise the 5 additional emulsions, Instant family, Under Review stocks, and Kodak 2383 output.
         for id in ["pro400h", "ektar100", "vision3_250d", "aerocolor125", "fp100c",
-                   "gold200", "superia400", "vision3_500t", "velvia50", "eastman_5247"] {
+                   "gold200", "superia400", "vision3_500t", "velvia50", "eastman_5247",
+                   "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"] {
             var e = Edit()
             e.setStock(id)
             precondition(e.stockID == id && e.paper == nil)

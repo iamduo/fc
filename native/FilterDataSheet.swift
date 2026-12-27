@@ -105,11 +105,12 @@ private enum ReferenceStock: String, CaseIterable, Identifiable {
         guard let id = stockID?.lowercased() else { return .ektachrome100 }
         let tungstenIDs: Set<String> = [
             "cinestill800t", "vision3_200t", "vision3_500t",
-            "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247"
+            "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247", "t64"
         ]
         if tungstenIDs.contains(id) || id.contains("cinestill") { return .cinestill800t }
         let positiveIDs: Set<String> = [
             "ektachrome100", "provia100f", "velvia100", "velvia50",
+            "astia100f", "provia400x", "e100vs", "kodachrome25", "kodachrome200",
             "kodachrome64", "reversal", "original", "fp100c", "instant", "neutral"
         ]
         if positiveIDs.contains(id) { return .ektachrome100 }

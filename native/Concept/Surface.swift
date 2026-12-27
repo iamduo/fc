@@ -165,6 +165,12 @@ struct Stock: Identifiable, Equatable {
         Stock(id: "vericolor3", name: "Vericolor III", index: "160", shell: .init(red: 0.94, green: 0.88, blue: 0.72), stripe: .init(red: 0.74, green: 0.48, blue: 0.14), underReview: true),
         Stock(id: "exr_100t", name: "EXR 100T 5248", index: "100T", shell: .init(red: 0.80, green: 0.64, blue: 0.42), stripe: .init(red: 0.16, green: 0.42, blue: 0.50), underReview: true),
         Stock(id: "eastman_5247", name: "Eastman 5247 II", index: "100T", shell: .init(red: 0.78, green: 0.70, blue: 0.56), stripe: .init(red: 0.28, green: 0.34, blue: 0.44), underReview: true),
+        Stock(id: "astia100f", name: "Astia 100F", index: "100F", shell: .init(red: 0.94, green: 0.78, blue: 0.84), stripe: .init(red: 0.12, green: 0.52, blue: 0.34), underReview: true),
+        Stock(id: "provia400x", name: "Provia 400X", index: "400X", shell: .init(red: 0.36, green: 0.76, blue: 0.82), stripe: .init(red: 0.16, green: 0.24, blue: 0.60), underReview: true),
+        Stock(id: "t64", name: "Fujichrome T64", index: "64T", shell: .init(red: 0.42, green: 0.58, blue: 0.88), stripe: .init(red: 0.88, green: 0.54, blue: 0.14), underReview: true),
+        Stock(id: "e100vs", name: "Ektachrome E100VS", index: "100VS", shell: .init(red: 0.96, green: 0.36, blue: 0.26), stripe: .init(red: 0.98, green: 0.80, blue: 0.14), underReview: true),
+        Stock(id: "kodachrome25", name: "Kodachrome 25", index: "25", shell: .init(red: 0.98, green: 0.76, blue: 0.18), stripe: .init(red: 0.86, green: 0.16, blue: 0.14), underReview: true),
+        Stock(id: "kodachrome200", name: "Kodachrome 200", index: "200", shell: .init(red: 0.88, green: 0.30, blue: 0.22), stripe: .init(red: 0.98, green: 0.76, blue: 0.18), underReview: true),
     ]
     static var released: [Stock] { all.filter { !$0.underReview } }
     static var underReviewList: [Stock] { all.filter { $0.underReview } }
