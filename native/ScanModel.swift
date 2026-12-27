@@ -314,6 +314,23 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
     static let tonePrimaryControls: [ScanControl] = [.exposure, .midtones, .contrast, .shadows, .highlights]
     /// Milestone 2 advanced clipping, output level, and roll-off controls.
     static let toneAdvancedControls: [ScanControl] = [.blackClip, .whiteClip, .blacks, .whites, .shadowRolloff, .highlightRolloff]
+    /// Milestone 3 global color controls.
+    static let colorGlobalControls: [ScanControl] = [.warmth, .tint, .saturation]
+    /// Milestone 3 tonal range boundary controls.
+    static let colorRangeControls: [ScanControl] = [.shadowEnd, .highlightStart, .feather]
+
+    var axisEndLabels: (String, String)? {
+        switch self {
+        case .warmth, .shadowsWarmth, .midtonesWarmth, .highlightsWarmth:
+            return ("Cool", "Warm")
+        case .tint, .shadowsTint, .midtonesTint, .highlightsTint:
+            return ("Green", "Magenta")
+        case .saturation:
+            return ("Grayscale", "Vivid")
+        default:
+            return nil
+        }
+    }
 
     var title: String {
         switch self {
@@ -675,6 +692,165 @@ struct ScanClippingStats: Codable, Equatable {
             r_low_pct: v("r_low_pct"), g_low_pct: v("g_low_pct"), b_low_pct: v("b_low_pct"),
             r_high_pct: v("r_high_pct"), g_high_pct: v("g_high_pct"), b_high_pct: v("b_high_pct")
         )
+    }
+}
+
+enum ScanColorZone: String, CaseIterable, Identifiable {
+    case shadows = "shadows"
+    case midtones = "midtones"
+    case highlights = "highlights"
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    var warmthControl: ScanControl {
+        switch self {
+        case .shadows: return .shadowsWarmth
+        case .midtones: return .midtonesWarmth
+        case .highlights: return .highlightsWarmth
+        }
+    }
+
+    var tintControl: ScanControl {
+        switch self {
+        case .shadows: return .shadowsTint
+        case .midtones: return .midtonesTint
+        case .highlights: return .highlightsTint
+        }
+    }
+}
+
+enum ScanColorTreatment: String, CaseIterable, Identifiable, Codable {
+    case original = "original"
+    case cleanNeutrals = "clean_neutrals"
+    case warmPortrait = "warm_portrait"
+    case vividColor = "vivid_color"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .original: return "Original"
+        case .cleanNeutrals: return "Clean Neutrals"
+        case .warmPortrait: return "Warm Portrait"
+        case .vividColor: return "Vivid Color"
+        }
+    }
+
+    var overrides: [(ScanControl, Double)] {
+        switch self {
+        case .original:
+            return []
+        case .cleanNeutrals:
+            return [(.saturation, 96.0), (.shadowsWarmth, 0.04), (.shadowsTint, 0.01), (.highlightsWarmth, -0.02)]
+        case .warmPortrait:
+            return [(.warmth, 0.06), (.tint, 0.02), (.saturation, 104.0), (.midtonesWarmth, 0.04), (.shadowsWarmth, -0.03)]
+        case .vividColor:
+            return [(.saturation, 122.0), (.midtonesWarmth, 0.02), (.highlightsWarmth, 0.03)]
+        }
+    }
+
+    /// Resolve color treatment at 0..1 strength relative to entry edit (independent of Tone strength).
+    func apply(to entry: ScanFinish, strength: Double) -> ScanFinish {
+        let t = max(0.0, min(1.0, strength))
+        if t == 0.0 { return entry }
+        var target = entry
+        for c in ScanControl.colorFields { target.set(c.resetValue, for: c) }
+        for (c, v) in overrides { target.set(v, for: c) }
+        return entry.blended(toward: target, strength: t, controls: ScanControl.colorFields)
+    }
+}
+
+struct ScanNeutralSample: Equatable {
+    var ok: Bool = false
+    var reason: String = ""
+    var limited: Bool = false
+    var box: CGRect = .zero
+    var fullWarmth: Double = 0
+    var fullTint: Double = 0
+    var halfWarmth: Double = 0
+    var halfTint: Double = 0
+    var requestedWarmth: Double = 0
+    var requestedTint: Double = 0
+
+    static func parse(_ dict: [String: Any]?) -> ScanNeutralSample {
+        guard let d = dict else { return ScanNeutralSample() }
+        let b = (d["box"] as? [NSNumber])?.map(\.doubleValue) ?? [0, 0, 0, 0]
+        let full = d["full"] as? [String: Any]
+        let half = d["half"] as? [String: Any]
+        let req = d["requested"] as? [String: Any]
+        func v(_ o: [String: Any]?, _ k: String) -> Double { (o?[k] as? NSNumber)?.doubleValue ?? 0 }
+        return ScanNeutralSample(
+            ok: (d["ok"] as? Bool) ?? false,
+            reason: (d["reason"] as? String) ?? "",
+            limited: (d["limited"] as? Bool) ?? false,
+            box: b.count == 4 ? CGRect(x: b[0], y: b[1], width: b[2], height: b[3]) : .zero,
+            fullWarmth: v(full, "warmth"), fullTint: v(full, "tint"),
+            halfWarmth: v(half, "warmth"), halfTint: v(half, "tint"),
+            requestedWarmth: v(req, "warmth"), requestedTint: v(req, "tint")
+        )
+    }
+}
+
+struct ScanBalanceCandidate: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let warmth: Double
+    let tint: Double
+    let available: Bool
+}
+
+struct ScanBalanceSuggestion: Equatable {
+    var withheld: Bool = false
+    var reason: String = ""
+    var confidence: Double = 0
+    var candidates: [ScanBalanceCandidate] = []
+
+    static func parse(_ dict: [String: Any]?) -> ScanBalanceSuggestion {
+        guard let d = dict else { return ScanBalanceSuggestion() }
+        let raw = d["candidates"] as? [[String: Any]] ?? []
+        let cands = raw.map { row in
+            ScanBalanceCandidate(
+                id: (row["id"] as? String) ?? "",
+                title: (row["title"] as? String) ?? "",
+                warmth: (row["warmth"] as? NSNumber)?.doubleValue ?? 0,
+                tint: (row["tint"] as? NSNumber)?.doubleValue ?? 0,
+                available: (row["available"] as? Bool) ?? true
+            )
+        }
+        return ScanBalanceSuggestion(
+            withheld: (d["withheld"] as? Bool) ?? false,
+            reason: (d["reason"] as? String) ?? "",
+            confidence: (d["confidence"] as? NSNumber)?.doubleValue ?? 0,
+            candidates: cands
+        )
+    }
+}
+
+extension ScanMath {
+    static func linkedColorReadouts(warmth: Double, tint: Double) -> (redCyan: Double, greenMagenta: Double, blueYellow: Double) {
+        (
+            redCyan: (0.5 * warmth + 0.35 * tint),
+            greenMagenta: (0.65 * tint),
+            blueYellow: (-0.5 * warmth + 0.35 * tint)
+        )
+    }
+
+    static func tonalWeights(y: Double, _ p: ScanFinish) -> (shadows: Double, midtones: Double, highlights: Double) {
+        func smoothstep(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
+            let span = e1 - e0
+            let t = span > 1e-6 ? min(1.0, max(0.0, (x - e0) / span)) : (x >= e1 ? 1.0 : 0.0)
+            return t * t * (3.0 - 2.0 * t)
+        }
+        let t = sqrt(min(1.0, max(0.0, y)))
+        var wSh = 1.0 - smoothstep(p.shadow_end - p.feather, p.shadow_end + p.feather, t)
+        var wHi = smoothstep(p.highlight_start - p.feather, p.highlight_start + p.feather, t)
+        let sum = wSh + wHi
+        if sum > 1.0 {
+            wSh /= sum; wHi /= sum
+            return (wSh, 0.0, wHi)
+        }
+        return (wSh, 1.0 - sum, wHi)
     }
 }
 

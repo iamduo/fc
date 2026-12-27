@@ -680,7 +680,7 @@ struct Inspection {
     }
 
     func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, bypass: Bool = false, edge: Int = 1160,
-                           clippingOverlay: Bool = false) async throws -> (NSImage, ScanClippingStats) {
+                           clippingOverlay: Bool = false, tonalMask: String? = nil) async throws -> (NSImage, ScanClippingStats) {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
@@ -689,10 +689,38 @@ struct Inspection {
                                "mode": "current", "edge": edge, "scan_preview": true, "scan_clipping": true]
         if bypass { request["bypass_scan"] = true }
         if clippingOverlay { request["clipping_overlay"] = true }
+        if let tonalMask { request["tonal_mask"] = tonalMask }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
         return (img, ScanClippingStats.parse(reply["clipping"] as? Object))
+    }
+
+    func sampleScanNeutral(at point: CGPoint, slideViewOverride: String? = nil) async throws -> ScanNeutralSample {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = nil
+        var request: Object = ["source": url.path, "settings": draft.json,
+                               "mode": "scan_sample_neutral",
+                               "point": [point.x, point.y], "radius": 0.025]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, _) = try await requestFrames(request)
+        return ScanNeutralSample.parse(reply["sample"] as? Object)
+    }
+
+    func suggestScanBalance(scan: ScanFinish, slideViewOverride: String? = nil) async throws -> (ScanBalanceSuggestion, [NSImage]) {
+        guard let url = source else { throw Problem("Open a photograph first.") }
+        var draft = edit
+        if let slideViewOverride { draft.slide_view = slideViewOverride }
+        draft.scan = scan
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+                               "mode": "scan_suggest_balance", "edge": 480]
+        if let frozen = active.frozen { request["frozen"] = frozen }
+        let (reply, frames) = try await requestFrames(request)
+        let suggestion = ScanBalanceSuggestion.parse(reply["suggestion"] as? Object)
+        let images = try proofImages(frames, reply: reply)
+        return (suggestion, images)
     }
 
     func scanScaleFrames(axis: ScanControl, stops: [Double], scan: ScanFinish, slideViewOverride: String? = nil) async throws -> [ProofItem] {

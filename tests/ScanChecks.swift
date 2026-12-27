@@ -86,6 +86,36 @@ import SwiftUI
         try rep.representation(using: .png, properties: [:])!
             .write(to: URL(fileURLWithPath: ".work/scan-m2-mac.png"))
 
+        // Milestone 3 visual & model check: Color tab with 3-way tonal color & treatment strength
+        let colorDraft = ScanFinish(exposure: 1.5, midtones: 35.0, warmth: 0.08, tint: -0.02,
+                                    saturation: 112.0, shadows_warmth: 0.25, shadows_tint: 0.06,
+                                    highlights_warmth: -0.08)
+        let colorSess = ScanSession(studio: studio, initialDraft: colorDraft)
+        colorSess.selectColorTreatment(.warmPortrait)
+        precondition(colorSess.draft != colorDraft)
+        colorSess.setColorStrength(0.0)
+        precondition(colorSess.draft == colorDraft)
+        colorSess.resetColorTreatment()
+        let tw = ScanMath.tonalWeights(y: 0.25, colorDraft)
+        precondition(abs(tw.shadows + tw.midtones + tw.highlights - 1.0) < 1e-12)
+
+        let colorHost = NSHostingView(rootView: ScanStudio(
+            m: studio, titleInset: 24,
+            initialDraft: colorDraft,
+            initialTab: .color
+        ))
+        window.contentView = colorHost
+        colorHost.frame = size
+        for _ in 0..<25 {
+            pump(0.08)
+            colorHost.layoutSubtreeIfNeeded()
+            colorHost.displayIfNeeded()
+        }
+        let crep = colorHost.bitmapImageRepForCachingDisplay(in: colorHost.bounds)!
+        colorHost.cacheDisplay(in: colorHost.bounds, to: crep)
+        try crep.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: ".work/scan-m3-mac.png"))
+
         // 3. Test Cancel restores entry state untouched
         let beforeCancel = studio.edit
         let canUndoBefore = studio.canUndo

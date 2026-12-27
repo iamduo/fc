@@ -2427,4 +2427,339 @@ import XCTest
         XCTAssertEqual(px[12], 65535); XCTAssertGreaterThan(px[12], px[14])    // pixel 3 coral-red
         XCTAssertEqual(px[16], 65535); XCTAssertGreaterThan(px[16], px[18])    // pixel 4 coral-red
     }
+
+    func testScanMilestone3SlideColor() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+        let ids = frame.stocks.map(\.id)
+
+        func readPixels16(_ img: CGImage) -> [UInt16] {
+            let w = img.width, h = img.height
+            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            buf.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16,
+                                       bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.interpolationQuality = .none
+                    ctx.setBlendMode(.copy)
+                    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            return buf
+        }
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let bufA = readPixels16(a)
+            let bufB = readPixels16(b)
+            var worst = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        let m3Color = ScanFinish(
+            exposure: 0.15, midtones: 10.0, contrast: 12.0,
+            warmth: -0.16, tint: 0.09, saturation: 124.0,
+            shadows_warmth: 0.24, shadows_tint: -0.07,
+            midtones_warmth: -0.05, midtones_tint: 0.04,
+            highlights_warmth: -0.14, highlights_tint: 0.03,
+            shadow_end: 0.34, highlight_start: 0.66, feather: 0.12
+        )
+
+        // 1. All 5 reversal stocks with M3 Color controls + CPU vs Metal parity (<= 2 LSB) + recipe round-trip.
+        let reversalIDs = ["ektachrome100", "provia100f", "velvia100", "kodachrome64", "velvia50"]
+        for stockID in reversalIDs {
+            let idx = try XCTUnwrap(ids.firstIndex(of: stockID), "Missing reversal stock \(stockID)")
+            var base = Edit(finish: Finish(grain: 0.8, halation: 0.65, diffusion: 0.9, gate_mm: 36.0, seed: 137),
+                            slideView: "lab_scan", index: idx, assisted: false)
+            base.manual = [.exposure: 0.10, .warmth: 0.03]
+            var adjusted = base
+            adjusted.storeScan(m3Color)
+            let baseCPU = try await cpu.develop(frame, base)
+            let colorCPU = try await cpu.develop(frame, adjusted)
+            let colorGPU = try await gpu.develop(frame, adjusted)
+            let worst = maxChannelDiff(colorCPU, colorGPU)
+            XCTAssertLessThanOrEqual(worst, 2, "M3 Metal parity failed for \(stockID): worst=\(worst) LSB")
+            XCTAssertGreaterThan(meanAbsDiff(baseCPU, colorCPU), 150.0, "M3 color had no effect on \(stockID)")
+
+            // Recipe v2 round-trip preserves all 12 Color controls.
+            let recipe = Recipe(frame, edit: adjusted, decision: Decision())
+            XCTAssertEqual(recipe.schema, ScanFinish.schemaV2)
+            let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+            let replayed = try decoded.replay(on: frame)
+            XCTAssertEqual(replayed.activeScan, m3Color, "M3 recipe round-trip failed for \(stockID)")
+        }
+
+        // 2. Stock Lab virtual slide with M3 Color controls + CPU vs Metal parity (<= 2 LSB).
+        let e100Index = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+        let e100Stock = frame.stocks[e100Index]
+        let virtualSlide = VirtualStock(
+            name: "M3 Slide Draft",
+            parent: e100Stock.parent,
+            revision: e100Stock.revision,
+            renderer: e100Stock.model,
+            transform: Catalog.shared.transform,
+            changes: ["r.shift": 0.12, "g.contrast": 4.0, "b.dye": -4.0]
+        )
+        XCTAssertTrue(virtualSlide.valid(for: e100Stock))
+        var virtEdit = Edit(finish: Finish(grain: 0.7, halation: 0.5, diffusion: 0.6, gate_mm: 36.0, seed: 137),
+                            slideView: "lab_scan", virtual: virtualSlide, index: e100Index, assisted: false)
+        let virtBaseCPU = try await cpu.develop(frame, virtEdit)
+        virtEdit.storeScan(m3Color)
+        let virtCPU = try await cpu.develop(frame, virtEdit)
+        let virtGPU = try await gpu.develop(frame, virtEdit)
+        XCTAssertLessThanOrEqual(maxChannelDiff(virtCPU, virtGPU), 2, "M3 Metal parity failed on Stock Lab virtual slide")
+        XCTAssertGreaterThan(meanAbsDiff(virtBaseCPU, virtCPU), 150.0)
+        let virtRecipe = Recipe(frame, edit: virtEdit, decision: Decision())
+        let virtReplayed = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(virtRecipe)).replay(on: frame)
+        XCTAssertEqual(virtReplayed.activeScan, m3Color)
+
+        // 3. Independent E100 .fcv variant (when bundled) with M3 Color controls + pre-gamut sampler/suggester.
+        let releasedE100 = Edit(slideView: "lab_scan", index: e100Index, assisted: false)
+        if let variantID = releasedE100.versions.experiments.compactMap(\.variant).first {
+            let varBase = Edit(finish: Finish(grain: 0.6, halation: 0.5, diffusion: 0.5, gate_mm: 36.0, seed: 137),
+                               slideView: "lab_scan", stockVariant: variantID, index: e100Index, assisted: false)
+            var varColor = varBase
+            varColor.storeScan(m3Color)
+            let vBaseImg = try await cpu.develop(frame, varBase)
+            let vColorProof = try await cpu.develop(frame, varColor)
+            let vColorNative = try await cpu.develop(frame, varColor, resolution: .native)
+            XCTAssertGreaterThan(meanAbsDiff(vBaseImg, vColorProof), 150.0, "M3 color had no effect on .fcv variant")
+            XCTAssertLessThanOrEqual(maxChannelDiff(vColorProof, vColorNative), 2, ".fcv variant proof vs native mismatch")
+
+            // Lightbox ignores scan on .fcv variant too.
+            var varLightboxBase = varBase
+            varLightboxBase.slideView = "lightbox"
+            var varLightboxWithScan = varLightboxBase
+            varLightboxWithScan.scan = m3Color
+            XCTAssertNil(varLightboxWithScan.activeScan)
+            let lbA = try await cpu.develop(frame, varLightboxBase)
+            let lbB = try await cpu.develop(frame, varLightboxWithScan)
+            XCTAssertEqual(maxChannelDiff(lbA, lbB), 0)
+
+            // Pre-gamut sampleNeutral & suggestBalance succeed on .fcv variant.
+            let vSample = try await cpu.sampleNeutral(frame, varBase, x: 0.5, y: 0.5)
+            XCTAssertGreaterThan(vSample.box.width, 0)
+            let vSuggest = try await cpu.suggestBalance(frame, varBase)
+            XCTAssertEqual(vSuggest.candidates.count, 4)
+        }
+
+        // 4. Shadow cyan cast correction preserves warm highlight sunset; tonal weights sum to 1 & order-independent.
+        var castPixels: [Float] = [
+            0.030, 0.048, 0.062, // dark shadow with cool cyan cast (B >> R)
+            0.860, 0.560, 0.240, // bright warm sunset highlight (R >> B)
+        ]
+        let beforeRatioShadow = castPixels[2] / castPixels[0]
+        let beforeSunsetR = castPixels[3], beforeSunsetG = castPixels[4], beforeSunsetB = castPixels[5]
+        let shadowFix = ScanFinish(shadows_warmth: 0.45, shadows_tint: 0.08,
+                                   shadow_end: 0.30, highlight_start: 0.65, feather: 0.10)
+        var shadowFixParams = shadowFix.params28()
+        XCTAssertEqual(pad_scan_apply_linear(&castPixels, 2, 1, &shadowFixParams, 0), 1)
+        let afterRatioShadow = castPixels[2] / castPixels[0]
+        XCTAssertLessThan(abs(afterRatioShadow - 1.0), abs(beforeRatioShadow - 1.0) * 0.70,
+                          "Shadow warming must reduce cyan cast in shadows")
+        XCTAssertEqual(castPixels[3], beforeSunsetR, accuracy: 0.005, "Shadow fix must preserve warm highlight R")
+        XCTAssertEqual(castPixels[4], beforeSunsetG, accuracy: 0.005, "Shadow fix must preserve warm highlight G")
+        XCTAssertEqual(castPixels[5], beforeSunsetB, accuracy: 0.005, "Shadow fix must preserve warm highlight B")
+
+        // Tonal weights sum to 1.0 everywhere and stay non-negative, including tight/overlapping feather settings.
+        let weightConfigs = [
+            ScanFinish(shadow_end: 0.30, highlight_start: 0.70, feather: 0.15),
+            ScanFinish(shadow_end: 0.45, highlight_start: 0.50, feather: 0.35),
+            ScanFinish(shadow_end: 0.10, highlight_start: 0.90, feather: 0.02),
+        ]
+        for cfg in weightConfigs {
+            for i in 0...100 {
+                let y = Double(i) / 100.0
+                let w = ScanMath.tonalWeights(y: y, cfg)
+                XCTAssertGreaterThanOrEqual(w.shadows, -1e-12)
+                XCTAssertGreaterThanOrEqual(w.midtones, -1e-12)
+                XCTAssertGreaterThanOrEqual(w.highlights, -1e-12)
+                XCTAssertEqual(w.shadows + w.midtones + w.highlights, 1.0, accuracy: 1e-12)
+            }
+        }
+        // Order independence of 3-way tonal color assignments
+        var orderA = ScanFinish()
+        orderA.set(0.20, for: .shadowsWarmth); orderA.set(-0.08, for: .midtonesWarmth); orderA.set(0.15, for: .highlightsTint)
+        var orderB = ScanFinish()
+        orderB.set(0.15, for: .highlightsTint); orderB.set(0.20, for: .shadowsWarmth); orderB.set(-0.08, for: .midtonesWarmth)
+        XCTAssertEqual(orderA, orderB)
+        var pxA: [Float] = [0.05, 0.08, 0.11, 0.30, 0.25, 0.20, 0.75, 0.65, 0.55]
+        var pxB = pxA
+        XCTAssertEqual(pad_scan_apply_linear(&pxA, 3, 1, orderA.params28(), 1), 1)
+        XCTAssertEqual(pad_scan_apply_linear(&pxB, 3, 1, orderB.params28(), 1), 1)
+        XCTAssertEqual(pxA, pxB)
+
+        // 5. 0% saturation grayscale & neutral ramp neutrality under high saturation.
+        var colored: [Float] = [0.70, 0.22, 0.10, 0.15, 0.65, 0.25, 0.12, 0.28, 0.78]
+        XCTAssertEqual(pad_scan_apply_linear(&colored, 3, 1, ScanFinish(saturation: 0.0).params28(), 1), 1)
+        for i in 0..<3 {
+            XCTAssertEqual(colored[3 * i], colored[3 * i + 1], accuracy: 1e-6, "0% saturation must be grayscale")
+            XCTAssertEqual(colored[3 * i + 1], colored[3 * i + 2], accuracy: 1e-6, "0% saturation must be grayscale")
+        }
+        var neutralRamp = [Float](repeating: 0, count: 65 * 3)
+        for i in 0..<65 {
+            let v = Float(i) / 64.0
+            neutralRamp[3 * i] = v; neutralRamp[3 * i + 1] = v; neutralRamp[3 * i + 2] = v
+        }
+        XCTAssertEqual(pad_scan_apply_linear(&neutralRamp, 65, 1, ScanFinish(saturation: 200.0).params28(), 1), 1)
+        for i in 0..<65 {
+            XCTAssertEqual(neutralRamp[3 * i], neutralRamp[3 * i + 1], accuracy: 1e-6, "Neutral ramp must stay neutral at 200% sat")
+            XCTAssertEqual(neutralRamp[3 * i + 1], neutralRamp[3 * i + 2], accuracy: 1e-6, "Neutral ramp must stay neutral at 200% sat")
+        }
+
+        // 6. Neutral sampler convergence, dark/clipped/tiny/NaN rejection, and limited clamping.
+        func makeUniform(_ w: Int, _ h: Int, _ r: Float, _ g: Float, _ b: Float) -> [Float] {
+            var buf = [Float](repeating: 0, count: w * h * 3)
+            for i in 0..<(w * h) { buf[3 * i] = r; buf[3 * i + 1] = g; buf[3 * i + 2] = b }
+            return buf
+        }
+        var out11 = [Float](repeating: 0, count: 11)
+        var st: Int32 = -1
+        let castBuf = makeUniform(64, 64, 0.26, 0.32, 0.36)
+        XCTAssertEqual(pad_scan_sample_neutral(castBuf, 64, 64, 0.5, 0.5, 0.05, &out11, &st), 1)
+        XCTAssertEqual(st, 0)
+        XCTAssertEqual(out11[6], 0.0, accuracy: 1e-6) // within safe limits (reqW ~ +0.47, reqT ~ +0.06)
+        let fullW = Double(out11[2]), fullT = Double(out11[3])
+        let halfW = Double(out11[4]), halfT = Double(out11[5])
+        XCTAssertEqual(halfW, (0.5 * Double(out11[0]) * 100.0).rounded() / 100.0, accuracy: 0.02)
+        // Applying Full neutral solution converges sampled RGB to neutral!
+        var solvedPx: [Float] = [0.26, 0.32, 0.36]
+        XCTAssertEqual(pad_scan_apply_linear(&solvedPx, 1, 1, ScanFinish(warmth: fullW, tint: fullT).params28(), 0), 1)
+        XCTAssertEqual(solvedPx[0], solvedPx[1], accuracy: 0.005, "Neutral sampler Full solution must converge R==G")
+        XCTAssertEqual(solvedPx[1], solvedPx[2], accuracy: 0.005, "Neutral sampler Full solution must converge G==B")
+        // Half solution moves partway toward neutral
+        var halfPx: [Float] = [0.26, 0.32, 0.36]
+        XCTAssertEqual(pad_scan_apply_linear(&halfPx, 1, 1, ScanFinish(warmth: halfW, tint: halfT).params28(), 0), 1)
+        XCTAssertLessThan(abs(halfPx[2] - halfPx[0]), abs(Float(0.36) - Float(0.26)) * 0.7)
+        XCTAssertGreaterThan(abs(halfPx[2] - halfPx[0]), abs(solvedPx[2] - solvedPx[0]))
+
+        // Rejection cases: too_small (1), non_finite (2), too_dark (3), clipped (4)
+        let tinyBuf = makeUniform(3, 3, 0.25, 0.25, 0.25)
+        XCTAssertEqual(pad_scan_sample_neutral(tinyBuf, 3, 3, 0.5, 0.5, 0.025, &out11, &st), 1)
+        XCTAssertEqual(st, 1)
+        var nanBuf = makeUniform(64, 64, 0.25, 0.25, 0.25)
+        nanBuf[(32 * 64 + 32) * 3] = .nan
+        XCTAssertEqual(pad_scan_sample_neutral(nanBuf, 64, 64, 0.5, 0.5, 0.05, &out11, &st), 1)
+        XCTAssertEqual(st, 2)
+        let darkBuf = makeUniform(64, 64, 0.004, 0.006, 0.008)
+        XCTAssertEqual(pad_scan_sample_neutral(darkBuf, 64, 64, 0.5, 0.5, 0.05, &out11, &st), 1)
+        XCTAssertEqual(st, 3)
+        let clipBuf = makeUniform(64, 64, 0.98, 0.97, 0.99)
+        XCTAssertEqual(pad_scan_sample_neutral(clipBuf, 64, 64, 0.5, 0.5, 0.05, &out11, &st), 1)
+        XCTAssertEqual(st, 4)
+        // Limited clamping on extreme cast
+        let extremeBuf = makeUniform(64, 64, 0.05, 0.30, 0.45)
+        XCTAssertEqual(pad_scan_sample_neutral(extremeBuf, 64, 64, 0.5, 0.5, 0.05, &out11, &st), 1)
+        XCTAssertEqual(st, 0)
+        XCTAssertEqual(out11[6], 1.0, accuracy: 1e-6, "Extreme cast must flag limited correction")
+        XCTAssertLessThanOrEqual(abs(Double(out11[2])), 0.60 + 1e-6)
+        XCTAssertLessThanOrEqual(abs(Double(out11[3])), 0.45 + 1e-6)
+
+        // 7. Suggested Balance: clean uniform cast vs withholding on mixed & sunset light.
+        var out6 = [Float](repeating: 0, count: 6)
+        var wh: Int32 = -1
+        let mildBuf = makeUniform(128, 96, 0.22, 0.25, 0.28)
+        XCTAssertEqual(pad_scan_suggest_balance(mildBuf, 128, 96, &out6, &wh), 1)
+        XCTAssertEqual(wh, 0, "Uniform mild cast should yield Neutral suggestion")
+        XCTAssertGreaterThan(out6[0], 0.15, "Cool cast must suggest positive warming")
+        XCTAssertGreaterThan(out6[5], 0.5, "Uniform scene should have high confidence")
+
+        // Mixed illumination (left warm, right cool, both < 0.45 chroma) -> withheld code 2
+        var mixedBuf = [Float](repeating: 0, count: 128 * 96 * 3)
+        for y in 0..<96 {
+            for x in 0..<128 {
+                let i = (y * 128 + x) * 3
+                if x < 64 { mixedBuf[i] = 0.29; mixedBuf[i + 1] = 0.26; mixedBuf[i + 2] = 0.23 }
+                else { mixedBuf[i] = 0.23; mixedBuf[i + 1] = 0.26; mixedBuf[i + 2] = 0.29 }
+            }
+        }
+        XCTAssertEqual(pad_scan_suggest_balance(mixedBuf, 128, 96, &out6, &wh), 1)
+        XCTAssertEqual(wh, 2, "Mixed warm/cool illumination must withhold Neutral")
+        XCTAssertEqual(out6[2], 0.08, accuracy: 1e-5)
+        XCTAssertEqual(out6[3], -0.08, accuracy: 1e-5)
+
+        // Strong sunset colored light -> withheld code 1 (insufficient low-chroma neutrals)
+        let sunsetBuf = makeUniform(128, 96, 0.55, 0.22, 0.08)
+        XCTAssertEqual(pad_scan_suggest_balance(sunsetBuf, 128, 96, &out6, &wh), 1)
+        XCTAssertNotEqual(wh, 0, "Strong sunset light must withhold Neutral")
+
+        // Darkroom.sampleNeutral & suggestBalance preserve subject mark, Lab Tech switch, and frozen decision.
+        let fixedDecision = Decision(delta: ["film_ev": 0.15], reason: "Fixed", status: "apply", source: "user")
+        let labEdit = Edit(crop: [0.1, 0.1, 0.8, 0.8], subject: [0.25, 0.25, 0.3, 0.3],
+                           slideView: "lab_scan", frozen: fixedDecision, index: e100Index, assisted: true)
+        let beforeKey = MeterKey(frame, labEdit)
+        let realSample = try await cpu.sampleNeutral(frame, labEdit, x: 0.5, y: 0.5)
+        let realSuggest = try await cpu.suggestBalance(frame, labEdit)
+        XCTAssertEqual(MeterKey(frame, labEdit), beforeKey)
+        XCTAssertEqual(labEdit.subject, [0.25, 0.25, 0.3, 0.3])
+        XCTAssertTrue(labEdit.assisted)
+        XCTAssertEqual(labEdit.frozen, fixedDecision)
+        XCTAssertGreaterThan(realSample.box.width, 0)
+        XCTAssertEqual(realSuggest.candidates.map(\.id), ["original", "neutral", "warmer", "cooler"])
+
+        // 8. All 4 Color Treatments: 0% exact entry restoration, non-cumulative, independent of Tone strength.
+        XCTAssertEqual(ScanColorTreatment.allCases.count, 4)
+        let colorEntry = ScanFinish(exposure: 0.25, contrast: 22.0, shadows: -12.0,
+                                    warmth: -0.08, tint: 0.04, saturation: 92.0)
+        for treatment in ScanColorTreatment.allCases {
+            XCTAssertEqual(treatment.apply(to: colorEntry, strength: 0.0), colorEntry,
+                           "\(treatment.rawValue) at 0% must restore entry exactly")
+            let full = treatment.apply(to: colorEntry, strength: 1.0)
+            // Tone fields untouched
+            XCTAssertEqual(full.exposure, colorEntry.exposure, accuracy: 1e-9)
+            XCTAssertEqual(full.contrast, colorEntry.contrast, accuracy: 1e-9)
+            XCTAssertEqual(full.shadows, colorEntry.shadows, accuracy: 1e-9)
+            let half = treatment.apply(to: colorEntry, strength: 0.5)
+            XCTAssertEqual(half.saturation, 0.5 * (colorEntry.saturation + full.saturation), accuracy: 1.01)
+        }
+        // Independence of Tone Profile strength & Color Treatment strength:
+        let toneApplied = ScanToneProfile.cinematicRich.apply(to: colorEntry, strength: 0.80)
+        let bothApplied = ScanColorTreatment.warmPortrait.apply(to: toneApplied, strength: 0.60)
+        // Re-evaluating Tone strength onto bothApplied keeps Color Treatment intact:
+        let toneChangedRaw = ScanToneProfile.cinematicRich.apply(to: colorEntry, strength: 0.30)
+        var mergedTone = bothApplied
+        for c in ScanControl.toneFields where c != .exposure { mergedTone.set(toneChangedRaw.value(for: c), for: c) }
+        for c in ScanControl.colorFields {
+            XCTAssertEqual(mergedTone.value(for: c), bothApplied.value(for: c), accuracy: 1e-9,
+                           "Changing Tone Profile strength must not alter Color Treatment")
+        }
+        // Restoring Color Treatment to 0% onto mergedTone keeps Tone Profile at 30%:
+        let colorZeroRaw = ScanColorTreatment.warmPortrait.apply(to: toneApplied, strength: 0.0)
+        var mergedColorZero = mergedTone
+        for c in ScanControl.colorFields { mergedColorZero.set(colorZeroRaw.value(for: c), for: c) }
+        for c in ScanControl.toneFields {
+            XCTAssertEqual(mergedColorZero.value(for: c), mergedTone.value(for: c), accuracy: 1e-9,
+                           "Changing Color Treatment strength must not alter Tone Profile")
+        }
+        for c in ScanControl.colorFields {
+            XCTAssertEqual(mergedColorZero.value(for: c), colorEntry.value(for: c), accuracy: 1e-9)
+        }
+
+        // 9. Linked R-C, G-M, B-Y readouts & non-destructive Tonal Mask overlay.
+        let rd = ScanMath.linkedColorReadouts(warmth: 0.20, tint: -0.10)
+        XCTAssertEqual(rd.redCyan, 0.5 * 0.20 + 0.35 * (-0.10), accuracy: 1e-12)
+        XCTAssertEqual(rd.greenMagenta, 0.65 * (-0.10), accuracy: 1e-12)
+        XCTAssertEqual(rd.blueYellow, -0.5 * 0.20 + 0.35 * (-0.10), accuracy: 1e-12)
+
+        var maskEdit = Edit(slideView: "lab_scan", index: e100Index, assisted: false)
+        maskEdit.storeScan(m3Color)
+        let sourceImg = try await cpu.develop(frame, maskEdit)
+        let beforeMaskPx = readPixels16(sourceImg)
+        for zone in ["all", "shadows", "midtones", "highlights"] {
+            let masked = try XCTUnwrap(ScanTonalMaskOverlay.apply(to: sourceImg, finish: m3Color, zone: zone))
+            XCTAssertEqual(masked.width, sourceImg.width)
+            XCTAssertEqual(masked.height, sourceImg.height)
+            XCTAssertGreaterThan(meanAbsDiff(sourceImg, masked), 500.0, "Tonal mask \(zone) should visually paint display copy")
+        }
+        let afterMaskPx = readPixels16(sourceImg)
+        XCTAssertEqual(beforeMaskPx, afterMaskPx, "Tonal mask preview must NEVER mutate cached/exported pixels")
+    }
 }

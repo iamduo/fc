@@ -97,3 +97,192 @@ def tone_curve_samples(finish: scan_mod.ScanFinish, count: int = 129) -> dict:
         'blacks': finish.blacks * 0.01,
         'whites': finish.whites * 0.01,
     }
+
+
+def linked_color_readouts(warmth: float, tint: float) -> dict:
+    """Linked Red-Cyan, Green-Magenta, and Blue-Yellow readouts from Warmth/Tint."""
+    w = float(warmth)
+    t = float(tint)
+    return {
+        'red_cyan': round(0.5 * w + 0.35 * t, 3),
+        'green_magenta': round(0.65 * t, 3),
+        'blue_yellow': round(-0.5 * w + 0.35 * t, 3),
+    }
+
+
+def sample_neutral(pregamut_rgb: np.ndarray, x: float, y: float, radius: float = 0.025) -> dict:
+    """Sample a small area of developed output BEFORE scan correction and solve exact neutrality.
+
+    Rejects tiny, overly dark, or clipped areas with an explicit photographer-facing reason.
+    """
+    arr = np.asarray(pregamut_rgb, dtype=np.float64)
+    h, w = arr.shape[:2]
+    nx = float(np.clip(x, 0.0, 1.0))
+    ny = float(np.clip(y, 0.0, 1.0))
+    rad = float(np.clip(radius, 0.005, 0.15))
+    rx = max(2, int(round(rad * w)))
+    ry = max(2, int(round(rad * h)))
+    cx = int(np.clip(round(nx * (w - 1)), 0, w - 1))
+    cy = int(np.clip(round(ny * (h - 1)), 0, h - 1))
+    x0, x1 = max(0, cx - rx), min(w, cx + rx + 1)
+    y0, y1 = max(0, cy - ry), min(h, cy + ry + 1)
+    patch = arr[y0:y1, x0:x1]
+    count = int(patch.shape[0] * patch.shape[1])
+    box = [round(x0 / max(1, w), 4), round(y0 / max(1, h), 4),
+           round((x1 - x0) / max(1, w), 4), round((y1 - y0) / max(1, h), 4)]
+
+    if count < 16:
+        return dict(ok=False, reason='Sampled area is too small. Pick a larger neutral surface.', box=box, count=count)
+    mean_rgb = np.mean(patch, axis=(0, 1))
+    if not np.all(np.isfinite(mean_rgb)):
+        return dict(ok=False, reason='Sampled area contains non-finite pixels.', box=box, count=count)
+    luma_val = float(mean_rgb @ scan_mod.LUMA)
+    if luma_val < 0.015 or float(np.min(mean_rgb)) < 0.005:
+        return dict(ok=False, reason='Sampled area is too dark for reliable neutral balance.', box=box, count=count)
+    clipped_frac = float(np.mean(np.max(patch, axis=-1) >= 0.96))
+    if float(np.max(mean_rgb)) >= 0.96 or clipped_frac > 0.25:
+        return dict(ok=False, reason='Sampled area is clipped near white. Pick a midtone neutral surface.', box=box, count=count)
+
+    r, g, b = float(mean_rgb[0]), float(mean_rgb[1]), float(mean_rgb[2])
+    # Exact closed-form inverse of scan_mod._apply_balance:
+    # kR/kB = 2^warmth = B/R => warmth = log2(B/R)
+    # kR/kG = 2^(0.5*warmth + tint) = G/R => tint = log2(G/sqrt(R*B))
+    req_w = float(np.log2(b / r))
+    req_t = float(np.log2(g / np.sqrt(r * b)))
+    lo_w, hi_w, _ = scan_mod.BOUNDS['warmth']
+    lo_t, hi_t, _ = scan_mod.BOUNDS['tint']
+    full_w = round(float(np.clip(req_w, lo_w, hi_w)), 2)
+    full_t = round(float(np.clip(req_t, lo_t, hi_t)), 2)
+    half_w = round(float(np.clip(0.5 * req_w, lo_w, hi_w)), 2)
+    half_t = round(float(np.clip(0.5 * req_t, lo_t, hi_t)), 2)
+    limited = (abs(req_w - full_w) > 0.015) or (abs(req_t - full_t) > 0.015)
+    reason = ('Cast exceeds safe scan correction limits; showing clamped correction.' if limited else '')
+    return {
+        'ok': True,
+        'reason': reason,
+        'limited': limited,
+        'box': box,
+        'count': count,
+        'sampled_rgb': [round(r, 5), round(g, 5), round(b, 5)],
+        'requested': {'warmth': round(req_w, 3), 'tint': round(req_t, 3)},
+        'full': {'warmth': full_w, 'tint': full_t},
+        'half': {'warmth': half_w, 'tint': half_t},
+    }
+
+
+def suggest_balance(pregamut_rgb: np.ndarray) -> dict:
+    """Estimate conservative Original, Neutral, Warmer, and Cooler proofs on explicit request.
+
+    Withholds Neutral suggestion when neutral evidence is weak, mixed across regions,
+    or dominated by strong colored/sunset/neon lighting.
+    """
+    arr = np.asarray(pregamut_rgb, dtype=np.float64)
+    h, w = arr.shape[:2]
+    # Downsample smoothly for deterministic 4x4 grid consensus analysis
+    step_y = max(1, h // 128)
+    step_x = max(1, w // 128)
+    sub = arr[::step_y, ::step_x]
+    sh, sw = sub.shape[:2]
+    y = sub @ scan_mod.LUMA
+    r = np.maximum(sub[..., 0], 1e-6)
+    g = np.maximum(sub[..., 1], 1e-6)
+    b = np.maximum(sub[..., 2], 1e-6)
+    maxc = np.max(sub, axis=-1)
+    minc = np.min(sub, axis=-1)
+
+    # Log-chroma in exact scan warmth/tint coordinates (cast of pixel relative to neutral)
+    cw = np.log2(r / b)            # positive = warm pixel
+    ct = np.log2(np.sqrt(r * b) / g)  # positive = magenta pixel
+    chroma_mag = np.hypot(cw, ct)
+
+    viable = (y > 0.03) & (y < 0.85) & (minc > 0.01) & (maxc < 0.94)
+    low_chroma = viable & (chroma_mag < 0.45)
+    viable_count = int(np.count_nonzero(viable))
+    low_frac = float(np.count_nonzero(low_chroma)) / max(1, viable_count)
+
+    # Regional 4x4 agreement check for mixed illumination
+    reg_w, reg_t = [], []
+    for gy in range(4):
+        y0, y1 = (gy * sh) // 4, ((gy + 1) * sh) // 4
+        for gx in range(4):
+            x0, x1 = (gx * sw) // 4, ((gx + 1) * sw) // 4
+            m = low_chroma[y0:y1, x0:x1]
+            if int(np.count_nonzero(m)) >= 6:
+                reg_w.append(float(np.median(cw[y0:y1, x0:x1][m])))
+                reg_t.append(float(np.median(ct[y0:y1, x0:x1][m])))
+
+    # Also check shadow vs highlight cast disagreement
+    sh_mask = low_chroma & (y < 0.20)
+    hi_mask = low_chroma & (y > 0.45)
+    tonal_split = 0.0
+    if int(np.count_nonzero(sh_mask)) >= 12 and int(np.count_nonzero(hi_mask)) >= 12:
+        tonal_split = float(np.hypot(
+            np.median(cw[sh_mask]) - np.median(cw[hi_mask]),
+            np.median(ct[sh_mask]) - np.median(ct[hi_mask]),
+        ))
+
+    withheld = False
+    reason = ''
+    neutral_w, neutral_t = 0.0, 0.0
+    confidence = 0.0
+
+    if viable_count < 32 or low_frac < 0.08 or len(reg_w) < 2:
+        withheld = True
+        reason = 'Insufficient neutral midtones (dominant colored light or sunset). Keeping original.'
+    else:
+        spread = float(np.hypot(np.std(reg_w), np.std(reg_t)))
+        med_w = float(np.median(reg_w))
+        med_t = float(np.median(reg_t))
+        cast_norm = float(np.hypot(med_w, med_t))
+        if spread > 0.14 or tonal_split > 0.22:
+            withheld = True
+            reason = 'Conflicting mixed illumination across regions. Use manual balance or Color by tone.'
+        elif cast_norm > 0.55:
+            withheld = True
+            reason = 'Strong deliberate color light (sunset/neon). Keeping original selectable.'
+        else:
+            # Conservative 80% neutralization clamped to scan bounds
+            lo_w, hi_w, _ = scan_mod.BOUNDS['warmth']
+            lo_t, hi_t, _ = scan_mod.BOUNDS['tint']
+            neutral_w = round(float(np.clip(-0.80 * med_w, lo_w, hi_w)), 2)
+            neutral_t = round(float(np.clip(-0.80 * med_t, lo_t, hi_t)), 2)
+            confidence = round(float(np.clip(1.0 - spread / 0.16, 0.0, 1.0)), 2)
+
+    lo_w, hi_w, _ = scan_mod.BOUNDS['warmth']
+    base_w = 0.0 if withheld else neutral_w
+    base_t = 0.0 if withheld else neutral_t
+    warmer_w = round(float(np.clip(base_w + 0.08, lo_w, hi_w)), 2)
+    cooler_w = round(float(np.clip(base_w - 0.08, lo_w, hi_w)), 2)
+
+    return {
+        'withheld': withheld,
+        'reason': reason,
+        'confidence': confidence,
+        'candidates': [
+            {'id': 'original', 'title': 'Original', 'warmth': 0.0, 'tint': 0.0, 'available': True},
+            {'id': 'neutral', 'title': 'Neutral', 'warmth': neutral_w, 'tint': neutral_t, 'available': not withheld},
+            {'id': 'warmer', 'title': 'Warmer', 'warmth': warmer_w, 'tint': base_t, 'available': True},
+            {'id': 'cooler', 'title': 'Cooler', 'warmth': cooler_w, 'tint': base_t, 'available': True},
+        ],
+    }
+
+
+def paint_tonal_mask(final_rgb: np.ndarray, finish: scan_mod.ScanFinish, zone: str = 'all') -> np.ndarray:
+    """Visualize continuous tonal color masks (shadows=blue, midtones=green, highlights=amber) over grayscale."""
+    rgb = np.asarray(final_rgb, dtype=np.float64)
+    y = np.clip(rgb @ scan_mod.LUMA, 0.0, 1.0)
+    w_sh, w_mid, w_hi = scan_mod.tonal_weights_array(y, finish)
+    gray = np.clip(y * 0.45 + 0.08, 0.0, 1.0)[..., None]
+    blue = np.array([0.12, 0.42, 0.96])
+    green = np.array([0.18, 0.78, 0.44])
+    amber = np.array([0.98, 0.62, 0.14])
+    if zone == 'shadows':
+        out = gray * (1.0 - 0.85 * w_sh[..., None]) + blue * (0.85 * w_sh[..., None])
+    elif zone == 'midtones':
+        out = gray * (1.0 - 0.85 * w_mid[..., None]) + green * (0.85 * w_mid[..., None])
+    elif zone == 'highlights':
+        out = gray * (1.0 - 0.85 * w_hi[..., None]) + amber * (0.85 * w_hi[..., None])
+    else:
+        tint_rgb = w_sh[..., None] * blue + w_mid[..., None] * green + w_hi[..., None] * amber
+        out = 0.25 * gray + 0.75 * tint_rgb
+    return np.clip(out, 0.0, 1.0).astype(np.float32)

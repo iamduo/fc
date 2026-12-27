@@ -169,7 +169,7 @@ class Workspace:
                     metadata=camera_metadata(path)
                     if metadata is not None:crops[name]=metadata
             return dict(ok=True,framing=crops)
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale'):
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance'):
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         settings=request.get('settings',{})
@@ -229,7 +229,7 @@ class Workspace:
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
-        if mode not in ('scale','lab','films','scan_scale'):
+        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance'):
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
@@ -381,6 +381,40 @@ class Workspace:
             if request.get('include_source'):
                 frames.append(preview(variation(base),680))
             emit(frames)
+        elif mode=='scan_sample_neutral':
+            edge=max(240,min(960,int(request.get('edge',640))))
+            disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
+            base_rec=replace(recipe, settings=replace(cfg, scan=None))
+            if cfg.stock_variant:
+                pre_rgb=scan_render.pregamut_variant(disp.rgb, base_rec, None, checkpoint)
+            else:
+                t_pre=renderer.prepare(base_rec)
+                pre_rgb=scan_render.pregamut_accelerated(disp.rgb, base_rec.settings, t_pre, checkpoint)
+            if cfg.crop is not None and not request.get('uncropped'):
+                pre_rgb=framed(pre_rgb, cfg.crop)
+            pt=request.get('point',[0.5,0.5])
+            radius=float(request.get('radius',0.025))
+            reply['sample']=scan_tools.sample_neutral(pre_rgb, float(pt[0]), float(pt[1]), radius)
+        elif mode=='scan_suggest_balance':
+            edge=max(240,min(800,int(request.get('edge',560))))
+            disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
+            base_rec=replace(recipe, settings=replace(cfg, scan=None))
+            if cfg.stock_variant:
+                pre_rgb=scan_render.pregamut_variant(disp.rgb, base_rec, None, checkpoint)
+            else:
+                t_pre=renderer.prepare(base_rec)
+                pre_rgb=scan_render.pregamut_accelerated(disp.rgb, base_rec.settings, t_pre, checkpoint)
+            if cfg.crop is not None and not request.get('uncropped'):
+                pre_rgb=framed(pre_rgb, cfg.crop)
+            suggestion=scan_tools.suggest_balance(pre_rgb)
+            reply['suggestion']=suggestion
+            base_scan=cfg.scan or scan_mod.IDENTITY
+            frames=[]
+            for cand in suggestion['candidates']:
+                checkpoint()
+                cand_scan=replace(base_scan, warmth=float(cand['warmth']), tint=float(cand['tint']))
+                frames.append(scan_render.apply_scan_cpu(pre_rgb, cand_scan, apply_gamut=True))
+            emit(frames)
         elif mode=='scan_scale':
             axis=request.get('axis')
             if axis not in scan_mod.ALL_FIELDS:
@@ -475,6 +509,8 @@ class Workspace:
                 reply['clipping']=scan_tools.clipping_stats(pre_rgb if pre_rgb is not None else img, active_f, final_rgb=img)
                 if request.get('clipping_overlay'):
                     img=scan_tools.paint_clipping_overlay(img, pre_rgb, active_f)
+            if request.get('tonal_mask') and not bypass:
+                img=scan_tools.paint_tonal_mask(img, cfg.scan or scan_mod.IDENTITY, str(request['tonal_mask']))
             emit([img])
         reply['preview_accelerated']=self.preview_accelerated
         if backends:

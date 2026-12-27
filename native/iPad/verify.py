@@ -55,6 +55,12 @@ def compare(lib):
     lib.pad_scan_clipping_stats.restype = I
     lib.pad_scan_clipping_overlay.argtypes = [P, I]
     lib.pad_scan_clipping_overlay.restype = None
+    lib.pad_scan_sample_neutral.argtypes = [P, I, I, c.c_float, c.c_float, c.c_float, P, P]
+    lib.pad_scan_sample_neutral.restype = I
+    lib.pad_scan_suggest_balance.argtypes = [P, I, I, P, P]
+    lib.pad_scan_suggest_balance.restype = I
+    lib.pad_scan_tonal_mask.argtypes = [P, I, c.c_float, c.c_float, c.c_float, I]
+    lib.pad_scan_tonal_mask.restype = None
     lib.pad_draft.argtypes = [S, P, P]
     lib.pad_draft.restype = P
     lib.pad_draft_paper.argtypes = [S, S, P, P]
@@ -300,17 +306,37 @@ def check_scan(lib, rgb):
     )
     entry_for_profile = scan.ScanFinish(exposure=0.20, midtones=10.0)
     profile_m2 = scan.apply_tone_profile(entry_for_profile, "cinematic_rich", 0.75)
+    active_m3 = scan.ScanFinish(
+        exposure=0.15, midtones=10.0, contrast=14.0,
+        warmth=-0.18, tint=0.11, saturation=126.0,
+        shadows_warmth=0.24, shadows_tint=-0.08,
+        midtones_warmth=-0.06, midtones_tint=0.05,
+        highlights_warmth=-0.14, highlights_tint=0.04,
+        shadow_end=0.34, highlight_start=0.66, feather=0.12,
+    )
+    active_m3_bw = scan.ScanFinish(warmth=0.12, tint=-0.06, saturation=0.0)
+    treatment_m3 = scan.apply_color_treatment(
+        scan.ScanFinish(exposure=0.20, contrast=18.0, warmth=-0.05), "warm_portrait", 0.70
+    )
     params_identity = np.array(scan.IDENTITY.params28(), dtype=np.float32)
     scan_configs = [
         ("M1", active_m1),
         ("M2 combined", active_m2),
         ("M2 cinematic_rich@75%", profile_m2),
+        ("M3 slide color", active_m3),
+        ("M3 grayscale", active_m3_bw),
+        ("M3 warm_portrait@70%", treatment_m3),
     ]
     cases = [
         ("reversal", "ektachrome100", Controls(0.25, 0.0, 0.08, -0.04)),
         ("provia100f", "provia100f", Controls(-0.15, 0.0, -0.05, 0.03)),
+        ("velvia100", "velvia100", Controls(0.10, 0.0, -0.06, 0.02)),
+        ("kodachrome64", "kodachrome64", Controls(-0.10, 0.0, 0.04, -0.02)),
+        ("velvia50", "velvia50", Controls(0.05, 0.0, 0.03, 0.01)),
         ("negative", "negative", Controls(0.30, -0.14, 0.12, -0.05)),
     ]
+    e100_pregamut = None
+    provia_pregamut = None
     for key, code, cfg in cases:
         film = lib.pad_stock(bytes(DATA / (code + ".fcp")))
         assert film
@@ -327,6 +353,10 @@ def check_scan(lib, rgb):
             # Pre-gamut + clipping stats cross-check against Python scan_tools.clipping_stats.
             pregamut = np.empty_like(rgb)
             assert lib.pad_render_pregamut(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, pregamut.ctypes.data)
+            if key == "reversal":
+                e100_pregamut = pregamut.copy()
+            elif key == "provia100f":
+                provia_pregamut = pregamut.copy()
 
             for label, sc in scan_configs:
                 params = np.array(sc.params28(), dtype=np.float32)
@@ -369,6 +399,115 @@ def check_scan(lib, rgb):
     assert rgba[3, 0] == 65535 and rgba[3, 0] > rgba[3, 2]
     assert rgba[4, 0] == 65535 and rgba[4, 0] > rgba[4, 2]
     print("Scan M2 clipping stats & overlay OK", flush=True)
+
+    # Milestone 3: verify pad_scan_sample_neutral matches scan_tools.sample_neutral exactly.
+    def check_sample_case(name, arr, x, y, radius, expected_status):
+        arr32 = np.ascontiguousarray(arr, dtype=np.float32)
+        sh, sw = arr32.shape[:2]
+        out11 = np.zeros(11, dtype=np.float32)
+        status = c.c_int(-1)
+        assert lib.pad_scan_sample_neutral(arr32.ctypes.data, sw, sh,
+                                           c.c_float(x), c.c_float(y), c.c_float(radius),
+                                           out11.ctypes.data, c.byref(status)) == 1
+        py = scan_tools.sample_neutral(arr32, x, y, radius=radius)
+        assert status.value == expected_status, (name, status.value, expected_status, py)
+        assert (status.value == 0) == py['ok'], (name, status.value, py)
+        np.testing.assert_allclose(out11[7:11], py['box'], atol=1e-4, rtol=0)
+        if py['ok']:
+            np.testing.assert_allclose(out11[0], py['requested']['warmth'], atol=1e-3, rtol=0)
+            np.testing.assert_allclose(out11[1], py['requested']['tint'], atol=1e-3, rtol=0)
+            np.testing.assert_allclose(out11[2], py['full']['warmth'], atol=1e-5, rtol=0)
+            np.testing.assert_allclose(out11[3], py['full']['tint'], atol=1e-5, rtol=0)
+            np.testing.assert_allclose(out11[4], py['half']['warmth'], atol=1e-5, rtol=0)
+            np.testing.assert_allclose(out11[5], py['half']['tint'], atol=1e-5, rtol=0)
+            assert bool(out11[6] > 0.5) == py['limited'], (name, out11[6], py['limited'])
+
+    cool_patch = np.full((64, 64, 3), [0.22, 0.30, 0.36], dtype=np.float32)
+    extreme_patch = np.full((64, 64, 3), [0.05, 0.30, 0.45], dtype=np.float32)
+    dark_patch = np.full((64, 64, 3), [0.004, 0.006, 0.008], dtype=np.float32)
+    clipped_patch = np.full((64, 64, 3), [0.98, 0.97, 0.99], dtype=np.float32)
+    tiny_patch = np.full((3, 3, 3), [0.25, 0.25, 0.25], dtype=np.float32)
+    nan_patch = np.full((64, 64, 3), [0.25, 0.25, 0.25], dtype=np.float32)
+    nan_patch[32, 32, 1] = np.nan
+
+    check_sample_case("cool_cast", cool_patch, 0.5, 0.5, 0.05, 0)
+    check_sample_case("extreme_limited", extreme_patch, 0.5, 0.5, 0.05, 0)
+    check_sample_case("too_dark", dark_patch, 0.5, 0.5, 0.05, 3)
+    check_sample_case("clipped", clipped_patch, 0.5, 0.5, 0.05, 4)
+    check_sample_case("too_small", tiny_patch, 0.5, 0.5, 0.025, 1)
+    check_sample_case("non_finite", nan_patch, 0.5, 0.5, 0.05, 2)
+    if e100_pregamut is not None:
+        py_e100 = scan_tools.sample_neutral(e100_pregamut, 0.5, 0.5, radius=0.05)
+        exp_st = 0 if py_e100['ok'] else (3 if 'dark' in py_e100['reason'] else 4)
+        check_sample_case("e100_pregamut", e100_pregamut, 0.5, 0.5, 0.05, exp_st)
+    print("Scan M3 pad_scan_sample_neutral parity OK", flush=True)
+
+    # Milestone 3: verify pad_scan_suggest_balance matches scan_tools.suggest_balance exactly.
+    def check_suggest_case(name, arr, expected_code=None):
+        arr32 = np.ascontiguousarray(arr, dtype=np.float32)
+        sh, sw = arr32.shape[:2]
+        out6 = np.zeros(6, dtype=np.float32)
+        code = c.c_int(-1)
+        assert lib.pad_scan_suggest_balance(arr32.ctypes.data, sw, sh,
+                                            out6.ctypes.data, c.byref(code)) == 1
+        py = scan_tools.suggest_balance(arr32)
+        if expected_code is not None:
+            assert code.value == expected_code, (name, code.value, expected_code, py)
+        assert (code.value != 0) == py['withheld'], (name, code.value, py)
+        cands = {row['id']: row for row in py['candidates']}
+        np.testing.assert_allclose(out6[0], cands['neutral']['warmth'], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(out6[1], cands['neutral']['tint'], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(out6[2], cands['warmer']['warmth'], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(out6[3], cands['cooler']['warmth'], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(out6[4], cands['warmer']['tint'], atol=1e-5, rtol=0)
+        np.testing.assert_allclose(out6[5], py['confidence'], atol=1e-5, rtol=0)
+
+    # Code 0: uniform mild cool cast across frame
+    mild_cast = np.full((96, 128, 3), [0.22, 0.25, 0.28], dtype=np.float32)
+    check_suggest_case("mild_uniform", mild_cast, expected_code=0)
+
+    # Code 1: strong saturated red/orange scene (insufficient low-chroma neutrals)
+    vivid_sunset = np.full((96, 128, 3), [0.55, 0.22, 0.08], dtype=np.float32)
+    check_suggest_case("insufficient_neutrals", vivid_sunset, expected_code=1)
+
+    # Code 2: conflicting mixed illumination (left warm vs right cool, both < 0.45 chroma)
+    mixed = np.empty((96, 128, 3), dtype=np.float32)
+    mixed[:, :64] = [0.29, 0.26, 0.23]
+    mixed[:, 64:] = [0.23, 0.26, 0.29]
+    check_suggest_case("mixed_regions", mixed, expected_code=2)
+
+    # Code 2: tonal split mixed illumination (cyan shadows + warm highlights, both < 0.45 chroma)
+    tonal_mixed = np.empty((96, 128, 3), dtype=np.float32)
+    tonal_mixed[:48, :] = [0.09, 0.11, 0.12]
+    tonal_mixed[48:, :] = [0.65, 0.60, 0.54]
+    check_suggest_case("mixed_tonal_split", tonal_mixed, expected_code=2)
+
+    if e100_pregamut is not None:
+        check_suggest_case("e100_pregamut", e100_pregamut)
+    if provia_pregamut is not None:
+        check_suggest_case("provia_pregamut", provia_pregamut)
+    print("Scan M3 pad_scan_suggest_balance parity OK", flush=True)
+
+    # Milestone 3: verify pad_scan_tonal_mask matches scan_tools.paint_tonal_mask across all 4 zones.
+    ramp_lin = np.linspace(0.0, 1.0, 64, dtype=np.float32)[:, None] * np.ones((1, 3), dtype=np.float32)
+    def enc_srgb16(lin):
+        v = np.clip(lin, 0.0, 1.0)
+        code = np.where(v <= 0.0031308, 12.92 * v, 1.055 * np.power(np.maximum(v, 0.0), 1.0 / 2.4) - 0.055)
+        return np.rint(np.clip(code, 0.0, 1.0) * 65535.0).astype(np.uint16)
+    mask_finish = scan.ScanFinish(shadow_end=0.34, highlight_start=0.66, feather=0.12)
+    for zcode, zname in [(0, "all"), (1, "shadows"), (2, "midtones"), (3, "highlights")]:
+        rgba_in = np.empty((64, 4), dtype=np.uint16)
+        rgba_in[:, :3] = enc_srgb16(ramp_lin)
+        rgba_in[:, 3] = 65535
+        lib.pad_scan_tonal_mask(rgba_in.ctypes.data, 64,
+                                c.c_float(mask_finish.shadow_end),
+                                c.c_float(mask_finish.highlight_start),
+                                c.c_float(mask_finish.feather), zcode)
+        py_mask = scan_tools.paint_tonal_mask(ramp_lin.reshape(8, 8, 3), mask_finish, zone=zname).reshape(64, 3)
+        ref_u16 = enc_srgb16(py_mask)
+        max_lsb = int(np.max(np.abs(rgba_in[:, :3].astype(np.int32) - ref_u16.astype(np.int32))))
+        assert max_lsb <= 3, (zname, max_lsb)
+    print("Scan M3 pad_scan_tonal_mask parity OK", flush=True)
 
 
 def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):

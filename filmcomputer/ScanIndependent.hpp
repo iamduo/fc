@@ -25,6 +25,18 @@ namespace indep_detail {
 
 using Pixel = std::array<float, 3>;
 
+struct PSF {
+    float pitch;
+    int radius;
+    std::vector<float> taps;
+
+    float at(int c, int x, int y) const {
+        if (std::abs(x) > radius || std::abs(y) > radius) return 0.f;
+        int w = 2 * radius + 1;
+        return taps[size_t((c * w + (y + radius)) * w + (x + radius))];
+    }
+};
+
 template <class T>
 void read_vals(std::ifstream &in, T *data, size_t n) {
     if (!in.read(reinterpret_cast<char *>(data), std::streamsize(n * sizeof(T))))
@@ -45,6 +57,13 @@ inline int read_count(std::ifstream &in, int low, int high) {
     return int(value);
 }
 
+inline int mirror_idx(int i, int n) {
+    if (n <= 1) return 0;
+    int j = i % (2 * n);
+    if (j < 0) j += 2 * n;
+    return j < n ? j : 2 * n - 1 - j;
+}
+
 template <class Fn>
 void parallel_rows(size_t count, Fn fn) {
 #ifdef __APPLE__
@@ -58,71 +77,44 @@ void parallel_rows(size_t count, Fn fn) {
 }
 
 struct Diffusion {
-    int radius = 0;
-    std::vector<float> taps;
+    const PSF &a, &b;
+    int radius;
+    float blend;
 
     void apply(const float *src, float *dst, int w, int h) const {
-        if (!radius) {
-            std::copy(src, src + size_t(h) * w * 3, dst);
-            return;
-        }
-        int width = 2 * radius + 1;
-        auto clamp_idx = [](int i, int n) { return std::clamp(i, 0, n - 1); };
-        auto power = [](int need) {
-            int n = 1;
-            while (n < need) n <<= 1;
-            return n;
-        };
-        int fft_w = power(std::min(w, 512) + 2 * radius);
-        int fft_h = power(std::min(h, 512) + 2 * radius);
-        int step_x = std::max(1, fft_w - 2 * radius);
-        int step_y = std::max(1, fft_h - 2 * radius);
-        vDSP_Length log_w = vDSP_Length(std::log2(fft_w));
-        vDSP_Length log_h = vDSP_Length(std::log2(fft_h));
-        FFTSetup setup = vDSP_create_fftsetup(std::max(log_w, log_h), kFFTRadix2);
-        if (!setup) throw std::runtime_error("FFT setup failed");
-        size_t block = size_t(fft_w) * fft_h;
-        size_t half = block / 2;
-        std::array<std::vector<float>, 3> kr, ki;
+        const int logN = radius >= 96 ? 9 : (radius >= 48 ? 8 : 7);
+        const int n = 1 << logN, size = n * n, span = n - 2 * radius;
+        const int cols = (w + span - 1) / span, rows = (h + span - 1) / span;
+        FFTSetup setup = vDSP_create_fftsetup(logN, kFFTRadix2);
+        if (!setup) throw std::runtime_error("Could not prepare film diffusion");
+        std::vector<float> impulse(size_t(6 * size));
         for (int c = 0; c < 3; ++c) {
-            kr[c].assign(half, 0.f);
-            ki[c].assign(half, 0.f);
-            std::vector<float> spatial(block, 0.f);
-            for (int y = -radius; y <= radius; ++y)
-                for (int x = -radius; x <= radius; ++x)
-                    spatial[size_t((y + fft_h) % fft_h) * fft_w + size_t((x + fft_w) % fft_w)] =
-                        taps[size_t((c * width + (y + radius)) * width + (x + radius))];
-            DSPSplitComplex k{kr[c].data(), ki[c].data()};
-            vDSP_ctoz(reinterpret_cast<const DSPComplex *>(spatial.data()), 2, &k, 1, half);
-            vDSP_fft2d_zrip(setup, &k, 1, 0, log_w, log_h, kFFTDirection_Forward);
-        }
-        int tiles_x = (w + step_x - 1) / step_x;
-        int tiles_y = (h + step_y - 1) / step_y;
-        float norm = 0.25f / float(block);
-        parallel_rows(size_t(tiles_x) * tiles_y, [&](size_t t) {
-            int tx = int(t % tiles_x) * step_x, ty = int(t / tiles_x) * step_y;
-            int out_w = std::min(step_x, w - tx), out_h = std::min(step_y, h - ty);
-            std::vector<float> buf(block), re(half), im(half), pr(half), pi(half);
-            DSPSplitComplex a{re.data(), im.data()}, prod{pr.data(), pi.data()};
-            for (int c = 0; c < 3; ++c) {
-                for (int y = 0; y < fft_h; ++y) {
-                    int sy = clamp_idx(ty + y - radius, h);
-                    for (int x = 0; x < fft_w; ++x)
-                        buf[size_t(y) * fft_w + x] =
-                            src[3 * (size_t(sy) * w + clamp_idx(tx + x - radius, w)) + c];
+            float *t = impulse.data() + size_t(c * 2 * size);
+            for (int j = -radius; j <= radius; ++j)
+                for (int i = -radius; i <= radius; ++i) {
+                    float u = a.at(c, i, j), v = b.at(c, i, j);
+                    t[size_t(((j + n) % n) * n + (i + n) % n)] = (u + blend * (v - u)) / float(size);
                 }
-                vDSP_ctoz(reinterpret_cast<const DSPComplex *>(buf.data()), 2, &a, 1, half);
-                vDSP_fft2d_zrip(setup, &a, 1, 0, log_w, log_h, kFFTDirection_Forward);
-                DSPSplitComplex k{kr[c].data(), ki[c].data()};
-                vDSP_zvmul(&a, 1, &k, 1, &prod, 1, half, 1);
-                pr[0] = re[0] * kr[c][0];
-                pi[0] = im[0] * ki[c][0];
-                vDSP_fft2d_zrip(setup, &prod, 1, 0, log_w, log_h, kFFTDirection_Inverse);
-                vDSP_ztoc(&prod, 1, reinterpret_cast<DSPComplex *>(buf.data()), 2, half);
-                for (int y = 0; y < out_h; ++y)
-                    for (int x = 0; x < out_w; ++x)
-                        dst[3 * (size_t(ty + y) * w + (tx + x)) + c] =
-                            buf[size_t(y + radius) * fft_w + (x + radius)] * norm;
+            DSPSplitComplex kernel{t, t + size};
+            vDSP_fft2d_zip(setup, &kernel, 1, n, logN, logN, FFT_FORWARD);
+        }
+        parallel_rows(size_t(3 * rows * cols), [&](size_t job) {
+            int c = int(job % 3), x0 = int(job / 3 % cols) * span, y0 = int(job / 3 / cols) * span;
+            std::vector<float> cells(size_t(2 * size));
+            float *t = impulse.data() + size_t(c * 2 * size);
+            DSPSplitComplex kernel{t, t + size}, data{cells.data(), cells.data() + size};
+            for (int y = 0; y < n; ++y) {
+                auto row = src + size_t(3 * w) * size_t(mirror_idx(y0 + y - radius, h)) + c;
+                for (int x = 0; x < n; ++x)
+                    data.realp[size_t(y * n + x)] = row[3 * mirror_idx(x0 + x - radius, w)];
+            }
+            vDSP_fft2d_zip(setup, &data, 1, n, logN, logN, FFT_FORWARD);
+            vDSP_zvmul(&data, 1, &kernel, 1, &data, 1, size, 1);
+            vDSP_fft2d_zip(setup, &data, 1, n, logN, logN, FFT_INVERSE);
+            for (int y = 0; y < std::min(h - y0, span); ++y) {
+                auto row = dst + 3 * (size_t(y0 + y) * w + x0) + c;
+                for (int x = 0; x < std::min(w - x0, span); ++x)
+                    row[3 * x] = std::max(0.f, data.realp[size_t((y + radius) * n + x + radius)]);
             }
         });
         vDSP_destroy_fftsetup(setup);
@@ -133,79 +125,61 @@ struct Diffusion {
 
 class PreGamutSlide {
     using Pixel = indep_detail::Pixel;
-    struct Optic {
-        float pitch;
-        int radius;
-        std::vector<float> taps;
-    };
+    using PSF = indep_detail::PSF;
 
     float scale = 1.f;
     float correction[6]{};
+    float matrix[2][9]{};
     Pixel low{}, high{};
     int filterCount = 0;
-    std::vector<float> grid, knots, neutral;
-    std::vector<Pixel> response, mesh, xyz;
-    float matrix[2][9]{};
-    std::vector<Optic> optics;
+    std::vector<float> grid, knots;
+    std::vector<Pixel> response, neutral, mesh, xyz;
+    std::vector<PSF> optics;
     std::unique_ptr<fcfilm::Grain> grain;
 
-    static void blend(const Optic &o, float weight, int radius, std::vector<float> &out) {
-        int dst_w = 2 * radius + 1, src_w = 2 * o.radius + 1, shift = radius - o.radius;
-        for (int c = 0; c < 3; ++c)
-            for (int y = 0; y < src_w; ++y)
-                for (int x = 0; x < src_w; ++x)
-                    out[size_t((c * dst_w + y + shift) * dst_w + x + shift)] +=
-                        weight * o.taps[size_t((c * src_w + y) * src_w + x)];
-    }
-
     indep_detail::Diffusion diffusion(double pitch, double amount) const {
-        if (amount <= 0 || optics.empty()) return {};
-        auto it = std::lower_bound(optics.begin(), optics.end(), float(pitch),
-                                   [](const Optic &o, float p) { return o.pitch < p; });
-        const Optic &hi = it == optics.end() ? optics.back() : *it;
-        const Optic &lo = it == optics.begin() ? optics.front() : *(it - 1);
-        float w = hi.pitch > lo.pitch ? float((pitch - lo.pitch) / (hi.pitch - lo.pitch)) : 0.f;
-        int radius = std::max(lo.radius, hi.radius);
-        int width = 2 * radius + 1;
-        indep_detail::Diffusion d{radius, std::vector<float>(size_t(3 * width * width), 0.f)};
-        blend(lo, (1.f - w) * float(amount), radius, d.taps);
-        blend(hi, w * float(amount), radius, d.taps);
-        for (int c = 0; c < 3; ++c)
-            d.taps[size_t((c * width + radius) * width + radius)] += float(1.0 - amount);
-        return d;
+        float p = float(pitch / std::sqrt(amount));
+        auto b = std::lower_bound(optics.begin() + 1, optics.end() - 1, p,
+                                  [](const PSF &k, float q) { return k.pitch < q; });
+        auto a = b - 1;
+        return {*a, *b, std::max(a->radius, b->radius),
+                std::clamp((p - a->pitch) / (b->pitch - a->pitch), 0.f, 1.f)};
     }
 
-    static void expose(const float *rgb, float *out, const Pixel *table) {
-        float r = std::max(rgb[0], 0.f), g = std::max(rgb[1], 0.f), b = std::max(rgb[2], 0.f);
-        float power = (r + g) + b;
-        float factor = 36.f / std::max(1.e-30f, power);
-        float x = r * factor, y = g * factor;
-        int j = std::min(int(x), 36), k = std::min(int(y), 36);
-        x -= j; y -= k;
-        const Pixel *q = table + j * 38 + k;
-        float overlap = std::min(0.f, 1.f - x - y);
-        for (int c = 0; c < 3; ++c)
-            out[c] = (q[0][c] + (q[38][c] - q[0][c]) * x + (q[1][c] - q[0][c]) * y
-                      - (q[39][c] + q[0][c] - q[38][c] - q[1][c]) * overlap) * power;
+    static void expose(const float *src, float *dst, const Pixel *table) {
+        double r = std::max(0.f, src[0]), g = std::max(0.f, src[1]);
+        double sum = r + g + std::max(0.f, src[2]), s = 36. / std::max(1.e-30, sum);
+        double u = r * s, v = g * s;
+        int i = std::min(int(u), 36), j = std::min(int(v), 36);
+        u -= i; v -= j;
+        auto p = table + 38 * i + j;
+        for (int c = 0; c < 3; ++c) {
+            double a = p[0][c], b = p[38][c], d = p[1][c], e = p[39][c];
+            dst[c] = float(sum * (a + (b - a) * u + (d - a) * v - (e + a - b - d) * std::min(0., 1. - u - v)));
+        }
+    }
+
+    static int bracket(const std::vector<float> &x, float v, float &t) {
+        int i = std::clamp(int(std::upper_bound(x.begin(), x.end(), v) - x.begin()) - 1, 0, int(x.size()) - 2);
+        t = std::clamp((v - x[i]) / (x[i + 1] - x[i]), 0.f, 1.f);
+        return i;
     }
 
     void develop(float *a, const Pixel &offset) const {
         int n = int(grid.size()), step[3]{n * n, n, 1}, index = 0;
-        float f[3];
+        Pixel f;
         for (int c = 0; c < 3; ++c) {
-            float e = std::log10(std::max(a[c], 1.e-12f)) + offset[c];
-            int k = std::clamp(int(std::upper_bound(knots.begin(), knots.end(), e) - knots.begin()) - 1,
-                               0, int(knots.size()) - 2);
-            float t = std::clamp((e - knots[k]) / (knots[k + 1] - knots[k]), 0.f, 1.f);
-            a[c] = neutral[k] + (neutral[k + 1] - neutral[k]) * t;
-            int i = std::clamp(int(std::upper_bound(grid.begin(), grid.end(), e) - grid.begin()) - 1,
-                               0, n - 2);
-            index = index * n + i;
-            f[c] = std::clamp((e - grid[i]) / (grid[i + 1] - grid[i]), 0.f, 1.f);
+            float h = std::log10(std::max(1.e-30f, a[c])) + offset[c], t = 0.f;
+            int k = bracket(knots, h, t);
+            a[c] = neutral[k][c] + t * (neutral[k + 1][c] - neutral[k][c]);
+            index += step[c] * bracket(grid, h, f[c]);
         }
-        for (int i = 0; i < 2; ++i)
-            for (int j = i + 1; j < 3; ++j)
-                if (f[j] > f[i]) { std::swap(f[i], f[j]); std::swap(step[i], step[j]); }
+        for (int i : {0, 1, 0}) {
+            if (f[i] < f[i + 1]) {
+                std::swap(f[i], f[i + 1]);
+                std::swap(step[i], step[i + 1]);
+            }
+        }
         auto p = response.data() + index;
         int end = n * n + n + 1;
         for (int c = 0; c < 3; ++c) {

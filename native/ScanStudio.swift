@@ -17,6 +17,15 @@ final class ScanSession: ObservableObject {
     @Published var showAdvancedTone = false
     @Published var selectedProfile: ScanToneProfile? = nil
     @Published var profileStrength: Double = 1.0
+    @Published var selectedColorTreatment: ScanColorTreatment? = nil
+    @Published var colorStrength: Double = 1.0
+    @Published var activeColorZone: ScanColorZone = .shadows
+    @Published var maskPreviewZone: String? = nil
+    @Published var samplingNeutral = false
+    @Published var neutralSample: ScanNeutralSample? = nil
+    @Published var balanceSuggestion: ScanBalanceSuggestion? = nil
+    @Published var balanceProofs: [NSImage] = []
+    @Published var showSuggestSheet = false
     @Published var fadeMacro: Double = 0.0
     @Published var glowMacro: Double = 0.0
     @Published var secondaryPoint: CGPoint? = nil
@@ -24,6 +33,7 @@ final class ScanSession: ObservableObject {
     @Published var detailImage: NSImage? = nil
     @Published var mainImage: NSImage? = nil
     @Published var clippingImage: NSImage? = nil
+    @Published var maskImage: NSImage? = nil
     @Published var originalImage: NSImage? = nil
     @Published var lightboxImage: NSImage? = nil
     @Published var stripItems: [ProofItem] = []
@@ -37,6 +47,7 @@ final class ScanSession: ObservableObject {
     let isReversal: Bool
     let outputLabel: String
     private var profileEntry: ScanFinish
+    private var colorEntry: ScanFinish
     private var macroEntry: ScanFinish
     private var past: [ScanFinish] = []
     private var future: [ScanFinish] = []
@@ -50,6 +61,7 @@ final class ScanSession: ObservableObject {
         self.entryFinish = studio.edit.scanForScanWorkspace()
         self.draft = existing
         self.profileEntry = existing
+        self.colorEntry = existing
         self.macroEntry = existing
         self.isReversal = studio.edit.material == "reversal"
         if isReversal {
@@ -186,6 +198,65 @@ final class ScanSession: ObservableObject {
         applyDraftTransition(restored, grouped: false)
     }
 
+    func selectColorTreatment(_ treatment: ScanColorTreatment) {
+        if selectedColorTreatment == nil { colorEntry = draft }
+        selectedColorTreatment = treatment
+        colorStrength = 1.0
+        applyDraftTransition(treatment.apply(to: colorEntry, strength: 1.0), grouped: false)
+    }
+
+    func setColorStrength(_ strength: Double, grouped: Bool = true) {
+        guard let treatment = selectedColorTreatment else { return }
+        colorStrength = max(0.0, min(1.0, strength))
+        applyDraftTransition(treatment.apply(to: colorEntry, strength: colorStrength), grouped: grouped)
+    }
+
+    func resetColorTreatment() {
+        guard selectedColorTreatment != nil else { return }
+        let restored = colorEntry
+        selectedColorTreatment = nil
+        colorStrength = 1.0
+        applyDraftTransition(restored, grouped: false)
+    }
+
+    func applyBalance(warmth: Double, tint: Double) {
+        var next = draft
+        next.set(warmth, for: .warmth)
+        next.set(tint, for: .tint)
+        applyDraftTransition(next, grouped: false)
+    }
+
+    func sampleNeutral(studio: Studio, at point: CGPoint) {
+        Task {
+            do {
+                let res = try await studio.sampleScanNeutral(at: point, slideViewOverride: isReversal ? "lab_scan" : nil)
+                self.neutralSample = res
+                self.samplingNeutral = false
+            } catch {
+                self.error = error.localizedDescription
+                self.samplingNeutral = false
+            }
+        }
+    }
+
+    func requestSuggestedBalance(studio: Studio) {
+        let currentDraft = draft
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                let (sug, imgs) = try await studio.suggestScanBalance(
+                    scan: currentDraft, slideViewOverride: isReversal ? "lab_scan" : nil
+                )
+                self.balanceSuggestion = sug
+                self.balanceProofs = imgs
+                self.showSuggestSheet = true
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
     func setFadeGlow(fade: Double? = nil, glow: Double? = nil, grouped: Bool = true) {
         if !dragRecorded { macroEntry = draft }
         if let f = fade { fadeMacro = max(-100, min(100, f)) }
@@ -240,6 +311,7 @@ final class ScanSession: ObservableObject {
         let currentDraft = draft
         let bypass = bypassHeld
         let showClip = clippingHeld
+        let maskZone = maskPreviewZone
         let viewOverride: String? = isReversal ? "lab_scan" : nil
         mainTask = Task {
             busy = true
@@ -250,14 +322,18 @@ final class ScanSession: ObservableObject {
                     slideViewOverride: viewOverride,
                     bypass: bypass,
                     edge: edge,
-                    clippingOverlay: showClip
+                    clippingOverlay: showClip,
+                    tonalMask: maskZone
                 )
                 if !Task.isCancelled {
                     if showClip {
                         self.clippingImage = img
+                    } else if maskZone != nil {
+                        self.maskImage = img
                     } else {
                         self.mainImage = img
                         self.clippingImage = nil
+                        self.maskImage = nil
                     }
                     self.clippingStats = stats
                     self.error = ""
@@ -316,12 +392,14 @@ struct ScanStudio: View {
     @ViewState private var numericText = ""
     @ViewState private var canvasPixels = CGSize(width: 1024, height: 768)
 
-    init(m: Studio, titleInset: CGFloat, initialDraft: ScanFinish? = nil, initialSecondary: CGPoint? = nil, initialAdvanced: Bool = false) {
+    init(m: Studio, titleInset: CGFloat, initialDraft: ScanFinish? = nil, initialSecondary: CGPoint? = nil, initialAdvanced: Bool = false, initialTab: ScanTab = .tone) {
         self.m = m
         self.titleInset = titleInset
         let sess = ScanSession(studio: m, initialDraft: initialDraft)
         sess.secondaryPoint = initialSecondary
         sess.showAdvancedTone = initialAdvanced
+        sess.tab = initialTab
+        if initialTab == .color { sess.activeControl = .warmth }
         self._s = StateObject(wrappedValue: sess)
     }
 
@@ -332,6 +410,7 @@ struct ScanStudio: View {
             return s.stripItems[hovered].image
         }
         if s.clippingHeld, let clip = s.clippingImage { return clip }
+        if s.maskPreviewZone != nil, let mask = s.maskImage { return mask }
         if s.bypassHeld { return s.originalImage ?? s.mainImage }
         switch s.comparison {
         case .adjusted: return s.mainImage ?? s.originalImage
@@ -386,6 +465,22 @@ struct ScanStudio: View {
         }
         .onChange(of: s.clippingHeld) { _, _ in
             s.refreshMain(studio: m)
+        }
+        .onChange(of: s.maskPreviewZone) { _, _ in
+            s.refreshMain(studio: m)
+        }
+        .onChange(of: s.tab) { _, next in
+            if next == .tone && !ScanControl.toneFields.contains(s.activeControl) {
+                s.activeControl = .exposure
+            } else if next == .color && !ScanControl.colorFields.contains(s.activeControl) {
+                s.activeControl = .warmth
+            }
+            if next != .color && s.maskPreviewZone != nil {
+                s.maskPreviewZone = nil
+            }
+        }
+        .sheet(isPresented: $s.showSuggestSheet) {
+            suggestedBalanceSheet
         }
         .onChange(of: s.inspecting1to1) { _, on in
             if on { s.refreshDetail(studio: m, point: primaryPoint, viewport: canvasPixels) }
@@ -545,6 +640,22 @@ struct ScanStudio: View {
                     let p = primaryPoint
                     let w = g.size.width, h = g.size.height
                     let box = max(44, min(w, h) * 0.22)
+                    // Sample Neutral armed overlay (click any area to sample pre-scan neutral)
+                    if s.samplingNeutral {
+                        Color.black.opacity(0.001).contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                                let pt = CGPoint(x: min(max(v.location.x / max(w, 1), 0.02), 0.98),
+                                                 y: min(max(v.location.y / max(h, 1), 0.02), 0.98))
+                                s.sampleNeutral(studio: m, at: pt)
+                            })
+                    }
+                    if let samp = s.neutralSample, samp.box.width > 0 {
+                        Rectangle().stroke(samp.ok ? Color.green : accent, lineWidth: 1.5)
+                            .frame(width: samp.box.width * w, height: samp.box.height * h)
+                            .position(x: (samp.box.minX + samp.box.width * 0.5) * w,
+                                      y: (samp.box.minY + samp.box.height * 0.5) * h)
+                    }
+
                     // Primary detail bracket (white)
                     RoundedRectangle(cornerRadius: 2)
                         .stroke(.white.opacity(0.92), lineWidth: 1.5)
@@ -603,105 +714,39 @@ struct ScanStudio: View {
     private func bottomDeck(narrow: Bool) -> some View {
         let current = s.draft.value(for: s.activeControl)
         return VStack(spacing: 8) {
-            // Tone Profile & Clipping Readout bar
-            HStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        Text("Profile").font(.system(size: 11, weight: .medium)).foregroundStyle(silver)
-                        ForEach(ScanToneProfile.allCases) { prof in
-                            let sel = s.selectedProfile == prof
-                            Button { s.selectToneProfile(prof) } label: {
-                                Text(prof.title)
-                                    .font(.system(size: 11, weight: sel ? .semibold : .regular))
-                                    .foregroundStyle(sel ? .black : silver)
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background(sel ? accent : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
-                            }
-                        }
-                        if s.selectedProfile != nil {
-                            HStack(spacing: 6) {
-                                Text("Strength").font(.system(size: 11)).foregroundStyle(silver)
-                                Slider(value: Binding(get: { s.profileStrength * 100 },
-                                                      set: { s.setProfileStrength($0 / 100.0, grouped: true) }),
-                                       in: 0...100,
-                                       onEditingChanged: { editing in if !editing { s.endDrag() } })
-                                .frame(width: 90)
-                                Text("\(Int((s.profileStrength * 100).rounded()))%")
-                                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(accent)
-                                Button("Reset profile") { s.resetToneProfile() }
-                                    .font(.system(size: 10)).foregroundStyle(silver)
-                            }.padding(.leading, 4)
+            // Workspace group tabs (Tone | Color) + Profile/Treatment + Clipping/Readouts bar
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    ForEach([ScanTab.tone, ScanTab.color]) { tab in
+                        let sel = s.tab == tab
+                        Button { s.tab = tab } label: {
+                            Text(tab.rawValue)
+                                .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                                .foregroundStyle(sel ? .white : silver)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(sel ? Color.white.opacity(0.14) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 5))
                         }
                     }
                 }
+                Rectangle().fill(hairline).frame(width: 1, height: 16)
+                if s.tab == .tone {
+                    toneProfileBar
+                } else {
+                    colorTreatmentBar
+                }
                 Spacer(minLength: 8)
-                // Separate Input Clipping vs Output Clipping by channel (paired text for accessibility)
-                HStack(spacing: 10) {
-                    if s.draft.black_clip > 0 || s.draft.white_clip < 100 {
-                        Text("Input clip: \(String(format: "%.1f", s.clippingStats.input_low_pct))% / \(String(format: "%.1f", s.clippingStats.input_high_pct))%")
-                            .font(.system(size: 10, weight: .medium)).monospacedDigit()
-                            .foregroundStyle(s.clippingStats.hasInputDiscard ? accent : silver)
-                            .help("Pixels discarded by Black clip / White clip input thresholds (lowering output Whites cannot recover discarded detail)")
-                    }
-                    Text("Out R/G/B hi: \(String(format: "%.1f", s.clippingStats.r_high_pct))/\(String(format: "%.1f", s.clippingStats.g_high_pct))/\(String(format: "%.1f", s.clippingStats.b_high_pct))%")
-                        .font(.system(size: 10)).monospacedDigit()
-                        .foregroundStyle(s.clippingStats.hasOutputClipping ? accent : silver)
-                    Text("lo: \(String(format: "%.1f", s.clippingStats.output_low_pct))%")
-                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(silver)
+                if s.tab == .tone {
+                    clippingReadoutBar
+                } else {
+                    colorActionBar
                 }
             }
             .padding(.horizontal, 24).padding(.top, 8)
 
-            // Primary Tone controls + Advanced Tone toggle + Linked Fade/Glow
-            HStack(spacing: 8) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(ScanControl.tonePrimaryControls) { ctrl in
-                            controlPill(ctrl)
-                        }
-                        Divider().frame(height: 18).padding(.horizontal, 2)
-                        Button { s.showAdvancedTone.toggle() } label: {
-                            HStack(spacing: 4) {
-                                Text("Advanced").font(.system(size: 11, weight: .medium))
-                                Image(systemName: s.showAdvancedTone ? "chevron.up" : "chevron.down").font(.system(size: 9))
-                            }
-                            .foregroundStyle(s.showAdvancedTone ? accent : silver)
-                            .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                        }
-                    }
-                }
-                Spacer(minLength: 6)
-                if abs(current - s.activeControl.resetValue) > 1e-6 {
-                    Button("Reset \(s.activeControl.shortTitle)") { s.resetControl(s.activeControl) }
-                        .font(.system(size: 11)).foregroundStyle(silver)
-                }
-            }
-            .padding(.horizontal, 24)
-
-            if s.showAdvancedTone {
-                HStack(spacing: 8) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(ScanControl.toneAdvancedControls) { ctrl in
-                                controlPill(ctrl)
-                            }
-                            Divider().frame(height: 18).padding(.horizontal, 4)
-                            HStack(spacing: 6) {
-                                Text("Fade").font(.system(size: 11)).foregroundStyle(silver)
-                                Slider(value: Binding(get: { s.fadeMacro }, set: { s.setFadeGlow(fade: $0, grouped: true) }),
-                                       in: -100...100, onEditingChanged: { if !$0 { s.endDrag() } })
-                                .frame(width: 72)
-                                Text("Glow").font(.system(size: 11)).foregroundStyle(silver)
-                                Slider(value: Binding(get: { s.glowMacro }, set: { s.setFadeGlow(glow: $0, grouped: true) }),
-                                       in: -100...100, onEditingChanged: { if !$0 { s.endDrag() } })
-                                .frame(width: 72)
-                            }
-                            .help("Linked adjustments to Blacks/Shadow roll-off (Fade) and Whites/Highlight roll-off/Highlights (Glow). Optical halation remains in Develop.")
-                        }
-                    }
-                }
-                .padding(.horizontal, 24)
+            if s.tab == .tone {
+                toneControlsBar(current: current)
+            } else {
+                colorControlsBar(current: current)
             }
 
             // Five linked previews (dual-detail when secondary point is pinned and not narrow)
@@ -727,7 +772,7 @@ struct ScanStudio: View {
                                     Rectangle().fill(Color.white.opacity(0.05))
                                 }
                             }
-                            .frame(height: (s.secondaryPoint != nil && !narrow) ? 96 : 68)
+                            .frame(height: (s.secondaryPoint != nil && !narrow) ? 92 : 64)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 4)
@@ -743,15 +788,24 @@ struct ScanStudio: View {
             }
             .padding(.horizontal, 24)
 
-            // Fine ruler + chevrons
-            ScanFineRuler(
-                control: s.activeControl,
-                value: current,
-                stops: s.activeStops,
-                onChange: { s.setValue($0, grouped: true) },
-                onEnd: { s.endDrag() },
-                onStep: { delta in s.setValue(current + delta) }
-            )
+            // Fine ruler + chevrons (+ axis end labels when color axis active)
+            VStack(spacing: 2) {
+                if let ends = s.activeControl.axisEndLabels {
+                    HStack {
+                        Text(ends.0).font(.system(size: 10)).foregroundStyle(silver)
+                        Spacer()
+                        Text(ends.1).font(.system(size: 10)).foregroundStyle(silver)
+                    }.padding(.horizontal, 28)
+                }
+                ScanFineRuler(
+                    control: s.activeControl,
+                    value: current,
+                    stops: s.activeStops,
+                    onChange: { s.setValue($0, grouped: true) },
+                    onEnd: { s.endDrag() },
+                    onStep: { delta in s.setValue(current + delta) }
+                )
+            }
             .padding(.horizontal, 24)
 
             // Full-range overview rail
@@ -768,6 +822,312 @@ struct ScanStudio: View {
             .padding(.horizontal, 24).padding(.bottom, 10)
         }
         .buttonStyle(.plain)
+    }
+
+    private var toneProfileBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Text("Profile").font(.system(size: 11, weight: .medium)).foregroundStyle(silver)
+                ForEach(ScanToneProfile.allCases) { prof in
+                    let sel = s.selectedProfile == prof
+                    Button { s.selectToneProfile(prof) } label: {
+                        Text(prof.title)
+                            .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                            .foregroundStyle(sel ? .black : silver)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(sel ? accent : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                }
+                if s.selectedProfile != nil {
+                    HStack(spacing: 6) {
+                        Text("Strength").font(.system(size: 11)).foregroundStyle(silver)
+                        Slider(value: Binding(get: { s.profileStrength * 100 },
+                                              set: { s.setProfileStrength($0 / 100.0, grouped: true) }),
+                               in: 0...100,
+                               onEditingChanged: { editing in if !editing { s.endDrag() } })
+                        .frame(width: 82)
+                        Text("\(Int((s.profileStrength * 100).rounded()))%")
+                            .font(.system(size: 11)).monospacedDigit().foregroundStyle(accent)
+                        Button("Reset") { s.resetToneProfile() }
+                            .font(.system(size: 10)).foregroundStyle(silver)
+                    }.padding(.leading, 4)
+                }
+            }
+        }
+    }
+
+    private var colorTreatmentBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Text("Treatment").font(.system(size: 11, weight: .medium)).foregroundStyle(silver)
+                ForEach(ScanColorTreatment.allCases) { treat in
+                    let sel = s.selectedColorTreatment == treat
+                    Button { s.selectColorTreatment(treat) } label: {
+                        Text(treat.title)
+                            .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                            .foregroundStyle(sel ? .black : silver)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(sel ? accent : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                }
+                if s.selectedColorTreatment != nil {
+                    HStack(spacing: 6) {
+                        Text("Strength").font(.system(size: 11)).foregroundStyle(silver)
+                        Slider(value: Binding(get: { s.colorStrength * 100 },
+                                              set: { s.setColorStrength($0 / 100.0, grouped: true) }),
+                               in: 0...100,
+                               onEditingChanged: { editing in if !editing { s.endDrag() } })
+                        .frame(width: 82)
+                        Text("\(Int((s.colorStrength * 100).rounded()))%")
+                            .font(.system(size: 11)).monospacedDigit().foregroundStyle(accent)
+                        Button("Reset") { s.resetColorTreatment() }
+                            .font(.system(size: 10)).foregroundStyle(silver)
+                    }.padding(.leading, 4)
+                }
+            }
+        }
+    }
+
+    private var clippingReadoutBar: some View {
+        HStack(spacing: 10) {
+            if s.draft.black_clip > 0 || s.draft.white_clip < 100 {
+                Text("Input clip: \(String(format: "%.1f", s.clippingStats.input_low_pct))% / \(String(format: "%.1f", s.clippingStats.input_high_pct))%")
+                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(s.clippingStats.hasInputDiscard ? accent : silver)
+                    .help("Pixels discarded by Black clip / White clip input thresholds (lowering output Whites cannot recover discarded detail)")
+            }
+            Text("Out R/G/B hi: \(String(format: "%.1f", s.clippingStats.r_high_pct))/\(String(format: "%.1f", s.clippingStats.g_high_pct))/\(String(format: "%.1f", s.clippingStats.b_high_pct))%")
+                .font(.system(size: 10)).monospacedDigit()
+                .foregroundStyle(s.clippingStats.hasOutputClipping ? accent : silver)
+            Text("lo: \(String(format: "%.1f", s.clippingStats.output_low_pct))%")
+                .font(.system(size: 10)).monospacedDigit().foregroundStyle(silver)
+        }
+    }
+
+    private var colorActionBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                s.samplingNeutral.toggle()
+                if !s.samplingNeutral { s.neutralSample = nil }
+            } label: {
+                Label(s.samplingNeutral ? "Click gray patch…" : "Sample neutral", systemImage: "eyedropper")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(s.samplingNeutral ? accent : .white)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(s.samplingNeutral ? accent.opacity(0.18) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+            }
+            Button { s.requestSuggestedBalance(studio: m) } label: {
+                Label("Suggested", systemImage: "wand.and.stars")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+            }
+            Button {
+                s.maskPreviewZone = (s.maskPreviewZone == nil) ? s.activeColorZone.rawValue : nil
+            } label: {
+                Text(s.maskPreviewZone == nil ? "Mask" : "Hide mask")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(s.maskPreviewZone != nil ? accent : silver)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(s.maskPreviewZone != nil ? accent.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 5))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func toneControlsBar(current: Double) -> some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ScanControl.tonePrimaryControls) { ctrl in controlPill(ctrl) }
+                    Divider().frame(height: 18).padding(.horizontal, 2)
+                    Button { s.showAdvancedTone.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Text("Advanced").font(.system(size: 11, weight: .medium))
+                            Image(systemName: s.showAdvancedTone ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                        }
+                        .foregroundStyle(s.showAdvancedTone ? accent : silver)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+            }
+            Spacer(minLength: 6)
+            if abs(current - s.activeControl.resetValue) > 1e-6 {
+                Button("Reset \(s.activeControl.shortTitle)") { s.resetControl(s.activeControl) }
+                    .font(.system(size: 11)).foregroundStyle(silver)
+            }
+        }
+        .padding(.horizontal, 24)
+
+        if s.showAdvancedTone {
+            HStack(spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(ScanControl.toneAdvancedControls) { ctrl in controlPill(ctrl) }
+                        Divider().frame(height: 18).padding(.horizontal, 4)
+                        HStack(spacing: 6) {
+                            Text("Fade").font(.system(size: 11)).foregroundStyle(silver)
+                            Slider(value: Binding(get: { s.fadeMacro }, set: { s.setFadeGlow(fade: $0, grouped: true) }),
+                                   in: -100...100, onEditingChanged: { if !$0 { s.endDrag() } })
+                            .frame(width: 72)
+                            Text("Glow").font(.system(size: 11)).foregroundStyle(silver)
+                            Slider(value: Binding(get: { s.glowMacro }, set: { s.setFadeGlow(glow: $0, grouped: true) }),
+                                   in: -100...100, onEditingChanged: { if !$0 { s.endDrag() } })
+                            .frame(width: 72)
+                        }
+                        .help("Linked adjustments to Blacks/Shadow roll-off (Fade) and Whites/Highlight roll-off/Highlights (Glow). Optical halation remains in Develop.")
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    @ViewBuilder
+    private func colorControlsBar(current: Double) -> some View {
+        // Sample Neutral result banner (Current / Half / Full or rejection reason)
+        if let samp = s.neutralSample {
+            HStack(spacing: 10) {
+                if samp.ok {
+                    Text(samp.limited ? "Neutral sample (clamped to limit):" : "Neutral sample:")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(samp.limited ? accent : .white)
+                    Button("Current") { s.neutralSample = nil }
+                        .font(.system(size: 11)).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                    Button("Half (\(String(format: "%+.2f / %+.2f", samp.halfWarmth, samp.halfTint)))") {
+                        s.applyBalance(warmth: samp.halfWarmth, tint: samp.halfTint)
+                        s.neutralSample = nil
+                    }
+                    .font(.system(size: 11)).padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                    Button("Full (\(String(format: "%+.2f / %+.2f", samp.fullWarmth, samp.fullTint)))") {
+                        s.applyBalance(warmth: samp.fullWarmth, tint: samp.fullTint)
+                        s.neutralSample = nil
+                    }
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(accent, in: RoundedRectangle(cornerRadius: 4))
+                } else {
+                    Text(samp.reason).font(.system(size: 11)).foregroundStyle(accent)
+                    Button("Dismiss") { s.neutralSample = nil }.font(.system(size: 11)).foregroundStyle(silver)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+        }
+
+        // Row 1: Global Warmth, Tint, Saturation + Linked R-C / G-M / B-Y readout
+        let activeW: Double = {
+            switch s.activeControl {
+            case .shadowsWarmth, .shadowsTint: return s.draft.shadows_warmth
+            case .midtonesWarmth, .midtonesTint: return s.draft.midtones_warmth
+            case .highlightsWarmth, .highlightsTint: return s.draft.highlights_warmth
+            default: return s.draft.warmth
+            }
+        }()
+        let activeT: Double = {
+            switch s.activeControl {
+            case .shadowsWarmth, .shadowsTint: return s.draft.shadows_tint
+            case .midtonesWarmth, .midtonesTint: return s.draft.midtones_tint
+            case .highlightsWarmth, .highlightsTint: return s.draft.highlights_tint
+            default: return s.draft.tint
+            }
+        }()
+        let linked = ScanMath.linkedColorReadouts(warmth: activeW, tint: activeT)
+
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ScanControl.colorGlobalControls) { ctrl in controlPill(ctrl) }
+                    Divider().frame(height: 18).padding(.horizontal, 4)
+                    // 3-way Tonal Color zone picker + zone warmth/tint pills
+                    ForEach(ScanColorZone.allCases) { zone in
+                        let sel = s.activeColorZone == zone
+                        Button {
+                            s.activeColorZone = zone
+                            s.activeControl = zone.warmthControl
+                            if s.maskPreviewZone != nil { s.maskPreviewZone = zone.rawValue }
+                        } label: {
+                            Text(zone.title)
+                                .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                                .foregroundStyle(sel ? .black : silver)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(sel ? Color.white : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                        }
+                    }
+                    controlPill(s.activeColorZone.warmthControl)
+                    controlPill(s.activeColorZone.tintControl)
+                }
+            }
+            Spacer(minLength: 6)
+            Text(String(format: "R–C %+.2f · G–M %+.2f · B–Y %+.2f", linked.redCyan, linked.greenMagenta, linked.blueYellow))
+                .font(.system(size: 10)).monospacedDigit().foregroundStyle(silver)
+            if abs(current - s.activeControl.resetValue) > 1e-6 {
+                Button("Reset \(s.activeControl.shortTitle)") { s.resetControl(s.activeControl) }
+                    .font(.system(size: 11)).foregroundStyle(silver)
+            }
+        }
+        .padding(.horizontal, 24)
+
+        // Row 2: Tonal range boundary controls (Shadow end, Highlight start, Feather)
+        HStack(spacing: 12) {
+            Text("Zones").font(.system(size: 10, weight: .medium)).foregroundStyle(silver)
+            ForEach(ScanControl.colorRangeControls) { ctrl in controlPill(ctrl) }
+            Spacer()
+            if s.draft.hasColorChanges {
+                Button("Reset Color") { s.resetGroup(.color) }
+                    .font(.system(size: 11)).foregroundStyle(silver)
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private var suggestedBalanceSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Suggested Balance").font(.headline)
+                Spacer()
+                Button("Close") { s.showSuggestSheet = false }
+            }
+            if let sug = s.balanceSuggestion {
+                if sug.withheld {
+                    Text(sug.reason).font(.system(size: 12)).foregroundStyle(accent)
+                } else {
+                    Text("Select a starting balance proof (confidence \(Int((sug.confidence * 100).rounded()))%).")
+                        .font(.system(size: 12)).foregroundStyle(silver)
+                }
+                HStack(spacing: 12) {
+                    ForEach(Array(sug.candidates.enumerated()), id: \.element.id) { idx, cand in
+                        Button {
+                            guard cand.available else { return }
+                            s.applyBalance(warmth: cand.warmth, tint: cand.tint)
+                            s.showSuggestSheet = false
+                        } label: {
+                            VStack(spacing: 6) {
+                                if s.balanceProofs.indices.contains(idx) {
+                                    Image(nsImage: s.balanceProofs[idx])
+                                        .resizable().aspectRatio(contentMode: .fit)
+                                        .frame(width: 150, height: 110)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                                Text(cand.title).font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(cand.available ? .white : silver.opacity(0.45))
+                                Text(cand.available ? String(format: "W %+.2f · T %+.2f", cand.warmth, cand.tint) : "Withheld")
+                                    .font(.system(size: 10)).monospacedDigit()
+                                    .foregroundStyle(cand.available ? silver : accent)
+                            }
+                            .padding(8)
+                            .background(Color.white.opacity(cand.available ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!cand.available)
+                    }
+                }
+            }
+        }
+        .padding(18).frame(width: 720).background(graphite).foregroundStyle(.white)
     }
 
     private func controlPill(_ ctrl: ScanControl) -> some View {

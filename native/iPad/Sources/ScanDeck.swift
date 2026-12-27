@@ -29,6 +29,9 @@ struct ScanDeck: View {
     @State private var macroAudition: ScanFinish?
     @State private var draftHistory: [ScanFinish] = []
     @State private var draftFuture: [ScanFinish] = []
+    @State private var activeTab: ScanTab = .tone
+    @State private var lastToneControl: ScanControl = .exposure
+    @State private var lastColorControl: ScanControl = .warmth
     @State private var activeControl: ScanControl = .exposure
     @State private var stripCenters: [ScanControl: Double]
 
@@ -48,6 +51,29 @@ struct ScanDeck: View {
     @State private var clippingStats = ScanClippingStats()
     @State private var accessibleClipping = false
     @GestureState private var holdingClipping = false
+
+    // Milestone 3: Color Treatments (non-cumulative relative to colorEntry, independent of Tone strength)
+    @State private var selectedColorTreatment: ScanColorTreatment?
+    @State private var colorEntry: ScanFinish?
+    @State private var colorTreatmentStrength: Double = 1.0
+    @State private var colorTreatmentRefined = false
+
+    // Milestone 3: Neutral Sampling & Suggested Balance
+    @State private var samplingNeutral = false
+    @State private var neutralSample: ScanNeutralSample?
+    @State private var neutralBase: ScanFinish?
+    @State private var neutralChoice: String?
+    @State private var samplingBusy = false
+    @State private var sampleError: String?
+
+    @State private var balanceSuggestion: ScanBalanceSuggestion?
+    @State private var suggestingBalance = false
+    @State private var showBalanceProofs = false
+    @State private var suggestError: String?
+
+    // Milestone 3: Three-Way Color by Tone + Tonal Mask Preview
+    @State private var selectedColorZone: ScanColorZone = .shadows
+    @State private var tonalMaskZone: String? = nil
 
     // Comparison, inspection & layout state (preserved across rotation)
     @State private var comparison: ScanComparisonMode = .adjusted
@@ -81,7 +107,7 @@ struct ScanDeck: View {
         self.initialDraft = start
         _draft = State(initialValue: start)
         var centers: [ScanControl: Double] = [:]
-        for c in ScanControl.toneFields {
+        for c in ScanControl.allCases {
             centers[c] = c.alignCenter(c.resetValue, for: start.value(for: c))
         }
         _stripCenters = State(initialValue: centers)
@@ -142,7 +168,7 @@ struct ScanDeck: View {
     }
 
     private func alignCenters(for value: ScanFinish, recenterActive: Bool = false) {
-        for c in ScanControl.toneFields {
+        for c in ScanControl.allCases {
             let v = value.value(for: c)
             if recenterActive && c == activeControl {
                 let half = 2.0 * c.stripStep
@@ -153,11 +179,46 @@ struct ScanDeck: View {
         }
     }
 
+    private func selectTab(_ next: ScanTab) {
+        guard next != activeTab else { return }
+        audition = nil
+        macroAudition = nil
+        if activeTab == .tone && ScanControl.toneFields.contains(activeControl) {
+            lastToneControl = activeControl
+        } else if activeTab == .color && ScanControl.colorFields.contains(activeControl) {
+            lastColorControl = activeControl
+        }
+        if activeTab == .color {
+            samplingNeutral = false
+            tonalMaskZone = nil
+        }
+        activeTab = next
+        if next == .tone {
+            activeControl = ScanControl.toneFields.contains(lastToneControl) ? lastToneControl : .exposure
+        } else if next == .color {
+            activeControl = ScanControl.colorFields.contains(lastColorControl) ? lastColorControl : .warmth
+        }
+    }
+
+    private var primaryControlsForActiveTab: [ScanControl] {
+        switch activeTab {
+        case .color:
+            return [.warmth, .tint, .saturation,
+                    selectedColorZone.warmthControl, selectedColorZone.tintControl]
+        default:
+            return ScanControl.tonePrimaryControls
+        }
+    }
+
     private enum CommitSource {
         case manual(ScanControl?)
         case profile
         case fadeGlow
-        case reset
+        case colorTreatment
+        case colorTool
+        case resetTone
+        case resetColor
+        case resetAll
     }
 
     private func commit(_ next: ScanFinish, recenter: Bool = false, source: CommitSource = .manual(nil)) {
@@ -165,20 +226,25 @@ struct ScanDeck: View {
         macroAudition = nil
         switch source {
         case .manual(let control):
-            // Keep Fade/Glow macros non-cumulative after manual tweaks; their resolved values stay in draft.
-            if fadeGlowEntry != nil || fadeValue != 0 || glowValue != 0 {
-                fadeGlowEntry = nil
-                fadeValue = 0
-                glowValue = 0
-            }
-            if selectedProfile != nil, var entry = profileEntry {
-                if let control, control == .exposure || !ScanControl.toneFields.contains(control) {
-                    // Sync non-shaped controls into profileEntry so Strength never reverts Exposure or Color.
-                    entry.set(next.value(for: control), for: control)
-                    profileEntry = entry
-                } else {
-                    profileRefined = true
+            let isToneEdit = control.map { ScanControl.toneFields.contains($0) } ?? true
+            let isColorEdit = control.map { ScanControl.colorFields.contains($0) } ?? false
+            if isToneEdit {
+                if fadeGlowEntry != nil || fadeValue != 0 || glowValue != 0 {
+                    fadeGlowEntry = nil
+                    fadeValue = 0
+                    glowValue = 0
                 }
+                if selectedProfile != nil, var entry = profileEntry {
+                    if let control, control == .exposure {
+                        entry.set(next.value(for: control), for: control)
+                        profileEntry = entry
+                    } else {
+                        profileRefined = true
+                    }
+                }
+            }
+            if isColorEdit && selectedColorTreatment != nil {
+                colorTreatmentRefined = true
             }
         case .profile:
             if fadeGlowEntry != nil || fadeValue != 0 || glowValue != 0 {
@@ -189,7 +255,11 @@ struct ScanDeck: View {
             profileRefined = false
         case .fadeGlow:
             if selectedProfile != nil { profileRefined = true }
-        case .reset:
+        case .colorTreatment:
+            colorTreatmentRefined = false
+        case .colorTool:
+            if selectedColorTreatment != nil { colorTreatmentRefined = true }
+        case .resetTone:
             selectedProfile = nil
             profileEntry = nil
             profileStrength = 1.0
@@ -197,6 +267,38 @@ struct ScanDeck: View {
             fadeGlowEntry = nil
             fadeValue = 0
             glowValue = 0
+        case .resetColor:
+            selectedColorTreatment = nil
+            colorEntry = nil
+            colorTreatmentStrength = 1.0
+            colorTreatmentRefined = false
+            samplingNeutral = false
+            neutralSample = nil
+            neutralBase = nil
+            neutralChoice = nil
+            sampleError = nil
+            tonalMaskZone = nil
+        case .resetAll:
+            selectedProfile = nil
+            profileEntry = nil
+            profileStrength = 1.0
+            profileRefined = false
+            fadeGlowEntry = nil
+            fadeValue = 0
+            glowValue = 0
+            selectedColorTreatment = nil
+            colorEntry = nil
+            colorTreatmentStrength = 1.0
+            colorTreatmentRefined = false
+            samplingNeutral = false
+            neutralSample = nil
+            neutralBase = nil
+            neutralChoice = nil
+            sampleError = nil
+            showBalanceProofs = false
+            balanceSuggestion = nil
+            suggestError = nil
+            tonalMaskZone = nil
         }
         if next == draft {
             if recenter { alignCenters(for: draft, recenterActive: true) }
@@ -225,6 +327,7 @@ struct ScanDeck: View {
         fadeValue = 0
         glowValue = 0
         if selectedProfile != nil { profileRefined = true }
+        if selectedColorTreatment != nil { colorTreatmentRefined = true }
         draftFuture.append(draft)
         draft = prev
         alignCenters(for: prev)
@@ -238,6 +341,7 @@ struct ScanDeck: View {
         fadeValue = 0
         glowValue = 0
         if selectedProfile != nil { profileRefined = true }
+        if selectedColorTreatment != nil { colorTreatmentRefined = true }
         draftHistory.append(draft)
         draft = next
         alignCenters(for: next)
@@ -252,14 +356,29 @@ struct ScanDeck: View {
     private func resetToneGroup() {
         var next = draft
         next.resetTone()
-        commit(next, recenter: true, source: .reset)
+        commit(next, recenter: ScanControl.toneFields.contains(activeControl), source: .resetTone)
+    }
+
+    private func resetColorGroup() {
+        var next = draft
+        next.resetColor()
+        commit(next, recenter: ScanControl.colorFields.contains(activeControl), source: .resetColor)
     }
 
     private func resetAllScan() {
-        commit(.identity, recenter: true, source: .reset)
+        commit(.identity, recenter: true, source: .resetAll)
     }
 
-    // MARK: - Tone Profile actions (always non-cumulative relative to profileEntry)
+    // MARK: - Tone Profile actions (non-cumulative relative to profileEntry, never alters Color)
+
+    private func resolveToneProfile(_ profile: ScanToneProfile, strength: Double, base: ScanFinish, onto current: ScanFinish) -> ScanFinish {
+        let resolved = profile.apply(to: base, strength: strength)
+        var out = current
+        for c in ScanControl.toneFields where c != .exposure {
+            out.set(resolved.value(for: c), for: c)
+        }
+        return out
+    }
 
     private func selectToneProfile(_ profile: ScanToneProfile) {
         let base = profileEntry ?? draft
@@ -268,7 +387,7 @@ struct ScanDeck: View {
         }
         selectedProfile = profile
         if profileStrength <= 0.001 { profileStrength = 1.0 }
-        let resolved = profile.apply(to: base, strength: profileStrength)
+        let resolved = resolveToneProfile(profile, strength: profileStrength, base: base, onto: draft)
         commit(resolved, recenter: false, source: .profile)
     }
 
@@ -276,7 +395,7 @@ struct ScanDeck: View {
         let clamped = (max(0.0, min(1.0, strength)) * 100.0).rounded() / 100.0
         profileStrength = clamped
         guard let profile = selectedProfile, let entry = profileEntry else { return }
-        macroAudition = profile.apply(to: entry, strength: clamped)
+        macroAudition = resolveToneProfile(profile, strength: clamped, base: entry, onto: draft)
     }
 
     private func commitProfileStrength() {
@@ -284,7 +403,7 @@ struct ScanDeck: View {
             macroAudition = nil
             return
         }
-        let resolved = profile.apply(to: entry, strength: profileStrength)
+        let resolved = resolveToneProfile(profile, strength: profileStrength, base: entry, onto: draft)
         commit(resolved, recenter: false, source: .profile)
     }
 
@@ -298,7 +417,200 @@ struct ScanDeck: View {
         profileEntry = nil
         profileStrength = 1.0
         profileRefined = false
-        commit(restored, recenter: false, source: .reset)
+        commit(restored, recenter: false, source: .resetTone)
+    }
+
+    // MARK: - Color Treatment actions (non-cumulative relative to colorEntry, independent of Tone strength)
+
+    private func resolveColorTreatment(_ treatment: ScanColorTreatment, strength: Double, base: ScanFinish, onto current: ScanFinish) -> ScanFinish {
+        let resolved = treatment.apply(to: base, strength: strength)
+        var out = current
+        for c in ScanControl.colorFields {
+            out.set(resolved.value(for: c), for: c)
+        }
+        return out
+    }
+
+    private func selectColorTreatment(_ treatment: ScanColorTreatment) {
+        let base = colorEntry ?? draft
+        if colorEntry == nil {
+            colorEntry = base
+        }
+        selectedColorTreatment = treatment
+        if colorTreatmentStrength <= 0.001 { colorTreatmentStrength = 1.0 }
+        let resolved = resolveColorTreatment(treatment, strength: colorTreatmentStrength, base: base, onto: draft)
+        commit(resolved, recenter: false, source: .colorTreatment)
+    }
+
+    private func previewColorTreatmentStrength(_ strength: Double) {
+        let clamped = (max(0.0, min(1.0, strength)) * 100.0).rounded() / 100.0
+        colorTreatmentStrength = clamped
+        guard let treatment = selectedColorTreatment, let entry = colorEntry else { return }
+        macroAudition = resolveColorTreatment(treatment, strength: clamped, base: entry, onto: draft)
+    }
+
+    private func commitColorTreatmentStrength() {
+        guard let treatment = selectedColorTreatment, let entry = colorEntry else {
+            macroAudition = nil
+            return
+        }
+        let resolved = resolveColorTreatment(treatment, strength: colorTreatmentStrength, base: entry, onto: draft)
+        commit(resolved, recenter: false, source: .colorTreatment)
+    }
+
+    private func resetColorTreatment() {
+        guard let entry = colorEntry else { return }
+        var restored = draft
+        for c in ScanControl.colorFields {
+            restored.set(entry.value(for: c), for: c)
+        }
+        selectedColorTreatment = nil
+        colorEntry = nil
+        colorTreatmentStrength = 1.0
+        colorTreatmentRefined = false
+        commit(restored, recenter: false, source: .colorTreatment)
+    }
+
+    // MARK: - Neutral Sampler & Suggested Balance actions
+
+    private func toggleNeutralSampler() {
+        if samplingNeutral {
+            samplingNeutral = false
+            if neutralSample == nil { neutralBase = nil }
+        } else {
+            placingSecondary = false
+            sampleError = nil
+            if neutralBase == nil { neutralBase = draft }
+            samplingNeutral = true
+        }
+    }
+
+    private func performNeutralSample(at point: CGPoint) {
+        if neutralBase == nil { neutralBase = draft }
+        samplingBusy = true
+        sampleError = nil
+        let targetEdit = baseEdit
+        let targetFrame = session.frame
+        Task {
+            do {
+                let sample = try await Darkroom.shared.sampleNeutral(targetFrame, targetEdit, x: point.x, y: point.y)
+                await MainActor.run {
+                    neutralSample = sample
+                    samplingBusy = false
+                    samplingNeutral = false
+                    neutralChoice = "current"
+                }
+            } catch {
+                await MainActor.run {
+                    samplingBusy = false
+                    samplingNeutral = false
+                    sampleError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func applyNeutralChoice(_ mode: String) {
+        guard let sample = neutralSample, sample.ok else { return }
+        var next = draft
+        switch mode {
+        case "current":
+            if let base = neutralBase {
+                next.set(base.warmth, for: .warmth)
+                next.set(base.tint, for: .tint)
+            }
+        case "half":
+            next.set(sample.halfWarmth, for: .warmth)
+            next.set(sample.halfTint, for: .tint)
+        case "full":
+            next.set(sample.fullWarmth, for: .warmth)
+            next.set(sample.fullTint, for: .tint)
+        default:
+            return
+        }
+        neutralChoice = mode
+        commit(next, recenter: activeControl == .warmth || activeControl == .tint, source: .colorTool)
+    }
+
+    private func cancelNeutralSampler() {
+        if let base = neutralBase, neutralChoice == "half" || neutralChoice == "full" {
+            var restored = draft
+            restored.set(base.warmth, for: .warmth)
+            restored.set(base.tint, for: .tint)
+            commit(restored, recenter: false, source: .colorTool)
+        }
+        samplingNeutral = false
+        neutralSample = nil
+        neutralBase = nil
+        neutralChoice = nil
+        sampleError = nil
+    }
+
+    private func finishNeutralSampler() {
+        samplingNeutral = false
+        neutralSample = nil
+        neutralBase = nil
+        neutralChoice = nil
+        sampleError = nil
+    }
+
+    private func requestBalanceSuggestion() {
+        suggestingBalance = true
+        suggestError = nil
+        let targetEdit = baseEdit
+        let targetFrame = session.frame
+        Task {
+            do {
+                let suggestion = try await Darkroom.shared.suggestBalance(targetFrame, targetEdit)
+                await MainActor.run {
+                    balanceSuggestion = suggestion
+                    showBalanceProofs = true
+                    suggestingBalance = false
+                }
+            } catch {
+                await MainActor.run {
+                    suggestingBalance = false
+                    suggestError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func applyBalanceCandidate(_ candidate: ScanBalanceCandidate) {
+        guard candidate.available else { return }
+        var next = draft
+        next.set(candidate.warmth, for: .warmth)
+        next.set(candidate.tint, for: .tint)
+        commit(next, recenter: activeControl == .warmth || activeControl == .tint, source: .colorTool)
+    }
+
+    private func selectColorZone(_ zone: ScanColorZone) {
+        selectedColorZone = zone
+        if tonalMaskZone != nil && tonalMaskZone != "all" {
+            tonalMaskZone = zone.rawValue
+        }
+        if activeControl == .shadowsWarmth || activeControl == .midtonesWarmth || activeControl == .highlightsWarmth {
+            audition = nil
+            activeControl = zone.warmthControl
+        } else if activeControl == .shadowsTint || activeControl == .midtonesTint || activeControl == .highlightsTint {
+            audition = nil
+            activeControl = zone.tintControl
+        }
+    }
+
+    private func resetColorZone(_ zone: ScanColorZone) {
+        var next = draft
+        next.set(zone.warmthControl.resetValue, for: zone.warmthControl)
+        next.set(zone.tintControl.resetValue, for: zone.tintControl)
+        commit(next, recenter: activeControl == zone.warmthControl || activeControl == zone.tintControl, source: .manual(zone.warmthControl))
+    }
+
+    private func toggleTonalMaskPreview() {
+        if tonalMaskZone != nil {
+            tonalMaskZone = nil
+        } else {
+            tonalMaskZone = "all"
+        }
     }
 
     // MARK: - Linked Fade / Glow macro actions (non-cumulative, store explicit resolved values)
@@ -638,6 +950,10 @@ struct ScanDeck: View {
             comparison: bypassing ? .original : comparison,
             bypassing: bypassing,
             showingClipping: showingClipping,
+            tonalMaskZone: tonalMaskZone,
+            tonalMaskFinish: liveDraft,
+            samplingNeutral: samplingNeutral,
+            neutralSample: neutralSample,
             adjusting: isAdjusting,
             tileAspect: tileAspect,
             zoom: $zoom,
@@ -645,7 +961,10 @@ struct ScanDeck: View {
             secondaryPoint: $secondaryPoint,
             placingSecondary: $placingSecondary,
             wipeSplit: $wipeSplit,
-            canvasSize: $canvasSize
+            canvasSize: $canvasSize,
+            onSampleNeutral: { performNeutralSample(at: $0) },
+            onCancelSampling: { cancelNeutralSampler() },
+            onClearTonalMask: { tonalMaskZone = nil }
         )
     }
 
@@ -704,32 +1023,71 @@ struct ScanDeck: View {
         }
     }
 
+    // MARK: - Tone | Color Tab Bar
+
+    private func tabBar(compact: Bool) -> some View {
+        let tabs: [ScanTab] = [.tone, .color]
+        return HStack(spacing: 4) {
+            ForEach(tabs) { tab in
+                let selected = activeTab == tab
+                let hasChanges = (tab == .tone) ? draft.hasToneChanges : draft.hasColorChanges
+                Button { selectTab(tab) } label: {
+                    HStack(spacing: 5) {
+                        Text(tab.rawValue)
+                            .font(.system(size: compact ? 13 : 13.5, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? .white : Color.silver)
+                        if hasChanges {
+                            Circle()
+                                .fill(Color.marker)
+                                .frame(width: 5, height: 5)
+                        }
+                    }
+                    .padding(.horizontal, compact ? 10 : 14)
+                    .frame(height: compact ? 30 : 32)
+                    .background(selected ? Color.white.opacity(0.14) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(selected ? Color.white.opacity(0.28) : Color.clear, lineWidth: 0.75))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("scan-tab-\(tab.rawValue.lowercased())")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+    }
+
     // MARK: - Landscape Side Inspector
 
     private func inspectorPanel(width: CGFloat) -> some View {
         let stripWidth = width - 36
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        SectionCaption("Tone")
-                        Text("Post-development finish")
-                            .font(.system(size: 13)).foregroundStyle(Color.silver)
-                    }
-                    Spacer()
-                    if draft.hasToneChanges {
+                HStack(spacing: 8) {
+                    tabBar(compact: false)
+                    Spacer(minLength: 4)
+                    if activeTab == .tone && draft.hasToneChanges {
                         Button("Reset Tone") { resetToneGroup() }
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(Color.silver)
                             .frame(minHeight: 34)
                             .accessibilityIdentifier("scan-reset-tone")
+                    } else if activeTab == .color && draft.hasColorChanges {
+                        Button("Reset Color") { resetColorGroup() }
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Color.silver)
+                            .frame(minHeight: 34)
+                            .accessibilityIdentifier("scan-reset-color")
                     }
-                    Button("Reset Scan") { resetAllScan() }
-                        .font(.system(size: 13, weight: .medium))
+                    Button("Reset") { resetAllScan() }
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(draft.isIdentity ? Color.silver.opacity(0.4) : Color.marker)
                         .frame(minHeight: 34)
                         .disabled(draft.isIdentity)
                         .accessibilityIdentifier("scan-reset")
+                        .accessibilityLabel("Reset all Scan controls")
                 }
 
                 Rectangle().fill(Color.rule).frame(height: 0.5)
@@ -738,33 +1096,38 @@ struct ScanDeck: View {
 
                 Rectangle().fill(Color.rule).frame(height: 0.5)
 
-                toneCurveAndClippingSection(compact: false)
-
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-
-                toneProfileSection(compact: false)
-
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-
-                fadeGlowSection(compact: false)
-
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-
-                advancedToneSection(compact: false)
+                if activeTab == .tone {
+                    toneCurveAndClippingSection(compact: false)
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    toneProfileSection(compact: false)
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    fadeGlowSection(compact: false)
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    advancedToneSection(compact: false)
+                } else {
+                    colorTreatmentsSection(compact: false)
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    globalColorSection(compact: false)
+                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    colorByToneSection(compact: false)
+                }
 
                 Rectangle().fill(Color.rule).frame(height: 0.5)
 
                 VStack(alignment: .leading, spacing: 8) {
                     SectionCaption("Inspection")
                     zoomAndPinControls(compact: false)
-                    if placingSecondary {
+                    if samplingNeutral {
+                        Text("Tap any neutral surface on the photograph to sample global scan balance.")
+                            .font(.caption).foregroundStyle(Color.marker)
+                    } else if placingSecondary {
                         Text("Tap the photograph to place Detail 2, or drag either bracket.")
                             .font(.caption).foregroundStyle(Color.marker)
                     } else if secondaryPoint != nil {
                         Text("Drag bracket 1 (white) or bracket 2 (coral) to compare two regions across all five stops.")
                             .font(.caption).foregroundStyle(Color.silver)
                     } else {
-                        Text("Developed emulsion and film exposure stay locked while adjusting Scan tone.")
+                        Text("Developed emulsion and film exposure stay locked while adjusting Scan \(activeTab.rawValue.lowercased()).")
                             .font(.caption).foregroundStyle(Color.silver)
                     }
                 }
@@ -790,14 +1153,20 @@ struct ScanDeck: View {
                     HStack(spacing: 6) {
                         Image(systemName: deckCollapsed ? "chevron.up" : "chevron.down")
                             .font(.system(size: 13, weight: .semibold))
-                        Text(deckCollapsed ? "\(activeControl.title)  \(activeControl.format(activeVal))" : "Tone")
-                            .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        if deckCollapsed {
+                            Text("\(activeControl.title)  \(activeControl.format(activeVal))")
+                                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        }
                     }
                     .foregroundStyle(.white)
-                    .frame(minHeight: 38).contentShape(Rectangle())
+                    .frame(minWidth: 32, minHeight: 38).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("scan-deck-toggle")
                 .accessibilityLabel(deckCollapsed ? "Expand Scan controls" : "Collapse Scan controls")
+
+                if !deckCollapsed {
+                    tabBar(compact: true)
+                }
 
                 Spacer(minLength: 4)
 
@@ -820,13 +1189,21 @@ struct ScanDeck: View {
                     VStack(alignment: .leading, spacing: 12) {
                         scaleSection(stripWidth: stripWidth, compact: compact)
                         Rectangle().fill(Color.rule).frame(height: 0.5)
-                        toneCurveAndClippingSection(compact: compact)
-                        Rectangle().fill(Color.rule).frame(height: 0.5)
-                        toneProfileSection(compact: compact)
-                        Rectangle().fill(Color.rule).frame(height: 0.5)
-                        fadeGlowSection(compact: compact)
-                        Rectangle().fill(Color.rule).frame(height: 0.5)
-                        advancedToneSection(compact: compact)
+                        if activeTab == .tone {
+                            toneCurveAndClippingSection(compact: compact)
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                            toneProfileSection(compact: compact)
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                            fadeGlowSection(compact: compact)
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                            advancedToneSection(compact: compact)
+                        } else {
+                            colorTreatmentsSection(compact: compact)
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                            globalColorSection(compact: compact)
+                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                            colorByToneSection(compact: compact)
+                        }
                         Rectangle().fill(Color.rule).frame(height: 0.5)
                         zoomAndPinControls(compact: compact)
                     }
@@ -846,7 +1223,7 @@ struct ScanDeck: View {
         ScanVisualScale(
             frame: session.frame,
             aspect: aspect,
-            primaryControls: ScanControl.tonePrimaryControls,
+            primaryControls: primaryControlsForActiveTab,
             activeControl: $activeControl,
             draft: draft,
             liveDraft: liveDraft,
@@ -1366,6 +1743,727 @@ struct ScanDeck: View {
             .accessibilityValue(control.format(val))
         }
     }
+
+    // MARK: - Milestone 3: Color Treatments (4 treatments + independent 0-100% Strength)
+
+    private func colorTreatmentsSection(compact: Bool) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                HStack(spacing: 6) {
+                    SectionCaption("Color Treatments")
+                    if let selectedColorTreatment {
+                        Text(colorTreatmentRefined ? "\(selectedColorTreatment.title) · Refined" : selectedColorTreatment.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.marker)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                if selectedColorTreatment != nil && colorEntry != nil {
+                    Button("Reset color treatment") { resetColorTreatment() }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.marker)
+                        .accessibilityIdentifier("scan-color-treatment-reset")
+                        .accessibilityHint("Restore color controls before applying this treatment without changing tone")
+                }
+            }
+
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(ScanColorTreatment.allCases) { treatment in
+                    let active = selectedColorTreatment == treatment
+                    Button { selectColorTreatment(treatment) } label: {
+                        Text(treatment.title)
+                            .font(.system(size: compact ? 11.5 : 12, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? .white : Color.silver)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 34)
+                            .padding(.horizontal, 8)
+                            .background(active ? Color.marker.opacity(0.20) : Color.white.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7)
+                                .strokeBorder(active ? Color.marker : Color.rule, lineWidth: active ? 1.1 : 0.6))
+                    }
+                    .accessibilityIdentifier("scan-color-treatment-\(treatment.rawValue)")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+
+            if let selectedColorTreatment {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Color treatment strength")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text("\(Int((colorTreatmentStrength * 100).rounded()))%")
+                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color.marker)
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { colorTreatmentStrength },
+                            set: { previewColorTreatmentStrength($0) }
+                        ),
+                        in: 0.0...1.0,
+                        step: 0.01,
+                        onEditingChanged: { editing in
+                            if !editing { commitColorTreatmentStrength() }
+                        }
+                    )
+                    .accessibilityIdentifier("scan-color-treatment-strength")
+                    .accessibilityLabel("Color treatment strength")
+                    .accessibilityValue("\(Int((colorTreatmentStrength * 100).rounded())) percent")
+
+                    let affected = colorTreatmentAffectedControls(for: selectedColorTreatment)
+                    if affected.isEmpty {
+                        Text("Original neutral color · 0% restores your starting color edit without affecting tone.")
+                            .font(.system(size: 11)).foregroundStyle(Color.silver)
+                    } else {
+                        Text(affected.map { "\($0.shortTitle) \($0.format(liveDraft.value(for: $0), compact: true))" }.joined(separator: "  ·  "))
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(Color.silver)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(10)
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.7), lineWidth: 0.5))
+            }
+        }
+    }
+
+    private func colorTreatmentAffectedControls(for treatment: ScanColorTreatment) -> [ScanControl] {
+        guard let entry = colorEntry else {
+            return treatment.overrides.map(\.0)
+        }
+        let changed = ScanControl.colorFields.filter { abs(liveDraft.value(for: $0) - entry.value(for: $0)) > 1e-4 }
+        return changed.isEmpty ? treatment.overrides.map(\.0) : changed
+    }
+
+    // MARK: - Milestone 3: Global Balance, Neutral Sampling, Suggested Balance & Saturation
+
+    private func globalColorSection(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SectionCaption("Global Balance & Saturation")
+                Spacer()
+                if liveDraft.warmth != 0 || liveDraft.tint != 0 || liveDraft.saturation != 100 {
+                    Button("Reset") {
+                        var next = draft
+                        next.set(0, for: .warmth)
+                        next.set(0, for: .tint)
+                        next.set(100, for: .saturation)
+                        commit(next, recenter: false, source: .manual(.warmth))
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.silver)
+                    .accessibilityIdentifier("scan-reset-global-color")
+                }
+            }
+
+            // Explicit Neutral Sampling & Suggested Balance action buttons
+            HStack(spacing: 8) {
+                Button { toggleNeutralSampler() } label: {
+                    HStack(spacing: 6) {
+                        if samplingBusy {
+                            ProgressView().controlSize(.mini).tint(Color.marker)
+                        } else {
+                            Image(systemName: samplingNeutral ? "eyedropper.full" : "eyedropper")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        Text(samplingNeutral ? "Cancel Sample" : "Sample Neutral")
+                            .font(.system(size: compact ? 12 : 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(samplingNeutral ? .black : .white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(samplingNeutral ? Color.marker : Color.white.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(samplingNeutral ? Color.marker : Color.rule, lineWidth: 0.75))
+                }
+                .accessibilityIdentifier("scan-sample-neutral")
+                .accessibilityHint("Tap then tap a neutral area on the photograph to compute white balance")
+
+                Button { requestBalanceSuggestion() } label: {
+                    HStack(spacing: 6) {
+                        if suggestingBalance {
+                            ProgressView().controlSize(.mini).tint(Color.marker)
+                        } else {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        Text("Suggested Balance")
+                            .font(.system(size: compact ? 12 : 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(showBalanceProofs ? Color.marker : .white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(showBalanceProofs ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(showBalanceProofs ? Color.marker : Color.rule, lineWidth: 0.75))
+                }
+                .disabled(suggestingBalance)
+                .accessibilityIdentifier("scan-suggest-balance")
+                .accessibilityHint("Estimate Original, Neutral, Warmer, and Cooler balance proofs on request")
+            }
+
+            if samplingNeutral {
+                HStack(spacing: 8) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.marker)
+                    Text("Tap a midtone neutral surface on the photograph to sample balance.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white)
+                    Spacer()
+                }
+                .padding(9)
+                .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.55), lineWidth: 0.75))
+                .accessibilityIdentifier("scan-sample-armed-banner")
+            }
+
+            if let sampleError {
+                Text(sampleError)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.orange)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+            }
+
+            if let sample = neutralSample {
+                neutralSamplerCard(sample)
+            }
+
+            if let suggestError {
+                Text(suggestError)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.orange)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+            }
+
+            if showBalanceProofs, let suggestion = balanceSuggestion {
+                suggestedBalanceProofsCard(suggestion, compact: compact)
+            }
+
+            // Global Warmth, Tint, Saturation sliders
+            VStack(spacing: 8) {
+                ForEach(ScanControl.colorGlobalControls) { control in
+                    colorSliderRow(control)
+                }
+            }
+
+            // Live linked R-C, G-M, B-Y readouts for global warmth/tint
+            linkedBalanceReadoutBar(warmth: liveDraft.warmth, tint: liveDraft.tint, idPrefix: "scan-global")
+        }
+    }
+
+    private func neutralSamplerCard(_ sample: ScanNeutralSample) -> some View {
+        let baseW = neutralBase?.warmth ?? draft.warmth
+        let baseT = neutralBase?.tint ?? draft.tint
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: sample.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(sample.ok ? (sample.limited ? Color.orange : Color.green) : Color.orange)
+                    Text(sample.ok ? "Neutral Sample" : "Sample Rejected")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                Spacer()
+                Button("Resample") { toggleNeutralSampler() }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.silver)
+                Button("Cancel") { cancelNeutralSampler() }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.marker)
+                    .accessibilityIdentifier("scan-neutral-cancel")
+            }
+
+            if !sample.ok {
+                Text(sample.reason)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("scan-neutral-rejected")
+            } else {
+                Text(String(format: "Solved cast: Warmth %+.2f · Tint %+.2f",
+                            sample.requestedWarmth, sample.requestedTint))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color.silver)
+
+                if sample.limited {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                            .padding(.top, 1)
+                        Text(sample.reason)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityIdentifier("scan-neutral-limited")
+                }
+
+                HStack(spacing: 6) {
+                    neutralChoiceButton(
+                        id: "current", title: "Current",
+                        subtitle: String(format: "%+.2f / %+.2f", baseW, baseT),
+                        selected: neutralChoice == "current"
+                    )
+                    neutralChoiceButton(
+                        id: "half", title: "Half",
+                        subtitle: String(format: "%+.2f / %+.2f", sample.halfWarmth, sample.halfTint),
+                        selected: neutralChoice == "half"
+                    )
+                    neutralChoiceButton(
+                        id: "full", title: "Full",
+                        subtitle: String(format: "%+.2f / %+.2f", sample.fullWarmth, sample.fullTint),
+                        selected: neutralChoice == "full"
+                    )
+                }
+
+                HStack {
+                    Text("Compares unadjusted, 50%, and full correction on pre-gamut output.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.silver.opacity(0.85))
+                    Spacer()
+                    Button("Done") { finishNeutralSampler() }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.marker)
+                        .accessibilityIdentifier("scan-neutral-done")
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .strokeBorder(sample.ok ? Color.marker.opacity(0.5) : Color.orange.opacity(0.6), lineWidth: 0.75))
+    }
+
+    private func neutralChoiceButton(id: String, title: String, subtitle: String, selected: Bool) -> some View {
+        Button { applyNeutralChoice(id) } label: {
+            VStack(spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? .black : .white)
+                Text(subtitle)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(selected ? .black.opacity(0.8) : Color.silver)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6).padding(.horizontal, 4)
+            .background(selected ? Color.marker : Color.white.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(selected ? Color.marker : Color.rule, lineWidth: 0.6))
+        }
+        .accessibilityIdentifier("scan-neutral-\(id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func suggestedBalanceProofsCard(_ suggestion: ScanBalanceSuggestion, compact: Bool) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 2)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                HStack(spacing: 6) {
+                    Text("Suggested Balance Proofs")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                    if !suggestion.withheld {
+                        Text("\(Int((suggestion.confidence * 100).rounded()))%")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.green.opacity(0.85), in: Capsule())
+                    }
+                }
+                Spacer()
+                Button("Close") { showBalanceProofs = false }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.silver)
+                    .accessibilityIdentifier("scan-suggest-close")
+            }
+
+            if suggestion.withheld {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                        .padding(.top, 1)
+                    Text(suggestion.reason)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.6))
+                .accessibilityIdentifier("scan-suggest-withheld")
+            }
+
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(suggestion.candidates) { candidate in
+                    let candidateScan = draft
+                        .with(candidate.warmth, for: .warmth)
+                        .with(candidate.tint, for: .tint)
+                    let applied = candidate.available
+                        && abs(liveDraft.warmth - candidate.warmth) < 0.005
+                        && abs(liveDraft.tint - candidate.tint) < 0.005
+                    Button { applyBalanceCandidate(candidate) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ZStack {
+                                PrintView(frame: session.frame, edit: editFor(scan: candidateScan),
+                                          resolution: .proof, secondary: true)
+                                    .frame(height: compact ? 64 : 76)
+                                    .frame(maxWidth: .infinity)
+                                    .clipped()
+                                    .opacity(candidate.available ? 1.0 : 0.35)
+                                if !candidate.available {
+                                    Text("Withheld")
+                                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(.orange)
+                                        .padding(.horizontal, 7).padding(.vertical, 3)
+                                        .background(.black.opacity(0.75), in: Capsule())
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(applied ? Color.marker : Color.rule.opacity(0.8),
+                                              lineWidth: applied ? 1.5 : 0.6))
+
+                            HStack(spacing: 4) {
+                                Text(candidate.title)
+                                    .font(.system(size: 11.5, weight: applied ? .semibold : .medium))
+                                    .foregroundStyle(candidate.available ? .white : Color.silver.opacity(0.55))
+                                Spacer(minLength: 2)
+                                Text(String(format: "W%+.2f T%+.2f", candidate.warmth, candidate.tint))
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .foregroundStyle(applied ? Color.marker : Color.silver)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                        }
+                        .padding(6)
+                        .background(Color.white.opacity(applied ? 0.09 : 0.04), in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    .disabled(!candidate.available)
+                    .accessibilityIdentifier("scan-suggest-\(candidate.id)")
+                    .accessibilityLabel("\(candidate.title) balance proof, warmth \(String(format: "%+.2f", candidate.warmth)), tint \(String(format: "%+.2f", candidate.tint))")
+                    .accessibilityAddTraits(applied ? .isSelected : [])
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+    }
+
+    // MARK: - Milestone 3: Three-Way Color by Tone + Ranges/Feather + Mask Preview
+
+    private func colorByToneSection(compact: Bool) -> some View {
+        let zoneW = liveDraft.value(for: selectedColorZone.warmthControl)
+        let zoneT = liveDraft.value(for: selectedColorZone.tintControl)
+        let zoneModified = abs(draft.value(for: selectedColorZone.warmthControl)) > 1e-6
+            || abs(draft.value(for: selectedColorZone.tintControl)) > 1e-6
+        let maskActive = tonalMaskZone != nil
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                SectionCaption("Color by Tone")
+                Spacer()
+                if zoneModified {
+                    Button("Reset \(selectedColorZone.title)") { resetColorZone(selectedColorZone) }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.silver)
+                        .accessibilityIdentifier("scan-reset-zone-\(selectedColorZone.rawValue)")
+                }
+                Button { toggleTonalMaskPreview() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: maskActive ? "circle.lefthalf.filled" : "circle.dashed")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("Mask preview")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(maskActive ? .black : .white)
+                    .padding(.horizontal, 9).frame(height: 28)
+                    .background(maskActive ? Color.marker : Color.white.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(maskActive ? Color.marker : Color.rule, lineWidth: 0.7))
+                }
+                .accessibilityIdentifier("scan-tonal-mask-toggle")
+                .accessibilityAddTraits(maskActive ? .isSelected : [])
+            }
+
+            if maskActive {
+                HStack(spacing: 5) {
+                    ForEach([("all", "All"), ("shadows", "Shadows"), ("midtones", "Midtones"), ("highlights", "Highlights")], id: \.0) { code, label in
+                        let sel = tonalMaskZone == code
+                        Button { tonalMaskZone = code } label: {
+                            Text(label)
+                                .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                                .foregroundStyle(sel ? .black : Color.silver)
+                                .frame(maxWidth: .infinity).frame(height: 26)
+                                .background(sel ? Color.marker : Color.white.opacity(0.06),
+                                            in: RoundedRectangle(cornerRadius: 5))
+                        }
+                        .accessibilityIdentifier("scan-tonal-mask-\(code)")
+                        .accessibilityAddTraits(sel ? .isSelected : [])
+                    }
+                }
+            }
+
+            // Shadows | Midtones | Highlights picker
+            HStack(spacing: 4) {
+                ForEach(ScanColorZone.allCases) { zone in
+                    let selected = selectedColorZone == zone
+                    let hasEdit = abs(liveDraft.value(for: zone.warmthControl)) > 1e-6
+                        || abs(liveDraft.value(for: zone.tintControl)) > 1e-6
+                    let swatch: Color = (zone == .shadows)
+                        ? Color(red: 0.25, green: 0.56, blue: 0.98)
+                        : (zone == .midtones ? Color(red: 0.24, green: 0.80, blue: 0.48)
+                                             : Color(red: 0.98, green: 0.65, blue: 0.20))
+                    Button { selectColorZone(zone) } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(swatch).frame(width: 6, height: 6)
+                            Text(zone.title)
+                                .font(.system(size: compact ? 12 : 12.5, weight: selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? .white : Color.silver)
+                            if hasEdit {
+                                Circle().fill(Color.marker).frame(width: 4.5, height: 4.5)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(selected ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
+                                    in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(selected ? swatch.opacity(0.9) : Color.rule.opacity(0.7),
+                                          lineWidth: selected ? 1.1 : 0.6))
+                    }
+                    .accessibilityIdentifier("scan-zone-\(zone.rawValue)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+
+            // Active zone Warmth & Tint sliders
+            VStack(spacing: 8) {
+                colorSliderRow(selectedColorZone.warmthControl)
+                colorSliderRow(selectedColorZone.tintControl)
+            }
+
+            // Live linked R-C, G-M, B-Y readouts for active tonal zone
+            linkedBalanceReadoutBar(warmth: zoneW, tint: zoneT, idPrefix: "scan-zone-\(selectedColorZone.rawValue)")
+
+            // Tonal zone weight curve + Shadow end / Highlight start / Feather sliders
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("TONAL RANGES & FEATHER")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.silver)
+                    Spacer()
+                    Text(String(format: "Sh %.2f · Hi %.2f · Fth %.2f",
+                                liveDraft.shadow_end, liveDraft.highlight_start, liveDraft.feather))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(Color.silver)
+                }
+
+                ScanTonalWeightPlot(finish: liveDraft, activeZone: selectedColorZone)
+                    .frame(height: compact ? 42 : 48)
+
+                ForEach(ScanControl.colorRangeControls) { control in
+                    colorSliderRow(control)
+                }
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.6), lineWidth: 0.5))
+        }
+    }
+
+    private func linkedBalanceReadoutBar(warmth: Double, tint: Double, idPrefix: String) -> some View {
+        let r = ScanMath.linkedColorReadouts(warmth: warmth, tint: tint)
+        let items: [(String, Double, Color)] = [
+            ("R–C", r.redCyan, Color(red: 0.96, green: 0.38, blue: 0.36)),
+            ("G–M", r.greenMagenta, Color(red: 0.36, green: 0.84, blue: 0.48)),
+            ("B–Y", r.blueYellow, Color(red: 0.38, green: 0.64, blue: 0.98)),
+        ]
+        return HStack(spacing: 6) {
+            ForEach(items, id: \.0) { label, val, swatch in
+                let active = abs(val) > 0.004
+                HStack(spacing: 4) {
+                    Circle().fill(swatch).frame(width: 5.5, height: 5.5)
+                    Text(label)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.silver)
+                    Spacer(minLength: 2)
+                    Text(String(format: "%+.2f", abs(val) < 0.0005 ? 0.0 : val))
+                        .font(.system(size: 10.5, weight: active ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(active ? .white : Color.silver)
+                }
+                .padding(.horizontal, 7).padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .background(Color.white.opacity(active ? 0.065 : 0.035), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(active ? swatch.opacity(0.45) : Color.rule.opacity(0.5), lineWidth: 0.5))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("\(idPrefix)-balance-readouts")
+        .accessibilityLabel("Linked color balance readouts")
+        .accessibilityValue(String(format: "Red Cyan %+.2f, Green Magenta %+.2f, Blue Yellow %+.2f",
+                                   r.redCyan, r.greenMagenta, r.blueYellow))
+    }
+
+    private func colorSliderRow(_ control: ScanControl) -> some View {
+        let val = liveDraft.value(for: control)
+        let changed = abs(draft.value(for: control) - control.resetValue) > 1e-6
+        let selectedOnStrip = activeControl == control
+        let ends = control.axisEndLabels
+        return VStack(spacing: 3) {
+            HStack(spacing: 6) {
+                Button {
+                    audition = nil
+                    macroAudition = nil
+                    activeControl = control
+                } label: {
+                    HStack(spacing: 5) {
+                        if selectedOnStrip {
+                            Circle().fill(Color.marker).frame(width: 5, height: 5)
+                        }
+                        Text(control.title)
+                            .font(.system(size: 12.5, weight: selectedOnStrip ? .semibold : .regular))
+                            .foregroundStyle(selectedOnStrip ? .white : Color.silver)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("scan-color-select-\(control.rawValue)")
+                .accessibilityHint("Load \(control.title) on the five-stop visual strip")
+
+                Spacer(minLength: 4)
+
+                Button { precisionControl = control } label: {
+                    Text(control.format(val))
+                        .font(.system(size: 12, weight: changed ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(changed ? Color.marker : Color.silver)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                }
+                .accessibilityLabel("Enter numeric \(control.title), currently \(control.format(val))")
+
+                if changed {
+                    Button { resetControl(control) } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.silver)
+                            .frame(width: 24, height: 24)
+                    }
+                    .accessibilityLabel("Reset \(control.title)")
+                }
+            }
+            Slider(
+                value: Binding(
+                    get: { liveDraft.value(for: control) },
+                    set: { nextVal in
+                        macroAudition = draft.with(nextVal, for: control)
+                    }
+                ),
+                in: control.low...control.high,
+                step: control.fineStep,
+                onEditingChanged: { editing in
+                    if !editing, let pending = macroAudition {
+                        commit(pending, recenter: activeControl == control, source: .manual(control))
+                    }
+                }
+            )
+            .accessibilityIdentifier("scan-slider-\(control.rawValue)")
+            .accessibilityLabel(control.title)
+            .accessibilityValue(control.format(val))
+
+            if let (loWord, hiWord) = ends {
+                HStack {
+                    Text(loWord)
+                    Spacer()
+                    Text(hiWord)
+                }
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(Color.silver.opacity(0.72))
+            }
+        }
+    }
+}
+
+// MARK: - Live Tonal Color Weight Curve Plot (uses ScanMath.tonalWeights)
+
+private struct ScanTonalWeightPlot: View {
+    let finish: ScanFinish
+    let activeZone: ScanColorZone
+
+    var body: some View {
+        Canvas { ctx, size in
+            let inset: CGFloat = 5
+            let w = max(1, size.width - inset * 2)
+            let h = max(1, size.height - inset * 2)
+            let rect = CGRect(x: inset, y: inset, width: w, height: h)
+
+            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6),
+                     with: .color(Color.white.opacity(0.04)))
+            ctx.stroke(Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6),
+                       with: .color(Color.rule.opacity(0.65)), lineWidth: 0.5)
+
+            let steps = 64
+            var pSh = Path(), pMid = Path(), pHi = Path()
+            for i in 0...steps {
+                let t = Double(i) / Double(steps)
+                let y = t * t // perceptual axis t = sqrt(y) matches shadow_end / highlight_start directly
+                let wt = ScanMath.tonalWeights(y: y, finish)
+                let x = rect.minX + w * CGFloat(t)
+                let ptSh = CGPoint(x: x, y: rect.maxY - h * CGFloat(wt.shadows))
+                let ptMid = CGPoint(x: x, y: rect.maxY - h * CGFloat(wt.midtones))
+                let ptHi = CGPoint(x: x, y: rect.maxY - h * CGFloat(wt.highlights))
+                if i == 0 {
+                    pSh.move(to: ptSh); pMid.move(to: ptMid); pHi.move(to: ptHi)
+                } else {
+                    pSh.addLine(to: ptSh); pMid.addLine(to: ptMid); pHi.addLine(to: ptHi)
+                }
+            }
+            let blue = Color(red: 0.25, green: 0.56, blue: 0.98)
+            let green = Color(red: 0.24, green: 0.80, blue: 0.48)
+            let amber = Color(red: 0.98, green: 0.65, blue: 0.20)
+            ctx.stroke(pSh, with: .color(blue.opacity(activeZone == .shadows ? 1.0 : 0.45)),
+                       lineWidth: activeZone == .shadows ? 1.8 : 1.0)
+            ctx.stroke(pMid, with: .color(green.opacity(activeZone == .midtones ? 1.0 : 0.45)),
+                       lineWidth: activeZone == .midtones ? 1.8 : 1.0)
+            ctx.stroke(pHi, with: .color(amber.opacity(activeZone == .highlights ? 1.0 : 0.45)),
+                       lineWidth: activeZone == .highlights ? 1.8 : 1.0)
+
+            // Vertical markers for shadow_end and highlight_start
+            let sx = rect.minX + w * CGFloat(finish.shadow_end)
+            let hx = rect.minX + w * CGFloat(finish.highlight_start)
+            var m1 = Path(); m1.move(to: CGPoint(x: sx, y: rect.minY)); m1.addLine(to: CGPoint(x: sx, y: rect.maxY))
+            var m2 = Path(); m2.move(to: CGPoint(x: hx, y: rect.minY)); m2.addLine(to: CGPoint(x: hx, y: rect.maxY))
+            ctx.stroke(m1, with: .color(blue.opacity(0.5)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+            ctx.stroke(m2, with: .color(amber.opacity(0.5)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tonal color zone weights")
+        .accessibilityValue(String(format: "Shadow end %.2f, Highlight start %.2f, Feather %.2f",
+                                   finish.shadow_end, finish.highlight_start, finish.feather))
+    }
 }
 
 // MARK: - Live Tone Curve Plot (uses ScanMath.evalToneCurve)
@@ -1560,11 +2658,12 @@ private struct ScanVisualScale: View {
     private var activeControlBar: some View {
         let changed = abs(draft.value(for: activeControl) - activeControl.resetValue) > 1e-6
         let isAdvanced = ScanControl.toneAdvancedControls.contains(activeControl)
+        let isRange = ScanControl.colorRangeControls.contains(activeControl)
         return HStack(spacing: 8) {
             Button { onOpenPrecision(activeControl) } label: {
                 HStack(spacing: 6) {
-                    if isAdvanced {
-                        Text("ADV")
+                    if isAdvanced || isRange {
+                        Text(isAdvanced ? "ADV" : "RNG")
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 4).padding(.vertical, 1.5)
@@ -1587,6 +2686,12 @@ private struct ScanVisualScale: View {
             .accessibilityLabel("Enter numeric \(activeControl.title), \(activeControl.format(activeValue))")
 
             Spacer()
+
+            if let (loWord, hiWord) = activeControl.axisEndLabels, !changed {
+                Text("\(loWord) ↔ \(hiWord)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Color.silver.opacity(0.8))
+            }
 
             if changed {
                 Button { onResetControl(activeControl) } label: {
@@ -1941,7 +3046,7 @@ private struct ScanPrecisionPopover: View {
     }
 }
 
-// MARK: - Scan Preview Canvas (with non-destructive Hold Clipping Overlay)
+// MARK: - Scan Preview Canvas (with Clipping, Tonal Mask & Neutral Sampler Overlays)
 
 private struct ScanCanvas: View {
     let frame: Frame
@@ -1953,6 +3058,10 @@ private struct ScanCanvas: View {
     let comparison: ScanComparisonMode
     let bypassing: Bool
     let showingClipping: Bool
+    let tonalMaskZone: String?
+    let tonalMaskFinish: ScanFinish
+    let samplingNeutral: Bool
+    let neutralSample: ScanNeutralSample?
     let adjusting: Bool
     let tileAspect: CGFloat
     @Binding var zoom: Zoom
@@ -1961,6 +3070,9 @@ private struct ScanCanvas: View {
     @Binding var placingSecondary: Bool
     @Binding var wipeSplit: CGFloat
     @Binding var canvasSize: CGSize
+    let onSampleNeutral: (CGPoint) -> Void
+    let onCancelSampling: () -> Void
+    let onClearTonalMask: () -> Void
 
     @GestureState private var pinch: MagnifyGesture.Value?
     @GestureState private var pan: CGSize = .zero
@@ -1971,6 +3083,10 @@ private struct ScanCanvas: View {
     private var activeResolution: Resolution {
         if adjusting { return .interactive }
         return (zoom.showingPixels || zoom.factor > 1) ? .native : .proof
+    }
+
+    private var activeTonalMask: String? {
+        (!showingClipping && !bypassing) ? tonalMaskZone : nil
     }
 
     var body: some View {
@@ -1991,7 +3107,9 @@ private struct ScanCanvas: View {
                     case .adjusted:
                         PrintView(frame: frame, edit: adjustedEdit, crop: region, destRect: rect,
                                   resolution: activeResolution, pane: .main, moving: moving,
-                                  clippingOverlay: showingClipping)
+                                  clippingOverlay: showingClipping,
+                                  tonalMaskZone: activeTonalMask,
+                                  tonalMaskFinish: tonalMaskFinish)
                     case .original:
                         PrintView(frame: frame, edit: unadjustedEdit, crop: region, destRect: rect,
                                   resolution: activeResolution, pane: .main, moving: moving,
@@ -2004,7 +3122,9 @@ private struct ScanCanvas: View {
                         ZStack(alignment: .leading) {
                             PrintView(frame: frame, edit: adjustedEdit, crop: region, destRect: rect,
                                       resolution: activeResolution, pane: .main, moving: moving,
-                                      clippingOverlay: showingClipping)
+                                      clippingOverlay: showingClipping,
+                                      tonalMaskZone: activeTonalMask,
+                                      tonalMaskFinish: tonalMaskFinish)
                             PrintView(frame: frame, edit: unadjustedEdit, crop: region, destRect: rect,
                                       resolution: activeResolution, pane: .detail, moving: moving,
                                       clippingOverlay: showingClipping)
@@ -2014,11 +3134,23 @@ private struct ScanCanvas: View {
                         }
                     }
 
-                    // Primary & optional secondary detail brackets
+                    // Primary, secondary detail brackets & neutral sampler box
                     ZStack(alignment: .topLeading) {
                         Brackets(crop: primaryCrop.scanRelative(to: region))
                         if let secondaryCrop {
                             SecondaryBrackets(crop: secondaryCrop.scanRelative(to: region))
+                        }
+                        if let sample = neutralSample, sample.box.width > 0 && sample.box.height > 0 {
+                            let boxRel = sample.box.scanRelative(to: region)
+                            let color: Color = sample.ok
+                                ? (sample.limited ? Color.orange : Color.green)
+                                : Color.red
+                            Rectangle()
+                                .stroke(color, style: StrokeStyle(lineWidth: 2.0, dash: sample.ok ? [] : [4, 3]))
+                                .background(color.opacity(0.14))
+                                .frame(width: max(12, visible.width * boxRel.width),
+                                       height: max(12, visible.height * boxRel.height))
+                                .position(x: visible.width * boxRel.midX, y: visible.height * boxRel.midY)
                         }
                     }
                     .frame(width: visible.width, height: visible.height)
@@ -2059,6 +3191,11 @@ private struct ScanCanvas: View {
                     statusBadge
                     if showingClipping {
                         clippingLegendPill
+                    } else if let mask = activeTonalMask {
+                        tonalMaskLegendPill(mask)
+                    }
+                    if samplingNeutral {
+                        eyedropperPill
                     }
                 }
                 .padding(12)
@@ -2071,7 +3208,7 @@ private struct ScanCanvas: View {
                     if zoom.factor > 1 && pinch == nil { state = value.translation }
                 }
                 .onChanged { value in
-                    guard pinch == nil, zoom.factor <= 1, rect.contains(value.startLocation) else { return }
+                    guard !samplingNeutral, pinch == nil, zoom.factor <= 1, rect.contains(value.startLocation) else { return }
                     let p = normalized(value.location, rect)
                     if !draggingSecondary, let sCrop = secondaryCrop,
                        sCrop.insetBy(dx: -18 / max(1, rect.width), dy: -18 / max(1, rect.height))
@@ -2096,7 +3233,7 @@ private struct ScanCanvas: View {
                     }
                 })
             .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
-                guard rect.contains(tap.location) else { return }
+                guard !samplingNeutral, rect.contains(tap.location) else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                     zoom.center(normalized(tap.location, rect), in: port, factor: zoom.factor != 1 ? 1 : 2)
                 }
@@ -2104,7 +3241,9 @@ private struct ScanCanvas: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                 guard rect.contains(tap.location) else { return }
                 let p = normalized(tap.location, rect)
-                if placingSecondary {
+                if samplingNeutral {
+                    onSampleNeutral(p)
+                } else if placingSecondary {
                     secondaryPoint = p
                     placingSecondary = false
                 } else {
@@ -2136,6 +3275,55 @@ private struct ScanCanvas: View {
                 pill("Adjusted", accent: true)
             }
         }
+    }
+
+    private var eyedropperPill: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eyedropper")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Color.marker)
+            Text("Tap neutral surface")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white)
+            Button("Cancel") { onCancelSampling() }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Color.marker)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.black.opacity(0.80), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.marker, lineWidth: 0.9))
+    }
+
+    private func tonalMaskLegendPill(_ zone: String) -> some View {
+        HStack(spacing: 8) {
+            Text("Mask · \(zone.capitalized)")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white)
+            if zone == "all" || zone == "shadows" {
+                HStack(spacing: 3) {
+                    Circle().fill(Color(red: 0.25, green: 0.56, blue: 0.98)).frame(width: 6.5, height: 6.5)
+                    Text("Sh").font(.system(size: 10.5)).foregroundStyle(.white)
+                }
+            }
+            if zone == "all" || zone == "midtones" {
+                HStack(spacing: 3) {
+                    Circle().fill(Color(red: 0.24, green: 0.80, blue: 0.48)).frame(width: 6.5, height: 6.5)
+                    Text("Mid").font(.system(size: 10.5)).foregroundStyle(.white)
+                }
+            }
+            if zone == "all" || zone == "highlights" {
+                HStack(spacing: 3) {
+                    Circle().fill(Color(red: 0.98, green: 0.65, blue: 0.20)).frame(width: 6.5, height: 6.5)
+                    Text("Hi").font(.system(size: 10.5)).foregroundStyle(.white)
+                }
+            }
+            Button("Hide") { onClearTonalMask() }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.marker)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.black.opacity(0.76), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.marker.opacity(0.6), lineWidth: 0.75))
     }
 
     private var clippingLegendPill: some View {

@@ -34,6 +34,10 @@ int pad_render_scan(void *stock, const float *rgb, int w, int h, const double *c
                     uint32_t seed, int filter, const float *scan_params28, float *linear_srgb);
 int pad_scan_clipping_stats(const float *linear_rgb, int count, const float *params28, float *out_stats10);
 void pad_scan_clipping_overlay(uint16_t *rgba16, int count);
+int pad_scan_sample_neutral(const float *pregamut_rgb, int w, int h, float x, float y, float radius,
+                            float *out11, int *status);
+int pad_scan_suggest_balance(const float *pregamut_rgb, int w, int h, float *out6, int *withheld_code);
+void pad_scan_tonal_mask(uint16_t *rgba16, int count, float sh_end, float hi_start, float feather, int zone);
 // A preview owns one immutable input. The returned shared Metal buffer
 // stays alive independently until Core Graphics releases its provider.
 void *pad_gpu_create(const float *rgb, int w, int h);

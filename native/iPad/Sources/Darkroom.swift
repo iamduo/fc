@@ -1211,54 +1211,58 @@ actor Darkroom {
                                                zoomAnchor: zoomAnchor, cancelToken: cancelToken)
     }
 
-    func scanClippingStats(_ frame: Frame, _ edit: Edit, scan: ScanFinish?) async throws -> ScanClippingStats {
+    private func obtainScanPregamut(_ frame: Frame, _ edit: Edit) async throws -> Raster {
         try Task.checkCancellation()
         var base = edit
         base.scan = nil
         base.scans = [:]
         let key = PrintKey(frame, base, .interactive)
-        let pregamut: Raster
         if let cached = scanPregamut, cached.0 == key {
-            pregamut = cached.1
-        } else {
-            var stock = frame.stocks[base.index]
-            stock.decision = try await resolve(frame, base)
-            let (_, item) = try await entry(frame, base)
-            let src = item.raster.scaled(480)
-            let process = try printFilm(stock, base, sceneWB: timingWB(frame, base, stock, item.raster))
-            let (controls, filter) = try renderControls(stock: stock, process: process, edit: base,
-                                                        width: src.w, height: src.h,
-                                                        sourceEdge: max(frame.width, frame.height))
-            let rawPre = Raster(src.w, src.h)
-            let ok: Int32
-            if let variant = process.variant {
-                ok = pad_variant_render_pregamut(variant, src.data, Int32(src.w), Int32(src.h),
-                                                 controls, base.finish.seed, filter,
-                                                 base.lightbox ? 1 : 0, rawPre.data)
-            } else {
-                ok = pad_render_pregamut(process.pointer, src.data, Int32(src.w), Int32(src.h),
-                                         controls, base.finish.seed, filter, rawPre.data)
-            }
-            guard ok == 1 else { throw Failure("Could not measure clipping.") }
-            try Task.checkCancellation()
-            if let crop = base.crop {
-                let rect = Framing(crop).pixels(CGSize(width: rawPre.w, height: rawPre.h))
-                let x0 = max(0, min(rawPre.w - 1, Int(rect.minX)))
-                let y0 = max(0, min(rawPre.h - 1, Int(rect.minY)))
-                let cw = max(1, min(rawPre.w - x0, Int(rect.width)))
-                let ch = max(1, min(rawPre.h - y0, Int(rect.height)))
-                let cropped = Raster(cw, ch)
-                for row in 0..<ch {
-                    let srcPtr = rawPre.data.advanced(by: ((y0 + row) * rawPre.w + x0) * 3)
-                    let dstPtr = cropped.data.advanced(by: row * cw * 3)
-                    dstPtr.update(from: srcPtr, count: cw * 3)
-                }
-                pregamut = cropped
-            } else {
-                pregamut = rawPre
-            }
-            scanPregamut = (key, pregamut)
+            return cached.1
         }
+        var stock = frame.stocks[base.index]
+        stock.decision = try await resolve(frame, base)
+        let (_, item) = try await entry(frame, base)
+        let src = item.raster.scaled(480)
+        let process = try printFilm(stock, base, sceneWB: timingWB(frame, base, stock, item.raster))
+        let (controls, filter) = try renderControls(stock: stock, process: process, edit: base,
+                                                    width: src.w, height: src.h,
+                                                    sourceEdge: max(frame.width, frame.height))
+        let rawPre = Raster(src.w, src.h)
+        let ok: Int32
+        if let variant = process.variant {
+            ok = pad_variant_render_pregamut(variant, src.data, Int32(src.w), Int32(src.h),
+                                             controls, base.finish.seed, filter,
+                                             base.lightbox ? 1 : 0, rawPre.data)
+        } else {
+            ok = pad_render_pregamut(process.pointer, src.data, Int32(src.w), Int32(src.h),
+                                     controls, base.finish.seed, filter, rawPre.data)
+        }
+        guard ok == 1 else { throw Failure("Could not analyze Scan output.") }
+        try Task.checkCancellation()
+        let pregamut: Raster
+        if let crop = base.crop {
+            let rect = Framing(crop).pixels(CGSize(width: rawPre.w, height: rawPre.h))
+            let x0 = max(0, min(rawPre.w - 1, Int(rect.minX)))
+            let y0 = max(0, min(rawPre.h - 1, Int(rect.minY)))
+            let cw = max(1, min(rawPre.w - x0, Int(rect.width)))
+            let ch = max(1, min(rawPre.h - y0, Int(rect.height)))
+            let cropped = Raster(cw, ch)
+            for row in 0..<ch {
+                let srcPtr = rawPre.data.advanced(by: ((y0 + row) * rawPre.w + x0) * 3)
+                let dstPtr = cropped.data.advanced(by: row * cw * 3)
+                dstPtr.update(from: srcPtr, count: cw * 3)
+            }
+            pregamut = cropped
+        } else {
+            pregamut = rawPre
+        }
+        scanPregamut = (key, pregamut)
+        return pregamut
+    }
+
+    func scanClippingStats(_ frame: Frame, _ edit: Edit, scan: ScanFinish?) async throws -> ScanClippingStats {
+        let pregamut = try await obtainScanPregamut(frame, edit)
         try Task.checkCancellation()
         var out = [Float](repeating: 0, count: 10)
         let active = edit.supportsScan ? scan : nil
@@ -1283,6 +1287,85 @@ actor Darkroom {
             b_high_pct: Double(out[9])
         )
     }
+
+    /// Sample neutral area on cached pre-gamut developed buffer (cropped to active crop).
+    /// Never mutates subject mark, Lab Tech state, or metering.
+    func sampleNeutral(_ frame: Frame, _ edit: Edit, x: Double, y: Double, radius: Double = 0.025) async throws -> ScanNeutralSample {
+        let pregamut = try await obtainScanPregamut(frame, edit)
+        try Task.checkCancellation()
+        var out = [Float](repeating: 0, count: 11)
+        var status: Int32 = 0
+        guard pad_scan_sample_neutral(pregamut.data, Int32(pregamut.w), Int32(pregamut.h),
+                                      Float(x), Float(y), Float(radius), &out, &status) == 1 else {
+            throw Failure("Could not sample neutral area.")
+        }
+        let box = CGRect(x: Double(out[7]), y: Double(out[8]), width: Double(out[9]), height: Double(out[10]))
+        switch status {
+        case 0:
+            let limited = out[6] > 0.5
+            let reason = limited ? "Cast exceeds safe scan correction limits; showing clamped correction." : ""
+            return ScanNeutralSample(
+                ok: true,
+                reason: reason,
+                limited: limited,
+                box: box,
+                fullWarmth: Double(out[2]),
+                fullTint: Double(out[3]),
+                halfWarmth: Double(out[4]),
+                halfTint: Double(out[5]),
+                requestedWarmth: Double(out[0]),
+                requestedTint: Double(out[1])
+            )
+        case 1:
+            return ScanNeutralSample(ok: false, reason: "Sampled area is too small. Pick a larger neutral surface.", box: box)
+        case 2:
+            return ScanNeutralSample(ok: false, reason: "Sampled area contains non-finite pixels.", box: box)
+        case 3:
+            return ScanNeutralSample(ok: false, reason: "Sampled area is too dark for reliable neutral balance.", box: box)
+        case 4:
+            return ScanNeutralSample(ok: false, reason: "Sampled area is clipped near white. Pick a midtone neutral surface.", box: box)
+        default:
+            return ScanNeutralSample(ok: false, reason: "Could not sample neutral balance at this point.", box: box)
+        }
+    }
+
+    /// Estimate conservative Original / Neutral / Warmer / Cooler proofs on explicit request.
+    /// Reads the cached pre-gamut developed buffer; never mutates subject mark or Lab Tech.
+    func suggestBalance(_ frame: Frame, _ edit: Edit) async throws -> ScanBalanceSuggestion {
+        let pregamut = try await obtainScanPregamut(frame, edit)
+        try Task.checkCancellation()
+        var out = [Float](repeating: 0, count: 6)
+        var withheldCode: Int32 = 0
+        guard pad_scan_suggest_balance(pregamut.data, Int32(pregamut.w), Int32(pregamut.h),
+                                       &out, &withheldCode) == 1 else {
+            throw Failure("Could not suggest scan balance.")
+        }
+        let withheld = withheldCode != 0
+        let reason: String
+        switch withheldCode {
+        case 1:
+            reason = "Insufficient neutral midtones (dominant colored light or sunset). Keeping original."
+        case 2:
+            reason = "Conflicting mixed illumination across regions. Use manual balance or Color by tone."
+        case 3:
+            reason = "Strong deliberate color light (sunset/neon). Keeping original selectable."
+        default:
+            reason = ""
+        }
+        let neutralW = Double(out[0])
+        let neutralT = Double(out[1])
+        let warmerW = Double(out[2])
+        let coolerW = Double(out[3])
+        let baseT = Double(out[4])
+        let confidence = Double(out[5])
+        let candidates = [
+            ScanBalanceCandidate(id: "original", title: "Original", warmth: 0.0, tint: 0.0, available: true),
+            ScanBalanceCandidate(id: "neutral", title: "Neutral", warmth: neutralW, tint: neutralT, available: !withheld),
+            ScanBalanceCandidate(id: "warmer", title: "Warmer", warmth: warmerW, tint: baseT, available: true),
+            ScanBalanceCandidate(id: "cooler", title: "Cooler", warmth: coolerW, tint: baseT, available: true),
+        ]
+        return ScanBalanceSuggestion(withheld: withheld, reason: reason, confidence: confidence, candidates: candidates)
+    }
 }
 
 enum ScanClippingOverlay {
@@ -1304,6 +1387,49 @@ enum ScanClippingOverlay {
         ctx.setBlendMode(.copy)
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         pad_scan_clipping_overlay(bytes.assumingMemoryBound(to: UInt16.self), Int32(w * h))
+        guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: size,
+                                            releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else {
+            return nil
+        }
+        owned = false
+        return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
+                       bytesPerRow: w * 8, space: Raster.srgb,
+                       bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+}
+
+enum ScanTonalMaskOverlay {
+    static func zoneCode(_ zone: String) -> Int32 {
+        switch zone {
+        case "shadows": return 1
+        case "midtones": return 2
+        case "highlights": return 3
+        default: return 0
+        }
+    }
+
+    /// Returns a temporary 16-bit sRGB display copy showing continuous tonal color weights
+    /// (shadows=blue, midtones=green, highlights=amber) over grayscale.
+    /// Never mutates cached proofs or exported pixels.
+    static func apply(to image: CGImage, finish: ScanFinish, zone: String) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return nil }
+        let size = w * h * 8
+        guard let bytes = malloc(size) else { return nil }
+        var owned = true
+        defer { if owned { free(bytes) } }
+        guard let ctx = CGContext(data: bytes, width: w, height: h,
+                                  bitsPerComponent: 16, bytesPerRow: w * 8,
+                                  space: Raster.srgb, bitmapInfo: Raster.info) else {
+            return nil
+        }
+        ctx.interpolationQuality = .none
+        ctx.setBlendMode(.copy)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        pad_scan_tonal_mask(bytes.assumingMemoryBound(to: UInt16.self), Int32(w * h),
+                            Float(finish.shadow_end), Float(finish.highlight_start),
+                            Float(finish.feather), zoneCode(zone))
         guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: size,
                                             releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else {
             return nil
