@@ -6,6 +6,8 @@ We lack access to a film camera. The following pilot stays on file for when cont
 
 ## First target
 
+The [E100 development experiment](E100-development-experiment.md) records why the first priority is bright reds and grays. It proposes additional controlled exposures to distinguish dye formation from interactions between layers. The 15-frame pilot below remains unchanged.
+
 Start with Ektachrome E100 in 120, exposed in a 6×4.5 camera. Measure the actual image area and use its long edge for the simulated gate. Use 56 mm as a nominal starting point. Keep the 90 mm creative comparison in the visual log. A 120 measurement supports only the tested format and process. Kodak describes the shared origins of the 135 and 120 formulations and specifies the 120 support in its [E100 format FAQ](https://business.kodakmoments.com/sites/default/files/files/products/Ektachrome_120_FAQs_English.pdf).
 
 Define the target as the developed transparency viewed by transmission under a measured D50 source. Calibrate exposure separately from viewing. Record the incident light spectrum or the best available light characterization, the viewing source, the observer and the conversion to display white. Retain unadapted measurements so an automatic neutral balance cannot hide a stock cast. Kodak's [E100 technical data, pages 3–4](https://www.kodakprofessional.com/sites/default/files/wysiwyg/pro/resources/e4000_ektachrome_100.pdf#page=3) provide comparison curves and test conditions. A curve used to construct a profile cannot serve as independent validation of it.

@@ -4,6 +4,8 @@
 
 ## What would settle the question?
 
+The [long-term E100 development experiment](E100-development-experiment.md) records the follow-up checks on this frozen model and the measurements that could distinguish the remaining explanations.
+
 Photograph the **same scene** on current E100 and the digital cameras under measured light. Record exposure brackets, process, film lot and the spectra transmitted by the developed slides. Predict those slides from the digital data before opening the answers. Keep the whole scene, roll and lighting setup out of the calibration set. Compare transmission first, then color under a specified light and image texture at a specified magnification. [Physical photographic validation](Physical-validation.md) remains [deferred](../Film-Computer-Strategy.md#nice-to-have).
 
 The evidence available now answers several smaller questions.
