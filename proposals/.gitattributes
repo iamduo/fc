@@ -1,0 +1,4 @@
+# Preserve the slide's LF separator and binary dye payload on every checkout.
+*.fcslide binary
+# The manifest identifies these files by the digest of their exact bytes.
+film-stock-specifications/Slide-1/*.json text eol=lf

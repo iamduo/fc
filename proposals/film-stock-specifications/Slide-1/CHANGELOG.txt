@@ -1,0 +1,34 @@
+Film Computer · Slide 1 · E100 revision 1 · E-6 revision 1
+
+E100 data adapted by Film Computer from spektrafilm 0.3.3
+Original profiles © 2026 Andrea Volpato
+https://github.com/andreavolpato/spektrafilm
+https://github.com/andreavolpato/spektrafilm/blob/v0.3.3/src/spektrafilm/data/profiles/kodak_ektachrome_100.json
+Original file SHA-256
+ef194fd80c60a1ac42bbbf1df458b4d047fc07bc17eebce674bb3bcba2ccf62a
+
+The adapted E100 profile and derived optical data retain CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+See SPEKTRAFILM_LICENSE.txt for the original notice.
+
+Film Computer converted the three log sensitivities to linear response,
+reordered tables by layer and retained the 81 base densities. Of the 243
+channel densities, 180 were present. For missing values we used linear
+interpolation with constant extension at the ends. The reversal curves
+use a nonnegative running minimum on the 256 log exposure knots.
+
+Film Computer supplied the process offsets, color adjustment matrix,
+interaction strength, spatial parameters, compensated lens filter gains,
+D55 input adapter and D50 viewing matrices. These describe the released
+Film Computer rendering. The spatial values and filter models are estimates.
+The seven lens filters are independent of the Spektrafilm material.
+
+CIE observer and daylight data via Colour 0.4.7
+https://www.colour-science.org/
+See COLOUR_LICENSE.txt for its notice.
+
+Film Computer produced vectors.json from numerical inputs and synthetic charts.
+https://github.com/iamduo/fc/tree/db795aeca3985d3a86d19d4b0a2de44cbfea98fa/filmcomputer
+The two renderer identities are in vectors.json. Edition 1 exposes the
+spectral samples and the process behind the earlier color-only draft.
+No change to Film Computer's E100 calibration or existing edits.

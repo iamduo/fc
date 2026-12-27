@@ -1,0 +1,26 @@
+{
+  "format": "fc/stock-package-draft-01",
+  "publisher": "iamduo/fc",
+  "release": 1,
+  "model": "fc/slide-1",
+  "stock": {
+    "id": "E100",
+    "revision": 1,
+    "path": "Slide-1/E100.json",
+    "sha256": "f883d50add45fb364828da20100e81e28ce1b5a5ee99c654d17f90847effbffe"
+  },
+  "process": {
+    "id": "E-6",
+    "revision": 1
+  },
+  "reference": "https://github.com/iamduo/fc/tree/db795aeca3985d3a86d19d4b0a2de44cbfea98fa/filmcomputer",
+  "checks": {
+    "path": "Slide-1/vectors.json",
+    "sha256": "3192a8d41718d674c8654a61e7ca0f72a28bbb1a13b209c57f6597a12eab5f94"
+  },
+  "notices": [
+    "Slide-1/CHANGELOG.txt",
+    "Slide-1/SPEKTRAFILM_LICENSE.txt",
+    "Slide-1/COLOUR_LICENSE.txt"
+  ]
+}
