@@ -208,9 +208,16 @@ class Workspace:
             if recipe.source!=photo.digest or recipe.anchor!=photo.anchor or not recipe.matches_profile(photo):
                 raise ValueError('Open the photo that belongs to this recipe first.')
             if mode!='load' and recipe.settings != cfg:
-                # Both the compensated lens and the observer leave the saved
-                # metering decision intact. Reject changes to any other field.
-                if replace(recipe.settings, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter,
+                # Glass and observer changes retain the saved metering decision.
+                # Older E100 edits can also advance to the matching corrected
+                # filter tables. Never reuse a decision across unrelated stocks.
+                expected = recipe.settings
+                if expected.stock_variant and cfg.stock_variant != expected.stock_variant:
+                    from . import variants
+                    if any(e["revision"] == cfg.stock_variant and e.get("supersedes") == expected.stock_variant
+                           for e in variants.records()):
+                        expected = replace(expected, stock_variant=cfg.stock_variant)
+                if replace(expected, filter_81c=cfg.filter_81c, lens_filter=cfg.lens_filter,
                            slide_view=cfg.slide_view) != cfg:
                     raise ValueError('Settings differ from the saved decision.')
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))

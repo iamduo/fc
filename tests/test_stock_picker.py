@@ -115,3 +115,62 @@ class StockVersions(unittest.TestCase):
                     expected = model.render(self.photo.rgb, view=view, diffusion=0, seed=7, ev=.5)
                     self.assertLess(np.mean(np.abs(actual-expected)), .00010)
                     np.testing.assert_allclose(actual, expected, rtol=0, atol=.001)
+
+    @unittest.skipUnless(sys.platform == "darwin" and variants.PACKS.is_dir(), "Build local E100 packs")
+    def test_filter_direction_and_legacy_replay(self):
+        from filmcomputer.darkroom import PLAIN
+        gray = replace(self.photo, rgb=np.full_like(self.photo.rgb, .18))
+        room = Darkroom(gray)
+        lenses = ["80A", "82B", "82A", None, "81A", "81B", "81C", "85B"]
+        for item in variants.available():
+            for view in ("lightbox", "lab_scan"):
+                with self.subTest(model=item["id"], view=view):
+                    cfg = Settings(material="reversal", slide_view=view, assist=False,
+                                   stock_variant=item["id"], finish=PLAIN)
+                    old = replace(cfg, stock_variant=item["supersedes"])
+                    # Removing the glass must exactly recover the old bare model.
+                    bare = room.resolve(cfg).render(gray)
+                    np.testing.assert_array_equal(bare, room.resolve(old).render(gray))
+                    shift = []
+                    for glass in lenses:
+                        lens = dict(filter_81c=glass == "81C", lens_filter=None if glass == "81C" else glass)
+                        recipe = room.resolve(replace(cfg, **lens))
+                        rendered = Recipe.parse(recipe.as_dict()).render(gray)
+                        red, _, blue = rendered[0, 0]
+                        shift.append(np.log2(red/blue))
+                        archived = room.resolve(replace(old, **lens)).as_dict()
+                        self.assertEqual(archived["stock_revision"], item["supersedes"])
+                        np.testing.assert_allclose(Recipe.parse(archived).render(gray), bare, atol=1.e-6)
+                    self.assertTrue(np.all(np.diff(shift) > .1), shift)
+
+    @unittest.skipUnless(sys.platform == "darwin" and variants.PACKS.is_dir(), "Build local E100 packs")
+    def test_frozen_lens_upgrade_is_scoped_to_same_coating(self):
+        app = Workspace(self.root)
+        first, second = variants.available()[:2]
+        cfg = dict(material="reversal", slide_view="lightbox", assist=False, stock_variant=first["supersedes"])
+        def render(settings, **kw):
+            return app.execute(dict(source=str(self.source), mode="current", settings=settings, **kw))["frozen"]
+        saved = render(cfg)
+        new = dict(cfg, stock_variant=first["id"], filter_81c=True)
+        restored = render(new, frozen=saved)
+        self.assertEqual(restored["stock_revision"], first["id"])
+        self.assertEqual(restored["evidence"], saved["evidence"])
+        self.assertNotEqual(restored["renderer_sha256"], saved["renderer_sha256"])
+        with self.assertRaisesRegex(ValueError, "Settings differ"):
+            render(dict(new, stock_variant=second["id"]), frozen=saved)
+
+    @unittest.skipUnless(Path(".work/cameras/5294_grain.csv").is_file(), "Prepare E100 research tables")
+    def test_glass_matches_direct_spectral_integration(self):
+        from filmcomputer import filters, spectra
+        from research.e100 import pack_variants as pack, spectral as spec
+        # Reconstruct individual rays at 1 nm and integrate them independently
+        # of how the packer contracts the film weights onto a coarser grid.
+        i, j, _, spectra_5nm = spectra.reconstruction(0)
+        samples = np.arange(0, len(i), 29)
+        rays = np.array([np.interp(spec.NM, spectra.WAVELENGTH, row) for row in spectra_5nm[samples]])
+        weights = spec.lamp("D55")[:, None] * spec.film_weights()
+        tables = list(pack.exposure(spec.film_weights()))
+        for code, table in zip(filters.CODES, tables[1:], strict=True):
+            trans = np.interp(spec.NM, spectra.WAVELENGTH, filters.transmission(code))
+            expected = (rays * trans) @ weights / weights.sum(axis=0)
+            np.testing.assert_allclose(table[i[samples], j[samples]], expected, rtol=1.e-10, atol=1.e-12)

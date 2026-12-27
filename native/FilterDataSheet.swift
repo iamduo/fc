@@ -669,7 +669,7 @@ struct FilterDataSheet: View {
     private var dataSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("ALL SIX FILTERS")
+                Text("ALL SEVEN FILTERS")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .tracking(0.8).foregroundStyle(sheetSilver)
 
@@ -766,7 +766,7 @@ struct FilterDataSheet: View {
                 Text("Model & provenance").font(.headline)
                 Text("T(λ) = 10^(−D(λ))   ·   Tc(λ) = T(λ) · 2^(k/3)")
                     .font(.system(size: 12.5, design: .monospaced))
-                Text("Approximate diffuse-density readings from Kodak WRATTEN 2 spectral transmittance brochures (81, 82, 85 and 80 series), paired with fixed exposure compensation from Kodak’s motion picture filter tables (pp. 33–34). 81C is sampled every 5 nm; the other five every 10 nm, interpolated onto the 5 nm mesh with nearest endpoints held for 380–395 nm and 705–780 nm.")
+                Text("Approximate diffuse-density readings from Kodak WRATTEN 2 spectral transmittance brochures (81, 82, 85 and 80 series), paired with fixed exposure compensation from Kodak’s motion picture filter tables (pp. 33–34). 81C is sampled every 5 nm. The other six are sampled every 10 nm and interpolated onto the 5 nm grid. Values outside 400–700 nm use the nearest endpoint.")
                     .font(.system(size: 13)).foregroundStyle(sheetSilver)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Filtration applies before scatter, grain and development. The exposure denominator retains each stock’s unfiltered reference white (D55 for daylight stocks, 3200 K for CineStill 800T). Reading precision is limited by printed line width, especially for 85B near 400 nm. Independent measurement remains open.")

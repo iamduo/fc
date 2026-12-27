@@ -77,8 +77,28 @@ def capture_variant(folder, plan, preview, native, model, view, key):
             write("frame", recipe.render(preview))
         for i, crop in enumerate(plan["crops"]):
             write(f"{i}-{mode}", native_crop(native, recipe, *crop["box"]))
-    return dict(name=model["name"], revision=model["revision"], views=views, recipes=recipes,
-                profiles=model["profiles"], register=model)
+    result = dict(name=model["name"], revision=model["revision"], views=views, recipes=recipes,
+                  profiles=model["profiles"], register=model)
+    if model.get("supersedes"):
+        # Keep filter probes separate from the common baseline comparison,
+        # whose historical runs have only the bare lens.
+        from dataclasses import replace
+        from filmcomputer import filters
+        plain = Recipe.parse(recipes["plain"]).settings
+        prior = replace(plain, stock_variant=model["supersedes"])
+        bare = room.resolve(plain).render(preview, edge=640)
+        if not (bare == room.resolve(prior).render(preview, edge=640)).all():
+            raise ValueError("Filter revision changed the bare-lens image")
+        result["filters"] = {}
+        for code in filters.CODES:
+            options = dict(filter_81c=code == "81C", lens_filter=None if code == "81C" else code)
+            old = room.resolve(replace(prior, **options)).render(preview, edge=640)
+            new = room.resolve(replace(plain, **options)).render(preview, edge=640)
+            path = f"{key}-filter-{code}.png"
+            photo.write_image(folder / path, new)
+            result["filters"][code] = dict(file=path, edge=640, vs_bare=differences(bare, new),
+                                           vs_previous=differences(old, new))
+    return result
 
 
 def read_proof(path, stride):
@@ -118,7 +138,7 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
     if variant:
         from filmcomputer import variants
         variants.resolve(variant)
-        model, = [v for v in variants.records() if v["revision"] == variant]
+        model, = [v for v in variants.records(include_replay=True) if v["revision"] == variant]
     elif revision_number is not None:
         from research.e100 import r11, r12, r13, r14, r15, r16, r17
         e100 = {11: r11, 12: r12, 13: r13, 14: r14, 15: r15, 16: r16, 17: r17}[revision_number]
@@ -184,6 +204,10 @@ def record(root, note, precision=False, measured=False, daylight=False, emulsion
             controls = accepted[view]
             refs = [controls[0], controls[-1]] if len(controls) > 1 else controls
             entry["comparisons"][view] = [compare(root, r, folder, item) for r in refs]
+            if variant and model.get("supersedes"):
+                prior = next(r for r in reversed(runs)
+                             if r["stocks"].get(key, {}).get("revision") == model["supersedes"])
+                entry["comparisons"][view].append(compare(root, prior, folder, item, key))
             earlier = [parent] if variant else list(range(1, revision))
             if not variant and revision >= 11:
                 earlier[9:10] = ["10a", "10b"]

@@ -38,6 +38,11 @@ struct Edit: Codable, Equatable {
     var lens: LensFilter? {
         get { filter_81c ? .warm : lens_filter }
         set {
+            // Decoding a saved edit writes the stored fields directly. Only
+            // changing glass opts an older experiment into corrected filters.
+            if newValue != lens, stock_variant != nil {
+                stock_variant = StockVariant.current(stock_variant, in: e100Variants)
+            }
             filter_81c = newValue == .warm
             lens_filter = filter_81c ? nil : newValue
         }

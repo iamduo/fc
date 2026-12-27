@@ -30,13 +30,19 @@ def model_hash(pack_hash):
     return sha256(implementation() + bytes.fromhex(pack_hash)).hexdigest()
 
 
-def records():
-    return [e for e in history()["reversal"] if e.get("status") == "app_experiment"]
+def records(*, include_replay=False):
+    """Expose one choice per model, keeping prior calibrations addressable."""
+    entries = [e for e in history()["reversal"] if e.get("status") == "app_experiment"]
+    retired = {e["supersedes"] for e in entries if "supersedes" in e}
+    current = [e for e in entries if e["revision"] not in retired]
+    if include_replay:
+        current.extend(e for e in entries if e["revision"] in retired)
+    return current
 
 
 @lru_cache(maxsize=12)
 def resolve(identifier):
-    for e in records():
+    for e in records(include_replay=True):
         if identifier == e["revision"]:
             path = PACKS / (identifier + ".fcv")
             if not path.is_file():
@@ -48,11 +54,12 @@ def resolve(identifier):
     raise ValueError("Unknown E100 stock version")
 
 
-def available():
+def available(*, include_replay=False):
     if not PACKS.is_dir():
         return []
-    return [dict(id=e["revision"], name=e["name"], model=resolve(e["revision"])[1])
-            for e in records()]
+    return [dict(id=e["revision"], name=e["name"], model=resolve(e["revision"])[1],
+                 supersedes=e.get("supersedes"))
+            for e in records(include_replay=include_replay)]
 
 
 @lru_cache(maxsize=1)
@@ -122,4 +129,4 @@ def render(rgb, recipe, crop=None, checkpoint=lambda: None):
 
 
 if __name__ == "__main__":
-    print(json.dumps(available()))
+    print(json.dumps(available(include_replay=True)))

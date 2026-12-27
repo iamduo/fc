@@ -66,6 +66,12 @@ struct VirtualStock: Codable, Hashable {
 // versions still use the original grain and viewing fields on the wire.
 struct StockVariant: Decodable, Identifiable {
     let id, name, model: String
+    var supersedes: String?
+
+    static func current(_ id: String?, in variants: [StockVariant]?) -> String? {
+        guard let id else { return nil }
+        return variants?.first(where: { $0.supersedes == id })?.id ?? id
+    }
 }
 
 struct StockVersion: Identifiable, Equatable {
@@ -105,7 +111,17 @@ struct StockVersions {
             releases = (slides ? [lightbox] : []) + [areaVersion, pointVersion]
             let grainTrial = StockVersion(id: "grain", name: slides ? "v2 · Lab Scan, stock grain" : "v2 · Stock grain",
                                           stockGrain: true, slideView: scan)
-            experiments = (variants ?? []).map { StockVersion(id: $0.id, name: $0.name, variant: $0.id) } + [grainTrial]
+            let catalog = variants ?? []
+            let archived = Set(catalog.compactMap(\.supersedes))
+            experiments = catalog.compactMap { item in
+                // Only surface an archived filter calibration on the edit using it.
+                if archived.contains(item.id) {
+                    guard item.id == variant else { return nil }
+                    let label = item.name.components(separatedBy: " · ")[0] + " · Legacy filters"
+                    return StockVersion(id: item.id, name: label, variant: item.id)
+                }
+                return StockVersion(id: item.id, name: item.name, variant: item.id)
+            } + [grainTrial]
         default:
             releases = []
             experiments = []

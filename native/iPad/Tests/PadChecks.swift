@@ -1786,6 +1786,88 @@ import XCTest
         }
     }
 
+    func testE100LensFilters() async throws {
+        // A neutral patch catches per-filter white normalization, even if
+        // colored pixels would still differ by a few 16-bit levels.
+        let room = Darkroom(backend: .cpu)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let patch = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).pngData { ctx in
+            UIColor(white: 0.46, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        try patch.write(to: url)
+        let frame = try await room.importPhoto(url)
+        defer { if Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
+        let index = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "ektachrome100" })
+        let base = Edit(finish: Finish(grain: 0, diffusion: 0), index: index, assisted: false)
+        let choices = base.versions
+        let ids = choices.experiments.compactMap(\.variant)
+        XCTAssertEqual(ids.count, 6)
+        XCTAssertTrue(ids.allSatisfy { $0.hasSuffix("-rgb-v2") })
+
+        func replay(_ edit: Edit) throws -> Edit {
+            let recipe = Recipe(frame, edit: edit, decision: Decision())
+            return try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe)).replay(on: frame)
+        }
+        func redMinusBlue(_ image: CGImage) throws -> Int {
+            let data = try XCTUnwrap(image.dataProvider?.data) as Data
+            return data.withUnsafeBytes { bytes in
+                let pixel = bytes.bindMemory(to: UInt16.self)
+                return Int(pixel[0]) - Int(pixel[2])
+            }
+        }
+
+        let coldToWarm: [LensFilter?] = [.blue, .cool, .coolLight, nil, .warmLight, .warmMed, .warm, .amber]
+        for version in choices.releases + choices.experiments {
+            var bare = base
+            bare.selectVersion(version)
+            for view in version.slideView.map({ [$0] }) ?? ["lightbox", "lab_scan"] {
+                bare.slideView = view
+                var previous: Int?
+                for lens in coldToWarm {
+                    var edit = bare
+                    edit.lens = lens
+                    let restored = try replay(edit)
+                    XCTAssertEqual(restored.lens, lens)
+                    XCTAssertEqual(restored.stockVariant, version.variant)
+                    let proof = try await room.develop(frame, restored)
+                    let shift = try redMinusBlue(proof)
+                    let message = "\(version.id) \(view) \(lens?.rawValue ?? "bare")"
+                    if let previous { XCTAssertGreaterThan(shift - previous, 512, message) }
+                    previous = shift
+                    if version.variant != nil {
+                        let native = try await room.develop(frame, restored, resolution: .native)
+                        XCTAssertEqual(meanAbsDiff(proof, native), 0, message)
+                    }
+                }
+            }
+
+            guard let id = version.variant else { continue }
+            var old = bare
+            old.stockVariant = try XCTUnwrap(bare.variant?.supersedes)
+            let original = try await room.develop(frame, replay(old))
+            let current = try await room.develop(frame, bare)
+            XCTAssertEqual(meanAbsDiff(original, current), 0, id)
+            old.filter = true // Original 81C wire representation, before the new lens setter.
+            let saved = try replay(old)
+            XCTAssertEqual(saved.stockVariant, old.stockVariant)
+            XCTAssertEqual(saved.versions.current?.variant, old.stockVariant)
+            XCTAssertEqual(saved.lens, .warm)
+            let legacy = try await room.develop(frame, saved)
+            XCTAssertLessThan(meanAbsDiff(original, legacy), 2, id)
+            let session = Session(frame, savedData: try JSONEncoder().encode(saved))
+            session.update { $0.lens = .warm }
+            XCTAssertEqual(session.edit, saved)
+            session.update { $0.lens = .blue }
+            XCTAssertEqual(session.edit.stockVariant, id)
+            let blue = try await room.develop(frame, session.edit)
+            XCTAssertLessThan(try redMinusBlue(blue), try redMinusBlue(legacy) - 512, id)
+            session.undo()
+            XCTAssertEqual(session.edit, saved)
+        }
+    }
+
     func testIndependentSlidePrinting() async throws {
         let room = Darkroom()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
@@ -1803,17 +1885,17 @@ import XCTest
         let frame = try await room.importPhoto(url)
         defer { if Session.testing { try? FileManager.default.removeItem(at: frame.folder) } }
         let index = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "ektachrome100" })
-        let variants = try XCTUnwrap(frame.stocks[index].variants)
         let released = Edit(slideView: "lightbox", index: index, assisted: false)
+        let variants = released.versions.experiments.compactMap(\.variant)
         let original = try await room.develop(frame, released)
         var trial = released
-        trial.stockVariant = try XCTUnwrap(variants.first).id
+        trial.stockVariant = try XCTUnwrap(variants.first)
         let proof = try await room.develop(frame, trial)
         XCTAssertGreaterThan(meanAbsDiff(proof, original), 1)
         let contact = try await room.contactPrint(frame, trial)
         XCTAssertEqual(meanAbsDiff(proof, contact), 0)
         var other = trial
-        other.stockVariant = try XCTUnwrap(variants.last).id
+        other.stockVariant = try XCTUnwrap(variants.last)
         let alternate = try await room.develop(frame, other)
         XCTAssertGreaterThan(meanAbsDiff(proof, alternate), 1)
         var scan = trial

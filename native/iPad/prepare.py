@@ -211,7 +211,7 @@ def main():
                         grainScale=grain_v2.SCALE.get(key, 1.),
                     )
             if key == "reversal":
-                stocks_list_entry["variants"] = variants.available()
+                stocks_list_entry["variants"] = variants.available(include_replay=True)
                 for item in stocks_list_entry["variants"]:
                     path, _ = variants.resolve(item["id"])
                     shutil.copyfile(path, folder / path.name)
@@ -241,7 +241,7 @@ def main():
         if dest.exists():
             expected = {"catalog.json", "shared.fcp", "LibRaw-COPYRIGHT.txt", "LibRaw-LICENSE.CDDL.txt"}
             expected.update(code + ".fcp" for code in STOCKS)
-            expected.update(e["revision"] + ".fcv" for e in variants.records())
+            expected.update(e["revision"] + ".fcv" for e in variants.records(include_replay=True))
             for code in STOCKS:
                 if catalog.is_negative(SLIDES.get(code, code)):
                     expected.update(f"{code}-{pcode}.fcp" for pcode in papers.CODES)

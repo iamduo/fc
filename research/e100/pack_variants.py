@@ -42,12 +42,25 @@ def tables(model):
     return grid, response, x, amounts, low, high, weights
 
 
-def exposure(weights):
-    # Compensated lens glass precedes the layer integrals. Slot zero is clear.
+def exposure(weights, *, legacy=False):
+    """Use the bare D55 white for every filter. Slot zero stays bit-identical.
+
+    The original pack normalized each glass against itself. Retain that
+    calculation only when rebuilding v1 for exact replay.
+    """
     interp = np.stack([np.interp(spec.NM, sp.WAVELENGTH, row) for row in np.eye(81)])
-    for code in (None, *filters.CODES):
-        trans = 1. if code is None else (filters.transmission(code) @ interp)[:, None]
-        yield r14.shared_table(weights * trans)
+    yield r14.shared_table(weights)
+    daylight = spec.lamp("D55")[:, None] * weights
+    white = daylight.sum(axis=0)
+    i, j, _, basis = sp.reconstruction(0)
+    for code in filters.CODES:
+        trans = (filters.transmission(code) @ interp)[:, None]
+        if legacy:
+            yield r14.shared_table(weights * trans)
+            continue
+        table = np.zeros((sp.N+2, sp.N+2, 3))
+        table[i, j] = basis @ (interp @ (daylight * trans)) / white
+        yield table
 
 
 def correction(model, mid):
@@ -88,7 +101,7 @@ def kernels():
     return [(p, np.array(detail.kernels(float(p)))) for p in pitches]
 
 
-def pack(stream, model):
+def pack(stream, model, *, legacy=False):
     def write(*arrays, dtype="<f4"):
         for value in arrays:
             if not np.isfinite(value).all():
@@ -100,7 +113,7 @@ def pack(stream, model):
     scale = meter["h_m"] / meter["meter_level"]
     write(0x45464301, len(grid), len(x), len(filters.CODES)+1, dtype="<i4")
     write(scale, correction(model, scale*.18), low, high, grid, response, x, amounts,
-          *exposure(weights), *observer())
+          *exposure(weights, legacy=legacy), *observer())
     write(len(kernels()), dtype="<i4")
     for pitch, kernel in kernels():
         write(kernel.shape[-1], dtype="<i4")
@@ -111,12 +124,13 @@ def main():
     from research.e100 import pack_grain
     OUTPUT.mkdir(exist_ok=True, parents=True)
     for model in MODELS:
-        name = model.REVISION + "-rgb-v1"
-        print("Compiling", name, flush=True)
-        with NamedTemporaryFile(dir=OUTPUT, delete=False) as stream:
-            pack(stream, model)
-            pack_grain.write(stream)
-        os.replace(stream.name, OUTPUT / (name + ".fcv"))
+        for version in (1, 2):
+            name = f"{model.REVISION}-rgb-v{version}"
+            print("Compiling", name, flush=True)
+            with NamedTemporaryFile(dir=OUTPUT, delete=False) as stream:
+                pack(stream, model, legacy=version == 1)
+                pack_grain.write(stream)
+            os.replace(stream.name, OUTPUT / (name + ".fcv"))
 
 
 if __name__ == "__main__":

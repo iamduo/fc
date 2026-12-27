@@ -178,8 +178,19 @@ import AppKit
         legacy.slide_view = nil
         precondition(legacy.versions.current?.id == "v1" && legacy.json["area_grain"] as? Bool == false)
         let trial = StockVariant(id: "test-version", name: "Test · Independent RGB", model: "test")
+        let previous = StockVariant(id: "old", name: "Test · Independent RGB", model: "old")
+        var latest = trial
+        latest.supersedes = previous.id
+        let catalog = [latest, previous]
         let choices = StockVersions(stock: legacy.stockID, area: nil, grain: nil, view: "lab_scan",
-                                    variant: nil, variants: [trial])
+                                    variant: nil, variants: catalog)
+        precondition(choices.experiments.compactMap(\.variant) == [latest.id])
+        let archived = StockVersions(stock: legacy.stockID, area: true, grain: nil, view: "lab_scan",
+                                     variant: previous.id, variants: catalog)
+        precondition(archived.current?.name == "Test · Legacy filters")
+        precondition(StockVariant.current(previous.id, in: catalog) == latest.id)
+        precondition(StockVariant.current(latest.id, in: catalog) == latest.id)
+        precondition(StockVariant.current(nil, in: catalog) == nil)
         let studio = Studio()
         studio.edit = legacy
         studio.edit.manual["film_ev"] = 0.5

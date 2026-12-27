@@ -249,6 +249,9 @@ struct Edit: Codable, Hashable {
     var lens: LensFilter? {
         get { filter ? .warm : lens_filter }
         set {
+            if newValue != lens, stockVariant != nil {
+                stockVariant = StockVariant.current(stockVariant, in: parentStock.variants)
+            }
             filter = newValue == .warm
             lens_filter = filter ? nil : newValue
         }

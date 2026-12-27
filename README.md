@@ -24,6 +24,10 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**E100 lens filters.** All six independent versions now measure filtered light against the same unfiltered D55 reference. This preserves the color of all seven warming and cooling filters in Lightbox and Lab Scan. The bare lens and released versions are unchanged. Existing edits marked **Legacy filters** keep their original appearance on reopen and export. Change the filter to use the corrected version, or remove and reapply it to keep the same glass. Undo restores the previous edit.
+
+Mac and iPad Simulator checks covered filter strength and direction, replay and undo. The signed Release with the filter fix installed and launched on the paired iPad. Physical display comparisons remain unverified.
+
 **Film stock → Version** switches the current photograph between available versions on Mac and iPad. Choose the version marked **default** to return to the released stock. New Ektachrome 100 edits still start at **v3 · Lightbox**. The picker also covers Portra 400, Original 01, Provia 100F, Velvia 100, Velvia 50 and Kodachrome 64. Earlier recipes keep their grain and viewing settings. Independent E100, point grain and stock grain experiments stay with the frame when a roll changes stock.
 
 Both apps offer [six independent E100 versions](#independent-e100-in-the-editor) when the local calibration is installed. The Mac editor and iPad simulator passed switching, inspection, export and replay checks. The simulator also exercised returning from R17 and R16 to v3. The signed Release installed and launched on the paired iPad. Pixel comparisons on physical hardware remain unverified.
@@ -201,6 +205,8 @@ source env.sh
 bash native/build.sh
 bash native/iPad/prepare.sh
 ```
+
+If you already have the original E100 packs and local inputs, rerun the `pack_variants` command above after sourcing `env.sh` and rebuild both apps. It generates the corrected filter tables and the original tables for replay.
 
 Keep the measurements and generated packs under the ignored `.work` directory. The [register](filmcomputer/stock_versions.json) pins the application variants separately from the offline runs. The [research checks](research/e100/host.py) preserve the original hashes and separately verify the source fingerprints after the RAW reader and recipe integration changed. The pinned visual log retains both slide views for each experiment and compares them with the first and last accepted views and their offline reference.
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-private let e100Variants: [StockVariant] = {
+let e100Variants: [StockVariant] = {
     guard let url = Bundle.main.url(forResource: "StockVariants", withExtension: "json"),
           let data = try? Data(contentsOf: url) else { return [] }
     return (try? JSONDecoder().decode([StockVariant].self, from: data)) ?? []
