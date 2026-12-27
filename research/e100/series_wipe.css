@@ -1,0 +1,24 @@
+*{box-sizing:border-box}html{color-scheme:dark;--line:#34373a;--dim:#bbbdbe;--gold:#f1bf74;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;background:#131415;color:#f1f1ee;font:16px/1.5 -apple-system,system-ui,sans-serif}
+body{max-width:1960px;padding:0 clamp(15px,3vw,50px) 60px;margin:0 auto}
+header,.line,.group,nav,.slider{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:20px 0;border-bottom:1px solid var(--line)}
+nav{justify-content:flex-start;gap:20px;font-size:14px}
+small,.eyebrow{font:12px/1.6 var(--mono);letter-spacing:1px;text-transform:uppercase;color:var(--gold)}
+a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}
+h1,h2,h3{letter-spacing:-.03em;font-weight:560;line-height:1.2}h1{font-size:clamp(24px,2.7vw,38px);margin:22px 0 12px}h2{font-size:19px;margin:0 0 10px}
+p{margin:10px 0 15px;max-width:84ch;color:var(--dim)}strong{color:#f8f7f3}
+button{background:#222426;border:1px solid var(--line);color:#eee;font:inherit;cursor:pointer;padding:7px 12px;border-radius:6px}
+button:hover{border-color:var(--gold)}button[aria-pressed=true]{background:#f1bf74;color:#191611;border-color:transparent}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:15px 0 24px}
+figure{margin:0}.wipe{position:relative;cursor:ew-resize;user-select:none;touch-action:pan-y;overflow:hidden;--cut:50%}
+.wipe img{width:100%;height:auto;display:block;pointer-events:none}
+.wipe img+img{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+.wipe:after{content:"";position:absolute;left:var(--cut);top:0;height:100%;width:1px;background:var(--gold);pointer-events:none}
+.wipe.full:after{visibility:hidden}
+figcaption{font:13px/1.55 var(--mono);color:var(--dim);padding:10px 0}
+.slider{flex-wrap:nowrap;margin:20px 0 0;gap:15px}
+input{width:100%;accent-color:var(--gold);cursor:ew-resize}
+#value{font:13px var(--mono);color:var(--dim)}.group{gap:6px;font-size:14px}
+.info{padding-top:18px;border-top:1px solid var(--line)}.info p{margin:4px 0 10px}
+@media(max-width:850px){.grid{grid-template-columns:1fr;gap:18px}header{font-size:14px}.line{gap:10px}}
+select{font:inherit;padding:7px 10px;color:inherit;background:#212325;border:1px solid var(--line);border-radius:6px}

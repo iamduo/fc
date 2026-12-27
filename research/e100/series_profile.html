@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>E100 · Camera Exposure</title>
+<style>/*WIPE_CSS*/</style></head>
+<body>
+<header><a href="index.html#paths">← E100 darkroom</a><small>Hasselblad X2D &nbsp; / &nbsp; Camera Exposure</small></header>
+<div class="line"><h1>What changed in the X2D input?</h1>
+<div class="group">
+<select id="pair" aria-label="What to compare"><option value="camera">Change camera version</option><option value="film">Change film model</option></select>
+<select id="model" aria-label="Independent version"><option value="r17">R17</option><option value="r17-rgb">R17 · RGB</option><option value="r10b">R10B</option></select></div></div>
+<p>With Auto off, the original X2D input applied +2 stops everywhere. The newer app changes the gain with the brightness of each pixel. Neither version changes the E100 stock. These views show the earlier and newer camera conversions applied to the same 3FR.</p>
+<div class="line"><div class="group"><button id="old"></button><button id="half">Split</button><button id="new"></button></div>
+<span id="value"></span></div>
+<div class="slider"><small id="l"></small><input type="range" id="split" min="0" max="100" step="0.1" aria-label="Show more of the left image"><small id="r"></small></div>
+<div class="grid" id="proofs"></div>
+<div class="info"><h2>The original study still applies with Auto on</h2>
+<p id="check"></p>
+<p>R10B uses an independent profile in Film Computer. R17 · RGB uses the same scene-linear RGB input as Film Computer with R17 development. We checked every RGB value against the app before rendering. Direct R17 applies that same per-pixel brightness gain to the camera channels before projecting them onto film.</p>
+<p>Drag across either view or use the slider. The difference in ΔE00 is measured on a regular grid of each 16-bit image. A larger value means a larger visible change.</p>
+<nav><a href="index.html#compare">View Auto ↗</a><a href="measurements/profile.json">All measurements ↗</a></nav></div>
+<script>
+"use strict";
+const data=/*DATA*/{}, $=id=>document.getElementById(id);
+const names={fc:"Film Computer",r17:"R17","r17-rgb":"R17 · RGB",r10b:"R10B"};
+let sides=[];
+/*WIPE_JS*/
+function render(){
+ const model=$("model").value,film=$("pair").value==="film",versions=["v1 · Fixed gain","v2 · Tone curve"];
+ sides=film?[names.fc,names[model]]:versions;
+ $("old").textContent=$("l").textContent=sides[0];
+ $("new").textContent=$("r").textContent=sides[1];
+ $("proofs").replaceChildren();
+ for(const index of [0,1]){
+  const method=index===0?"fc":model;
+  const title=film?versions[index]:names[method];
+  const delta=film?(index===0?data.previous:data.updated)[model].frame:data.change[method].frame;
+  const fig=make("figure"),w=make("div"),links=make("nav");w.className="wipe";
+  for(const side of [1,0]){
+   const rev=film?(side===0?"fc":model):method;
+   const stem=((film?index:side)?"profile-v2/":"")+"camera/x2d-"+rev, image=make("img");
+   image.src=stem+".jpg";image.alt=title+" · "+sides[side];w.append(image);
+   const a=make("a",sides[side]+" · TIFF ↗");a.href=stem+".tif";links.prepend(a);
+  }
+  dragHandle(w);
+  const stats="ΔE00 median "+delta.median.toFixed(2)+" · 95th percentile "+delta.p95.toFixed(2);
+  fig.append(make("h2",title),w,make("figcaption",stats),links);$("proofs").append(fig);
+ }
+ split($("split").value);
+}
+$("check").textContent="We verified the app at main "+data.commit.slice(0,10)+". Auto bypasses this curve. Both Auto images and the Leica Q1 with Auto off still match the original control in every 16-bit channel.";
+$("pair").onchange=render;$("model").onchange=render;
+slider();render();
+</script></body></html>

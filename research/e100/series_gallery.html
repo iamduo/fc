@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>E100 · Film Computer</title>
+<style>
+:root{--ink:#f3f2ed;--quiet:#ababab;--line:#343434;--black:#111213;--accent:#f6be71;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--black);color:var(--ink);margin:0 auto;padding:0 clamp(14px,2.15vw,48px) 45px;font:14px/1.52 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums}
+header,nav,.row,.bar,.switch,.panel,.tag,.foot,section>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.bar,nav{justify-content:space-between}
+header{padding:24px 0 17px;border-bottom:1px solid var(--line)}
+h1,h2,p,figure{margin:0}
+h1{letter-spacing:-1.2px;font-size:clamp(24px,2.1vw,40px);line-height:1.2;font-weight:600}
+h2{font-size:18px;letter-spacing:-.4px;line-height:1.2}
+h3{font-size:16px;margin:0 0 6px}
+small,.micro,dt,.tag,.foot{font:11px/1.55 var(--mono);text-transform:uppercase;letter-spacing:.75px}
+small,.quiet,#tip,.foot,dt{color:var(--quiet)}
+.tag{font-size:11px;font-weight:500;color:var(--accent);margin-bottom:7px}
+.tag i{width:34px;height:7px;border-top:2px solid var(--accent);border-bottom:2px solid var(--accent)}
+button,a.button,select{font:inherit;color:inherit;cursor:pointer;min-height:35px;padding:7px 13px;background:#1e1f20;border:1px solid var(--line);border-radius:6px;letter-spacing:-.18px;text-decoration:none;line-height:1.3;transition:background .14s}
+button:disabled{opacity:.45;cursor:default}
+button:hover:enabled,a.button:hover,select:hover{background:#303132;color:white}
+button[aria-pressed=true],.chosen,.switch button[aria-pressed=true]{background:#414243;color:#fff}
+button.call,a.call{color:#20180d;background:var(--accent);border-color:transparent;font-weight:550}
+button.call:hover:enabled,a.call:hover{background:#ffd39a;color:#22180d}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+a{color:var(--accent);text-underline-offset:3px}
+select{padding:5px 9px;max-width:100%}
+.switch{display:inline-flex;gap:2px;background:#1c1d1e;border:1px solid #2f3031;padding:2px;border-radius:7px}
+.switch button{border:0;border-radius:4px;color:#c3c4c6;background:none;font-size:13px;min-height:30px;padding:5px 12px;white-space:nowrap}
+nav{padding:15px 0}
+.row{gap:8px}
+#strip{margin:0 0 16px;gap:8px}
+#strip button{padding:6px 10px;font-size:13px}
+#strip button[aria-pressed=true]{background:#463522;color:#ffcc8f;border-color:#866136}
+#study{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(8px,1.04vw,22px)}
+#study[data-layout=solo],#study[data-layout=wipe]{grid-template-columns:minmax(0,1fr);max-width:min(100%,1400px);margin:auto}
+#study:not([data-layout=grid]) .frame{max-height:none}
+#study:not([data-layout=grid]) figure{width:min(100%,calc(65vh * var(--aspect)));justify-self:center}
+figure{min-width:0;background:transparent}
+.cap{display:flex;align-items:center;gap:7px;margin:0 0 11px;min-height:33px}
+.cap select{font-size:16px;font-weight:600;padding:2px 3px;letter-spacing:-.4px;border-color:transparent;background:#1b1c1d}
+.cap .id{font:600 17px/1.2 var(--mono);color:var(--accent)}
+.cap a{margin-left:auto;font:11px var(--mono);white-space:nowrap;text-decoration:none;color:var(--quiet)}
+.cap a:hover{color:var(--accent)}
+.frame{position:relative;aspect-ratio:var(--aspect);background:#080809;overflow:hidden;cursor:zoom-in;user-select:none;-webkit-user-select:none;isolation:isolate}
+.frame img,.frame canvas{display:block;width:100%;height:100%;pointer-events:none}
+.frame.grab{cursor:grab;touch-action:none}
+.frame.grab:active{cursor:grabbing}
+.layer{position:absolute;inset:0}
+.frame.split{cursor:ew-resize;touch-action:none}
+.frame.split.grab{cursor:grab}
+.frame.split .layer:nth-child(2){clip-path:inset(0 0 0 var(--wipe))}
+.line{position:absolute;left:var(--wipe);top:0;bottom:0;width:1px;background:white;box-shadow:0 0 3px #000;pointer-events:none}
+.line:after{content:"↔";position:absolute;left:0;top:50%;transform:translate(-50%,-50%);font:17px/28px -apple-system,sans-serif;border-radius:100%;width:28px;text-align:center;background:#f4f3ef;color:#222;box-shadow:0 1px 7px #0004}
+#shade{margin:4px 0 2px;justify-content:center;gap:12px;font-size:13px}
+#shade input{width:min(440px,50vw);accent-color:var(--accent)}
+.desc{margin-top:9px;color:#babbbb;font-size:13px;line-height:1.43;min-height:19px;letter-spacing:-.1px}
+#tools{border-top:1px solid var(--line);margin:18px 0 5px;padding:13px 0 4px}
+#tip{font-size:13px;min-height:20px}
+#mark{font:12px var(--mono);color:var(--accent)}
+#status{color:#ffb195}
+.foot{margin:13px 0 0;font-size:11px;letter-spacing:.3px;gap:10px}
+details,#ballot,#verdict{margin-top:22px;border-top:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:14px;padding:16px 0;font-weight:500;font-size:16px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";font-size:21px;color:var(--accent);line-height:1;margin-left:auto}
+details[open]>summary:after{content:"−"}
+summary:hover{color:var(--accent)}
+details p,section p,.story p{color:#bdbec0;max-width:80ch;margin-bottom:10px}
+details+details{margin-top:0}
+#reference img{display:block;max-width:100%;max-height:80vh;margin:14px auto;cursor:zoom-in}
+#reference img.large{max-height:none;width:100%;cursor:zoom-out}
+#ballot,#verdict{padding-top:18px}
+#ballot .bar,#verdict .bar{margin-bottom:7px}
+.choices{gap:16px;margin:12px 0 6px}
+label{display:flex;align-items:center;gap:8px}
+label span{color:#cdcdcd}
+textarea{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:#1b1c1d;width:min(100%,80ch);margin:8px 0 0;resize:vertical}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.story{max-width:1250px;margin-bottom:13px}
+#findings h3{margin-top:8px}#plates{margin:14px 0 22px}#metrics,#shifts{font-variant-numeric:tabular-nums}
+.table{overflow-x:auto;max-width:100%;margin:12px 0 20px}
+table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+td,th{padding:8px;border-bottom:1px solid #29292a;text-align:right;vertical-align:top}
+th{font-weight:500;color:#b9b9b9}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+td:last-child{color:var(--accent)}
+#scores td,#scores th{text-align:left}
+#links{gap:17px;margin:18px 0;padding-bottom:16px}
+#links a{white-space:nowrap}
+#reference,#story{padding-bottom:4px}
+#versions{font-size:13px}
+@media(max-width:1160px){#study{grid-template-columns:repeat(2,minmax(0,1fr))}.switch button{padding:6px 10px}header{padding:18px 0}.grid2{grid-template-columns:1fr;gap:6px}.cap{margin-bottom:6px}.desc{margin-top:6px}.cap select{font-size:15px}}
+@media(max-width:680px){body{padding:0 10px 32px;font-size:13px}header{gap:15px;padding:16px 0 10px}nav{gap:9px;padding:12px 0}nav .row{width:100%}.switch{max-width:100%;flex-wrap:wrap}.switch button{padding:5px 8px;font-size:12px;min-height:32px}button,a.button,select{min-height:35px;padding:5px 9px}#strip{margin-bottom:10px}#strip .micro,.cap a{display:none}#study{gap:11px 6px}.desc{font-size:12px}.cap{min-height:27px;gap:4px}.cap select{font-size:13px;padding:2px;min-width:0;min-height:30px}label{flex-wrap:wrap}.tag{margin-bottom:4px;font-size:10px}#tip{font-size:12px}#tools{margin-top:15px;gap:8px}#ballot{margin-top:16px}.choices{gap:10px}#scores{font-size:12px}}
+</style>
+</head>
+<body>
+<header>
+ <div><div class="tag"><i></i> Film Computer &nbsp; / &nbsp; Darkroom studies</div><h1 id="title">Ektachrome E100</h1></div>
+ <div class="row"><button id="refs">E100 scans</button><button id="read">How to judge</button><a class="button call" id="switch" href="blind.html">Blind review ↗</a></div>
+</header>
+<nav aria-label="Study controls">
+ <div class="row">
+  <div class="switch" id="camera" aria-label="Camera"></div>
+  <select id="mode" aria-label="Exposure and grain"><option value="assets">Matched metering</option><option value="camera">Camera exposure · v1</option><option value="plain">Matched · grain off</option><option value="extra">Second photograph</option></select>
+ </div>
+ <div class="row"><div class="switch" id="layout" aria-label="View"></div>
+ <select id="versions" aria-label="Comparison group"><option value="main">Finalists</option><option value="history">Earlier models</option><option value="first">Neutral &amp; light</option><option value="last">Layer interaction</option><option value="other" disabled>Custom</option></select></div>
+</nav>
+<div id="strip" class="row" hidden></div>
+<main id="study" aria-label="Linked proofs"></main>
+<div class="row" id="shade" hidden><span id="left"></span><input type="range" min="0" max="100" step=".1" id="split" value="50" aria-label="Wipe position"><span id="right"></span></div>
+<div class="bar" id="tools">
+ <div class="row"><div class="switch" id="zoom" aria-label="Magnification"></div><span id="mark"></span></div>
+ <div id="regions" class="switch" aria-label="Inspection location"></div>
+</div>
+<p id="tip" aria-live="polite"></p><p id="status" role="alert"></p>
+<div class="foot" id="params"></div>
+<section id="ballot" hidden>
+ <div class="bar"><h2 id="ballotTitle">Your observations</h2><button id="reveal" class="call">Reveal all versions</button></div>
+ <p>Look at both cameras before revealing. The exposure and grain settings share your vote for each photograph. The letters are shuffled separately for each scene. You can leave a tie. Your notes stay here until you reload.</p>
+ <div class="choices"><label><span>Most plausible E100</span><select id="faith"></select></label><label><span>Personal favorite</span><select id="taste"></select></label><small id="count"></small></div>
+ <textarea id="notes" rows="2" aria-label="Observations" placeholder="Which shadow, highlight or color made the difference?"></textarea>
+</section>
+<section id="verdict" hidden><div class="bar"><h2>Your choices</h2><button id="again">Shuffle again</button></div><div class="table"><table id="scores"></table></div></section>
+<details id="help"><summary>How to judge faithfulness</summary>
+ <div class="grid2 story">
+ <div><h3>First judge the whole picture</h3><p>Use the same display brightness. Keep metering matched within each camera. Judge color, contrast and grain separately. Check neutral tones, saturated colors and separation in deep shade. Use the same criteria for both cameras.</p><p>Use Wipe or Solo to switch at a larger size. Camera exposure · v1 switches off Auto and uses the original baseline input gain. This mode changes the light reaching every film model.</p></div>
+ <div><h3>Then judge the texture</h3><p>Look at the same area at 1:1. Compare grain on and off. Watch for colored speckles, halos and repeating patterns. Fine detail in the original file and noise from the sensor remain with film grain off.</p><p>Record which result you think looks like E100 and which you personally like. A stronger test would photograph these same subjects on real E100 in the same light at several measured exposures, then compare each developed slide on the same lightbox.</p></div>
+ </div>
+</details>
+<details id="reference"><summary>Real E100 photographs</summary><p>These examples were identified as E100 by their photographers. The scenes, exposures and scans differ from the test files. Use them to spot implausible color or contrast. Click the plate to enlarge.</p><img id="examples" alt="Reference plate of E100 scans from different photographers"><p><a id="credits" target="_blank" rel="noreferrer">Photographers and source credits ↗</a></p></details>
+<div id="named" hidden>
+<div class="row" style="gap:10px;padding:13px 0">
+ <a class="button" id="curveLink" href="profile.html" hidden>X2D camera v2 ↗</a>
+ <a class="button" id="agreeLink" href="agreement.html" hidden>Why they look alike ↗</a>
+ <a class="button" id="sizeLink" href="pairs/index.html" hidden>Blind pair ratings ↗</a>
+ <a class="button" id="panelLink" href="panel/index.html" hidden>Blind AI ballots ↗</a>
+ <a class="button" id="patchLink" href="patches.html" hidden>Check measured colors ↗</a>
+ <a class="button" id="bracketLink" href="bracket.html" hidden>+2 stop test ↗</a>
+ <a class="button" id="sheetLink" href="highlights.jpg" hidden>Both cameras ↗</a>
+</div>
+<details id="findings"><summary>What the measurements say</summary>
+<div class="story">
+<div class="grid2">
+ <div><h3>What changed in R16</h3><p>R14 estimates what the film received before the layers interacted. R16 tests an additional signal that slows blue development when other layers react. It limits how fast that signal can form. Its strength comes from Kodak’s chart. The exact chemistry is unknown.</p></div>
+ <div><h3>R17 tests what happens in very bright light</h3><p>The lines in Kodak’s graph are still falling at the last point. R17 estimates how much dye might remain for one more stop. The measured gray range stays identical to R16. Error on the sensitivity chart rises slightly. The extra stop is a prediction.</p></div>
+</div>
+<p>Lower is closer. The gray rows show median color error (ΔE00) at equal brightness. For other patches we supply three measured densities and predict the color. We first bound the dyes by the darkest and lightest grays. Then we allow the three layers to receive different exposures and run the model. We don’t know the actual exposures used. The p95 figure is the error that 95% of patches fall below. RMS gives larger misses more weight. A dash means there is no comparable reading. Film Computer doesn’t take physical exposure in lux seconds, so only the meter comparison places it on that axis.</p>
+<div class="table"><table>
+<thead><tr><th>Measurement</th><th>Film Computer</th><th>R5</th><th>R10A</th><th>R14</th><th>R16</th><th>R17</th></tr></thead>
+<tbody id="metrics"></tbody></table></div>
+<div class="grid2">
+ <div><h3>Where the model still looks blue</h3>
+ <p>The six newer ColorReference files list just two production dates. Bright grays improved over R10A in all six. Typical error improved in four. R5 still has the best median for this group at 1.48. Three different K3 files contributed to R5’s dye model. R11 through R17 use K3 for comparison only. The R17 idea arose after seeing the earlier errors.</p>
+ <p>R17 reaches the brightness of the six clearest patches R16 missed. Their median color error falls from 12.14 to 11.37. These patches are much yellower than the predictions. <a id="clearLink" href="patches.html#GS0">Compare the clearest step ↗</a> Comparing color changes relative to each slide’s clearest step still favors R10A.</p></div>
+ <div><h3>What counts as evidence</h3>
+ <p>We used Kodak’s still-film curves to build the models. They show whether the model agrees with its inputs. R16 improves blue density and loses ground on red and green. R10B scores best on density with the assumed meter placement.</p>
+ <p>K3 measures developed Ektachrome-family film. E3 and E1 are older targets we reserved for testing. None identifies the original light on the film. E1 favors released Film Computer. On 1,584 newer colored patches with known densities, R17 reproduces 314 more readings than R16 within 0.005 D in every channel. This checks which colors it can make. It cannot establish how the original light reached the film. The related motion stock and an older E100G bath test also favor earlier models over R16. One green-to-blue interaction still goes the wrong way.</p></div>
+</div>
+<h3>How big is the visible change?</h3>
+<p>Median color difference in the native TIFFs, measured at the same pixels on a regular grid. These values show how far the pictures moved, with no claim about accuracy. The final column changes only R17’s input exposure from Auto to the original camera baseline.</p>
+<div class="table" id="differences"><table>
+<thead><tr><th>Camera</th><th>Film Computer to R17</th><th>R10A to R17</th><th>R16 to R17</th><th>Auto to camera v1</th></tr></thead>
+<tbody id="shifts"></tbody></table></div>
+<p id="gains"></p>
+<h3>How well does the result carry over?</h3>
+<p>After freezing R17, we opened 32 additional Ektachrome-family files. The 21 with density readings supplied 5,544 colored patches. R17 reproduced 5,219 within 0.005 density units in each channel. R16 reproduced 3,943. Errors near the worst end improved in all 21 files. Another 11 files supply a separate gray comparison.</p>
+<p>We also tested an extra optical layer that absorbs violet light. It reduced spectral error at the edge of the visible range on 2,880 patches. It worsened the Kodak density fit and the median color fit on newer targets. That extra layer stays out of the images.</p>
+<h3>Where the grain comes from</h3>
+<p>R16 and R17 keep R10A’s grain pattern. At the 48 µm measuring aperture, simulated granularity is 8.02 on each camera against Kodak’s 8. That checks strength at one density. On 21 smooth areas from two scans, nearby pixels varied together a little more than in the simulation. The scans also had more overall variation. Processing, scanner noise and fine subject detail are mixed in.</p>
+<div class="row" id="plates"></div>
+<p><a href="https://business.kodakmoments.com/sites/default/files/files/products/e4000_ektachrome_100.pdf#page=3" rel="noreferrer">Kodak E-4000</a> &nbsp; · &nbsp; <a href="https://www.colorreference.de/targets/index.html" rel="noreferrer">ColorReference targets</a> &nbsp; · &nbsp; <a href="https://github.com/gingerbeardman/Kodak-Q60-IT8-Reference-Files" rel="noreferrer">Kodak archive</a> &nbsp; · &nbsp; <a href="https://125px.com/docs/techpubs/kodak/z119-15.pdf#page=12" rel="noreferrer">Process charts</a> &nbsp; · &nbsp; <a href="https://www.photonfolly.com/analog/examples/Kodak_Ektachrome_100/Kodak_Ektachrome_100.html" rel="noreferrer">Example scans</a></p>
+</div></details>
+<details id="about"><summary>Controls, models and full results</summary>
+ <div class="story"><p id="release"></p><p>Film Computer v3 uses its original SpektraFilm profile and the Film Computer RAW pipeline. R8 and R10A use estimated sensitivities for each camera model. R10B combines an independent film profile with Film Computer’s shared RGB pipeline. R11 through R17 use independent development and Kodak’s dye curves. R17 · RGB holds R17’s development and finish fixed while switching to Film Computer’s scene-linear input. Only the released control requires a <a href="https://github.com/andreavolpato/spektrafilm" rel="noreferrer">SpektraFilm</a> stock.</p>
+ <p>Every proof uses a D50 lightbox, a 36 mm gate, no manual exposure adjustment and no assistance. The scene exposure and source file are matched within each comparison. The film’s own exposure response and finish differ. The second photographs come from <a href="https://raw.pixls.us/" rel="noreferrer">raw.pixls.us</a>, samples 6565 and 1797. They were also shown in the earlier study.</p>
+ <p>The full-size TIFF links contain 16-bit sRGB samples. In the viewer, Fit uses 2,400-pixel JPEG previews. Magnification uses lossless PNG tiles rounded once to 8 bits from the native TIFFs. At 1:1 each image pixel covers one device pixel at the browser’s reported pixel ratio.</p><div id="links" class="row"></div></div>
+</details>
+</div>
+<script>
+"use strict";
+const study=/*DATA*/{};
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{
+ const node=document.createElement(tag);
+ if(cls)node.className=cls;
+ if(text!=null)node.textContent=text;
+ return node;
+};
+const groupNames={main:["fc","r10a","r16","r17"],history:["r8","r10a","r10b","r16"],
+ first:["r10a","r11","r12","r13"],last:["r13","r14","r15","r16"]};
+if(study.versions.includes("r5")){
+ groupNames.grays=["fc","r5","r10a","r17"];
+ groupNames.panel=["fc","r5","r16","r17"];
+ option($("versions"),"panel","Scene leaders");
+ option($("versions"),"grays","Compare with R5");
+}
+if(study.versions.includes("r17-rgb")){
+ groupNames.paths=["fc","r10b","r17-rgb","r17"];
+ option($("versions"),"paths","Profile & RAW paths");
+}
+const names={"r17-rgb":"R17 · RGB",r5:"R5",fc:"Film Computer",r8:"R8",r10a:"R10A",r10b:"R10B",r11:"R11",r12:"R12",
+ r13:"R13",r14:"R14",r15:"R15",r16:"R16",r17:"R17"};
+const subtitles={"r17-rgb":"R17 via Film Computer RAW",r5:"Earlier K3 dye calibration",fc:"v3 Lightbox · SpektraFilm profile",r8:"Earlier six-layer model",r10a:"Independent RAW baseline",
+ r10b:"Independent profile in Film Computer",r11:"First development rates",r12:"Daylight estimate",
+ r13:"Sky and surface colors",r14:"Spectral overlap",r15:"Stronger layer interaction",r16:"Rate-limited interaction",r17:"Extended highlights"};
+const cameras={x2d:"Hasselblad X2D",q1:"Leica Q1"};
+const scenes=["x2d","q1","extra-x2d","extra-q1"];
+const letters=["A","B","C","D"];
+let cam="x2d",mode="assets",layout="grid",zoom=0,center=[.5,.5],region="",line=50;
+const fragment=window.location?.hash?.slice(1);
+const splitViews={compare:[0,3],profile:[0,1],raw:[2,3]};
+const wantSplit=!study.blind&&Object.hasOwn(splitViews,fragment)&&!!groupNames.paths;
+const preset=wantSplit?"paths":Object.hasOwn(groupNames,fragment)?fragment:"main";
+$("versions").value=preset;
+let selected=groupNames[preset].slice(),pair=[0,3],index=3,revealed=false;
+if(wantSplit){layout="wipe";pair=splitViews[fragment].slice();index=pair[1];}
+let orders={},answers={},frames=[],pending=false;
+const blind=()=>study.blind&&!revealed;
+const group=()=>study.cameras[cam].groups[mode];
+const scene=()=>mode==="extra"?"extra-"+cam:cam;
+const order=()=>study.blind?orders[scene()]:selected;
+const label=i=>blind()?letters[i]:names[order()[i]];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function option(select,value,name){
+ const row=el("option","",name);
+ row.value=value;
+ select.append(row);
+}
+function choices(id,labels,current,change){
+ const bar=$(id);
+ bar.replaceChildren();
+ Object.entries(labels).forEach(([key,name])=>{
+  const button=el("button","",name);
+  button.type="button";
+  button.setAttribute("aria-pressed",String(key===String(current)));
+  button.onclick=()=>change(key);
+  bar.append(button);
+ });
+}
+function shuffle(){
+ orders={};answers={};
+ for(const name of scenes){
+  const list=groupNames[preset].slice();
+  for(let i=list.length-1;i>0;i--){
+   const j=Math.floor(Math.random()*(i+1));
+   [list[i],list[j]]=[list[j],list[i]];
+  }
+  orders[name]=list;
+  answers[name]={faith:"",taste:"",notes:""};
+ }
+}
+function remember(){
+ if(!blind())return;
+ const a=answers[scene()];
+ for(const key of ["faith","taste","notes"])a[key]=$(key).value;
+ $("count").textContent=Object.values(answers).filter(x=>x.faith).length+" of 4 scenes judged";
+}
+function ballot(){
+ $("ballot").hidden=!blind();$("verdict").hidden=!revealed;
+ if(blind()){
+  $("ballotTitle").textContent=cameras[cam]+(mode==="extra"?" · Second scene":" · Original");
+  for(const k of ["faith","taste","notes"])$(k).value=answers[scene()][k];
+  remember();
+ }
+ if(!revealed)return;
+ const table=$("scores");
+ table.replaceChildren();
+ function row(tag,cells){
+  const tr=el("tr");for(const value of cells)tr.append(el(tag,"",value));table.append(tr);
+ }
+ row("th",["Scene","A","B","C","D","E100","Favorite","Notes"]);
+ for(const key of scenes){
+  const a=answers[key],m=orders[key].map(k=>names[k]);
+  const choice=k=>a[k]==="tie"?"Tie":m[letters.indexOf(a[k])]||"—";
+  const name=(key.startsWith("extra")?"Second ":"")+cameras[key.split("-").pop()];
+  row("td",[name,...m,choice("faith"),choice("taste"),a.notes||"—"]);
+ }
+}
+function changeMode(value){
+ mode=value;
+ if(mode==="extra"){zoom=0;center=[.5,.5];region="";}
+ refresh();
+}
+function changeCam(value){
+ cam=value;
+ if(region)center=study.points[region][cam].slice();
+ refresh();
+}
+function switchZoom(value){
+ zoom=Number(value);
+ if(!zoom)region="";
+ refresh();
+}
+function moveTo(name){
+ if(name==="center"){center=[.5,.5];region="";}
+ else{center=study.points[name][cam].slice();region=name;}
+ if(!zoom)zoom=1;
+ refresh();
+}
+function selectColumn(position,key){
+ const prior=selected.indexOf(key);
+ if(prior!==-1)selected[prior]=selected[position];
+ selected[position]=key;
+ $("versions").value="other";
+ refresh();
+}
+function choose(i){
+ if(layout==="wipe"){
+  if(i===pair[0])pair.reverse();
+  else pair=[pair[0],i];
+ }else index=i;
+ refresh();
+}
+function addCaption(cap,i,which=null){
+ if(study.blind&&revealed)cap.append(el("span","id",letters[i]));
+ if(blind()&&which===null)cap.append(el("span","id",letters[i]));
+ else if(which!==null||!study.blind){
+  const pick=el("select");
+  pick.setAttribute("aria-label",which===null?"Version in column "+(i+1):which?"Right side":"Left side");
+  if(which!==null&&study.blind){
+   order().forEach((k,j)=>option(pick,j,label(j)));
+   pick.value=String(i);
+   pick.onchange=()=>{
+    const next=Number(pick.value);
+    if(next===pair[1-which])pair.reverse();else pair[which]=next;
+    refresh();
+   };
+  }else{
+   for(const key of study.versions)option(pick,key,names[key]);
+   pick.value=order()[i];
+   pick.onchange=()=>selectColumn(i,pick.value);
+  }
+  cap.append(pick);
+ }else cap.append(el("strong","",label(i)));
+ if(!blind()&&mode!=="extra"&&which===null){
+  const a=el("a","","16-bit ↗");a.href=group().masters[order()[i]];a.target="_blank";
+  a.setAttribute("aria-label","Open native "+label(i)+" TIFF");cap.append(a);
+ }
+}
+function failure(){ $("status").textContent="An image could not load. Check that the local proofs and tiles are still in this study folder."; }
+const cache=new Map();
+function tile(url){
+ let v=cache.get(url);
+ if(v){cache.delete(url);cache.set(url,v);return v;}
+ v=new Image();v.onload=schedule;v.onerror=failure;v.src=url;cache.set(url,v);
+ if(cache.size>164)cache.delete(cache.keys().next().value);
+ return v;
+}
+function visible(g,cw,ch,z,where){
+ const w=Math.min(g.width,Math.ceil(cw/z)),h=Math.min(g.height,Math.ceil(ch/z));
+ const x=clamp(Math.round(g.width*where[0]-w/2),0,g.width-w);
+ const y=clamp(Math.round(g.height*where[1]-h/2),0,g.height-h);
+ return {x,y,w,h,dx:Math.round((cw-w*z)/2),dy:Math.round((ch-h*z)/2)};
+}
+function paint(){
+ pending=false;
+ if(!zoom||mode==="extra")return;
+ const size=study.tile,g=group(),dpr=window.devicePixelRatio||1;
+ for(const {canvas,revision} of frames){
+  const width=Math.round(canvas.clientWidth*dpr),height=Math.round(canvas.clientHeight*dpr);
+  if(!width||!height)continue;
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  const v=visible(g,width,height,zoom,center);
+  const ctx=canvas.getContext("2d");ctx.imageSmoothingEnabled=zoom<1;
+  ctx.fillStyle="#090909";ctx.fillRect(0,0,width,height);
+  for(let y=Math.floor(v.y/size);y*size<v.y+v.h;y++){
+   for(let x=Math.floor(v.x/size);x*size<v.x+v.w;x++){
+    const im=tile("tiles/"+mode+"/"+cam+"-"+revision+"/"+x+"-"+y+".png");
+    if(im.complete&&im.naturalWidth)ctx.drawImage(im,v.dx+(x*size-v.x)*zoom,v.dy+(y*size-v.y)*zoom,
+                                                im.naturalWidth*zoom,im.naturalHeight*zoom);
+   }
+  }
+  $("mark").textContent=(v.x+Math.floor(v.w/2))+" × "+(v.y+Math.floor(v.h/2))+" px";
+ }
+}
+function schedule(){if(!pending){pending=true;setTimeout(paint,12);}}
+function wipe(value){
+ line=clamp(value,0,100);$("split").value=line;
+ $("study").style.setProperty("--wipe",line+"%");
+}
+function regionControls(){
+ $("regions").hidden=mode==="extra";
+ choices("regions",{sky:"Sky",detail:"Detail",shadow:"Shadow",center:"Center"},region,moveTo);
+}
+function gestures(frame,i){
+ let start=null;
+ function drag(e){
+  if(!start)return;
+  const b=frame.getBoundingClientRect();
+  if(layout==="wipe"&&!zoom){wipe(100*(e.clientX-b.left)/b.width);return;}
+  if(!zoom)return;
+  const g=group(),ratio=(window.devicePixelRatio||1)/zoom;
+  center=[clamp(start.u-(e.clientX-start.x)*ratio/g.width,0,1),
+          clamp(start.v-(e.clientY-start.y)*ratio/g.height,0,1)];
+  if(region){region="";regionControls();}
+  schedule();
+ }
+ frame.onpointerdown=e=>{
+  if(e.button!==0||(mode==="extra"&&layout!=="wipe"))return;
+  start={x:e.clientX,y:e.clientY,u:center[0],v:center[1]};
+  frame.setPointerCapture(e.pointerId);
+  if(layout==="wipe"&&!zoom)drag(e);
+ };
+ frame.onpointermove=drag;
+ frame.onpointercancel=()=>{start=null;};
+ frame.onpointerup=e=>{
+  if(start&&!zoom&&layout!=="wipe"&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<6){
+   const rect=frame.getBoundingClientRect();
+   center=[clamp((e.clientX-rect.left)/rect.width,0,1),clamp((e.clientY-rect.top)/rect.height,0,1)];
+   index=i;region="";zoom=1;refresh();
+  }
+  start=null;
+ };
+}
+function addView(indices){
+ const fig=el("figure"),cap=el("div","cap"),box=el("div","frame"+(zoom?" grab":"")+(indices.length>1?" split":""));
+ if(mode==="extra"&&indices.length===1)box.style.cursor="default";
+ const md=group();fig.style.setProperty("--aspect",md.width/md.height);
+ indices.forEach((i,n)=>{
+  if(n)cap.append(el("span","quiet","/"));
+  addCaption(cap,i,indices.length===1?null:n);
+  const layer=el("div","layer"),revision=order()[i];
+  if(zoom){
+   const canvas=el("canvas");canvas.setAttribute("aria-label",label(i)+" native detail");
+   layer.append(canvas);frames.push({canvas,revision});
+  }else{
+   const image=el("img");image.alt=cameras[cam]+" · "+label(i);image.draggable=false;
+   image.onerror=failure;image.src="proofs/"+mode+"/"+cam+"-"+revision+".jpg";
+   layer.append(image);
+  }
+  box.append(layer);
+ });
+ if(indices.length>1)box.append(el("div","line"));
+ gestures(box,indices[0]);fig.append(cap,box);
+ if(!blind())fig.append(el("figcaption","desc",indices.map(i=>subtitles[order()[i]]).join("  /  ")));
+ $("study").append(fig);
+}
+function refresh(){
+ const g=group();
+ $("title").textContent=blind()?"Blind review · E100":"Ektachrome E100";
+ $("switch").textContent=study.blind?"Named study ↗":"Blind review ↗";
+ const entry=Object.keys(groupNames).find(g=>selected.every((v,i)=>groupNames[g][i]===v));
+ $("switch").href=(study.blind?"index.html":"blind.html")+(entry&&entry!=="main"?"#"+entry:"");
+ if(!study.blind)$("switch").textContent=entry?"Blind review ↗":"Blind finalists ↗";
+ $("mode").value=mode;
+ $("status").textContent="";
+ $("named").hidden=blind();$("versions").hidden=study.blind;
+ choices("camera",cameras,cam,changeCam);
+ choices("layout",{grid:"Four up",wipe:"Wipe",solo:"Solo"},layout,v=>{layout=v;refresh();});
+ $("strip").hidden=layout!=="solo";
+ if(layout==="solo")choices("strip",order().map((_,i)=>label(i)),index,v=>choose(Number(v)));
+ $("zoom").hidden=mode==="extra";
+ choices("zoom",{"0":"Fit","1":"1:1","2":"2:1","4":"4:1"},zoom,switchZoom);
+ regionControls();
+ $("study").replaceChildren();$("study").dataset.layout=layout;frames=[];
+ $("shade").hidden=layout!=="wipe";
+ if(layout==="grid")order().forEach((_,i)=>addView([i]));
+ if(layout==="solo")addView([index]);
+ if(layout==="wipe"){
+  addView(pair);$("left").textContent=label(pair[0]);$("right").textContent=label(pair[1]);wipe(line);
+ }
+ $("mark").textContent="";
+ $("tip").textContent=zoom?"Drag any image to pan all views. Use Fit or Escape to return."+(layout==="wipe"?" Use the slider for the split.":""):
+  layout==="wipe"?"Drag across the image or use the slider to move the split.":
+  (mode==="extra"?"Second RAW for this camera. The 2,400 px preview is available here.":"Click a point to inspect the same detail in every view.")+
+  (layout==="solo"?" Use the arrow keys to switch.":" Press 1–4 to see one version.");
+ $("params").textContent=[cameras[cam],mode==="extra"?"Public RAW":"Original RAW",
+  (mode==="camera"?"Camera ":"Meter ")+(g.anchor>=0?"+":"")+g.anchor.toFixed(3)+" EV",
+  "D50 lightbox","36 mm",mode==="plain"?"Grain off":"Grain on",g.width+" × "+g.height].join("   /   ");
+ ballot();
+ if(zoom)paint();
+}
+function showPanel(id){
+ $(id).open=true;$(id).scrollIntoView({behavior:"smooth",block:"start"});
+}
+function shortcuts(e){
+ if(e.metaKey||e.altKey||e.ctrlKey||/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName))return;
+ if(e.key==="Escape"){zoom=0;region="";layout="grid";refresh();}
+ else if(/^[1234]$/.test(e.key)){layout="solo";index=Number(e.key)-1;refresh();}
+ else if(["ArrowLeft","ArrowRight"].includes(e.key)&&layout==="solo"){
+  e.preventDefault();choose((index+(e.key==="ArrowRight"?1:3))%4);
+ }
+}
+$("refs").onclick=()=>showPanel("reference");
+$("read").onclick=()=>showPanel("help");
+$("examples").onclick=()=>$("examples").classList.toggle("large");
+$("credits").href=study.credits||"";
+if(study.credits){
+ $("reference").ontoggle=()=>{if($("reference").open&&!$("examples").getAttribute("src"))$("examples").src="references.jpg";};
+}else{$("refs").hidden=true;$("reference").hidden=true;}
+$("mode").onchange=e=>changeMode(e.target.value);
+$("versions").onchange=e=>{selected=groupNames[e.target.value].slice();index=3;pair=[0,3];refresh();};
+$("split").oninput=e=>wipe(Number(e.target.value));
+for(const key of ["faith","taste"]){
+ const select=$(key);option(select,"","Undecided");
+ letters.forEach(l=>option(select,l,l));option(select,"tie","Too close to tell");
+ select.onchange=remember;
+}
+$("notes").oninput=remember;
+$("reveal").onclick=()=>{
+ remember();revealed=true;refresh();
+ $("verdict").scrollIntoView({block:"nearest"});
+};
+$("again").onclick=()=>{revealed=false;shuffle();refresh();$("study").scrollIntoView({block:"center"});};
+$("release").textContent="Film Computer is the released v3 Lightbox at main "+study.cameras.x2d.commit.slice(0,10)+
+ ". The two original metered TIFFs agree pixel for pixel with controls rendered on this build.";
+if(study.live)$("release").textContent+=" We re-rendered both RAWs at main "+study.live.slice(0,10)+
+ " with Auto on and off. Every 16-bit channel value matched the corresponding control.";
+if(study.v2)$("release").textContent+=" Main "+study.v2.slice(0,10)+
+ " introduces a new X2D curve with Auto off. Both Auto results and the Q1 with Auto off still match exactly. See X2D camera v2 above for the new conversion.";
+$("curveLink").hidden=!study.v2;
+const reportLabels={transfer:"R16 input tests",profile:"Camera Exposure v2",agreement:"Shared spectra",routes:"Profile and RAW differences",adapter_x2d:"X2D profile control",adapter_q1:"Q1 profile control",live:"Release recheck",check:"Kodak and K3",response:"Film layers",camera:"Camera spectra",light:"Daylight",external:"Held-back tests",
+ control:"Film Computer and production dates",optics:"Color given densities",clear:"Brightest patches",process:"E100G chemistry",motion:"Motion stock",texture:"Scan texture",
+ photos:"Earlier TIFF differences",highlight:"Highlight forecasts",headroom:"Exposure counts",gamut:"Color range",changes:"Native differences",bracket:"+2 stop differences",white:"White balance",maps:"Outdoor scenes",archive:"Early K3 results",arcgray:"Early K3 controls",violet:"Violet absorption"};
+function tableRows(id,rows){
+ for(const cells of rows){
+  const tr=el("tr");for(const v of cells)tr.append(el("td","",v));$(id).append(tr);
+ }
+}
+tableRows("metrics",study.rows);tableRows("shifts",study.changes);
+$("findings").hidden=!study.rows.length;
+$("differences").hidden=!study.changes.length;
+$("gains").textContent=Object.keys(cameras).map(key=>{
+ const modes=study.cameras[key].groups;
+ const delta=modes.assets.anchor-modes.camera.anchor;
+ return cameras[key]+" Auto changes exposure by "+(delta>=0?"+":"")+delta.toFixed(2)+" stops relative to the v1 camera exposure.";
+}).join(" ");
+$("panelLink").hidden=!study.panel;
+$("agreeLink").hidden=!study.agreement;
+$("sizeLink").hidden=!study.pairs;
+$("patchLink").hidden=!study.patches;
+$("clearLink").hidden=!study.patches;
+$("bracketLink").hidden=!study.bracket;
+$("sheetLink").hidden=!study.plates.includes("highlights.jpg");
+const plateLabels={"highlights.jpg":"Finalists","unmetered17.jpg":"Camera exposure · v1","bracket.jpg":"Highlight test","x2d-timeline.jpg":"X2D · R3–R16","q1-timeline.jpg":"Q1 · R3–R16","grays.jpg":"Include R5","grain.png":"Sky grain at 1:1","x2d-detail.png":"X2D details","q1-detail.png":"Q1 details",
+ "x2d-inputs.jpg":"X2D source light","q1-inputs.jpg":"Q1 source light"};
+for(const file of study.plates){
+ const a=el("a","button",plateLabels[file]);a.href=file;a.target="_blank";$("plates").append(a);
+}
+for(const name of study.reports){
+ const a=el("a","",reportLabels[name]||name);a.href="measurements/"+name+".json";a.target="_blank";$("links").append(a);
+}
+window.addEventListener("resize",schedule);
+window.addEventListener("keydown",shortcuts);
+shuffle();refresh();
+</script>
+</body>
+</html>

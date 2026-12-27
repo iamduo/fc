@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Ektachrome E100 · R8 · Film Computer</title>
+<style>
+:root{color-scheme:dark;--text:#f3f1eb;--muted:#adada9;--line:#37383a;--key:#ffca74;--deep:#131415}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--deep);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{padding:0 clamp(14px,2.3vw,52px) 32px;margin:auto;max-width:2450px}
+header,.bar,.row,.links,nav,.group,.file,.head,.proofs{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.bar,.head,.row,.file,.proofs{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:21px 0 17px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(22px,2vw,30px);font-weight:570;letter-spacing:-.035em}
+h1 b{color:var(--key);font-weight:500}
+.tag{text-transform:uppercase;font:500 11px/1.45 ui-monospace,monospace;letter-spacing:.12em;color:var(--muted)}
+h2{font-size:16px;font-weight:550;letter-spacing:-.012em}
+h3{font-size:15px;font-weight:550;letter-spacing:-.01em;margin-bottom:6px}
+button,select{font:inherit;color:var(--text);min-height:36px;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:#242527;padding:6px 12px}
+select{max-width:100%;font-weight:500}
+button:hover,select:hover{color:#fff;background:#373739}
+:focus-visible{outline:2px solid var(--key);outline-offset:3px}
+.group{background:#202123;border:1px solid var(--line);padding:2px;border-radius:8px;gap:2px;flex-wrap:nowrap}
+.group button{min-height:32px;padding:5px 12px;background:none;border:0;color:#c2c2c0}
+.group button:hover{background:#323335}
+button[aria-pressed=true],.group button[aria-pressed=true]{background:#e7e4dd;color:#18191a;font-weight:550}
+.bar{padding:15px 0 10px}
+#meta,.file a,.coords,small{font:12px/1.4 ui-monospace,monospace;color:var(--muted)}
+#frames,#patches{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:clamp(7px,.8vw,16px)}
+.file{padding:6px 0 9px;gap:4px}
+.file h2{display:flex;align-items:center;gap:9px}
+.file h2 span{display:inline-block;height:8px;width:8px;border-radius:50%;background:#919599}
+.new h2 span{background:var(--key)}
+a{color:#cccac5;text-decoration-color:#6e6d67;text-underline-offset:3px}
+a:hover,.file a:hover{color:var(--key)}
+.photo,.patch{position:relative;background:#222426;overflow:hidden;isolation:isolate;touch-action:none;user-select:none;-webkit-user-select:none}
+.photo{aspect-ratio:var(--aspect);cursor:crosshair}
+.photo img{position:absolute;display:block;width:100%;height:100%;inset:0}
+img{pointer-events:none}
+.marker{position:absolute;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0009;border:1.25px solid #ffecbccc;pointer-events:none}
+.patch{height:clamp(144px,20vh,340px);cursor:grab}
+.patch:active{cursor:grabbing}
+.patch img{display:block;position:absolute;image-rendering:pixelated}
+.layer{position:absolute;inset:0;pointer-events:none}
+.seam{position:absolute;top:0;height:100%;width:1px;background:#fff;box-shadow:0 0 2px #0009;pointer-events:none}
+#handle{display:flex;align-items:center;gap:14px;margin-bottom:9px}
+#handle input{flex:1;min-width:25px;accent-color:var(--key)}
+#note{font-size:13px}
+p,summary,#hint{color:var(--muted)}
+#inspect{border-top:1px solid var(--line);margin:15px 0 11px;padding-top:13px}
+#inspect .tag{color:#d0d1cd}
+#warning{color:var(--key)}
+.cap{margin:10px 0 0;gap:5px}
+.proofs{margin-top:17px;padding-top:16px;border-top:1px solid var(--line)}
+.links{column-gap:18px;row-gap:7px;font-size:13px}
+summary{cursor:pointer;font-weight:500;padding:12px 0}
+details{margin-top:16px}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin:4px 0 16px}
+.notes p{line-height:1.6}
+details > p{max-width:110ch;margin:6px 0}
+.chart{display:grid;grid-template-columns:1fr 1fr;gap:20px 34px;align-items:center;max-width:970px;padding:16px 0;margin:14px 0;border-block:1px solid var(--line)}
+.chart p{font-size:13px}.chart table+p{margin:10px 0}.chart h3{margin:0 0 4px}
+.chart .bar{gap:6px;padding:9px 0}
+.chart button{font-size:13px;padding:5px 9px}
+.chart output,.chart td{font:13px ui-monospace,monospace}
+.chart output{color:var(--key)}
+#exposure{width:100%;margin:0 0 9px;accent-color:var(--key)}
+.swatches{display:flex;text-align:center;font-size:12px;color:var(--muted);margin-bottom:12px}
+.swatches div{flex:1}
+.swatches span{display:block;height:46px;margin-bottom:4px}
+.chart table{width:100%;border-collapse:collapse;text-align:right}
+.chart th{font-weight:500;font-size:12px;color:var(--muted)}
+.chart th:first-child{text-align:left}
+.chart td,.chart th{padding:4px 2px;border-bottom:1px solid var(--line)}
+.chart td:last-child{color:var(--key)}
+.chart th span{background:var(--dye);display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+.chart .cyan{--dye:#72dbea}
+.chart .magenta{--dye:#f59cca}
+.chart .yellow{--dye:#ffdb79}
+#records button{min-height:28px;font-size:12px;padding:5px 7px}
+#dyeGraph{display:block;width:100%;height:155px;margin:8px 0 2px;overflow:visible}
+#dyeGraph line,#dyeGraph polyline,#dyeGraph circle{vector-effect:non-scaling-stroke}
+#dyeGraph .guide{stroke:var(--line)}
+#dyeGraph .curve{stroke:var(--dye);stroke-width:2.4;fill:none}
+#dyeGraph .magenta.curve{stroke-dasharray:7 4}
+#dyeGraph .yellow.curve{stroke-dasharray:2 3}
+#dyeGraph .zero{stroke:var(--muted)}
+#dyeGraph circle{fill:var(--dye);stroke:var(--deep);stroke-width:1.2}
+.plot{position:relative;margin-left:48px}
+.plot .axis{position:absolute;left:-48px;top:-8px;height:171px;display:flex;flex-direction:column;justify-content:space-between}
+.axis,.ticks{font:11px ui-monospace,monospace;color:var(--muted)}
+.ticks{display:flex;justify-content:space-between}
+.chart #exposure{display:block;margin:1px 0 5px}
+.chart .legend{display:flex;gap:13px;margin:5px 0;font-size:12px}
+.legend span{display:flex;align-items:center;gap:5px}
+.legend span::before{content:"";display:block;width:16px;border-top:2px solid var(--dye)}
+.legend .magenta::before{border-top-style:dashed}
+.legend .yellow::before{border-top-style:dotted}
+#description{color:var(--text);min-height:4em;margin-top:10px}
+.cross p{max-width:52ch}
+.stack{margin-top:12px}
+.ends,.coat{align-items:center;font-size:12px;color:var(--muted)}
+.ends{display:flex;justify-content:space-between;margin:7px 0}
+.coat{display:grid;grid-template-columns:75px 1fr 54px;align-items:center;gap:5px;padding:2px 0}
+.coat:nth-child(2n+4){margin-top:6px}
+.coat[data-active=true]{color:var(--text)}
+.coat[data-active=true] span:first-child{font-weight:600}
+.coat span:last-child{font:12px ui-monospace,monospace;text-align:right}
+.mix{height:16px;position:relative;background:#53575d;border-radius:2px;overflow:hidden}
+.mix i,.mix b{display:block;position:absolute;inset:0 auto 0 0}
+.mix i{background:var(--dye)}
+.mix b{width:2px;background:white;box-shadow:0 0 0 1px #0008;transform:translateX(-1px)}
+@media(min-width:1200px){.chemistry{grid-template-columns:1fr 1fr 1fr;max-width:1500px}}
+@media(min-width:761px) and (max-width:1199px){
+ .cross{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:34px}
+ .stack{margin-top:0}
+}
+@media(max-width:420px){#dyeGraph{height:120px}.plot .axis{height:136px}.chart th,.chart td{font-size:11px}}
+@media(max-width:760px){.chart{grid-template-columns:1fr;gap:12px}}
+#frames.wipe,#patches.wipe{grid-template-columns:minmax(0,1fr);max-width:min(100%,1120px,92vh);margin:auto}
+.wipe .file{justify-content:space-between}
+#frames.pair,#patches.pair{max-width:min(100%,185vh);margin:auto}
+body.large #frames .photo{display:none}
+body.large #patches .patch{height:clamp(280px,57vh,1000px)}
+body.large #inspect{margin-top:5px}
+@media(max-width:900px){
+ .bar{padding-top:11px}#meta{order:3}
+ .file a{font-size:11px}h2{font-size:14px}
+ .file small{display:none}
+ .group button{padding:5px 10px}
+ .notes{grid-template-columns:1fr;gap:14px}
+}
+@media(max-width:670px){
+ main{padding:0 10px 24px}header{padding-top:12px}
+ #frames,#patches{gap:6px}
+ .file{display:grid;grid-template-columns:1fr}
+ .file h2{font-size:13px;gap:5px}
+ .file h2 span{display:none}
+ .group button,button,select{font-size:13px;padding:5px 8px}
+ #frames:not(.wipe) .photo{aspect-ratio:var(--aspect)}
+ .patch{height:clamp(150px,28vh,290px)}
+ .wipe .file{display:flex}
+ .tag,#meta,#note,#hint,.coords{font-size:11px}
+ .bar nav{gap:6px;max-width:100%}
+ #inspect .tag{display:none}
+ .cap{margin-top:7px}
+}
+@media(max-width:380px){.file h2{font-size:12px}.file a{font-size:10px}.group button{padding:5px 6px}}
+</style>
+<main>
+ <header>
+  <div><div class="tag">Film Computer &nbsp;/&nbsp; Independent film study</div><h1>Ektachrome E100 <b>R8</b></h1></div>
+  <div class="group" aria-label="Camera" role="group" id="camera">
+   <button value="x2d">Hasselblad X2D</button><button value="q1">Leica Q1</button>
+  </div>
+ </header>
+ <div class="bar">
+  <nav aria-label="Comparison">
+   <select id="mode" aria-label="Proof selection">
+    <option value="meter">R5 / R7 / R8 · Same exposure</option>
+    <option value="color">R5 / R7 / R8 · Color only</option>
+    <option value="last">R7 vs R8</option>
+    <option value="first">R5 vs R8</option>
+    <option value="earlier">R5 vs R7</option>
+    <option value="grain5">R5 · Grain off / on</option>
+    <option value="grain7">R7 · Grain off / on</option>
+    <option value="grain8">R8 · Grain off / on</option>
+   </select>
+   <button id="wipe" aria-pressed="false">Wipe</button>
+  </nav>
+  <small id="meta"></small>
+ </div>
+ <div id="handle" hidden><span id="left"></span><input id="split" aria-label="Reveal the left slide" type="range" min="0" max="100" step=".1" value="50"><span id="right"></span></div>
+ <div id="frames"></div>
+ <div class="row cap"><p id="note"></p><small role="status" id="warning"></small></div>
+ <div class="row" id="inspect">
+  <nav aria-label="Crop position"><span class="tag">Linked detail</span>
+   <div class="group" role="group" aria-label="Preset detail" id="jump"><button value="sky">Sky</button><button value="detail">Detail</button><button value="shadow">Shadows</button></div>
+  </nav>
+  <nav aria-label="Magnification">
+   <div class="group" role="group" aria-label="Detail scale" id="zoom"><button value="1">100%</button><button value="2">200%</button><button value="4">400%</button></div>
+   <button id="large" aria-pressed="false">Expand detail</button>
+  </nav>
+ </div>
+ <div id="patches" tabindex="0" aria-label="Aligned native crops. Arrow keys move all crops together."></div>
+ <div class="row cap"><p id="hint">Click a frame to inspect it. Drag any crop to move all three.</p><span class="coords" id="coords"></span></div>
+ <div class="proofs">
+  <div class="links"><a id="full">Three frames</a><a id="smooth">Three frames without grain</a></div>
+  <div class="links"><a href="grain-inspection.png">Sky crops</a><a href="detail-inspection.png">Fine detail</a><a href="shadow-inspection.png">Shadows</a></div>
+ </div>
+ <details open>
+  <summary>What happens when one layer gets more light?</summary>
+  <div class="notes">
+   <section><h3>R5 · Gray balance</h3><p>R5 uses dyes estimated from ColorReference slides. It adjusts each layer’s exposure to reproduce Kodak’s neutral dye mixture on a gray card.</p></section>
+   <section><h3>R7 · Separate layers</h3><p>R7 keeps Kodak’s dye spectra and estimates the amount of each dye from its own layer’s exposure. Changing one exposure affects only one dye.</p></section>
+   <section><h3>R8 · Interacting layers</h3><p>R8 assumes that iodide released in one layer slows first development in nearby layers. More silver halide then remains in those layers, allowing more dye to form during color development.</p></section>
+  </div>
+  <section class="chart chemistry" aria-label="Simulate one layer’s exposure">
+   <div>
+    <h3>Change one exposure</h3>
+    <p>Choose a layer and move the slider. The other two stay at the same exposure. In slide film, giving one layer more light generally leaves less dye in that layer. The photos stay fixed.</p>
+    <div class="bar">
+     <div class="group" role="group" aria-label="Layer sensitive to" id="records"><button value="0">Red</button><button value="1">Green</button><button value="2">Blue</button></div>
+     <output id="ev" for="exposure"></output>
+    </div>
+    <div class="plot">
+     <div class="axis" aria-hidden="true"><span id="high"></span><span>0</span><span id="low"></span></div>
+     <svg id="dyeGraph" viewBox="0 0 400 155" preserveAspectRatio="none" role="img" aria-label="Change in relative dye amount due to interaction">
+      <line class="guide" x1="0" x2="400" y1="0" y2="0"/>
+      <line class="guide zero" x1="0" x2="400" y1="77.5" y2="77.5"/>
+      <line class="guide" x1="0" x2="400" y1="155" y2="155"/>
+      <polyline id="curve0" class="curve cyan"/>
+      <polyline id="curve1" class="curve magenta"/>
+      <polyline id="curve2" class="curve yellow"/>
+      <line id="cursor" y1="0" y2="155" stroke="#f3f1eb" stroke-opacity=".65"/>
+      <circle id="point0" r="3.4" class="cyan"/>
+      <circle id="point1" r="3.4" class="magenta"/>
+      <circle id="point2" r="3.4" class="yellow"/>
+     </svg>
+     <input id="exposure" aria-label="Exposure of the selected record relative to middle gray" type="range" min="0" step="1">
+     <div class="ticks"><span>−3 EV</span><span>0 EV</span><span>+3 EV</span></div>
+    </div>
+    <div class="legend"><span class="cyan">Cyan</span><span class="magenta">Magenta</span><span class="yellow">Yellow</span></div>
+    <p>The graph magnifies the dye change caused by interaction alone. Above zero means more dye than in the separate layers.</p>
+   </div>
+   <div class="cross">
+    <div>
+     <h3>Silver before reversal</h3>
+     <p>R8 simulates two coatings per color. Gray shows the silver formed in the first developer. Color shows the fraction left as silver halide, available for dye formation.</p>
+    </div>
+    <div class="stack" role="group" aria-label="Percentage of silver halide remaining in each coating">
+     <div class="ends"><span>Bath side</span><span>Halide left</span></div>
+     <div class="coat yellow" id="coat5"><span>Blue · fast</span><div class="mix" aria-hidden="true"><i id="halide5"></i><b id="base5"></b></div><span id="pct5"></span></div>
+     <div class="coat yellow" id="coat4"><span>Blue · slow</span><div class="mix" aria-hidden="true"><i id="halide4"></i><b id="base4"></b></div><span id="pct4"></span></div>
+     <div class="coat magenta" id="coat3"><span>Green · fast</span><div class="mix" aria-hidden="true"><i id="halide3"></i><b id="base3"></b></div><span id="pct3"></span></div>
+     <div class="coat magenta" id="coat2"><span>Green · slow</span><div class="mix" aria-hidden="true"><i id="halide2"></i><b id="base2"></b></div><span id="pct2"></span></div>
+     <div class="coat cyan" id="coat1"><span>Red · fast</span><div class="mix" aria-hidden="true"><i id="halide1"></i><b id="base1"></b></div><span id="pct1"></span></div>
+     <div class="coat cyan" id="coat0"><span>Red · slow</span><div class="mix" aria-hidden="true"><i id="halide0"></i><b id="base0"></b></div><span id="pct0"></span></div>
+     <div class="ends"><span>Film base</span><span>White tick · 0 EV</span></div>
+    </div>
+   </div>
+   <div>
+    <div class="bar">
+     <h3>Predicted slide color</h3>
+     <button id="middle">Reset to equal exposure</button>
+    </div>
+    <div class="swatches" aria-label="Simulated slide colors on a D50 lightbox">
+     <div><span id="free"></span>Separate layers</div>
+     <div><span id="linked"></span>Interacting layers</div>
+    </div>
+    <table aria-label="Relative dye amounts without and with interaction">
+     <thead><tr><th>Dye</th><th>Separate</th><th>Interacting</th><th>Change</th></tr></thead>
+     <tbody>
+      <tr><th scope="row"><span class="cyan"></span>Cyan</th><td id="old0"></td><td id="new0"></td><td id="delta0"></td></tr>
+      <tr><th scope="row"><span class="magenta"></span>Magenta</th><td id="old1"></td><td id="new1"></td><td id="delta1"></td></tr>
+      <tr><th scope="row"><span class="yellow"></span>Yellow</th><td id="old2"></td><td id="new2"></td><td id="delta2"></td></tr>
+     </tbody>
+    </table>
+    <p id="description" role="status"></p>
+   </div>
+  </section>
+  <p>At 0 EV each layer receives the equivalent of 0.10 lux-seconds of daylight. We vary one layer directly to isolate its effect. Both simulations use Kodak’s dyes on a D50 lightbox, with grain off. Each dye has its own scale. One unit is that dye’s contribution to Kodak’s normalized mixture. The interaction strength comes from a historical Kodak test film. Its value in current E100 is unknown. This demonstration solves the reactions directly. The photographs use interpolation between precomputed results.</p>
+  <section class="chart" aria-label="What the measurements can tell us">
+   <div>
+    <h3>Why R7 and R8 match on grays</h3>
+    <p>Kodak’s gray exposure scale changes all three records together. R8 deliberately keeps R7’s response along that scale. Recalibrating the interactions to the same gray scale leaves those results unchanged.</p>
+    <!--AMBIGUITY-->
+   </div>
+   <div>
+    <!--AUDIT-->
+    <p>ColorReference gives us finished slides. The original exposures and exact emulsion are unknown. To test the interaction itself we need known, unequal layer exposures and measurements of the resulting film.</p>
+   </div>
+  </section>
+  <p>All three versions start from the same RAW and camera exposure. We have no matching E100 slides of these scenes, so the photographs alone cannot establish which version is closest to film.</p>
+  <p>At 100% one image pixel spans one display pixel. The detail tiles round each 16-bit TIFF channel to the nearest 8-bit value. Use the TIFF links for the original 16-bit data.</p>
+ </details>
+</main>
+<script>
+'use strict';
+const cameras = /*CAMERAS*/{};
+const tileSize = /*TILE*/768;
+const $ = id => document.getElementById(id);
+const chart = /*CHART*/{};
+const exposure = $("exposure");
+const dyes = ["Cyan","Magenta","Yellow"], records = ["Red","Green","Blue"];
+const xAt = index => 400*index/(chart.stops.length-1);
+const yAt = diff => 77.5*(1-diff/chart.limit);
+const signed = (n,d) => Number(n.toFixed(d))===0 ? (0).toFixed(d) : (n>0?"+":"")+n.toFixed(d);
+let record = 0;
+function chartExposure(index) {
+  const ev = chart.stops[index];
+  const [free,linked,freeColor,linkedColor,halide] = chart.sweeps[record][index];
+  exposure.value = index;
+  $("ev").textContent = signed(ev,2)+" EV";
+  exposure.setAttribute("aria-valuetext",records[record]+" record, "+$("ev").textContent);
+  $("free").style.backgroundColor = freeColor;
+  $("linked").style.backgroundColor = linkedColor;
+  const x=xAt(index);
+  for(const attr of ["x1","x2"]) $("cursor").setAttribute(attr,x);
+  const base=chart.sweeps[record][chart.mid][4];
+  for(let i=0;i<6;i++) {
+    const pct=halide[i]*100;
+    $("coat"+i).setAttribute("data-active",String(Math.floor(i/2)===record));
+    $("halide"+i).style.width=pct+"%";
+    $("base"+i).style.left=base[i]*100+"%";
+    $("pct"+i).textContent=pct>0 && pct<.05 ? "<0.1%" : pct.toFixed(1)+"%";
+  }
+  const delta=linked.map((amount,i)=>amount-free[i]);
+  for(let i=0;i<3;i++) {
+    $("old"+i).textContent = free[i].toFixed(4);
+    $("new"+i).textContent = linked[i].toFixed(4);
+    $("delta"+i).textContent = signed(delta[i],4);
+    $("point"+i).setAttribute("cx",x);
+    $("point"+i).setAttribute("cy",yAt(delta[i]));
+  }
+  const others = [0,1,2].filter(i=>i!==record);
+  const j = Math.abs(delta[others[0]])>=Math.abs(delta[others[1]]) ? others[0] : others[1];
+  const directly = records[record]+" exposure controls "+dyes[record].toLowerCase()+" dye directly. ";
+  const change = Math.abs(delta[j])<.00005 ? "The other dyes change by less than 0.00005 unit at this exposure." :
+    "The strongest change in the other two layers is "+Math.abs(delta[j]).toFixed(4)+" units "+
+    (delta[j]>0?"more ":"less ")+dyes[j].toLowerCase()+" dye, even at the same "+
+    records[j].toLowerCase()+" exposure.";
+  $("description").textContent = ev===0 ?
+    "All three layers have equal exposure. R8 preserves the neutral response of R7 by design." :
+    directly + change;
+}
+function selectRecord(value) {
+  record=Number(value);
+  press("records",record);
+  $("dyeGraph").setAttribute("aria-label","Dye changes as the "+records[record].toLowerCase()+
+    " record moves from minus three to plus three stops");
+  for(let i=0;i<3;i++) {
+    const points=chart.sweeps[record].map(([a,b],k)=>xAt(k)+","+yAt(b[i]-a[i]));
+    $("curve"+i).setAttribute("points",points.join(" "));
+  }
+  chartExposure(Number(exposure.value));
+}
+$("high").textContent = signed(chart.limit,3);
+$("low").textContent = signed(-chart.limit,3);
+exposure.max = chart.stops.length-1;
+exposure.value = chart.stops.indexOf(1);
+exposure.oninput = ()=>chartExposure(Number(exposure.value));
+$("middle").onclick = ()=>chartExposure(chart.mid);
+bind("records",selectRecord);
+selectRecord(0);
+const labels = {r5:"R5",r7:"R7",r8:"R8",r5off:"R5 · off",r7off:"R7 · off",r8off:"R8 · off"};
+const captions = {r5:"Gray balance",r7:"Separate layers",r8:"Interacting layers"};
+const modes = {
+ meter:[["r5","r7","r8"],"Same RAW at 0 EV. R7 and R8 use the same Kodak dyes. R8 allows the layers to interact during development."],
+ color:[["r5off","r7off","r8off"],"The same three slides with grain off, so you can compare color and tone."],
+ last:[["r7","r8"],"R7 and R8 have the same gray response. Look for differences where colors are strong."],
+ first:[["r5","r8"],"R5 uses dye spectra estimated from ColorReference slides. R8 uses Kodak’s individual spectra."],
+ earlier:[["r5","r7"],"R5 adjusts layer exposures for gray balance. R7 changes how much dye forms in each layer."],
+ grain5:[["r5off","r5"],"Same R5 slide, first without grain and then with grain."],
+ grain7:[["r7off","r7"],"Same R7 slide, first without grain and then with grain."],
+ grain8:[["r8off","r8"],"Same R8 slide, first without grain and then with grain."]
+};
+const state = {camera:"x2d",zoom:1,wipe:false,large:false,point:"sky",x:.5,y:.5};
+const frames = $("frames"), patches = $("patches"), mode = $("mode");
+const clamp = (v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+let layers = [], gestures = null, ticket = 0, generation = 0;
+function add(parent,type,css,text) {
+  const el = document.createElement(type);
+  if(css) el.className=css;
+  if(text) el.textContent=text;
+  parent.appendChild(el);
+  return el;
+}
+function load(owner,path,alt) {
+  const stamp=generation, img=add(owner,"img");
+  img.alt=alt;
+  img.draggable=false;
+  img.onerror=()=>{
+    if(stamp === generation && img.isConnected) {
+      $("warning").textContent="Missing proof. Keep the local images and tiles beside this page.";
+    }
+  };
+  img.src = path;
+  return img;
+}
+function press(group,value) {
+  for(const button of $(group).querySelectorAll("button"))
+    button.setAttribute("aria-pressed",String(button.value===String(value)));
+}
+function jump(name) {
+  state.point=name;
+  [state.x,state.y]=cameras[state.camera].points[name];
+  paint();
+}
+function clip() {
+  const cut=$("split").value+"%";
+  if(!state.wipe)return;
+  for(const el of document.querySelectorAll(".seam")) el.style.left=cut;
+  for(const key of ["photo","detail"]) {
+    layers[0][key].style.clipPath="inset(0 calc(100% - "+cut+") 0 0)";
+    layers[1][key].style.clipPath="inset(0 0 0 "+cut+")";
+  }
+}
+function area(owner,type) {
+  const el=add(owner,"div",type);
+  el.addEventListener("pointerdown",start);
+  el.addEventListener("pointermove",drag);
+  for(const which of ["pointerup","lostpointercapture","pointercancel"])
+    el.addEventListener(which,()=>{gestures=null;});
+  return el;
+}
+function show() {
+  generation++;
+  gestures=null;
+  $("warning").textContent="";
+  const cam=cameras[state.camera], [selected,note]=modes[mode.value];
+  const keys=state.wipe ? selected.slice(-2) : selected;
+  $("wipe").textContent=selected.length===3 ? "Wipe R7 / R8" : "Wipe";
+  const count=state.wipe ? 1 : keys.length;
+  document.body.classList.toggle("large",state.large);
+  for(const owner of [frames,patches]) {
+    owner.replaceChildren();
+    owner.className=state.wipe ? "wipe" : count===2 ? "pair" : "";
+    owner.style.setProperty("--cols",count);
+    owner.style.setProperty("--aspect",cam.width+" / "+cam.height);
+  }
+  press("camera",state.camera);
+  $("meta").textContent=cam.width+" × "+cam.height+"  /  36 mm  /  D50  /  scene ≈ "+cam.kelvin+" K";
+  $("note").textContent=state.wipe && selected.length===3 ?
+    (mode.value==="color" ? "R7 and R8 with grain turned off." : modes.last[1]) : note;
+  $("handle").hidden=!state.wipe;
+  $("left").textContent=labels[keys[0]];
+  $("right").textContent=labels[keys.at(-1)];
+  for(const id of ["wipe","large"]) $(id).setAttribute("aria-pressed",String(state[id]));
+  $("large").textContent=state.large?"Show frames":"Expand detail";
+  $("hint").textContent=state.large?"Drag to pan. Arrow keys move the selected region.":
+    state.wipe?"Drag the frame to wipe. Drag the crop to pan.":"Click a frame to inspect it. Drag a crop to pan all views.";
+  $("full").href=state.camera+"-side-by-side.jpg";
+  $("smooth").href=state.camera+"-color-side-by-side.jpg";
+  layers=[];
+  let box,head,photo,patch;
+  for(const key of keys) {
+    if(!box || !state.wipe) {
+      box=add(frames,"section",key.startsWith("r8")?"new":"");
+      head=add(box,"div","file");
+      photo=area(box,"photo");
+      patch=area(patches,"patch");
+    }
+    if(!state.wipe) {
+      const label=add(head,"h2");
+      add(label,"span");
+      label.append(labels[key]);
+      if(captions[key]) add(label,"small",null,captions[key]);
+    }
+    const link=add(head,"a",null,state.wipe?labels[key]+" TIFF":"16-bit TIFF");
+    link.href=cam.stems[key]+".tif";
+    link.setAttribute("aria-label",cam.name+" "+labels[key]+" 16-bit TIFF");
+    const image=add(photo,"div","layer");
+    if(!state.large) load(image,cam.stems[key]+".jpg",cam.name+" "+labels[key]);
+    const detail=add(patch,"div","layer");
+    layers.push({key,photo:image,detail,marker:add(image,"div","marker"),tiles:new Map()});
+  }
+  if(state.wipe) {add(photo,"i","seam");add(patch,"i","seam");}
+  clip();
+  paint();
+}
+function paint() {
+  if(!layers.length)return;
+  press("zoom",state.zoom);press("jump",state.point);
+  const cam=cameras[state.camera], scale=state.zoom/(window.devicePixelRatio||1);
+  const bounds=layers[0].detail.getBoundingClientRect();
+  const width=Math.min(cam.width,Math.ceil(bounds.width/scale));
+  const height=Math.min(cam.height,Math.ceil(bounds.height/scale));
+  const left=clamp(Math.round(state.x*cam.width-width/2),0,cam.width-width);
+  const top=clamp(Math.round(state.y*cam.height-height/2),0,cam.height-height);
+  $("coords").textContent="x "+left+"   y "+top+"  ·  "+width+" × "+height+" px";
+  for(const layer of layers) {
+    Object.assign(layer.marker.style,{left:left/cam.width*100+"%",top:top/cam.height*100+"%",
+      width:width/cam.width*100+"%",height:height/cam.height*100+"%"});
+    const keep=new Set();
+    for(let y=Math.floor(top/tileSize)*tileSize;y<top+height;y+=tileSize) {
+      for(let x=Math.floor(left/tileSize)*tileSize;x<left+width;x+=tileSize) {
+        const path="tiles/"+state.camera+"/"+layer.key+"/"+(x/tileSize)+"-"+(y/tileSize)+".png";
+        let img=layer.tiles.get(path);
+        if(!img) {
+          img=load(layer.detail,path,"");
+          layer.tiles.set(path,img);
+        }
+        keep.add(path);
+        Object.assign(img.style,{width:Math.min(tileSize,cam.width-x)*scale+"px",
+          height:Math.min(tileSize,cam.height-y)*scale+"px",left:(x-left)*scale+"px",top:(y-top)*scale+"px"});
+      }
+    }
+    for(const [path,img] of layer.tiles) {
+      if(!keep.has(path)) {img.remove();layer.tiles.delete(path);}
+    }
+  }
+}
+function repaint() {
+  if(!ticket)ticket=requestAnimationFrame(()=>{ticket=0;paint();});
+}
+function position(x,y) {
+  state.point="";
+  state.x=clamp(x,0,1);state.y=clamp(y,0,1);
+  repaint();
+}
+function start(event) {
+  if(event.button!==0 || !event.isPrimary)return;
+  const target=event.currentTarget;
+  target.setPointerCapture(event.pointerId);
+  gestures={id:event.pointerId,frame:target.classList.contains("photo"),
+    startX:event.clientX,startY:event.clientY,x:state.x,y:state.y};
+  drag(event);
+}
+function drag(event) {
+  if(!gestures || gestures.id!==event.pointerId)return;
+  const bounds=event.currentTarget.getBoundingClientRect();
+  if(gestures.frame) {
+    if(state.wipe) {
+      $("split").value=clamp((event.clientX-bounds.left)*100/bounds.width,0,100);clip();
+    } else position((event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height);
+  } else {
+    const step=(window.devicePixelRatio||1)/state.zoom, cam=cameras[state.camera];
+    position(gestures.x+(gestures.startX-event.clientX)*step/cam.width,
+             gestures.y+(gestures.startY-event.clientY)*step/cam.height);
+  }
+}
+function bind(id,action) {
+  for(const button of $(id).querySelectorAll("button"))
+    button.addEventListener("click",()=>action(button.value));
+}
+bind("camera",v=>{
+  const point=state.point||"sky";
+  state.camera=v;state.point=point;
+  [state.x,state.y]=cameras[v].points[point];show();
+});
+bind("jump",jump);
+bind("zoom",v=>{state.zoom=Number(v);paint();});
+$("large").onclick=()=>{state.large=!state.large;show();};
+$("wipe").onclick=()=>{state.wipe=!state.wipe;show();};
+$("split").oninput=clip;
+mode.onchange=()=>{state.wipe=false;show();};
+patches.addEventListener("keydown",event=>{
+  const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
+  if(!dir)return;
+  event.preventDefault();
+  const cam=cameras[state.camera], step=(event.shiftKey?200:32)/state.zoom;
+  position(state.x+dir[0]*step/cam.width,state.y+dir[1]*step/cam.height);
+});
+window.addEventListener("resize",repaint);
+[state.x,state.y]=cameras[state.camera].points.sky;
+show();
+</script>
+</html>
