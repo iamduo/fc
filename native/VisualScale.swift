@@ -32,6 +32,10 @@ enum Adjustment: String, CaseIterable {
     func read(_ edit: Edit) -> Double { edit.manual[rawValue] ?? 0 }
     func round2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
     func domain(at value: Double) -> ClosedRange<Double> { min(-bound, value)...max(bound, value) }
+    func fullStops(at value: Double) -> [Double] {
+        let half = round2(bound / 2)
+        return [min(-bound, value), -half, 0, half, max(bound, value)]
+    }
     func center(around value: Double) -> Double {
         if abs(value) > bound + 1e-8 { return value }
         let snapped = round2((value / step).rounded() * step)
@@ -66,6 +70,12 @@ enum Adjustment: String, CaseIterable {
     func number(_ value: Double, units: Bool = false) -> String {
         let n = abs(value) < 0.005 ? 0.0 : value
         return String(format: n > 0 ? "%+.2f" : "%.2f", n) + (units ? unit : "")
+    }
+    func shortNumber(_ value: Double, units: Bool = false) -> String {
+        if abs(value) < 0.00001 { return "0" }
+        let number = String(format: "%+.2f", value)
+            .replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
+        return number + (units ? unit : "")
     }
     @MainActor func set(_ value: Double, on m: Studio, exact: Bool = false) {
         guard !m.exporting, available(m.edit), value.isFinite else { return }
@@ -125,18 +135,12 @@ struct ScaleRequest: Equatable {
         hover = nil
         problem = ""
     }
-    func refresh(_ m: Studio, request: ScaleRequest, liveWindow: Bool = false) async {
-        func matches() -> Bool {
-            let current = key(m)
-            if !liveWindow { return request == current }
-            return request.session == current.session && request.axis == current.axis && request.stops == current.stops
-        }
+    func refresh(_ m: Studio, request: ScaleRequest) async {
+        func matches() -> Bool { request == key(m) }
         guard !Task.isCancelled, matches() else { return }
         hover = nil
         problem = ""
         if rendered == request && items.count == 5 { return }
-        if liveWindow, rendered?.session == request.session, rendered?.axis == request.axis,
-           rendered?.stops == request.stops, items.count == 5 { return }
         if rendered?.session != request.session || rendered?.axis != request.axis { clear() }
         do {
             // Give the main image priority while editing or rapidly moving through the controls.
@@ -167,7 +171,6 @@ struct ScaleRequest: Equatable {
     }
 }
 
-
 struct LinkedCrop: View {
     let image: NSImage
     let point: CGPoint
@@ -186,40 +189,36 @@ struct LinkedCrop: View {
 struct VisualStrip: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
-    @ViewState private var drag: [Double]?
-    @ViewState private var fullDrag = false
-    @ViewState private var fullHover = false
+    @ViewState private var scrubbing = false
     @ViewState private var retry = 0
+    @ViewState private var scrollState = ScrollAccumulator()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let height: CGFloat
+
+    private final class ScrollAccumulator {
+        var remainder = 0.0
+        var lastCrossedStop: Int?
+    }
 
     var request: ScaleRequest { scale.key(m) }
     var axis: Adjustment { request.axis }
     var values: [Double] {
-        if let drag { return drag }
-        if fullDrag { return request.stops }
         let rendered = scale.items.compactMap { $0.metadata["value"] }
         return rendered.count == 5 ? rendered : request.stops
     }
     var ready: Bool { scale.rendered == request && scale.items.count == 5 }
-    var stopsAligned: Bool {
-        scale.rendered?.session == request.session && scale.rendered?.axis == request.axis
-            && scale.rendered?.stops == request.stops && scale.items.count == 5
-    }
-    var dragging: Bool { drag != nil || fullDrag }
     var activeValue: Double { scale.audition(m)?.metadata["value"] ?? axis.read(m.edit) }
     private var refreshTaskID: ScaleRequest? {
-        guard m.hasImage, drag == nil else { return nil }
-        if !fullDrag { return request }
-        var edit = request.edit
-        edit.manual[request.axis.rawValue] = 0
-        return ScaleRequest(session: request.session, edit: edit, axis: request.axis, stops: request.stops)
+        guard m.hasImage, !scrubbing else { return nil }
+        return request
     }
 
-    func tickLabel(_ value: Double, end: Bool) -> String {
-        if abs(value) < 0.00001 { return "0" }
-        let number = String(format: "%+.2f", value)
-            .replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
-        return number + (end ? axis.unit : "")
+    private func recenterIfNeeded(for value: Double) {
+        let stops = values
+        guard stops.count == 5 else { return }
+        if value < stops[0] - 1e-8 || value > stops[4] + 1e-8 {
+            scale.recenter(axis, around: value, document: m.document)
+        }
     }
 
     func images(width: Double) -> some View {
@@ -229,24 +228,21 @@ struct VisualStrip: View {
                     LinkedCrop(image: item.image, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
                         .frame(width: (width - 8) / 5, height: height)
                         .overlay {
-                            let isSelected = fullDrag
-                                ? (item.metadata["value"].map { abs($0 - activeValue) < 0.005 } ?? false)
-                                : (scale.hover == nil && item.metadata["delta"] == 0)
+                            let stopVal = item.metadata["value"]
+                            let isSelected = scale.hover == nil && (stopVal.map { abs($0 - activeValue) < 0.005 } ?? false)
                             if scale.hover == item.id || isSelected { ProofOutline(preview: !isSelected) }
                         }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .onHover { inside in
-                        if inside && ready && !dragging { scale.hover = item.id }
+                        if inside && ready && !scrubbing { scale.hover = item.id }
                         else if scale.hover == item.id { scale.hover = nil }
                     }
                     .accessibilityLabel(axis.title + " " + axis.number(item.metadata["value"] ?? 0, units: true))
-                    .accessibilityAddTraits(item.metadata["delta"] == 0 ? .isSelected : [])
+                    .accessibilityAddTraits((item.metadata["value"].map { abs($0 - activeValue) < 0.005 } ?? false) ? .isSelected : [])
             }
         }
         .frame(width: width, height: height)
         .background(Color.white.opacity(0.045))
-        .opacity(ready || drag != nil || (fullDrag && stopsAligned) ? 1 : 0.58)
-        .disabled(!ready || fullDrag)
         .overlay {
             if !scale.problem.isEmpty {
                 Button("Retry previews") { retry += 1 }.help(scale.problem)
@@ -256,199 +252,125 @@ struct VisualStrip: View {
         }
     }
 
-    func stepButton(_ direction: Double, width: CGFloat) -> some View {
+    private func handleScrollDelta(_ pixels: CGFloat, fine: Bool, stripWidth: CGFloat) {
+        guard m.hasImage, !m.exporting else { return }
         let current = axis.read(m.edit)
-        let limit = axis.domain(at: current)
-        let target = min(limit.upperBound, max(limit.lowerBound, axis.round2(current + direction * axis.step)))
-        let enabled = abs(target - current) > 1e-8 && !m.exporting
-        return Button {
-            axis.set(target, on: m)
-        } label: {
-            Image(systemName: direction > 0 ? "chevron.right" : "chevron.left")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(enabled ? silver : silver.opacity(0.28))
-                .frame(width: max(22, min(36, width)), height: 38)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel((direction > 0 ? "Increase " : "Decrease ") + axis.title)
-        .help("\(direction > 0 ? "Increase" : "Decrease") \(axis.title.lowercased()) by \(tickLabel(axis.step, end: true).replacingOccurrences(of: "+", with: ""))")
-    }
-
-    func ruler(width: CGFloat) -> some View {
-        let steps = values
-        let current = activeValue
         let domain = axis.domain(at: current)
-        let tile = (width - 8) / 5
-        let left = tile / 2
-        let travel = width - 2 * left
-        let hasMoreLeft = steps.count == 5 && steps[0] > domain.lowerBound + 1e-8
-        let hasMoreRight = steps.count == 5 && steps[4] < domain.upperBound - 1e-8
-        return Canvas { ctx, _ in
-            guard steps.count == 5 else { return }
-            let minor = travel / 32
-            if hasMoreLeft {
-                for j in 1...2 {
-                    let x = left - CGFloat(j) * minor
-                    if x > 22 {
-                        ctx.fill(Path(CGRect(x: x, y: 8, width: 1, height: 6)),
-                                 with: .color(.white.opacity(j == 1 ? 0.34 : 0.16)))
-                    }
-                }
-            }
-            if hasMoreRight {
-                for j in 1...2 {
-                    let x = left + travel + CGFloat(j) * minor
-                    if x < width - 22 {
-                        ctx.fill(Path(CGRect(x: x, y: 8, width: 1, height: 6)),
-                                 with: .color(.white.opacity(j == 1 ? 0.34 : 0.16)))
-                    }
-                }
-            }
-            for i in 0...32 {
-                let x = left + travel * CGFloat(i) / 32
-                let major = i % 8 == 0
-                let endStop = (i == 0 && !hasMoreLeft) || (i == 32 && !hasMoreRight)
-                let h = major ? 12.0 : (i % 4 == 0 ? 9.0 : 5.5)
-                ctx.fill(Path(CGRect(x: x - (endStop ? 1 : 0.5), y: 7, width: endStop ? 2 : 1, height: h)),
-                         with: .color(.white.opacity(major ? 0.92 : 0.48)))
-                if major {
-                    let stopValue = steps[i / 8]
-                    let active = abs(stopValue - current) < 0.005
-                    let text = tickLabel(stopValue, end: i == 32)
-                    let label = Text(text).font(.system(size: width < 600 ? 11 : 12.5, weight: active ? .semibold : .regular).monospacedDigit())
-                        .foregroundStyle(active ? .white : .white.opacity(0.84))
-                    ctx.draw(label, at: CGPoint(x: x, y: 30))
-                }
-            }
-            let span = steps[4] - steps[0]
-            if span > 1e-8 {
-                let t = min(1, max(0, (current - steps[0]) / span))
-                let x = left + t * travel
-                FilmIdentity.drawIndex(in: &ctx, x: x)
-            }
+        let tapeWidth = max(120, stripWidth - 60)
+        let stepPx = max(48, min(92, tapeWidth / 5.2))
+        let factor = fine ? 0.25 : 1.0
+        let raw = current + scrollState.remainder + Double(pixels / stepPx) * axis.step * factor
+        let clamped = min(domain.upperBound, max(domain.lowerBound, raw))
+        let rounded = axis.round2(clamped)
+        scrollState.remainder = clamped - rounded
+        guard abs(rounded - current) > 1e-10 else { return }
+        let stopIndex = Int((rounded / max(1e-8, axis.step)).rounded())
+        let crossedZero = (current < -1e-8 && rounded >= 0) || (current > 1e-8 && rounded <= 0)
+        let hitEnd = (rounded <= domain.lowerBound + 1e-8 && current > domain.lowerBound + 1e-8) ||
+            (rounded >= domain.upperBound - 1e-8 && current < domain.upperBound - 1e-8)
+        let crossedMajor = scrollState.lastCrossedStop != nil && stopIndex != scrollState.lastCrossedStop
+            && abs(rounded - Double(stopIndex) * axis.step) < 0.015
+        if crossedZero || hitEnd || crossedMajor {
+            FilmIdentity.detentHaptic(reduceMotion: reduceMotion)
         }
-        .frame(width: width, height: 40)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { event in
-            guard steps.count == 5, ready || drag != nil else { return }
-            if drag == nil {
-                drag = steps
-                scale.hover = nil
-                m.groupDrag(true)
-            }
-            let fraction = min(1, max(0, (event.location.x - left) / travel))
-            axis.set(steps[0] + fraction * (steps[4] - steps[0]), on: m)
-        }.onEnded { _ in
-            drag = nil
-            m.groupDrag(false)
-        })
-        .overlay(alignment: .leading) { stepButton(-1, width: left - 12) }
-        .overlay(alignment: .trailing) { stepButton(1, width: left - 12) }
-        .help("Fine window. Drag to adjust \(axis.title.lowercased()), hover a crop to preview, click to apply.")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(axis.title)
-        .accessibilityValue(axis.number(axis.read(m.edit), units: true))
-        .accessibilityAdjustableAction { direction in
-            axis.set(axis.read(m.edit) + (direction == .increment ? 0.01 : -0.01), on: m)
-        }
-    }
-
-    func rangeTrack(width: CGFloat) -> some View {
-        let steps = values
-        let current = activeValue
-        let domain = axis.domain(at: current)
-        let span = max(1e-8, domain.upperBound - domain.lowerBound)
-        let leftLabel = tickLabel(domain.lowerBound, end: false)
-        let rightLabel = tickLabel(domain.upperBound, end: true)
-        let inset = min(56, max(38, width * 0.072))
-        let railWidth = max(40, width - 2 * inset)
-        let pos: (Double) -> CGFloat = { value in
-            inset + CGFloat(min(1, max(0, (value - domain.lowerBound) / span))) * railWidth
-        }
-        return Canvas { ctx, size in
-            let midY = size.height * 0.5
-            let endColor = Color.white.opacity(fullHover || fullDrag ? 0.82 : 0.52)
-            let labelFont = Font.system(size: width < 600 ? 10 : 10.5).monospacedDigit()
-            ctx.draw(Text(leftLabel).font(labelFont).foregroundStyle(endColor),
-                     at: CGPoint(x: inset - 8, y: midY), anchor: .trailing)
-            ctx.draw(Text(rightLabel).font(labelFont).foregroundStyle(endColor),
-                     at: CGPoint(x: width - inset + 8, y: midY), anchor: .leading)
-
-            // Full-range baseline rail.
-            ctx.fill(Path(CGRect(x: inset, y: midY - 0.5, width: railWidth, height: 1)),
-                     with: .color(.white.opacity(fullHover || fullDrag ? 0.28 : 0.18)))
-
-            // Subtle fine-step ticks along the full range and a taller center zero mark.
-            let count = Int((axis.bound / axis.step).rounded())
-            for i in -count...count {
-                let v = axis.round2(Double(i) * axis.step)
-                let x = pos(v)
-                let zero = i == 0
-                let tickH: CGFloat = zero ? 8 : 4
-                ctx.fill(Path(CGRect(x: x - 0.5, y: midY - tickH / 2, width: 1, height: tickH)),
-                         with: .color(.white.opacity(zero ? 0.48 : 0.22)))
-            }
-
-            // Aperture frame showing where the visible fine strip sits inside the full range.
-            if steps.count == 5 {
-                let x0 = pos(steps[0]), x1 = pos(steps[4])
-                let rect = CGRect(x: x0, y: midY - 5.5, width: max(6, x1 - x0), height: 11)
-                ctx.fill(Path(rect), with: .color(.white.opacity(fullHover || fullDrag ? 0.18 : 0.11)))
-                ctx.stroke(Path(rect), with: .color(.white.opacity(fullHover || fullDrag ? 0.78 : 0.50)), lineWidth: 1)
-            }
-
-            // Current value marker on the full range.
-            let mx = pos(current)
-            ctx.fill(Path(CGRect(x: mx - 1.25, y: midY - 6.5, width: 2.5, height: 13)),
-                     with: .color(accent))
-        }
-        .frame(width: width, height: 24)
-        .contentShape(Rectangle())
-        .onHover { fullHover = $0 }
-        .gesture(DragGesture(minimumDistance: 0).onChanged { event in
-            guard m.hasImage, !m.exporting else { return }
-            if !fullDrag {
-                fullDrag = true
-                scale.hover = nil
-                m.groupDrag(true)
-            }
-            let fraction = min(1, max(0, (event.location.x - inset) / railWidth))
-            let target = domain.lowerBound + fraction * span
-            axis.set(target, on: m)
-            scale.recenter(axis, around: axis.read(m.edit), document: m.document)
-        }.onEnded { _ in
-            fullDrag = false
-            m.groupDrag(false)
-        })
-        .help("Full range (\(leftLabel) to \(rightLabel)). Click or drag to jump anywhere in range.")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(axis.title) full range")
-        .accessibilityValue(axis.number(axis.read(m.edit), units: true))
-        .accessibilityAdjustableAction { direction in
-            let next = axis.read(m.edit) + (direction == .increment ? axis.step : -axis.step)
-            axis.set(next, on: m)
-            scale.recenter(axis, around: axis.read(m.edit), document: m.document)
-        }
+        scrollState.lastCrossedStop = stopIndex
+        axis.set(rounded, on: m)
     }
 
     var body: some View {
+        let current = activeValue
+        let domain = axis.domain(at: current)
+        let stops = values
+        let windowRange = (stops.first ?? domain.lowerBound)...(stops.last ?? domain.upperBound)
+        let canDec = current > domain.lowerBound + 1e-8 && !m.exporting
+        let canInc = current < domain.upperBound - 1e-8 && !m.exporting
+        let stepText = axis.shortNumber(axis.step, units: true).replacingOccurrences(of: "+", with: "")
+
         GeometryReader { geo in
             VStack(spacing: 0) {
                 images(width: geo.size.width)
-                ruler(width: geo.size.width)
-                rangeTrack(width: geo.size.width)
+                VernierTape(
+                    value: current,
+                    domain: domain,
+                    step: axis.step,
+                    subdivisions: 10,
+                    precision: 0.01,
+                    compact: geo.size.width < 560,
+                    height: 40,
+                    canDecrement: canDec,
+                    canIncrement: canInc,
+                    decrementLabel: "Decrease " + axis.title,
+                    incrementLabel: "Increase " + axis.title,
+                    decrementHelp: "Decrease \(axis.title.lowercased()) by \(stepText)",
+                    incrementHelp: "Increase \(axis.title.lowercased()) by \(stepText)",
+                    accessibilityLabel: axis.title,
+                    accessibilityValue: axis.number(axis.read(m.edit), units: true),
+                    label: { axis.shortNumber($0) },
+                    onBegin: {
+                        scrubbing = true
+                        scale.hover = nil
+                        m.groupDrag(true)
+                    },
+                    onChange: { next in
+                        axis.set(next, on: m)
+                    },
+                    onCommit: { final in
+                        recenterIfNeeded(for: final)
+                        scrubbing = false
+                        m.groupDrag(false)
+                    },
+                    onStep: { dir in
+                        let now = axis.read(m.edit)
+                        let limit = axis.domain(at: now)
+                        let target = min(limit.upperBound, max(limit.lowerBound, axis.round2(now + Double(dir) * axis.step)))
+                        axis.set(target, on: m)
+                    },
+                    onAdjust: { dir in
+                        axis.set(axis.read(m.edit) + Double(dir) * 0.01, on: m)
+                    }
+                )
+                .help("Drag or scroll to adjust \(axis.title.lowercased()) across the full range. Hold Shift while scrolling for finer steps.")
+                VernierRangeBar(
+                    value: current,
+                    domain: domain,
+                    window: windowRange,
+                    leftLabel: axis.shortNumber(domain.lowerBound, units: false),
+                    rightLabel: axis.shortNumber(domain.upperBound, units: true),
+                    compact: geo.size.width < 560
+                )
             }
+            .background(
+                ScrollWheelCatcher(
+                    onBegin: {
+                        scrubbing = true
+                        scale.hover = nil
+                        scrollState.remainder = 0
+                        scrollState.lastCrossedStop = Int((axis.read(m.edit) / max(1e-8, axis.step)).rounded())
+                        m.groupDrag(true)
+                    },
+                    onDelta: { px, fine in
+                        handleScrollDelta(px, fine: fine, stripWidth: geo.size.width)
+                    },
+                    onEnd: {
+                        scrollState.remainder = 0
+                        scrollState.lastCrossedStop = nil
+                        recenterIfNeeded(for: axis.read(m.edit))
+                        scrubbing = false
+                        m.groupDrag(false)
+                    }
+                )
+            )
         }
-        .frame(height: height + 64)
+        .frame(height: height + 55)
         .task(id: refreshTaskID) {
-            guard m.hasImage else { scale.clear(); return }
-            guard drag == nil else { return }
-            await scale.refresh(m, request: request, liveWindow: fullDrag)
+            guard m.hasImage, !scrubbing else {
+                if !m.hasImage { scale.clear() }
+                return
+            }
+            await scale.refresh(m, request: request)
         }
         .id(retry)
         .onChange(of: m.mode) { _, _ in scale.hover = nil }
-        .onDisappear { scale.hover = nil; drag = nil; fullDrag = false; m.groupDrag(false) }
+        .onDisappear { scale.hover = nil; scrubbing = false; m.groupDrag(false) }
     }
 }

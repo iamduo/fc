@@ -24,19 +24,21 @@ struct VisualScale: View {
     let layout: Layout
     @State private var precise: Control?
     @GestureState private var sweeping = false
-    @GestureState private var adjusting = false
-    @GestureState private var scrubbingRange = false
+    @State private var scrubbing = false
 
     var body: some View {
         VStack(spacing: 0) {
             controls
             crops
-            ruler
-            rangeTrack
+            tape
+            rangeIndicator
         }
         .frame(width: layout.stripWidth)
-        .onDisappear { session.preview(nil) }
-        .onChange(of: sweeping || adjusting || scrubbingRange) { _, touching in
+        .onDisappear {
+            scrubbing = false
+            session.preview(nil)
+        }
+        .onChange(of: sweeping || scrubbing) { _, touching in
             if !touching { session.preview(nil) }
         }
         .popover(item: $precise) { axis in
@@ -88,17 +90,12 @@ struct VisualScale: View {
         return min(4, Int(p.x * 5 / layout.stripWidth))
     }
 
-    private var visibleChoices: [Double] {
-        guard scrubbingRange, let active = session.audition else { return session.choices }
-        return session.axis.stops(centeredAt: session.axis.center(around: active), value: active)
-    }
-
     var crops: some View {
-        let choices = visibleChoices
+        let choices = session.choices
         let port = Viewport(size: .zero, aspect: session.aspect)
         let crop = port.crop(point: session.point, tileAspect: layout.tileAspect)
         return HStack(spacing: 3) {
-            ForEach(Array(choices.enumerated()), id: \.element) { i, stop in
+            ForEach(Array(choices.enumerated()), id: \.offset) { i, stop in
                 let trial = session.variant(stop, axis: session.axis)
                 let selected = abs((session.audition ?? session.current) - stop) < 0.005
                 PrintView(frame: trial.frame, edit: trial.edit, crop: crop, secondary: true)
@@ -127,154 +124,57 @@ struct VisualScale: View {
             })
     }
 
-    func step(_ direction: Double) -> some View {
-        let axis = session.axis
-        let next = axis.bounded(session.current + direction * axis.step, from: session.current)
-        let enabled = abs(next - session.current) >= 0.00001
-        return Button {
-            session.nudge(direction * axis.step)
-        } label: {
-            Image(systemName: direction > 0 ? "chevron.right" : "chevron.left")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(enabled ? Color.silver : Color.silver.opacity(0.28))
-                .frame(width: min(44, layout.tileWidth * 0.37), height: layout.short ? 38 : 42)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel((direction > 0 ? "Increase " : "Decrease ") + axis.name)
-        .disabled(!enabled)
-    }
-
-    var ruler: some View {
-        let choices = visibleChoices
-        let axis = session.axis
-        let left = layout.tileWidth / 2
-        let travel = layout.stripWidth - left * 2
-        let scale = Ruler(stops: choices)
-        let active = session.audition ?? session.current
-        let domain = axis.domain(at: active)
-        let hasMoreLeft = choices[0] > domain.lowerBound + 1e-8
-        let hasMoreRight = choices[4] < domain.upperBound - 1e-8
-        let x = left + travel * scale.position(of: active)
-        let rulerHeight: CGFloat = layout.short ? 38 : 42
-        func value(_ gesture: DragGesture.Value) -> Double {
-            let fraction = min(1, max(0, (gesture.location.x - left) / travel))
-            return scale.value(at: fraction)
-        }
-        return Canvas { ctx, _ in
-            let minor = travel / 40
-            if hasMoreLeft {
-                for j in 1...2 {
-                    let cx = left - CGFloat(j) * minor * 2
-                    if cx > 28 {
-                        ctx.fill(Path(CGRect(x: cx - 0.5, y: 8, width: 1, height: 5.5)),
-                                 with: .color(.white.opacity(j == 1 ? 0.34 : 0.16)))
-                    }
-                }
-            }
-            if hasMoreRight {
-                for j in 1...2 {
-                    let cx = left + travel + CGFloat(j) * minor * 2
-                    if cx < layout.stripWidth - 28 {
-                        ctx.fill(Path(CGRect(x: cx - 0.5, y: 8, width: 1, height: 5.5)),
-                                 with: .color(.white.opacity(j == 1 ? 0.34 : 0.16)))
-                    }
-                }
-            }
-            for i in 0...40 {
-                let position = left + travel * CGFloat(i) / 40
-                let major = i.isMultiple(of: 10)
-                let endStop = (i == 0 && !hasMoreLeft) || (i == 40 && !hasMoreRight)
-                let h: CGFloat = major ? 12 : (i.isMultiple(of: 5) ? 8.5 : 5)
-                ctx.fill(Path(CGRect(x: position - (endStop ? 1 : 0.5), y: 8, width: endStop ? 2 : 1, height: h)),
-                         with: .color(.white.opacity(major ? 0.94 : 0.45)))
-                if major {
-                    let n = choices[i / 10]
-                    let selected = abs(n - active) < 0.005
-                    let label = axis.label(n)
-                    let text = Text(label)
-                        .font(.system(size: layout.compact ? 11 : 12.5, weight: selected ? .semibold : .regular,
-                                      design: .monospaced))
-                        .foregroundStyle(selected ? Color.white : .silver)
-                    ctx.draw(text, at: CGPoint(x: position, y: layout.short ? 30 : 32))
-                }
-            }
-            FilmIdentity.drawIndex(in: &ctx, x: x)
-        }
-        .frame(height: rulerHeight)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).updating($adjusting) { _, state, _ in state = true }
-            .onChanged { session.preview(value($0)) }
-            .onEnded { session.preview(value($0)); session.apply() })
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("ruler")
-        .accessibilityLabel(axis.name + " ruler")
-        .accessibilityValue(axis.label(active, unit: true))
-        .accessibilityAdjustableAction { direction in session.nudge(direction == .increment ? 0.01 : -0.01) }
-        .overlay(alignment: .leading) { step(-1) }
-        .overlay(alignment: .trailing) { step(1) }
-    }
-
-    var rangeTrack: some View {
+    var tape: some View {
         let axis = session.axis
         let active = session.audition ?? session.current
         let domain = axis.domain(at: active)
-        let span = max(1e-8, domain.upperBound - domain.lowerBound)
-        let windowStops = visibleChoices
-        let leftLabel = axis.shortLabel(domain.lowerBound, unit: false)
-        let rightLabel = axis.shortLabel(domain.upperBound, unit: true)
-        let inset = min(56, max(38, layout.stripWidth * 0.085))
-        let railWidth = max(40, layout.stripWidth - 2 * inset)
-        let pos: (Double) -> CGFloat = { value in
-            inset + CGFloat(min(1, max(0, (value - domain.lowerBound) / span))) * railWidth
-        }
-        func value(_ gesture: DragGesture.Value) -> Double {
-            let fraction = min(1, max(0, (gesture.location.x - inset) / railWidth))
-            return domain.lowerBound + fraction * span
-        }
-        return Canvas { ctx, size in
-            let midY = size.height * 0.5
-            let endColor = Color.white.opacity(scrubbingRange ? 0.86 : 0.54)
-            let labelFont = Font.system(size: layout.compact ? 10 : 11, design: .monospaced)
-            ctx.draw(Text(leftLabel).font(labelFont).foregroundStyle(endColor),
-                     at: CGPoint(x: inset - 8, y: midY), anchor: .trailing)
-            ctx.draw(Text(rightLabel).font(labelFont).foregroundStyle(endColor),
-                     at: CGPoint(x: size.width - inset + 8, y: midY), anchor: .leading)
+        let choices = session.choices
+        let canDec = abs(axis.bounded(session.current - axis.step, from: session.current) - session.current) >= 0.00001
+        let canInc = abs(axis.bounded(session.current + axis.step, from: session.current) - session.current) >= 0.00001
 
-            ctx.fill(Path(CGRect(x: inset, y: midY - 0.5, width: railWidth, height: 1)),
-                     with: .color(.white.opacity(scrubbingRange ? 0.30 : 0.18)))
+        return VernierTape(
+            value: active,
+            domain: domain,
+            step: axis.step,
+            subdivisions: 10,
+            precision: 0.01,
+            compact: layout.compact,
+            height: layout.short ? 40 : 44,
+            canDecrement: canDec,
+            canIncrement: canInc,
+            decrementLabel: "Decrease " + axis.name,
+            incrementLabel: "Increase " + axis.name,
+            accessibilityLabel: axis.name + " ruler",
+            accessibilityValue: axis.label(active, unit: true),
+            accessibilityId: "ruler",
+            label: { axis.shortLabel($0) },
+            onBegin: { scrubbing = true },
+            onChange: { session.preview($0) },
+            onCommit: { final in
+                let outside = final < choices[0] - 1e-8 || final > choices[4] + 1e-8
+                session.preview(final)
+                session.apply(recenter: outside)
+                scrubbing = false
+            },
+            onStep: { dir in session.nudge(Double(dir) * axis.step) },
+            onAdjust: { dir in session.nudge(Double(dir) * 0.01) }
+        )
+    }
 
-            let count = Int((axis.limit / axis.step).rounded())
-            for i in -count...count {
-                let v = axis.round2(Double(i) * axis.step)
-                let x = pos(v)
-                let zero = i == 0
-                let tickH: CGFloat = zero ? 9 : 4.5
-                ctx.fill(Path(CGRect(x: x - 0.5, y: midY - tickH / 2, width: 1, height: tickH)),
-                         with: .color(.white.opacity(zero ? 0.50 : 0.22)))
-            }
-
-            let x0 = pos(windowStops[0]), x1 = pos(windowStops[4])
-            let rect = CGRect(x: x0, y: midY - 6, width: max(8, x1 - x0), height: 12)
-            ctx.fill(Path(rect), with: .color(.white.opacity(scrubbingRange ? 0.18 : 0.11)))
-            ctx.stroke(Path(rect), with: .color(.white.opacity(scrubbingRange ? 0.80 : 0.50)), lineWidth: 1)
-
-            let mx = pos(active)
-            ctx.fill(Path(CGRect(x: mx - 1.5, y: midY - 7, width: 3, height: 14)),
-                     with: .color(.marker))
-        }
-        .frame(height: layout.short ? 26 : 30)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).updating($scrubbingRange) { _, state, _ in state = true }
-            .onChanged { session.preview(value($0)) }
-            .onEnded { session.preview(value($0)); session.apply(recenter: true) })
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("full-range")
-        .accessibilityLabel(axis.name + " full range")
-        .accessibilityValue(axis.label(active, unit: true))
-        .accessibilityAdjustableAction { direction in
-            session.preview(session.current + (direction == .increment ? axis.step : -axis.step))
-            session.apply(recenter: true)
-        }
+    var rangeIndicator: some View {
+        let axis = session.axis
+        let active = session.audition ?? session.current
+        let domain = axis.domain(at: active)
+        let choices = session.choices
+        let window = (choices.first ?? domain.lowerBound)...(choices.last ?? domain.upperBound)
+        return VernierRangeBar(
+            value: active,
+            domain: domain,
+            window: window,
+            leftLabel: axis.shortLabel(domain.lowerBound, unit: false),
+            rightLabel: axis.shortLabel(domain.upperBound, unit: true),
+            compact: layout.compact
+        )
     }
 }
 

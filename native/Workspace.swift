@@ -14,6 +14,7 @@ struct Wordmark: View {
 
 private struct CommandBar: View {
     @ObservedObject var m: Studio
+    @Binding var immersive: Bool
     let font: CGFloat
     let inset: CGFloat
     var view: String { m.mode == "detail" ? m.detailOrigin : m.mode }
@@ -64,18 +65,27 @@ private struct CommandBar: View {
     }
     var body: some View {
         ZStack {
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
                 FrameNavigation(m: m)
-                if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 2) }
+                if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 1.5) }
                 documents
                 Spacer()
                 Button { m.undo() } label: {
                     Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
-                }.disabled(!m.canUndo).accessibilityLabel("Undo").help("Undo (⌘Z)")
+                }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.4).accessibilityLabel("Undo").help("Undo (⌘Z)")
                 Button { m.undo(true) } label: {
                     Image(systemName: "arrow.uturn.forward").frame(width: 24, height: 28).contentShape(Rectangle())
-                }.disabled(!m.canRedo).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
-                Rectangle().fill(hairline).frame(width: 1, height: 20).padding(.horizontal, 5)
+                }.disabled(!m.canRedo).opacity(m.canRedo ? 1 : 0.4).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
+                if m.mode == "current" && m.hasImage {
+                    Button { immersive = true } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: font - 1.5))
+                            .foregroundStyle(silver)
+                            .frame(width: 24, height: 28).contentShape(Rectangle())
+                    }.keyboardShortcut("f", modifiers: [.command, .shift])
+                        .accessibilityLabel("Hide tools").help("Hide tools (⇧⌘F)")
+                }
+                Hairline(vertical: true).frame(height: 20).padding(.horizontal, 4)
                 Menu {
                     Button("JPEG and recipe…") { m.save(accelerated: m.edit.virtual == nil, jpeg: true) }
                     if m.edit.virtual == nil {
@@ -86,15 +96,17 @@ private struct CommandBar: View {
                     Button("Reference PNG and recipe…") { m.save() }
                     Button("Reference TIFF and recipe…") { m.save(tiff: true) }
                 } label: {
-                    HStack(spacing: 6) {
-                        Text("Export")
-                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                    }
-                }.menuStyle(.button).menuIndicator(.hidden).fixedSize()
-                    .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
-                    .help("Export the active edit with its recipe")
+                    Text("Export  ↗").fontWeight(.medium)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.white)
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+                .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
+                .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
+                .help("Export the active edit with its recipe")
             }.padding(.leading, inset).padding(.trailing, 24)
-            HStack(spacing: font * 1.9) {
+            HStack(spacing: font * 1.8) {
                 mode("current", "Develop")
                 mode("compare", "Compare")
                 mode("strips", "Test strips")
@@ -109,11 +121,11 @@ private struct MagnificationBar: View {
     let font: CGFloat
 
     func zoom(_ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(label).frame(height: 30).contentShape(Rectangle()) }
+        Button(action: action) { Text(label).frame(height: 28).contentShape(Rectangle()) }
     }
     var body: some View {
         let detail = m.mode == "detail"
-        HStack(spacing: 10) {
+        HStack(spacing: 7) {
             Button { cropping = true } label: { Image(systemName: "crop") }
                 .help("Crop").accessibilityLabel("Crop").disabled(!m.hasImage || m.exporting)
                 .foregroundStyle(m.edit.crop == nil ? silver : accent)
@@ -124,10 +136,12 @@ private struct MagnificationBar: View {
             Button { m.splitDetail.toggle() } label: { Image(systemName: "rectangle.split.2x1") }
                 .foregroundStyle(m.splitDetail ? accent : silver).help("Split detail").disabled(m.mode != "current")
             zoom("Fit") { m.fitPhoto() }.keyboardShortcut("0").help("Fit (⌘0)")
+                .foregroundStyle(!detail ? .white : silver)
             zoom("1:1") {
                 if !detail, m.mode == "current", let p = m.scalePoint { m.point = [p.x, p.y] }
                 m.magnify(1)
             }.keyboardShortcut("1").help("Actual pixels (⌘1)").accessibilityLabel("Actual pixels")
+                .foregroundStyle(detail && abs(m.zoom - 1) < 0.01 ? .white : silver)
             Menu {
                 Button("Zoom in") { m.stepZoom(inward: true) }
                 Button("Zoom out") { m.stepZoom(inward: false) }
@@ -140,7 +154,8 @@ private struct MagnificationBar: View {
                 else { Image(systemName: "magnifyingglass") }
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(silver)
                 .accessibilityLabel("Zoom level").help("Zoom level and steps (⌘− / ⌘=)")
-        }.buttonStyle(.plain).font(.system(size: font * 0.9)).foregroundStyle(silver)
+        }.buttonStyle(.plain).font(.system(size: max(12, font * 0.88))).foregroundStyle(silver)
+            .lineLimit(1).minimumScaleFactor(0.8)
             .disabled(!m.canInspect)
     }
 }
@@ -160,18 +175,18 @@ private struct ControlDeck: View {
         }.padding(.horizontal, min(17, layout.width * 0.008))
     }
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: max(10, layout.strip * 0.22)) {
+        HStack(alignment: .center, spacing: 0) {
+            VStack(alignment: .leading, spacing: max(8, layout.strip * 0.18)) {
                 FilmControl(m: m, layout: layout)
-                MagnificationBar(m: m, font: layout.font).padding(.leading, 16)
-            }.padding(.bottom, layout.font * 1.15)
-                .padding(.leading, layout.gap * 0.8).padding(.trailing, 12).frame(width: layout.stock)
-            Rectangle().fill(hairline).frame(width: 1, height: layout.deck - 50)
-            VStack(spacing: 6) {
+                MagnificationBar(m: m, font: layout.font).padding(.leading, layout.width < 1120 ? 12 : 16)
+            }
+            .padding(.leading, layout.gap * 0.8).padding(.trailing, 10).frame(width: layout.stock)
+            Hairline(vertical: true).frame(height: layout.deck - 44)
+            VStack(spacing: 4) {
                 parameters
                 VisualStrip(m: m, scale: scale, height: layout.strip)
             }.frame(width: layout.middle).padding(.horizontal, layout.gap)
-            Rectangle().fill(hairline).frame(width: 1, height: layout.deck - 50)
+            Hairline(vertical: true).frame(height: layout.deck - 44)
             LabReadout(m: m, axis: scale.key(m).axis, layout: layout)
                 .padding(.horizontal, layout.gap * 0.85).frame(width: layout.lab)
         }.frame(width: layout.width, height: layout.deck).disabled(!m.hasImage)
@@ -197,6 +212,7 @@ struct Desktop: View {
     @ObservedObject var scale: VisualScale
     @Environment(\.displayScale) private var backing
     @ViewState private var showLabHint = false
+    @ViewState private var immersive = false
     var titleInset: CGFloat = 87
 
     @ViewBuilder func canvas(_ layout: DeckLayout) -> some View {
@@ -209,15 +225,15 @@ struct Desktop: View {
                     .frame(width: geo.size.width, height: geo.size.height)
             }
         } else if sheet.items.count == 4 {
-            ContactSheet(items: sheet.items, assisted: m.edit.assist)
+            ContactSheet(items: sheet.items, assisted: m.edit.assist, filmName: m.edit.versionedName)
         } else if sheet.items.count == 3 {
             TestStrips(items: sheet.items, m: m)
         } else if let tile = sheet.items.first {
             let main = sheet.region == nil ? tile.image : m.overview ?? tile.image
             let image = scale.audition(m)?.image ?? main
             HStack(spacing: 16) {
-                Picture(m: m, image: image, linkAspect: m.mode == "current" ? layout.aspect : nil)
-                if m.splitDetail && m.mode == "current" {
+                Picture(m: m, image: image, linkAspect: m.mode == "current" && !immersive ? layout.aspect : nil)
+                if m.splitDetail && m.mode == "current" && !immersive {
                     SplitDetail(m: m, image: image, audition: scale.audition(m) != nil)
                 }
             }
@@ -238,9 +254,10 @@ struct Desktop: View {
                 }
             }
         } else {
-            VStack(spacing: 18) {
-                Text("Open a photograph").font(.system(size: 26, weight: .medium))
-                Button("Choose file…") { m.open() }.controlSize(.large)
+            VStack(spacing: 16) {
+                Image(systemName: "rectangle.stack").font(.system(size: 36, weight: .light)).foregroundStyle(silver)
+                Text("Open a photograph").font(.system(size: 24, weight: .medium))
+                Button("Choose file…") { m.open() }.buttonStyle(.bordered).controlSize(.large)
             }
         }
     }
@@ -295,14 +312,17 @@ struct Desktop: View {
                 }
             }
         }
+        .onChange(of: m.mode) { _, next in if next != "current" { immersive = false } }
     }
 
     var workbench: some View {
         GeometryReader { geo in
             let layout = DeckLayout(width: geo.size.width, height: geo.size.height)
             VStack(spacing: 0) {
-                CommandBar(m: m, font: layout.font, inset: titleInset)
-                Rectangle().fill(hairline).frame(height: 1)
+                if !immersive {
+                    CommandBar(m: m, immersive: $immersive, font: layout.font, inset: titleInset)
+                    Hairline()
+                }
                 if !m.error.isEmpty {
                     HStack {
                         Text(m.error).lineLimit(3)
@@ -316,21 +336,41 @@ struct Desktop: View {
                         let size = CGSize(width: box.size.width * backing, height: box.size.height * backing)
                         Color.clear.onChange(of: size, initial: true) { _, pixels in m.resizeInspection(pixels) }
                     })
-                    .padding(.horizontal, 24).padding(.vertical, 18)
+                    .padding(.horizontal, immersive ? 0 : 24).padding(.vertical, immersive ? 0 : 18)
                     .overlay(alignment: .bottom) {
-                        HStack(spacing: 12) {
-                            if !m.credit.isEmpty {
-                                Link(m.credit, destination: URL(string: "https://discuss.pixls.us/t/playing-with-different-light-colors/48178")!)
-                            }
-                            feedback
-                        }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(silver)
-                            .frame(height: 18)
+                        if !immersive {
+                            HStack(spacing: 12) {
+                                if !m.credit.isEmpty {
+                                    Link(m.credit, destination: URL(string: "https://discuss.pixls.us/t/playing-with-different-light-colors/48178")!)
+                                }
+                                feedback
+                            }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(silver)
+                                .frame(height: 18)
+                        }
                     }
-                Rectangle().fill(hairline).frame(height: 1).padding(.horizontal, 24)
-                if m.tray && m.currentRoll != nil {
-                    Filmstrip(m: m).frame(height: layout.deck)
-                } else {
-                    ControlDeck(m: m, scale: scale, layout: layout)
+                if !immersive {
+                    Hairline().padding(.horizontal, 24)
+                    if m.tray && m.currentRoll != nil {
+                        Filmstrip(m: m).frame(height: layout.deck)
+                    } else {
+                        ControlDeck(m: m, scale: scale, layout: layout)
+                    }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if immersive {
+                    Button { immersive = false } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 36, height: 36)
+                            .background(.black.opacity(0.65), in: Circle())
+                            .overlay(Circle().strokeBorder(hairline, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Show tools")
+                    .help("Show tools (Esc)")
+                    .padding(20)
                 }
             }
         }

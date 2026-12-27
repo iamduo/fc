@@ -80,17 +80,27 @@ actor ContactPrinter {
 private struct PrintCard: View {
     let frame: MacFrame
     let picked, selected: Bool
+    var fill = false
     @ViewState private var image: NSImage?
     @ViewState private var failed = false
     var body: some View {
         ZStack {
-            Color.white.opacity(0.035)
-            if let image { Image(nsImage: image).resizable().scaledToFit() }
-            else if failed { Label("Unavailable", systemImage: "photo.badge.exclamationmark") }
+            Color(white: 0.095)
+            if let image {
+                if fill {
+                    GeometryReader { geo in
+                        Image(nsImage: image).resizable().scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height).clipped()
+                    }
+                } else {
+                    Image(nsImage: image).resizable().scaledToFit()
+                }
+            }
+            else if failed { Label("Unavailable", systemImage: "photo.badge.exclamationmark").foregroundStyle(silver) }
             else { ProgressView().controlSize(.small) }
         }
         .overlay(alignment: .topTrailing) {
-            if picked { Image(systemName: "flag.fill").padding(6).background(.black.opacity(0.65)).padding(5) }
+            if picked { Image(systemName: "flag.fill").foregroundStyle(accent).padding(6).background(.black.opacity(0.65)).padding(5) }
         }
         .overlay { if selected { Rectangle().strokeBorder(accent, lineWidth: 2) } }
         .task(id: frame) {
@@ -109,19 +119,62 @@ private struct PrintCard: View {
     }
 }
 
+private struct MacRollCover: View {
+    @ObservedObject var m: Studio
+    let roll: FilmRoll
+
+    var body: some View {
+        let covers = roll.frames.prefix(3).compactMap { m.library.frames[$0] }
+        let stockName = selectableStocks.first { $0.0 == roll.stockID }?.1 ?? roll.stockID
+        return VStack(alignment: .leading, spacing: 10) {
+            GeometryReader { geo in
+                HStack(spacing: 3) {
+                    if let first = covers.first {
+                        PrintCard(frame: first, picked: false, selected: false, fill: true)
+                            .frame(width: covers.count == 1 ? geo.size.width : (geo.size.width - 3) * 0.667)
+                    }
+                    if covers.count > 1 {
+                        VStack(spacing: 3) {
+                            ForEach(covers.dropFirst()) { frame in
+                                PrintCard(frame: frame, picked: false, selected: false, fill: true)
+                            }
+                        }
+                    }
+                }
+            }
+            .aspectRatio(1.6, contentMode: .fit)
+            .clipped()
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(roll.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Text("\(roll.created.formatted(date: .abbreviated, time: .omitted))  ·  \(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")")
+                        .font(.caption).foregroundStyle(silver)
+                }
+                Spacer(minLength: 4)
+                StockRule(diverged: false).frame(height: 14)
+                Text(stockName).font(.caption).foregroundStyle(silver).lineLimit(1)
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(silver)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
 struct Gallery: View {
     @ObservedObject var m: Studio
     let inset: CGFloat
     @ViewState private var tab = 0
-    @ViewState private var width = 235.0
+    @ViewState private var density = 1
     @ViewState private var selecting = false
     @ViewState private var selection: Set<String> = []
     @ViewState private var renamingHeader = false
     @ViewState private var renamingRoll: FilmRoll?
+    @ViewState private var showingOverrides = false
     @ViewState private var newRollIDs: [String]?
     @ViewState private var removal: [String] = []
     var index: LibraryIndex { m.library.index }
     var roll: FilmRoll? { m.sheet }
+    var cardWidth: Double { [175.0, 235.0, 325.0][min(2, max(0, density))] }
     var frames: [String] {
         if let roll { return roll.frames.filter { tab != 2 || index.picks.contains($0) } }
         if tab == 2 { return m.library.order.filter(index.picks.contains) }
@@ -129,7 +182,7 @@ struct Gallery: View {
         let members = Set(index.rolls.flatMap(\.frames))
         return m.library.order.filter { !members.contains($0) }
     }
-    var columns: [GridItem] { [GridItem(.adaptive(minimum: width), spacing: 18)] }
+    var columns: [GridItem] { [GridItem(.adaptive(minimum: cardWidth), spacing: 18)] }
     func done() { selecting = false; selection.removeAll() }
     @ViewBuilder func actions(_ ids: [String]) -> some View {
         Button(Set(ids).isSubset(of: index.picks) ? "Unpick" : "Pick") { m.pickFrames(ids); done() }
@@ -162,8 +215,22 @@ struct Gallery: View {
         }
         Button("Remove…") { removal = ids }
     }
+    var densityStepper: some View {
+        HStack(spacing: 4) {
+            Button { density = max(0, density - 1) } label: {
+                Image(systemName: "minus").font(.caption).frame(width: 24, height: 24).contentShape(Rectangle())
+            }.disabled(density <= 0).opacity(density <= 0 ? 0.35 : 1).accessibilityLabel("Smaller frames")
+            ForEach(0..<3, id: \.self) { i in
+                Rectangle().fill(i <= density ? accent : hairline).frame(width: 16, height: 2.5)
+            }
+            Button { density = min(2, density + 1) } label: {
+                Image(systemName: "plus").font(.caption).frame(width: 24, height: 24).contentShape(Rectangle())
+            }.disabled(density >= 2).opacity(density >= 2 ? 0.35 : 1).accessibilityLabel("Larger frames")
+        }
+        .help("Adjust thumbnail density")
+    }
     var toolbar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 16) {
             if let roll {
                 Button { m.browse() } label: { Label("Photographs", systemImage: "chevron.left") }
                 Button { renamingHeader = true } label: {
@@ -192,32 +259,50 @@ struct Gallery: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
+                        StockRule(diverged: false).frame(height: 14)
                         Text(rollStockName)
-                        if !overrides.isEmpty {
-                            Text("· \(overrides.count) \(overrides.count == 1 ? "override" : "overrides")")
-                                .font(.caption).foregroundStyle(accent)
-                        }
                     }
                 }.fixedSize().help("Change stock for frames following this roll")
+                if !overrides.isEmpty {
+                    Button { showingOverrides = true } label: {
+                        Text("\(overrides.count) \(overrides.count == 1 ? "override" : "overrides")")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(accent.opacity(0.35), lineWidth: 0.75))
+                    }
+                    .popover(isPresented: $showingOverrides, arrowEdge: .bottom) {
+                        MacOverridesPanel(m: m, roll: roll) { showingOverrides = false }
+                    }
+                }
                 if let id = (roll.recent + roll.frames).first(where: { tab != 2 || index.picks.contains($0) }) {
                     Button("Resume") { m.develop(id) }
                 }
             } else {
                 Wordmark(size: 17)
-                Button("Sample") { m.sample() }
+                Button("Sample") { m.sample() }.foregroundStyle(silver)
             }
             Spacer()
-            Slider(value: $width, in: 150...380).frame(width: 92).accessibilityLabel("Thumbnail size")
+            densityStepper
             Button(selecting ? "Done" : "Select") { if selecting { done() } else { selecting = true } }
-            Button { m.open() } label: { Label(roll == nil ? "Import" : "Add frames", systemImage: "plus") }
-                .buttonStyle(.plain).foregroundStyle(.black).fontWeight(.medium)
-                .padding(.horizontal, 12).padding(.vertical, 7).background(accent, in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(selecting ? accent : .white)
+            Hairline(vertical: true).frame(height: 20)
+            Button { m.open() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus").foregroundStyle(accent)
+                    Text(roll == nil ? "Import" : "Add frames").fontWeight(.medium)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+            }
         }.padding(.leading, inset).padding(.trailing, 28).frame(height: 58)
     }
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            Divider()
+            Hairline()
             HStack(spacing: 22) {
                 if roll == nil { tabButton(0, "Library") }
                 tabButton(1, "All frames")
@@ -254,29 +339,19 @@ struct Gallery: View {
                                         .foregroundStyle(silver).contentShape(Rectangle())
                                 }
                             }
-                            LazyVGrid(columns: columns, spacing: 22) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: max(300, cardWidth * 1.45)), spacing: 22)], spacing: 22) {
                                 ForEach(index.rolls) { roll in
-                                    if let id = roll.recent.first ?? roll.frames.first, let cover = m.library.frames[id] {
-                                        Button { m.browse(roll.id) } label: {
-                                            VStack(alignment: .leading, spacing: 8) {
-                                                PrintCard(frame: cover, picked: false, selected: false)
-                                                    .aspectRatio(1.6, contentMode: .fit)
-                                                    .background(Color.white.opacity(0.16).offset(y: -4).padding(.horizontal, 7))
-                                                HStack {
-                                                    Text(roll.name).lineLimit(1)
-                                                    Spacer()
-                                                    Text("\(roll.frames.count) frames").foregroundStyle(silver)
-                                                }
-                                            }
-                                        }
-                                        .contextMenu {
-                                            Button("Rename roll…") { renamingRoll = roll }
-                                        }
+                                    Button { m.browse(roll.id) } label: {
+                                        MacRollCover(m: m, roll: roll)
+                                    }
+                                    .contextMenu {
+                                        Button("Rename roll…") { renamingRoll = roll }
                                     }
                                 }
                             }.padding(.bottom, 12)
                         }
                         if tab == 0 && roll == nil && !frames.isEmpty {
+                            if !index.rolls.isEmpty { Hairline() }
                             HStack {
                                 Text("Singles").font(.title2.weight(.medium))
                                 Text(String(format: "%02d", frames.count))
@@ -292,8 +367,11 @@ struct Gallery: View {
                         }
                         if frames.isEmpty && tab == 2 { Text("No picks yet").foregroundStyle(silver) }
                         LazyVGrid(columns: columns, spacing: 20) {
-                            ForEach(frames, id: \.self) { id in
-                                if let frame = m.library.frames[id] { card(frame) }
+                            ForEach(Array(frames.enumerated()), id: \.element) { idx, id in
+                                if let frame = m.library.frames[id] {
+                                    let frameNumber = roll.flatMap { $0.frames.firstIndex(of: id) } ?? (tab == 1 ? m.library.owner(id)?.frames.firstIndex(of: id) : nil)
+                                    card(frame, number: frameNumber ?? (roll != nil ? idx : nil))
+                                }
                             }
                         }
                     }.padding(28)
@@ -323,26 +401,130 @@ struct Gallery: View {
                 .overlay(alignment: .bottom) { if tab == value { NavigationRule() } }
         }.accessibilityAddTraits(tab == value ? .isSelected : [])
     }
-    func card(_ frame: MacFrame) -> some View {
+    func card(_ frame: MacFrame, number: Int? = nil) -> some View {
         let id = frame.id
         let picked = index.picks.contains(id)
+        let isSelected = selection.contains(id)
         return VStack(alignment: .leading, spacing: 6) {
             Button {
                 if selecting {
                     if selection.remove(id) == nil { selection.insert(id) }
                 } else { m.develop(id) }
             } label: {
-                PrintCard(frame: frame, picked: false, selected: selection.contains(id))
+                PrintCard(frame: frame, picked: false, selected: isSelected)
                     .aspectRatio(1.48, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        if selecting {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(isSelected ? accent : .white.opacity(0.85))
+                                .shadow(color: .black.opacity(0.65), radius: 3)
+                                .padding(7)
+                        }
+                    }
             }.contextMenu { actions([id]) }
-            HStack {
+            HStack(spacing: 6) {
+                if let number {
+                    Text(String(format: "%02d", number + 1))
+                        .font(.caption.monospaced()).foregroundStyle(silver)
+                }
                 Text(frame.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Button { m.pickFrames([id]) } label: { Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : silver) }
+                if !selecting {
+                    Button { m.pickFrames([id]) } label: {
+                        Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : silver)
+                    }
+                }
             }
             Text(frame.edit.versionedName).font(.caption)
                 .foregroundStyle(roll.map { !frame.follows($0) } == true ? accent : silver)
         }
+    }
+}
+
+private struct MacOverridesPanel: View {
+    @ObservedObject var m: Studio
+    let roll: FilmRoll
+    let close: () -> Void
+
+    var body: some View {
+        let currentRoll = m.library.index.rolls.first { $0.id == roll.id } ?? roll
+        let stockName = selectableStocks.first { $0.0 == currentRoll.stockID }?.1 ?? currentRoll.stockID
+        let list = currentRoll.frames.filter { m.library.frames[$0]?.follows(currentRoll) == false }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                StockRule(diverged: true).frame(height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Individual stocks").font(.headline)
+                    Text("Roll default: \(stockName)").font(.caption).foregroundStyle(silver)
+                }
+                Spacer()
+                Button("Done") { close() }.buttonStyle(.plain).foregroundStyle(silver)
+            }
+            Hairline()
+            if list.isEmpty {
+                Text("All frames follow \(stockName).").font(.callout).foregroundStyle(silver).padding(.vertical, 8)
+            } else {
+                Button {
+                    m.relink(list, to: currentRoll)
+                    close()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.counterclockwise")
+                        Text("Apply \(stockName) to all \(list.count) \(list.count == 1 ? "override" : "overrides")")
+                            .fontWeight(.medium)
+                        Spacer()
+                    }
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 10).frame(height: 36)
+                    .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(accent.opacity(0.35), lineWidth: 0.75))
+                }.buttonStyle(.plain)
+
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(list, id: \.self) { id in
+                            if let frame = m.library.frames[id] {
+                                let num = currentRoll.frames.firstIndex(of: id)
+                                HStack(spacing: 10) {
+                                    Button {
+                                        close()
+                                        m.develop(id)
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            PrintCard(frame: frame, picked: false, selected: false, fill: true)
+                                                .frame(width: 64, height: 42).clipShape(RoundedRectangle(cornerRadius: 4))
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack(spacing: 6) {
+                                                    if let num { Text(String(format: "%02d", num + 1)).font(.caption.monospaced()).foregroundStyle(silver) }
+                                                    Text(frame.edit.versionedName).font(.caption.weight(.medium)).foregroundStyle(accent)
+                                                }
+                                                Text(frame.url.lastPathComponent).font(.caption2).foregroundStyle(silver).lineLimit(1)
+                                            }
+                                            Spacer(minLength: 0)
+                                        }.contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                    Button("Follow roll") {
+                                        m.relink([id], to: currentRoll)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 10).frame(height: 28)
+                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+                                }
+                                .padding(8)
+                                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(hairline, lineWidth: 0.5))
+                            }
+                        }
+                    }
+                }.frame(maxHeight: 280)
+            }
+        }
+        .padding(18).frame(width: 360)
+        .background(FilmIdentity.panel).foregroundStyle(.white).preferredColorScheme(.dark)
+        .onChange(of: list.isEmpty) { _, empty in if empty { close() } }
     }
 }
 
@@ -355,12 +537,12 @@ struct FrameNavigation: View {
             if let id = m.currentID {
                 if let roll = m.currentRoll, let i = roll.frames.firstIndex(of: id) {
                     Button { m.advance(-1) } label: { Image(systemName: "chevron.left") }
-                        .keyboardShortcut(.leftArrow, modifiers: .option).disabled(i == 0)
+                        .keyboardShortcut(.leftArrow, modifiers: .option).disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
                     Button { m.tray.toggle() } label: {
                         Text("\(i + 1) / \(roll.frames.count)").monospacedDigit().foregroundStyle(m.tray ? accent : .white)
                     }.help("Filmstrip")
                     Button { m.advance(1) } label: { Image(systemName: "chevron.right") }
-                        .keyboardShortcut(.rightArrow, modifiers: .option).disabled(i == roll.frames.count - 1)
+                        .keyboardShortcut(.rightArrow, modifiers: .option).disabled(i == roll.frames.count - 1).opacity(i == roll.frames.count - 1 ? 0.35 : 1)
                 } else {
                     Menu {
                         Button("New roll") { m.createRoll([id]) }
@@ -369,7 +551,8 @@ struct FrameNavigation: View {
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Add to roll")
                 }
                 Button { m.pickFrames([id]) } label: {
-                    Image(systemName: m.library.index.picks.contains(id) ? "flag.fill" : "flag")
+                    let picked = m.library.index.picks.contains(id)
+                    Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : .white)
                 }.help("Toggle pick").keyboardShortcut("f")
             }
         }
@@ -382,12 +565,21 @@ struct Filmstrip: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
-                    ForEach(m.currentRoll?.frames ?? [], id: \.self) { id in
+                    ForEach(Array((m.currentRoll?.frames ?? []).enumerated()), id: \.element) { idx, id in
                         if let frame = m.library.frames[id] {
                             Button { m.develop(id) } label: {
-                                PrintCard(frame: frame, picked: m.library.index.picks.contains(id), selected: false)
-                                    .frame(width: 164, height: 116)
-                                    .overlay { if m.currentID == id { ProofOutline() } }
+                                VStack(spacing: 4) {
+                                    PrintCard(frame: frame, picked: false, selected: false)
+                                        .frame(width: 158, height: 106)
+                                        .overlay { if m.currentID == id { ProofOutline() } }
+                                    HStack(spacing: 4) {
+                                        Text(String(format: "%02d", idx + 1)).font(.caption2.monospaced()).foregroundStyle(silver)
+                                        Spacer(minLength: 0)
+                                        if m.library.index.picks.contains(id) {
+                                            Image(systemName: "flag.fill").font(.caption2).foregroundStyle(accent)
+                                        }
+                                    }.frame(width: 158)
+                                }
                             }.buttonStyle(.plain).help(frame.url.lastPathComponent).id(id)
                                 .accessibilityAddTraits(m.currentID == id ? .isSelected : [])
                         }
@@ -455,14 +647,14 @@ private struct MacRenameRollPanel: View {
                 if !covers.isEmpty {
                     HStack(spacing: 2) {
                         ForEach(covers) { frame in
-                            PrintCard(frame: frame, picked: false, selected: false)
+                            PrintCard(frame: frame, picked: false, selected: false, fill: true)
                                 .frame(width: 44, height: 34).clipped()
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(hairline, lineWidth: 0.5))
                 } else {
-                    Rectangle().fill(accent).frame(width: 3, height: 34)
+                    StockRule(diverged: false).frame(height: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rename roll").font(.headline)
@@ -477,17 +669,23 @@ private struct MacRenameRollPanel: View {
                     Text("Enter a name for this roll.").font(.caption).foregroundStyle(accent)
                 }
             }
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
-                Button("Save") { commit() }
-                    .buttonStyle(.borderedProminent).tint(accent)
-                    .disabled(!canSave)
-                    .keyboardShortcut(.defaultAction)
+                Button { close() } label: {
+                    Text("Cancel").foregroundStyle(silver)
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                Button { commit() } label: {
+                    Text("Save").fontWeight(.semibold)
+                        .foregroundStyle(canSave ? .black : silver.opacity(0.55))
+                        .padding(.horizontal, 16).frame(height: 32)
+                        .background(canSave ? accent : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).disabled(!canSave).keyboardShortcut(.defaultAction)
             }
         }
         .padding(18).frame(width: 340)
-        .background(Color(white: 0.1))
+        .background(FilmIdentity.panel)
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear {
             name = roll.name
@@ -531,7 +729,7 @@ private struct MacNewRollSheet: View {
         let allSelected = !items.isEmpty && selected.count == items.count
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Rectangle().fill(accent).frame(width: 3, height: 38)
+                StockRule(diverged: false).frame(height: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New roll").font(.title3.weight(.semibold))
                     Text(initialIDs.isEmpty
@@ -542,7 +740,7 @@ private struct MacNewRollSheet: View {
                 Spacer()
             }
             .padding(20)
-            Divider()
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -561,7 +759,7 @@ private struct MacNewRollSheet: View {
                                         let active = stock.0 == stockID
                                         Button { stockID = stock.0 } label: {
                                             HStack(spacing: 7) {
-                                                Rectangle().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
+                                                Capsule().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
                                                 Text(stock.1).font(.system(size: 12, weight: active ? .semibold : .regular))
                                                     .foregroundStyle(active ? .white : silver).lineLimit(1)
                                                 Spacer(minLength: 0)
@@ -635,7 +833,7 @@ private struct MacNewRollSheet: View {
                             ScrollView(.horizontal) {
                                 HStack(spacing: 8) {
                                     ForEach(initialIDs.compactMap { m.library.frames[$0] }) { frame in
-                                        PrintCard(frame: frame, picked: false, selected: false)
+                                        PrintCard(frame: frame, picked: false, selected: false, fill: true)
                                             .frame(width: 96, height: 64).clipped()
                                     }
                                 }
@@ -645,24 +843,30 @@ private struct MacNewRollSheet: View {
                 }
                 .padding(20)
             }
-            Divider()
-            HStack {
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
+            Hairline()
+            HStack(spacing: 10) {
+                Button { close() } label: {
+                    Text("Cancel").foregroundStyle(silver)
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
                 Spacer()
                 let count = initialIDs.isEmpty ? selected.count : initialIDs.count
                 if count > 0 {
                     Text("\(count) \(count == 1 ? "frame" : "frames")")
                         .font(.caption.monospaced()).foregroundStyle(silver)
                 }
-                Button("Create") { create() }
-                    .buttonStyle(.borderedProminent).tint(accent)
-                    .disabled(!canCreate)
-                    .keyboardShortcut(.defaultAction)
+                Button { create() } label: {
+                    Text("Create").fontWeight(.semibold)
+                        .foregroundStyle(canCreate ? .black : silver.opacity(0.55))
+                        .padding(.horizontal, 18).frame(height: 34)
+                        .background(canCreate ? accent : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).disabled(!canCreate).keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }
         .frame(width: 560, height: initialIDs.isEmpty && !items.isEmpty ? 560 : 380)
-        .background(Color(white: 0.1))
+        .background(FilmIdentity.panel)
         .foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
         .onAppear {
             name = m.library.index.nextRollName

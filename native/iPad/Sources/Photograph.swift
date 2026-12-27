@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 extension Color {
-    static let surround = Color(white: 0.062)
+    static let surround = FilmIdentity.surround
     static let marker = FilmIdentity.signal
-    static let silver = Color(white: 0.76)
-    static let rule = Color.white.opacity(0.21)
+    static let silver = FilmIdentity.silver
+    static let rule = FilmIdentity.rule
 }
 
 private struct RenderedSurface: Equatable {
@@ -131,6 +131,7 @@ struct PrintView: View {
                 Text(error).font(.caption).padding().background(.black.opacity(0.8))
             } else if image == nil {
                 ProgressView().tint(.marker).controlSize(.small)
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -642,6 +643,7 @@ struct Photograph: View {
         .clipped()
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("photo")
+        .accessibilityActivationPoint(.center)
         .accessibilityValue(String(format: "%.2f", zoom.factor))
         .accessibilityLabel(session.frame.name)
         .accessibilityHint("Drag to move the five crops. Pinch to zoom, then drag to pan.")

@@ -3,7 +3,7 @@ import SwiftUI
 struct Wipe: View {
     let session: Session
     let layout: Layout
-    @State private var split = 0.44
+    @State private var split = 0.5
     @State private var comparison = 0
     private var compareLab: Bool { comparison == 1 }
 
@@ -19,7 +19,8 @@ struct Wipe: View {
                             let edit = withAssist(row == 1, neutral: col == 0)
                             VStack {
                                 session.printView(edit: edit).aspectRatio(left.aspect, contentMode: .fit)
-                                Text((row == 1 ? "Assisted · " : "") + edit.stockName).font(.caption)
+                                Text((row == 1 ? "Assisted · " : "") + (col == 0 ? "Neutral" : session.filmName))
+                                    .font(.caption).foregroundStyle(Color.silver)
                             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -55,7 +56,7 @@ struct Wipe: View {
                     Text(compareLab ? "Lab on" : session.filmName).fontWeight(.semibold)
                 }.font(.system(size: 15)).foregroundStyle(Color.silver)
             }
-            ChoiceBar(items: [("Film", 0), ("Lab Tech", 1), ("Four up", 2)], selected: $comparison)
+            ChoiceBar(items: [("Film", 0), ("Lab Tech", 1), ("Four up", 2)], selected: $comparison, navigation: true)
         }.padding(.horizontal, layout.margin).padding(.vertical, 18)
     }
 
@@ -98,6 +99,7 @@ struct Strips: View {
                     } label: {
                         VStack(spacing: 10) {
                             trial.aspectRatio(trial.aspect, contentMode: .fit)
+                                .overlay { if delta == 0 { ProofOutline() } }
                             Text(delta == 0 ? "Current" : Control.exposure.label(delta, unit: true))
                                 .font(.system(size: layout.compact ? 13 : 17, weight: .medium).monospacedDigit())
                                 .foregroundStyle(delta == 0 ? Color.marker : .white)
@@ -113,17 +115,22 @@ struct Strips: View {
 private struct ChoiceBar<Value: Hashable>: View {
     let items: [(String, Value)]
     @Binding var selected: Value
+    var navigation = false
     var body: some View {
         HStack(spacing: 0) {
             ForEach(items, id: \.1) { title, value in
                 Button { selected = value } label: {
-                    Text(title).font(.system(size: 15, weight: .medium))
+                    Text(title).font(.system(size: 15, weight: selected == value ? .semibold : .regular))
                         .foregroundStyle(selected == value ? Color.white : .silver)
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
-                            Rectangle().fill(selected == value ? Color.marker : .rule)
-                                .frame(height: selected == value ? 2.5 : 0.5)
+                            if navigation && selected == value {
+                                NavigationRule()
+                            } else {
+                                Rectangle().fill(selected == value ? Color.marker : .rule)
+                                    .frame(height: selected == value ? 2 : 0.5)
+                            }
                         }
                 }.accessibilityAddTraits(selected == value ? .isSelected : [])
             }

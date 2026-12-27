@@ -1,29 +1,31 @@
 import SwiftUI
 import AppKit
 
-let signal=Color(red:1,green:0.63,blue:0.32)
-let muted=Color(white:0.68)
+let signal = FilmIdentity.signal
+let muted = FilmIdentity.silver
 
 struct AutoExposureControl: View {
     @ObservedObject var m: Studio
     var didReset: () -> Void = {}
     @ViewState private var compensation: Double?
+    @ViewState private var showingRAWDetails = false
     var body: some View {
         if m.isRaw {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Picker("RAW exposure", selection: Binding(get: { m.edit.rawExposure }, set: m.setRAWExposure)) {
                     ForEach(RAWExposure.allCases, id: \.self) { exposure in
                         Text(exposure.title).tag(exposure)
                     }
-                }.labelsHidden().pickerStyle(.segmented).controlSize(.small).disabled(m.edit.autoExposure)
+                }.labelsHidden().pickerStyle(.segmented).disabled(m.edit.autoExposure)
                 Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
                     .toggleStyle(.switch).controlSize(.small)
                 Text(m.edit.rawExposure.caption(auto: m.edit.autoExposure, cameraEV: m.cameraEV, toneCurve: m.cameraToneCurve))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                DisclosureGroup("RAW details") {
+                    .font(.caption).foregroundStyle(FilmIdentity.silver).fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("RAW details", isExpanded: $showingRAWDetails) {
                     Text(m.edit.rawExposure.details(auto: m.edit.autoExposure, cameraEV: m.cameraEV,
                                                     compensation: compensation, toneCurve: m.cameraToneCurve))
-                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(FilmIdentity.silver).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .task(id: m.source) {
                             compensation = nil
                             if let url = m.source {
@@ -31,7 +33,7 @@ struct AutoExposureControl: View {
                                 if !Task.isCancelled { compensation = value }
                             }
                         }
-                }
+                }.font(.caption)
                 Button("Reset exposure") {
                     m.resetRAWExposure()
                     didReset()
@@ -42,28 +44,77 @@ struct AutoExposureControl: View {
     }
 }
 
-struct SmallCap:View {
-    let text:String
-    init(_ t:String){text=t}
-    var body: some View {Text(text.uppercased()).font(.system(size:10,weight:.semibold,design:.monospaced)).tracking(1.2).foregroundColor(muted)}
+struct SmallCap: View {
+    let text: String
+    init(_ t: String) { text = t }
+    var body: some View {
+        Text(text.uppercased())
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .tracking(1.1)
+            .foregroundStyle(FilmIdentity.silver)
+    }
 }
 
-struct MeterSlider:View {
-    let label:String
-    @Binding var value:Double
-    let range:ClosedRange<Double>
-    var unit:String=""
+struct MeterSlider: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var defaultValue: Double = 1.0
+    var unit: String = "×"
     var editing: (Bool) -> Void = { _ in }
+    @ViewState private var dragging = false
+
+    private var changed: Bool { abs(value - defaultValue) > 0.005 }
+
     var body: some View {
-        VStack(spacing:1){
+        VStack(spacing: 0) {
             HStack {
-                Text(label).font(.system(size:13))
+                Text(label).font(.system(size: 13))
                 Spacer()
-                Text(String(format: range.lowerBound<0 ? "%+.2f%@":"%.2f%@",value,unit))
-                    .font(.system(size:11,design:.monospaced)).foregroundColor(muted)
+                Button {
+                    value = defaultValue
+                } label: {
+                    HStack(spacing: 5) {
+                        if changed { Image(systemName: "arrow.counterclockwise").font(.system(size: 10)) }
+                        Text(String(format: range.lowerBound < 0 ? "%+.2f%@" : "%.2f%@", value, unit))
+                            .font(.system(size: 11.5, design: .monospaced))
+                    }
+                    .foregroundStyle(changed ? FilmIdentity.signal : FilmIdentity.silver)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!changed)
+                .help(changed ? "Reset \(label.lowercased()) to \(String(format: "%.2f%@", defaultValue, unit))" : label)
             }
-            Slider(value:$value,in:range,step:0.01,onEditingChanged: editing).controlSize(.small).tint(Color(white:0.8))
-                .accessibilityLabel(label)
+            CalibratedScale(
+                value: value,
+                range: range,
+                defaultValue: defaultValue,
+                step: 0.05,
+                majorCount: 4,
+                minorPerMajor: 10,
+                height: 30,
+                onPreview: { next in
+                    if !dragging {
+                        dragging = true
+                        editing(true)
+                    }
+                    value = next
+                },
+                onCommit: {
+                    if dragging {
+                        dragging = false
+                        editing(false)
+                    }
+                },
+                onCancel: {
+                    if dragging {
+                        dragging = false
+                        editing(false)
+                    }
+                }
+            )
+            .accessibilityLabel(label)
         }
     }
 }
@@ -102,14 +153,14 @@ struct LinkedTarget: View {
     }
 }
 
-struct Picture:View {
-    @ObservedObject var m:Studio
-    let image:NSImage
+struct Picture: View {
+    @ObservedObject var m: Studio
+    let image: NSImage
     var linkAspect: CGFloat? = nil
-    var body:some View{
+    var body: some View {
         GeometryReader { geo in
-            let fit=min(geo.size.width/image.size.width,geo.size.height/image.size.height)
-            let w=fit*image.size.width,h=fit*image.size.height
+            let fit = min(geo.size.width / image.size.width, geo.size.height / image.size.height)
+            let w = fit * image.size.width, h = fit * image.size.height
             LensReveal(image: image, edit: m.edit, source: m.source?.path ?? "") { frame in
                 Image(nsImage: frame).resizable().interpolation(.high).frame(width: w, height: h)
             }
@@ -118,141 +169,143 @@ struct Picture:View {
                         LinkedTarget(point: point, image: image.size, aspect: aspect)
                             .allowsHitTesting(false)
                     }
-                    if let r=Framing(m.edit.crop).visible(m.edit.subject), m.edit.assist, m.mode=="current" {
-                        Rectangle().stroke(signal.opacity(0.9),lineWidth:1.5)
-                            .frame(width:r.width*w,height:r.height*h).position(x:r.midX*w,y:r.midY*h)
+                    if let r = Framing(m.edit.crop).visible(m.edit.subject), m.edit.assist, m.mode == "current" {
+                        Rectangle().stroke(FilmIdentity.signal, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                            .frame(width: r.width * w, height: r.height * h).position(x: r.midX * w, y: r.midY * h)
                     }
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { tap in
                     if linkAspect != nil && !m.picking {
-                        m.placeScale(CGPoint(x: tap.location.x/w, y: tap.location.y/h))
-                    } else { m.pick(tap.location.x/w, tap.location.y/h) }
+                        m.placeScale(CGPoint(x: tap.location.x / w, y: tap.location.y / h))
+                    } else { m.pick(tap.location.x / w, tap.location.y / h) }
                 })
                 .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { tap in
                     guard linkAspect != nil, !m.picking else { return }
-                    m.pick(tap.location.x/w, tap.location.y/h)
+                    m.pick(tap.location.x / w, tap.location.y / h)
                 })
                 .simultaneousGesture(DragGesture(minimumDistance: 2).onChanged { event in
                     if linkAspect != nil && !m.picking {
-                        m.placeScale(CGPoint(x: event.location.x/w, y: event.location.y/h))
+                        m.placeScale(CGPoint(x: event.location.x / w, y: event.location.y / h))
                     }
                 })
-                .simultaneousGesture(MagnifyGesture().onEnded{ event in
-                    guard m.canInspect,event.magnification>1 else{return}
-                    m.point=[event.startAnchor.x,event.startAnchor.y]
-                    m.magnify(min(Inspection.maximum,max(m.inspection.minimum,m.inspection.fit*event.magnification)))
+                .simultaneousGesture(MagnifyGesture().onEnded { event in
+                    guard m.canInspect, event.magnification > 1 else { return }
+                    m.point = [event.startAnchor.x, event.startAnchor.y]
+                    m.magnify(min(Inspection.maximum, max(m.inspection.minimum, m.inspection.fit * event.magnification)))
                 })
-                .frame(width:geo.size.width,height:geo.size.height)
+                .frame(width: geo.size.width, height: geo.size.height)
         }
     }
 }
-// Keep pointer events on a fixed surface, independent of the moving native tile.
-struct InspectionSurface:NSViewRepresentable {
-    @ObservedObject var studio:Studio
-    let scale:CGFloat
 
-    final class Surface:NSView {
-        var controls:InspectionSurface
-        private var previous:CGPoint?
-        private var pointer:CGPoint? {didSet {needsDisplay=true}}
-        override var isFlipped:Bool {true}
-        init(_ controls:InspectionSurface){
-            self.controls=controls
-            super.init(frame:.zero)
-            addTrackingArea(NSTrackingArea(rect:.zero,options:[.inVisibleRect,.activeInKeyWindow,.mouseMoved,.mouseEnteredAndExited],owner:self,userInfo:nil))
+// Keep pointer events on a fixed surface, independent of the moving native tile.
+struct InspectionSurface: NSViewRepresentable {
+    @ObservedObject var studio: Studio
+    let scale: CGFloat
+
+    final class Surface: NSView {
+        var controls: InspectionSurface
+        private var previous: CGPoint?
+        private var pointer: CGPoint? { didSet { needsDisplay = true } }
+        override var isFlipped: Bool { true }
+        init(_ controls: InspectionSurface) {
+            self.controls = controls
+            super.init(frame: .zero)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited], owner: self, userInfo: nil))
         }
-        required init?(coder:NSCoder){nil}
-        override func draw(_ dirtyRect:NSRect){
-            guard let context=NSGraphicsContext.current?.cgContext else{return}
-            let m=controls.studio, s=m.inspection, scale=controls.scale
-            let origin=s.origin(m.point)
-            func rect(_ source:CGRect)->CGRect {
-                CGRect(x:(origin.x+source.minX*s.zoom)/scale,y:(origin.y+source.minY*s.zoom)/scale,
-                       width:source.width*s.zoom/scale,height:source.height*s.zoom/scale)
+        required init?(coder: NSCoder) { nil }
+        override func draw(_ dirtyRect: NSRect) {
+            guard let context = NSGraphicsContext.current?.cgContext else { return }
+            let m = controls.studio, s = m.inspection, scale = controls.scale
+            let origin = s.origin(m.point)
+            func rect(_ source: CGRect) -> CGRect {
+                CGRect(x: (origin.x + source.minX * s.zoom) / scale, y: (origin.y + source.minY * s.zoom) / scale,
+                       width: source.width * s.zoom / scale, height: source.height * s.zoom / scale)
             }
-            func drawImage(_ image:NSImage, in area:CGRect, quality:CGInterpolationQuality) {
-                guard let cg=image.cgImage(forProposedRect:nil,context:nil,hints:nil) else{return}
+            func drawImage(_ image: NSImage, in area: CGRect, quality: CGInterpolationQuality) {
+                guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
                 context.saveGState()
-                context.translateBy(x:area.minX,y:area.maxY)
-                context.scaleBy(x:1,y:-1)
-                context.interpolationQuality=quality
-                context.draw(cg,in:CGRect(origin:.zero,size:area.size))
+                context.translateBy(x: area.minX, y: area.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.interpolationQuality = quality
+                context.draw(cg, in: CGRect(origin: .zero, size: area.size))
                 context.restoreGState()
             }
-            // A fitted preview covers the newly revealed area only while the
-            // reference crop loads. Draw the tile directly to avoid image caching
-            // at intermediate SwiftUI scales when inspecting individual pixels.
-            if let overview=m.overview, m.waiting || m.presentation.region==nil {
-                drawImage(overview,in:rect(CGRect(origin:.zero,size:s.source)),quality:.high)
+            if let overview = m.overview, m.waiting || m.presentation.region == nil {
+                drawImage(overview, in: rect(CGRect(origin: .zero, size: s.source)), quality: .high)
             }
-            guard let crop=m.presentation.region,let tile=m.presentation.items.first else{return}
-            drawImage(tile.image,in:rect(crop),quality:s.zoom>=1 ? .none:.high)
-            guard s.zoom>=8,let p=pointer,
-                  let pixel=s.pixel(at:CGPoint(x:p.x*scale,y:p.y*scale),origin:origin),
-                  crop.contains(pixel) else{return}
-            let line=1/scale
-            let outline=rect(CGRect(origin:pixel,size:CGSize(width:1,height:1)))
-            context.setStrokeColor(NSColor.systemOrange.cgColor)
-            context.stroke(outline.insetBy(dx:line/2,dy:line/2),width:line)
-            let label=NSAttributedString(string:"X \(Int(pixel.x))   Y \(Int(pixel.y))",
-                attributes:[.font:NSFont.monospacedSystemFont(ofSize:11,weight:.medium),.foregroundColor:NSColor.white])
-            let size=label.size()
-            let tag=NSRect(x:8,y:p.x<size.width+28 && p.y<48 ? bounds.height-size.height-18:8,
-                           width:size.width+12,height:size.height+10)
+            guard let crop = m.presentation.region, let tile = m.presentation.items.first else { return }
+            drawImage(tile.image, in: rect(crop), quality: s.zoom >= 1 ? .none : .high)
+            guard s.zoom >= 8, let p = pointer,
+                  let pixel = s.pixel(at: CGPoint(x: p.x * scale, y: p.y * scale), origin: origin),
+                  crop.contains(pixel) else { return }
+            let line = 1 / scale
+            let outline = rect(CGRect(origin: pixel, size: CGSize(width: 1, height: 1)))
+            context.setStrokeColor(FilmIdentity.signalCG)
+            context.stroke(outline.insetBy(dx: line / 2, dy: line / 2), width: line)
+            let label = NSAttributedString(string: "X \(Int(pixel.x))   Y \(Int(pixel.y))",
+                attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white])
+            let size = label.size()
+            let tag = NSRect(x: 8, y: p.x < size.width + 28 && p.y < 48 ? bounds.height - size.height - 18 : 8,
+                             width: size.width + 12, height: size.height + 10)
             NSColor.black.withAlphaComponent(0.8).setFill()
-            NSBezierPath(roundedRect:tag,xRadius:4,yRadius:4).fill()
-            label.draw(at:CGPoint(x:tag.minX+6,y:tag.minY+5))
+            NSBezierPath(roundedRect: tag, xRadius: 4, yRadius: 4).fill()
+            label.draw(at: CGPoint(x: tag.minX + 6, y: tag.minY + 5))
         }
-        override func resetCursorRects(){addCursorRect(bounds,cursor:.openHand)}
-        override func mouseDown(with event:NSEvent){
-            if event.clickCount==2 {controls.studio.fitPhoto();return}
-            previous=convert(event.locationInWindow,from:nil)
-            pointer=nil
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { controls.studio.fitPhoto(); return }
+            previous = convert(event.locationInWindow, from: nil)
+            pointer = nil
             NSCursor.closedHand.set()
         }
-        override func mouseDragged(with event:NSEvent){
-            guard let last=previous else{return}
-            let p=convert(event.locationInWindow,from:nil)
-            previous=p
-            controls.studio.pan(CGSize(width:(p.x-last.x)*controls.scale,height:(p.y-last.y)*controls.scale))
+        override func mouseDragged(with event: NSEvent) {
+            guard let last = previous else { return }
+            let p = convert(event.locationInWindow, from: nil)
+            previous = p
+            controls.studio.pan(CGSize(width: (p.x - last.x) * controls.scale, height: (p.y - last.y) * controls.scale))
         }
-        override func mouseUp(with event:NSEvent){
-            previous=nil
+        override func mouseUp(with event: NSEvent) {
+            previous = nil
             NSCursor.openHand.set()
         }
-        override func scrollWheel(with event:NSEvent){
-            let unit=controls.scale*(event.hasPreciseScrollingDeltas ? 1 : 16)
-            controls.studio.pan(CGSize(width:event.scrollingDeltaX*unit,height:event.scrollingDeltaY*unit))
+        override func scrollWheel(with event: NSEvent) {
+            let unit = controls.scale * (event.hasPreciseScrollingDeltas ? 1 : 16)
+            controls.studio.pan(CGSize(width: event.scrollingDeltaX * unit, height: event.scrollingDeltaY * unit))
         }
-        override func magnify(with event:NSEvent){
-            guard event.magnification != 0 else{return}
-            controls.studio.magnify(controls.studio.zoom*(1+event.magnification))
+        override func magnify(with event: NSEvent) {
+            guard event.magnification != 0 else { return }
+            controls.studio.magnify(controls.studio.zoom * (1 + event.magnification))
         }
-        override func mouseMoved(with event:NSEvent){
-            if controls.studio.zoom>=8 {pointer=convert(event.locationInWindow,from:nil)}
+        override func mouseMoved(with event: NSEvent) {
+            if controls.studio.zoom >= 8 { pointer = convert(event.locationInWindow, from: nil) }
         }
-        override func mouseExited(with event:NSEvent){pointer=nil}
+        override func mouseExited(with event: NSEvent) { pointer = nil }
     }
-    func makeNSView(context:Context)->Surface {Surface(self)}
-    func updateNSView(_ view:Surface,context:Context){
-        view.controls=self
-        view.needsDisplay=true
+    func makeNSView(context: Context) -> Surface { Surface(self) }
+    func updateNSView(_ view: Surface, context: Context) {
+        view.controls = self
+        view.needsDisplay = true
     }
 }
 
-struct ContactSheet:View {
-    let items:[ProofItem]
+struct ContactSheet: View {
+    let items: [ProofItem]
     let assisted: Bool
+    var filmName: String = "Film"
     @ViewState private var comparison = 0
     @ViewState private var split = 0.5
-    let labels=[0:"A   Neutral",1:"B   Film",2:"C   Assisted neutral",3:"D   Assisted film"]
-    var body:some View {
-        VStack(spacing:14) {
-            if comparison == 0 { grid }
+    var labels: [Int: String] {
+        [0: "Neutral", 1: filmName, 2: "Assisted · Neutral", 3: "Assisted · \(filmName)"]
+    }
+    var body: some View {
+        VStack(spacing: 14) {
+            if comparison == 2 { grid }
             else {
-                let a = comparison == 2 ? 1 : 0
-                let b = comparison == 2 || assisted ? 3 : 1
+                let compareLab = comparison == 1
+                let a = compareLab ? 1 : 0
+                let b = compareLab || assisted ? 3 : 1
                 GeometryReader { geo in
                     let size = items[b].image.size
                     let fit = min(geo.size.width / size.width, geo.size.height / size.height)
@@ -261,31 +314,55 @@ struct ContactSheet:View {
                         Image(nsImage: items[b].image).resizable().scaledToFit()
                         Image(nsImage: items[a].image).resizable().scaledToFit()
                             .mask(alignment: .leading) { Rectangle().frame(width: w * split) }
-                        Rectangle().fill(.white).frame(width: 1).offset(x: w * split)
-                        Image(systemName: "arrow.left.and.right").padding(9).background(.black.opacity(0.7), in: Circle())
-                            .offset(x: w * split - 16)
-                    }.frame(width: w, height: fit * size.height).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { split = min(1, max(0, $0.location.x / w)) })
-                        .frame(width: geo.size.width, height: geo.size.height)
+                        Rectangle().fill(.white).frame(width: 1.5).offset(x: w * split - 0.75)
+                        Image(systemName: "arrow.left.and.right")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 42, height: 42)
+                            .background(.black.opacity(0.76), in: Circle())
+                            .overlay(Circle().stroke(.white, lineWidth: 1.25))
+                            .offset(x: w * split - 21)
+                    }
+                    .frame(width: w, height: fit * size.height).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { split = min(1, max(0, $0.location.x / w)) })
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Comparison divider")
+                    .accessibilityValue("\(Int(split * 100)) percent")
+                    .accessibilityAdjustableAction { dir in
+                        split = min(1, max(0, split + (dir == .increment ? 0.05 : -0.05)))
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
                 }
-                HStack { SmallCap(labels[a] ?? ""); Spacer(); SmallCap(labels[b] ?? "") }
+                HStack {
+                    SmallCap(compareLab ? "Lab off" : "Neutral")
+                    Spacer()
+                    SmallCap(compareLab ? "Lab on" : filmName)
+                }
             }
-            Picker("Comparison", selection: $comparison) {
-                Text("Four up").tag(0)
-                Text("Film").tag(1)
-                Text("Lab Tech").tag(2)
-            }.labelsHidden().pickerStyle(.segmented).frame(width: 280)
+            HStack(spacing: 0) {
+                ForEach([(0, "Film"), (1, "Lab Tech"), (2, "Four up")], id: \.0) { tag, title in
+                    let active = comparison == tag
+                    Button { comparison = tag } label: {
+                        Text(title).font(.system(size: 13.5, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? .white : FilmIdentity.silver)
+                            .frame(maxWidth: .infinity).frame(height: 36).contentShape(Rectangle())
+                            .overlay(alignment: .bottom) {
+                                if active { NavigationRule() }
+                                else { Hairline() }
+                            }
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }.frame(width: 280)
         }
     }
     var grid: some View {
         VStack(spacing: 14) {
-            ForEach(0..<2,id:\.self){ row in
-                HStack(spacing:16){
-                    ForEach(items.filter{$0.id/2==row}){ tile in
-                        VStack(spacing:6) {
-                            Image(nsImage:tile.image).resizable().scaledToFit()
+            ForEach(0..<2, id: \.self) { row in
+                HStack(spacing: 16) {
+                    ForEach(items.filter { $0.id / 2 == row }) { tile in
+                        VStack(spacing: 6) {
+                            Image(nsImage: tile.image).resizable().scaledToFit()
                             SmallCap(labels[tile.id] ?? "")
-                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
@@ -293,13 +370,13 @@ struct ContactSheet:View {
     }
 }
 
-struct TestStrips:View {
-    let items:[ProofItem]
-    @ObservedObject var m:Studio
-    var body:some View {
-        VStack(spacing:16){
+struct TestStrips: View {
+    let items: [ProofItem]
+    @ObservedObject var m: Studio
+    var body: some View {
+        VStack(spacing: 16) {
             HStack {
-                Text("Select a frame to apply its exposure.").font(.system(size:13)).foregroundStyle(muted)
+                Text("Select a frame to apply its exposure.").font(.system(size: 13)).foregroundStyle(FilmIdentity.silver)
                 Picker("Interval", selection: $m.interval) {
                     Text("Auto").tag(0.0)
                     Text("⅓ EV").tag(FilmOptions.intervals[0])
@@ -308,23 +385,24 @@ struct TestStrips:View {
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 260)
                     .onChange(of: m.interval) { _, _ in m.update() }
             }
-            HStack(spacing:10){
-                ForEach(items){ tile in
-                    let item=tile.metadata
-                    let delta=item["delta"] ?? 0.0
+            HStack(spacing: 10) {
+                ForEach(items) { tile in
+                    let item = tile.metadata
+                    let delta = item["delta"] ?? 0.0
                     Button {
-                        if !m.waiting, m.mode=="strips", let value=item["value"] {
-                            m.edit.manual["film_ev"]=value;m.changed()
+                        if !m.waiting, m.mode == "strips", let value = item["value"] {
+                            m.edit.manual["film_ev"] = value; m.changed()
                         }
-                    } label:{
-                        VStack(spacing:10){
-                            Image(nsImage:tile.image).resizable().scaledToFit()
-                            Text(delta==0 ? "Current":String(format:"%+.2f EV",delta))
-                                .font(.system(size:15,weight:.medium).monospacedDigit())
-                                .foregroundStyle(delta==0 ? AnyShapeStyle(.tint):AnyShapeStyle(.white))
-                            Text(String(format:"White %.1f%%  ·  Black %.1f%%",100*(item["near_white"] ?? 0),100*(item["near_black"] ?? 0)))
-                                .font(.system(size:11,design:.monospaced)).minimumScaleFactor(0.7).lineLimit(1).foregroundStyle(muted)
-                        }.frame(maxWidth:.infinity).contentShape(Rectangle())
+                    } label: {
+                        VStack(spacing: 10) {
+                            Image(nsImage: tile.image).resizable().scaledToFit()
+                                .overlay { if delta == 0 { ProofOutline() } }
+                            Text(delta == 0 ? "Current" : String(format: "%+.2f EV", delta))
+                                .font(.system(size: 15, weight: .medium).monospacedDigit())
+                                .foregroundStyle(delta == 0 ? FilmIdentity.signal : .white)
+                            Text(String(format: "White %.1f%%  ·  Black %.1f%%", 100 * (item["near_white"] ?? 0), 100 * (item["near_black"] ?? 0)))
+                                .font(.system(size: 11, design: .monospaced)).minimumScaleFactor(0.7).lineLimit(1).foregroundStyle(FilmIdentity.silver)
+                        }.frame(maxWidth: .infinity).contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(m.waiting)
                 }
             }
@@ -340,53 +418,72 @@ struct SplitDetail: View {
     @ViewState private var start: CGPoint?
     @ViewState private var tile: NSImage?
     @ViewState private var issue = false
+    private let stops = [2, 3, 5, 8, 12, 16, 32]
 
     struct Request: Equatable {
         let session: Int, edit: Edit, center: CGPoint, size: CGSize, preview: Bool
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let w = max(1, geo.size.width), h = max(1, geo.size.height)
-            let size = m.nativeSize
-            let scale = min(w / size.width, h / size.height) * zoom
-            let width = max(1, min(size.width, (w / scale).rounded()))
-            let height = max(1, min(size.height, (h / scale).rounded()))
-            let x = m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)
-            let point = CGPoint(x: min(1-width/size.width/2,max(width/size.width/2,x.x)),
-                                y: min(1-height/size.height/2,max(height/size.height/2,x.y)))
-            let job = Request(session: m.session, edit: m.edit, center: point, size: CGSize(width: width,height: height),
-                              preview: audition || max(width,height) > 4096)
-            ZStack {
-                Image(nsImage: image).resizable().frame(width: size.width*scale, height: size.height*scale)
-                    .offset(x: (0.5-point.x)*size.width*scale, y: (0.5-point.y)*size.height*scale)
-                if let tile {
-                    Image(nsImage: tile).resizable().interpolation(.none).frame(width: width*scale, height: height*scale)
+        VStack(spacing: 4) {
+            GeometryReader { geo in
+                let w = max(1, geo.size.width), h = max(1, geo.size.height)
+                let size = m.nativeSize
+                let scale = min(w / size.width, h / size.height) * zoom
+                let width = max(1, min(size.width, (w / scale).rounded()))
+                let height = max(1, min(size.height, (h / scale).rounded()))
+                let x = m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)
+                let point = CGPoint(x: min(1 - width / size.width / 2, max(width / size.width / 2, x.x)),
+                                    y: min(1 - height / size.height / 2, max(height / size.height / 2, x.y)))
+                let job = Request(session: m.session, edit: m.edit, center: point, size: CGSize(width: width, height: height),
+                                  preview: audition || max(width, height) > 4096)
+                ZStack {
+                    Image(nsImage: image).resizable().frame(width: size.width * scale, height: size.height * scale)
+                        .offset(x: (0.5 - point.x) * size.width * scale, y: (0.5 - point.y) * size.height * scale)
+                    if let tile {
+                        Image(nsImage: tile).resizable().interpolation(.none).frame(width: width * scale, height: height * scale)
+                    }
+                }.frame(width: w, height: h).clipped().contentShape(Rectangle())
+                    .gesture(DragGesture().onChanged { delta in
+                        if start == nil { start = point }
+                        guard let start else { return }
+                        m.placeScale(CGPoint(x: start.x - delta.translation.width / scale / size.width,
+                                             y: start.y - delta.translation.height / scale / size.height))
+                    }.onEnded { _ in start = nil })
+                    .onTapGesture(count: 2) {
+                        zoom = zoom >= 32 ? 3 : min(32, zoom * 2)
+                    }
+                    .task(id: job) {
+                        tile = nil
+                        issue = false
+                        guard !job.preview else { return }
+                        do {
+                            try await Task.sleep(for: .milliseconds(160))
+                            let detail = try await m.detailFrame(at: job.center, size: job.size)
+                            if !Task.isCancelled { tile = detail }
+                        } catch { if !Task.isCancelled { issue = true } }
+                    }
+            }
+            HStack(spacing: 4) {
+                Text(tile != nil ? "Detail" : issue ? "Preview only" : "Preview")
+                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FilmIdentity.silver)
+                Spacer(minLength: 6)
+                ForEach(stops, id: \.self) { stop in
+                    let active = abs(zoom - Double(stop)) < 0.1
+                    Button { zoom = Double(stop) } label: {
+                        Text("\(stop)×")
+                            .font(.system(size: 12.5, weight: active ? .semibold : .regular).monospacedDigit())
+                            .foregroundStyle(active ? FilmIdentity.signal : FilmIdentity.silver)
+                            .frame(minWidth: 30, minHeight: 28).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
                 }
-            }.frame(width: w,height: h).clipped().contentShape(Rectangle())
-                .gesture(DragGesture().onChanged { delta in
-                    if start == nil { start = point }
-                    guard let start else { return }
-                    m.placeScale(CGPoint(x: start.x - delta.translation.width / scale / size.width,
-                                         y: start.y - delta.translation.height / scale / size.height))
-                }.onEnded { _ in start = nil })
-                .overlay(alignment: .bottom) {
-                    HStack {
-                        Text(tile != nil ? "Detail" : issue ? "Preview only" : "Preview").font(.caption)
-                        Slider(value: $zoom, in: 2...32, step: 1).frame(width: 140)
-                        Text("\(Int(zoom))×").monospacedDigit()
-                    }.padding(10).background(.black.opacity(0.74), in: Capsule()).padding(10)
-                }
-                .task(id: job) {
-                    tile = nil
-                    issue = false
-                    guard !job.preview else { return }
-                    do {
-                        try await Task.sleep(for: .milliseconds(160))
-                        let detail = try await m.detailFrame(at: job.center,size: job.size)
-                        if !Task.isCancelled { tile = detail }
-                    } catch { if !Task.isCancelled { issue = true } }
-                }
+                Hairline(vertical: true).frame(height: 14).padding(.horizontal, 4)
+                Button { m.splitDetail = false } label: {
+                    Image(systemName: "xmark").font(.system(size: 12))
+                        .foregroundStyle(FilmIdentity.silver)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Hide detail").help("Hide split detail")
+            }
         }
     }
 }

@@ -6,7 +6,7 @@ struct GroupRequest: Identifiable {
     var rename: FilmRoll?
 }
 
-private var panelSurface: Color { Color(white: 0.09) }
+private var panelSurface: Color { FilmIdentity.panel }
 
 private func orderedStocks() -> [Stock] {
     let stocks = Catalog.shared.stocks
@@ -106,7 +106,7 @@ struct RenameRollPanel: View {
                 if !members.isEmpty {
                     RollStripPreview(sessions: members, height: 42)
                 } else {
-                    Rectangle().fill(Color.marker).frame(width: 3, height: 38)
+                    StockRule(diverged: false).frame(height: 38)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Rename roll")
@@ -232,7 +232,7 @@ struct GroupPanel: View {
     private var addToRollBody: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
-                Rectangle().fill(Color.marker).frame(width: 3, height: 42)
+                StockRule(diverged: false).frame(height: 42)
                 PanelHeading(title: "Add to roll",
                              caption: "\(request.photos.count) \(request.photos.count == 1 ? "photograph" : "photographs") · Keeps film and edits")
                 Button { dismiss() } label: {
@@ -305,7 +305,7 @@ struct GroupPanel: View {
                             .frame(width: 36, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Back to rolls")
                 }
-                Rectangle().fill(Color.marker).frame(width: 3, height: 42)
+                StockRule(diverged: false).frame(height: 42)
                 PanelHeading(title: "New roll",
                              caption: request.photos.isEmpty
                                 ? "Name the roll, choose a default stock, and add frames."
@@ -337,7 +337,7 @@ struct GroupPanel: View {
                                     let active = stock.id == stockID
                                     Button { stockID = stock.id } label: {
                                         HStack(spacing: 8) {
-                                            Rectangle()
+                                            Capsule()
                                                 .fill(active ? Color.marker : Color.white.opacity(0.22))
                                                 .frame(width: 2.5, height: 18)
                                             Text(stock.name)
@@ -504,7 +504,7 @@ struct Overrides: View {
         let list = library.members(activeRoll).filter { !activeRoll.follows($0) }
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
-                Rectangle().fill(Color.marker).frame(width: 3, height: 42)
+                StockRule(diverged: true).frame(height: 42)
                 PanelHeading(title: "Individual stocks",
                              caption: "Roll default: \(activeRoll.stockName)")
                 Button { dismiss() } label: {
