@@ -1,14 +1,19 @@
 package studio.filmcomputer.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +32,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,12 +60,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +82,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
@@ -78,6 +91,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.Route
 import studio.filmcomputer.android.core.Control
@@ -103,7 +118,13 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     val roll = vm.index.rollFor(frame.id)
     val diverged = roll != null &&
         (edit.individualStock || edit.virtual != null || edit.index != catalog.indexOfStock(roll.stockId))
-    val posInScope = scopeIds.indexOf(frameId).coerceAtLeast(0)
+    val validScopeIds = remember(scopeIds, frameId, vm.frames) {
+        PhotoStageGeometry.resolveScope(frameId, scopeIds, vm.frames.map { it.id }.toSet())
+    }
+    val posInScope = validScopeIds.indexOf(frameId).coerceAtLeast(0)
+    val pagerState = rememberPagerState(initialPage = posInScope) { validScopeIds.size.coerceAtLeast(1) }
+    val coroutineScope = rememberCoroutineScope()
+    val filmstripState = rememberLazyListState()
 
     var sheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var filterDataFocus by remember { mutableStateOf(LensFilter.WARM_LIGHT) }
@@ -112,11 +133,52 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     var immersive by remember { mutableStateOf(false) }
     var compareMode by remember { mutableStateOf(0) } // 0 = off, 1 = neutral wipe, 2 = lab-off wipe
     var wipeFraction by remember { mutableFloatStateOf(0.5f) }
-    var scale by remember(frameId) { mutableFloatStateOf(1f) }
-    var offset by remember(frameId) { mutableStateOf(Offset.Zero) }
-    var inspectPoint by remember(frameId) { mutableStateOf(Offset(0.5f, 0.5f)) }
+    var transform by remember { mutableStateOf(StageTransform()) }
+    var isPinching by remember { mutableStateOf(false) }
+    var inspectPoint by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
     var showNumericDialog by remember { mutableStateOf(false) }
     var auditionVal by remember(frameId, vm.activeAxis) { mutableStateOf<Double?>(null) }
+
+    BackHandler(enabled = immersive) {
+        immersive = false
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (vm.route !is Route.Develop) {
+                vm.onDevelopClosed()
+            }
+        }
+    }
+
+    val latestFrameId by rememberUpdatedState(frameId)
+    val latestScopeIds by rememberUpdatedState(validScopeIds)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val targetId = latestScopeIds.getOrNull(page) ?: return@collect
+                if (targetId != latestFrameId) {
+                    vm.openDevelop(targetId, latestScopeIds, renderDelayMs = 80L)
+                }
+            }
+    }
+
+    LaunchedEffect(frameId, validScopeIds) {
+        transform = StageTransform()
+        isPinching = false
+        inspectPoint = Offset(0.5f, 0.5f)
+        val targetPage = validScopeIds.indexOf(frameId)
+        if (targetPage >= 0 && pagerState.currentPage != targetPage) {
+            pagerState.scrollToPage(targetPage)
+        }
+    }
+
+    LaunchedEffect(showFilmstrip, posInScope, validScopeIds.size) {
+        if (showFilmstrip && validScopeIds.isNotEmpty()) {
+            filmstripState.animateScrollToItem(posInScope.coerceIn(0, validScopeIds.lastIndex))
+        }
+    }
 
     val picked = frame.id in vm.index.picks
     val availableControls = stock.controls
@@ -127,8 +189,13 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     val center = axis.alignCenter(vm.stripCenters[axis], displayVal)
     val stops = axis.stops(center, displayVal)
 
+    LaunchedEffect(frame.id, edit.crop) {
+        transform = StageTransform()
+    }
+
     LaunchedEffect(frame.id, compareMode, edit) {
         if (compareMode != 0) vm.renderCompareTarget(frame, edit, neutral = compareMode == 1)
+        else vm.clearCompareBitmap()
     }
 
     val stockSpec = remember(stock, edit, roll) {
@@ -168,7 +235,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 
                 // Frame counter pill -> swaps deck to filmstrip
                 Text(
-                    text = String.format(Locale.US, "%02d / %02d", posInScope + 1, scopeIds.size.coerceAtLeast(1)),
+                    text = String.format(Locale.US, "%02d / %02d", posInScope + 1, validScopeIds.size.coerceAtLeast(1)),
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = if (showFilmstrip) FcColors.Marker else FcColors.Silver,
@@ -187,6 +254,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 }
                 IconButton(onClick = {
                     compareMode = (compareMode + 1) % 3
+                    if (compareMode != 0) transform = StageTransform()
                 }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Compare, "Compare", tint = if (compareMode != 0) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
                 }
@@ -209,127 +277,241 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             HairlineDivider()
         }
 
-        // Light Table photograph stage
+        // Light Table photograph stage with horizontal photo swiping
+        val canSwipe = PhotoStageGeometry.canSwipePages(
+            pageCount = validScopeIds.size,
+            scale = transform.scale,
+            compareMode = compareMode,
+            isPinching = isPinching,
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .background(if (immersive) Color.Black else FcColors.Surround)
-                .padding(horizontal = if (immersive) 0.dp else 10.dp, vertical = if (immersive) 0.dp else 8.dp)
-                .clipToBounds()
-                .pointerInput(frameId) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        val nextScale = (scale * zoom).coerceIn(1f, 32f)
-                        scale = nextScale
-                        offset = if (nextScale <= 1.01f) Offset.Zero else offset + pan
-                    }
-                }
-                .pointerInput(frameId) {
-                    detectTapGestures(
-                        onDoubleTap = {
-                            if (scale > 1.05f) {
-                                scale = 1f; offset = Offset.Zero
-                            } else {
-                                scale = 3f
-                            }
-                        },
-                        onTap = { pt ->
-                            if (showSplitDetail || sheet == ActiveSheet.LAB_TECH) {
-                                inspectPoint = Offset(
-                                    (pt.x / size.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
-                                    (pt.y / size.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
-                                )
-                            } else {
-                                immersive = !immersive
-                            }
-                        },
-                    )
-                },
-            contentAlignment = Alignment.Center,
+                .clipToBounds(),
         ) {
-            val preview = vm.activePreview
-            if (preview != null) {
-                LensRevealImage(
-                    bitmap = preview,
-                    lens = edit.lens,
-                    frameKey = frame.id,
-                    contentDescription = frame.name,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        },
-                )
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = canSwipe,
+                beyondViewportPageCount = 1,
+                pageSpacing = if (immersive) 16.dp else 12.dp,
+                key = { page -> validScopeIds.getOrElse(page) { page.toString() } },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val pageFrameId = validScopeIds.getOrNull(page)
+                val pageFrame = pageFrameId?.let { vm.frameById(it) }
+                if (pageFrame != null) {
+                    val isActivePage = pageFrame.id == frame.id
+                    val pageEdit = vm.editFor(pageFrame)
+                    LaunchedEffect(pageFrame.id) { vm.ensureThumb(pageFrame) }
+                    val pageBitmap = vm.previews[pageFrame.id]
+                        ?: (if (isActivePage) vm.activePreview else null)
+                        ?: vm.thumbs[pageFrame.id]
+                    val pageTransform = if (isActivePage) transform else StageTransform()
+                    val latestBitmap by rememberUpdatedState(pageBitmap)
 
-                // Compare wipe overlay
-                if (compareMode != 0 && vm.compareBitmap != null) {
-                    val cmp = vm.compareBitmap!!
                     Box(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(wipeFraction)
-                            .align(Alignment.CenterStart)
-                            .clipToBounds(),
-                    ) {
-                        Image(cmp.asImageBitmap(), "Compare", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                    }
-                    Canvas(
-                        modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(compareMode) {
-                                detectDragGestures { change, _ ->
-                                    wipeFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                            .padding(
+                                horizontal = if (immersive) 0.dp else 10.dp,
+                                vertical = if (immersive) 0.dp else 8.dp,
+                            )
+                            .clipToBounds()
+                            .pointerInput(pageFrame.id, isActivePage) {
+                                if (!isActivePage) return@pointerInput
+                                detectTapGestures(
+                                    onDoubleTap = { pt ->
+                                        if (compareMode != 0) return@detectTapGestures
+                                        val bmp = latestBitmap
+                                        transform = PhotoStageGeometry.toggleDoubleTap(
+                                            current = transform,
+                                            tapX = pt.x,
+                                            tapY = pt.y,
+                                            stageW = size.width.toFloat(),
+                                            stageH = size.height.toFloat(),
+                                            imageW = (bmp?.width ?: 0).toFloat(),
+                                            imageH = (bmp?.height ?: 0).toFloat(),
+                                        )
+                                    },
+                                    onTap = { pt ->
+                                        if (showSplitDetail || sheet == ActiveSheet.LAB_TECH) {
+                                            inspectPoint = Offset(
+                                                (pt.x / size.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
+                                                (pt.y / size.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
+                                            )
+                                        } else {
+                                            immersive = !immersive
+                                        }
+                                    },
+                                )
+                            }
+                            .pointerInput(pageFrame.id, isActivePage) {
+                                if (!isActivePage) return@pointerInput
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    var hadMultiTouch = false
+                                    var isPanningZoomed = false
+                                    var totalPan = Offset.Zero
+                                    val touchSlop = viewConfiguration.touchSlop
+                                    try {
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            if (compareMode != 0) continue
+                                            val canceled = event.changes.any { it.isConsumed }
+                                            val pressedCount = event.changes.count { it.pressed }
+                                            if (!canceled) {
+                                                val bmp = latestBitmap
+                                                val imgW = (bmp?.width ?: 0).toFloat()
+                                                val imgH = (bmp?.height ?: 0).toFloat()
+                                                val stageW = size.width.toFloat()
+                                                val stageH = size.height.toFloat()
+                                                val panChange = event.calculatePan()
+                                                if (pressedCount >= 2) {
+                                                    if (!hadMultiTouch) {
+                                                        hadMultiTouch = true
+                                                        isPinching = true
+                                                    }
+                                                    val zoomChange = event.calculateZoom()
+                                                    val centroid = event.calculateCentroid(useCurrent = false)
+                                                    if (zoomChange != 1f || panChange != Offset.Zero) {
+                                                        transform = PhotoStageGeometry.applyTransform(
+                                                            current = transform,
+                                                            zoomChange = zoomChange,
+                                                            panX = panChange.x,
+                                                            panY = panChange.y,
+                                                            centroidX = centroid.x,
+                                                            centroidY = centroid.y,
+                                                            stageW = stageW,
+                                                            stageH = stageH,
+                                                            imageW = imgW,
+                                                            imageH = imgH,
+                                                        )
+                                                    }
+                                                    event.changes.forEach { it.consume() }
+                                                } else if (hadMultiTouch) {
+                                                    event.changes.forEach { it.consume() }
+                                                } else if (transform.isZoomed && pressedCount == 1) {
+                                                    totalPan += panChange
+                                                    if (!isPanningZoomed && totalPan.getDistance() > touchSlop) {
+                                                        isPanningZoomed = true
+                                                    }
+                                                    if (isPanningZoomed) {
+                                                        transform = PhotoStageGeometry.applyPan(
+                                                            current = transform,
+                                                            panX = panChange.x,
+                                                            panY = panChange.y,
+                                                            stageW = stageW,
+                                                            stageH = stageH,
+                                                            imageW = imgW,
+                                                            imageH = imgH,
+                                                        )
+                                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                                    }
+                                                }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+                                    } finally {
+                                        if (hadMultiTouch) {
+                                            isPinching = false
+                                            if (!transform.isZoomed) {
+                                                transform = StageTransform()
+                                            }
+                                        }
+                                    }
                                 }
                             },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        val x = size.width * wipeFraction
-                        drawLine(FcColors.Marker, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
-                    }
-                    Text(
-                        if (compareMode == 1) "NEUTRAL  |  PRINT" else "LAB OFF  |  PRINT",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.8.sp,
-                        color = FcColors.Ink,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 6.dp)
-                            .background(Color.Black.copy(0.72f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
+                        if (pageBitmap != null) {
+                            LensRevealImage(
+                                bitmap = pageBitmap,
+                                lens = pageEdit.lens,
+                                frameKey = pageFrame.id,
+                                contentDescription = pageFrame.name,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = pageTransform.scale
+                                        scaleY = pageTransform.scale
+                                        translationX = pageTransform.offsetX
+                                        translationY = pageTransform.offsetY
+                                    },
+                            )
 
-                // Precision inspection brackets (for detail loupe / Lab Tech spot-meter)
-                if (showSplitDetail || sheet == ActiveSheet.LAB_TECH) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx = size.width * inspectPoint.x
-                        val cy = size.height * inspectPoint.y
-                        val half = 24.dp.toPx()
-                        val arm = 8.dp.toPx()
-                        val stroke = 1.8.dp.toPx()
-                        // Corner brackets (matching Film Computer loupe mark)
-                        drawLine(FcColors.Marker, Offset(cx - half, cy - half), Offset(cx - half + arm, cy - half), stroke)
-                        drawLine(FcColors.Marker, Offset(cx - half, cy - half), Offset(cx - half, cy - half + arm), stroke)
-                        drawLine(FcColors.Marker, Offset(cx + half, cy - half), Offset(cx + half - arm, cy - half), stroke)
-                        drawLine(FcColors.Marker, Offset(cx + half, cy - half), Offset(cx + half, cy - half + arm), stroke)
-                        drawLine(FcColors.Marker, Offset(cx - half, cy + half), Offset(cx - half + arm, cy + half), stroke)
-                        drawLine(FcColors.Marker, Offset(cx - half, cy + half), Offset(cx - half, cy + half - arm), stroke)
-                        drawLine(FcColors.Marker, Offset(cx + half, cy + half), Offset(cx + half - arm, cy + half), stroke)
-                        drawLine(FcColors.Marker, Offset(cx + half, cy + half), Offset(cx + half, cy + half - arm), stroke)
+                            // Compare wipe overlay
+                            if (isActivePage && compareMode != 0 && vm.compareBitmap != null) {
+                                val cmp = vm.compareBitmap!!
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(wipeFraction)
+                                        .align(Alignment.CenterStart)
+                                        .clipToBounds(),
+                                ) {
+                                    Image(cmp.asImageBitmap(), "Compare", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                                }
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .pointerInput(compareMode) {
+                                            detectDragGestures { change, _ ->
+                                                wipeFraction = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                            }
+                                        },
+                                ) {
+                                    val x = size.width * wipeFraction
+                                    drawLine(FcColors.Marker, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+                                }
+                                Text(
+                                    if (compareMode == 1) "NEUTRAL  |  PRINT" else "LAB OFF  |  PRINT",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 0.8.sp,
+                                    color = FcColors.Ink,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 6.dp)
+                                        .background(Color.Black.copy(0.72f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+
+                            // Precision inspection brackets (for detail loupe / Lab Tech spot-meter)
+                            if (isActivePage && (showSplitDetail || sheet == ActiveSheet.LAB_TECH)) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val cx = size.width * inspectPoint.x
+                                    val cy = size.height * inspectPoint.y
+                                    val half = 24.dp.toPx()
+                                    val arm = 8.dp.toPx()
+                                    val stroke = 1.8.dp.toPx()
+                                    // Corner brackets (matching Film Computer loupe mark)
+                                    drawLine(FcColors.Marker, Offset(cx - half, cy - half), Offset(cx - half + arm, cy - half), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx - half, cy - half), Offset(cx - half, cy - half + arm), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx + half, cy - half), Offset(cx + half - arm, cy - half), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx + half, cy - half), Offset(cx + half, cy - half + arm), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx - half, cy + half), Offset(cx - half + arm, cy + half), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx - half, cy + half), Offset(cx - half, cy + half - arm), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx + half, cy + half), Offset(cx + half - arm, cy + half), stroke)
+                                    drawLine(FcColors.Marker, Offset(cx + half, cy + half), Offset(cx + half, cy + half - arm), stroke)
+                                }
+                            }
+                        } else {
+                            CircularProgressIndicator(color = FcColors.Marker, strokeWidth = 1.5.dp, modifier = Modifier.size(22.dp))
+                        }
                     }
                 }
-            } else {
-                CircularProgressIndicator(color = FcColors.Marker, strokeWidth = 1.5.dp, modifier = Modifier.size(22.dp))
             }
 
-            if (vm.isRendering && preview != null) {
+            if (vm.isRendering && vm.activePreview != null) {
                 CircularProgressIndicator(
                     color = FcColors.Marker,
                     strokeWidth = 1.5.dp,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(14.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(horizontal = if (immersive) 8.dp else 18.dp, vertical = if (immersive) 8.dp else 16.dp)
+                        .size(14.dp),
                 )
             }
 
@@ -338,7 +520,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(4.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                         .background(Color.Black.copy(0.68f))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -348,16 +530,21 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         "Fit",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = if (scale <= 1.05f) FcColors.Ink else FcColors.SilverDim,
-                        modifier = Modifier.clickable { scale = 1f; offset = Offset.Zero },
+                        color = if (transform.scale <= 1.05f) FcColors.Ink else FcColors.SilverDim,
+                        modifier = Modifier.clickable { transform = StageTransform() },
                     )
                     Text(
-                        if (scale > 1.05f) String.format(Locale.US, "%.1f×", scale) else "1:1",
+                        if (transform.scale > 1.05f) String.format(Locale.US, "%.1f×", transform.scale) else "1:1",
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = if (scale > 1.05f) FcColors.Marker else FcColors.SilverDim,
+                        color = if (transform.scale > 1.05f) FcColors.Marker else FcColors.SilverDim,
                         modifier = Modifier.clickable {
-                            if (scale > 1.05f) { scale = 1f; offset = Offset.Zero } else { scale = 3f }
+                            if (transform.scale > 1.05f) {
+                                transform = StageTransform()
+                            } else {
+                                compareMode = 0
+                                transform = StageTransform(scale = PhotoStageGeometry.DOUBLE_TAP_ZOOM)
+                            }
                         },
                     )
                     Icon(
@@ -418,17 +605,30 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             ) {
                 if (showFilmstrip) {
                     LazyRow(
+                        state = filmstripState,
                         contentPadding = PaddingValues(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.height(148.dp),
                     ) {
-                        itemsIndexed(scopeIds, key = { _, id -> id }) { idx, id ->
+                        itemsIndexed(validScopeIds, key = { _, id -> id }) { idx, id ->
                             val f = vm.frameById(id) ?: return@itemsIndexed
                             LaunchedEffect(id) { vm.ensureThumb(f) }
                             val bmp = vm.thumbs[id]
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.clickable { vm.openDevelop(id, scopeIds); showFilmstrip = false },
+                                modifier = Modifier.clickable {
+                                    showFilmstrip = false
+                                    if (idx != pagerState.currentPage) {
+                                        transform = StageTransform()
+                                        coroutineScope.launch {
+                                            if (abs(idx - pagerState.currentPage) == 1) {
+                                                pagerState.animateScrollToPage(idx)
+                                            } else {
+                                                pagerState.scrollToPage(idx)
+                                            }
+                                        }
+                                    }
+                                },
                             ) {
                                 Box(
                                     modifier = Modifier

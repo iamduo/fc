@@ -47,6 +47,7 @@ import studio.filmcomputer.android.core.ShaderLuts
 import studio.filmcomputer.android.core.Stock
 import studio.filmcomputer.android.core.StockLabVariation
 import studio.filmcomputer.android.core.VirtualStock
+import studio.filmcomputer.android.ui.PhotoStageGeometry
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,9 +96,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val edits = mutableStateMapOf<String, Edit>()
     val thumbs = mutableStateMapOf<String, Bitmap?>()
+    val previews = mutableStateMapOf<String, Bitmap>()
 
     var statusMessage by mutableStateOf<String?>(null)
     var importProgress by mutableStateOf<String?>(null)
+
+    private data class PreviewEntry(
+        val edit: Edit,
+        val decision: Decision?,
+        val bitmap: Bitmap,
+    )
+
+    private val previewEntries = LinkedHashMap<String, PreviewEntry>(8, 0.75f, true)
 
     // Active Develop state
     var activeDecision by mutableStateOf(Decision())
@@ -120,6 +130,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var renderJob: Job? = null
     private var stripJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var renderGeneration = 0L
     private val editBackupJobs = mutableMapOf<String, Job>()
     private var metaBackupJob: Job? = null
 
@@ -267,7 +279,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         thumbs.remove(frame.id)
 
         val r = route
-        if (r is Route.Develop && r.frameId == frame.id) {
+        val isActiveDevelop = r is Route.Develop && r.frameId == frame.id
+        invalidatePreview(frame.id, keepDisplayed = isActiveDevelop)
+        if (isActiveDevelop) {
             scheduleDevelopRender(frame, updated)
         }
     }
@@ -283,6 +297,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { store.saveEdit(frame.id, prev) }
         scheduleEditBackup(frame, prev)
         thumbs.remove(frame.id)
+        invalidatePreview(frame.id, keepDisplayed = true)
         scheduleDevelopRender(frame, prev)
     }
 
@@ -297,26 +312,83 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) { store.saveEdit(frame.id, next) }
         scheduleEditBackup(frame, next)
         thumbs.remove(frame.id)
+        invalidatePreview(frame.id, keepDisplayed = true)
         scheduleDevelopRender(frame, next)
     }
 
-    fun openDevelop(frameId: String, scopeIds: List<String>? = null) {
+    private fun cachePreview(
+        frameId: String,
+        edit: Edit,
+        decision: Decision?,
+        bitmap: Bitmap,
+        protectIds: Set<String> = emptySet(),
+    ) {
+        previewEntries[frameId] = PreviewEntry(edit, decision, bitmap)
+        previews[frameId] = bitmap
+        val activeId = (route as? Route.Develop)?.frameId
+        while (previewEntries.size > MAX_CACHED_PREVIEWS) {
+            val evictKey = previewEntries.keys.firstOrNull { k ->
+                k != frameId && k != activeId && k !in protectIds
+            } ?: break
+            previewEntries.remove(evictKey)
+            previews.remove(evictKey)
+        }
+    }
+
+    private fun invalidatePreview(frameId: String, keepDisplayed: Boolean) {
+        previewEntries.remove(frameId)
+        if (!keepDisplayed) previews.remove(frameId)
+    }
+
+    fun onDevelopClosed() {
+        renderJob?.cancel()
+        stripJob?.cancel()
+        prefetchJob?.cancel()
+        renderGeneration++
+        isRendering = false
+        compareBitmap = null
+        stripBitmaps = emptyList()
+        activePreview = null
+        previewEntries.clear()
+        previews.clear()
+    }
+
+    fun clearCompareBitmap() {
+        compareBitmap = null
+    }
+
+    fun openDevelop(frameId: String, scopeIds: List<String>? = null, renderDelayMs: Long = 0L) {
         val frame = frameById(frameId) ?: return
-        val scope = scopeIds ?: frames.map { it.id }
+        val rawScope = scopeIds ?: frames.map { it.id }
+        val scope = PhotoStageGeometry.resolveScope(frameId, rawScope, frames.map { it.id }.toSet())
         val edit = editFor(frame)
         val stock = catalog?.stocks?.getOrNull(edit.index)
+        val switchingFrame = (route as? Route.Develop)?.frameId != frameId
         if (activeAxis == Control.PAPER && stock?.paper != true) activeAxis = Control.EXPOSURE
         stripCenters.clear()
         // Remember recent in roll
         index.rollFor(frameId)?.let { roll ->
-            val newRecent = (listOf(frameId) + roll.recent.filter { it != frameId }).take(16)
-            saveIndex(index.copy(rolls = index.rolls.map { if (it.id == roll.id) it.copy(recent = newRecent) else it }))
+            if (roll.recent.firstOrNull() != frameId) {
+                val newRecent = (listOf(frameId) + roll.recent.filter { it != frameId }).take(16)
+                saveIndex(index.copy(rolls = index.rolls.map { if (it.id == roll.id) it.copy(recent = newRecent) else it }))
+            }
         }
         route = Route.Develop(frameId, scope)
-        scheduleDevelopRender(frame, edit)
+        if (switchingFrame) {
+            stripBitmaps = emptyList()
+            compareBitmap = null
+            val cached = previewEntries[frameId]?.takeIf { it.edit == edit }
+            if (cached == null && previewEntries[frameId]?.edit != edit) {
+                previews.remove(frameId)
+            }
+            activeDecision = cached?.decision ?: edit.frozen ?: Decision()
+            activePreview = cached?.bitmap ?: thumbs[frameId]
+        }
+        scheduleDevelopRender(frame, edit, delayMs = renderDelayMs, scopeIds = scope)
     }
 
     fun openCamera(fromEdit: Edit? = null) {
+        if (route is Route.Develop) onDevelopClosed()
         if (fromEdit != null) {
             val clean = fromEdit.copy(crop = null, manual = emptyMap(), pins = emptySet(), frozen = null, subject = null, recipeAnchor = null)
             cameraEdit = clean
@@ -326,35 +398,67 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         route = Route.Camera
     }
 
-    fun scheduleDevelopRender(frame: Frame, edit: Edit, delayMs: Long = 0L) {
+    fun scheduleDevelopRender(frame: Frame, edit: Edit, delayMs: Long = 0L, scopeIds: List<String>? = null) {
         renderJob?.cancel()
+        stripJob?.cancel()
+        prefetchJob?.cancel()
+        val activeScope = scopeIds ?: (route as? Route.Develop)?.scopeIds ?: frames.map { it.id }
+        val gen = ++renderGeneration
+
+        val cached = previewEntries[frame.id]?.takeIf { it.edit == edit }
+        if (cached != null) {
+            isRendering = false
+            val decision = cached.decision ?: activeDecision
+            activeDecision = decision
+            activePreview = cached.bitmap
+            previews[frame.id] = cached.bitmap
+            scheduleStripRender(frame, edit, decision, scopeIds = activeScope)
+            return
+        }
+
         renderJob = viewModelScope.launch {
             if (delayMs > 0) delay(delayMs)
             isRendering = true
             try {
                 val decision = engine.resolveDecision(frame, edit)
-                activeDecision = decision
                 val bmp = engine.renderPreview(frame, edit, decision, maxEdge = 1440, applyCrop = true)
-                if (bmp != null) activePreview = bmp
-                scheduleStripRender(frame, edit, decision)
+                if (bmp != null && editFor(frame) == edit) {
+                    val protected = buildSet {
+                        add(frame.id)
+                        addAll(PhotoStageGeometry.neighborIds(frame.id, activeScope))
+                    }
+                    cachePreview(frame.id, edit, decision, bmp, protectIds = protected)
+                }
+                if (gen == renderGeneration && (route as? Route.Develop)?.frameId == frame.id) {
+                    activeDecision = decision
+                    if (bmp != null) activePreview = bmp
+                    scheduleStripRender(frame, edit, decision, scopeIds = activeScope)
+                }
             } catch (e: Exception) {
                 if (e !is kotlinx.coroutines.CancellationException) {
                     Log.e("AppViewModel", "Render error", e)
                     showMessage(e.message ?: "Render failed.")
                 }
             } finally {
-                isRendering = false
+                if (gen == renderGeneration) isRendering = false
             }
         }
     }
 
-    fun scheduleStripRender(frame: Frame, edit: Edit, decision: Decision = activeDecision) {
+    fun scheduleStripRender(
+        frame: Frame,
+        edit: Edit,
+        decision: Decision = activeDecision,
+        scopeIds: List<String>? = null,
+    ) {
         stripJob?.cancel()
+        prefetchJob?.cancel()
         val axis = activeAxis
         val value = edit.offset(axis)
         val center = axis.alignCenter(stripCenters[axis], value)
         stripCenters[axis] = center
         val stops = axis.stops(center, value)
+        val activeScope = scopeIds ?: (route as? Route.Develop)?.scopeIds ?: emptyList()
 
         stripJob = viewModelScope.launch {
             delay(40)
@@ -363,7 +467,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val bmp = engine.renderThumbnail(frame, trial, decision, maxEdge = 240)
                 stop to bmp
             }
-            stripBitmaps = results
+            if ((route as? Route.Develop)?.frameId == frame.id) {
+                stripBitmaps = results
+                scheduleNeighborPrefetch(frame.id, activeScope)
+            }
+        }
+    }
+
+    private fun scheduleNeighborPrefetch(activeFrameId: String, scopeIds: List<String>) {
+        prefetchJob?.cancel()
+        val neighbors = PhotoStageGeometry.neighborIds(activeFrameId, scopeIds)
+        if (neighbors.isEmpty()) return
+        prefetchJob = viewModelScope.launch {
+            delay(120)
+            val protected = buildSet {
+                add(activeFrameId)
+                addAll(neighbors)
+            }
+            for (nId in neighbors) {
+                if ((route as? Route.Develop)?.frameId != activeFrameId) return@launch
+                val nFrame = frameById(nId) ?: continue
+                val nEdit = editFor(nFrame)
+                if (previewEntries[nId]?.edit == nEdit) continue
+                try {
+                    val decision = engine.resolveDecision(nFrame, nEdit)
+                    val bmp = engine.renderPreview(nFrame, nEdit, decision, maxEdge = 1440, applyCrop = true)
+                    if (bmp != null && editFor(nFrame) == nEdit) {
+                        cachePreview(nId, nEdit, decision, bmp, protectIds = protected)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("AppViewModel", "Neighbor prefetch skipped for ${nFrame.name}", e)
+                }
+            }
         }
     }
 
@@ -372,7 +509,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val target = if (neutral) {
             edit.copy(index = cat.indexOfStock("neutral"), assisted = false, lensFilter = null, filter81c = false, virtual = null)
         } else edit.copy(assisted = false)
-        compareBitmap = engine.renderPreview(frame, target, Decision(), maxEdge = 1080, applyCrop = true)
+        val bmp = engine.renderPreview(frame, target, Decision(), maxEdge = 1080, applyCrop = true)
+        if ((route as? Route.Develop)?.frameId == frame.id) {
+            compareBitmap = bmp
+        }
     }
 
     fun ensureThumb(frame: Frame) {
@@ -496,6 +636,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         set.forEach { id ->
             edits.remove(id)
             thumbs.remove(id)
+            previewEntries.remove(id)
+            previews.remove(id)
             undoStacks.remove(id)
             redoStacks.remove(id)
         }
@@ -1083,6 +1225,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val replayed = engine.tryReplayRecipe(json, frame) ?: continue
                 edits[frame.id] = replayed
                 thumbs.remove(frame.id)
+                invalidatePreview(frame.id, keepDisplayed = false)
                 withContext(Dispatchers.IO) {
                     store.saveEdit(frame.id, replayed)
                     if (editBackup.linkedTreeUri() != null) {
@@ -1315,5 +1458,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 cameraDevelopingCount = (cameraDevelopingCount - 1).coerceAtLeast(0)
             }
         }
+    }
+
+    companion object {
+        private const val MAX_CACHED_PREVIEWS = 5
     }
 }
