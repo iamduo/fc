@@ -697,6 +697,13 @@ private actor NativePrinter {
                     }
                     if let activeScan {
                         let params = activeScan.params28()
+                        if activeScan.hasDetail {
+                            return pad_cpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height),
+                                                                 Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                                 Int32(dstW), Int32(dstH),
+                                                                 film.pointer, controls, key.edit.finish.seed, filter,
+                                                                 params, cancelToken, pixels)
+                        }
                         return pad_gpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
                                                              Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
                                                              Int32(dstW), Int32(dstH),
@@ -712,7 +719,7 @@ private actor NativePrinter {
             }
         }
 
-        if (backend != .cpu && key.edit.activeScan?.hasDetail != true) || key.edit.stockVariant != nil {
+        if backend != .cpu || key.edit.activeScan?.hasDetail == true || key.edit.stockVariant != nil {
             // Do not retain an entire export behind a tiny CGImage crop.
             full = nil
             let tile: CGImage?
@@ -1285,6 +1292,132 @@ actor Darkroom {
             r_high_pct: Double(out[7]),
             g_high_pct: Double(out[8]),
             b_high_pct: Double(out[9])
+        )
+    }
+
+    /// Computes read-only Histogram, Tone Curve input distribution, Waveform, RGB Parade,
+    /// Vectorscope, and Shadow/Midtone/Highlight color casts for the active Scan proof.
+    /// Never alters edits, Lab Tech state, or exported pixels.
+    func scanScopes(frame: Frame, edit: Edit, decision: Decision? = nil,
+                    scan: ScanFinish?, settled: Bool = false) async throws -> ScanScopesData {
+        var evalEdit = edit
+        if evalEdit.assisted, let decision {
+            evalEdit.frozen = decision
+        }
+        let pregamut = try await obtainScanPregamut(frame, evalEdit)
+        try Task.checkCancellation()
+
+        let active = evalEdit.supportsScan ? scan.flatMap({ $0.isIdentity ? nil : $0 }) : nil
+        let finalRaster = Raster(pregamut.w, pregamut.h)
+        finalRaster.data.update(from: pregamut.data, count: pregamut.count * 3)
+        let activeParams = active?.params28()
+        if let params = activeParams {
+            guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), params, 1) == 1 else {
+                throw Failure("Could not evaluate Scan scopes.")
+            }
+        } else if evalEdit.parentStock.id != "neutral" {
+            let identParams = ScanFinish.identity.params28()
+            guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), identParams, 1) == 1 else {
+                throw Failure("Could not evaluate Scan scopes.")
+            }
+        }
+        try Task.checkCancellation()
+
+        var clipOut = [Float](repeating: 0, count: 10)
+        let clipOk: Int32
+        if let params = activeParams {
+            clipOk = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), params, &clipOut)
+        } else {
+            clipOk = pad_scan_clipping_stats(pregamut.data, Int32(pregamut.count), nil, &clipOut)
+        }
+        guard clipOk == 1 else { throw Failure("Could not measure scope clipping.") }
+
+        var clipping = ScanClippingStats(
+            input_low_pct: Double(clipOut[0]),
+            input_high_pct: Double(clipOut[1]),
+            output_low_pct: Double(clipOut[2]),
+            output_high_pct: Double(clipOut[3]),
+            r_low_pct: Double(clipOut[4]),
+            g_low_pct: Double(clipOut[5]),
+            b_low_pct: Double(clipOut[6]),
+            r_high_pct: Double(clipOut[7]),
+            g_high_pct: Double(clipOut[8]),
+            b_high_pct: Double(clipOut[9])
+        )
+        if active?.hasDetail == true {
+            let epsLo: Float = 0.002
+            let epsHi: Float = 0.998
+            var outLo = 0, outHi = 0, rLo = 0, gLo = 0, bLo = 0, rHi = 0, gHi = 0, bHi = 0
+            let n = finalRaster.count
+            let ptr = finalRaster.data
+            for i in 0..<n {
+                let r = ptr[3 * i], g = ptr[3 * i + 1], b = ptr[3 * i + 2]
+                let rl = r <= epsLo, gl = g <= epsLo, bl = b <= epsLo
+                let rh = r >= epsHi, gh = g >= epsHi, bh = b >= epsHi
+                if rl { rLo += 1 }; if gl { gLo += 1 }; if bl { bLo += 1 }
+                if rh { rHi += 1 }; if gh { gHi += 1 }; if bh { bHi += 1 }
+                if rl || gl || bl { outLo += 1 }
+                if rh || gh || bh { outHi += 1 }
+            }
+            let inv = 100.0 / Double(max(1, n))
+            clipping.output_low_pct = Double(outLo) * inv
+            clipping.output_high_pct = Double(outHi) * inv
+            clipping.r_low_pct = Double(rLo) * inv
+            clipping.g_low_pct = Double(gLo) * inv
+            clipping.b_low_pct = Double(bLo) * inv
+            clipping.r_high_pct = Double(rHi) * inv
+            clipping.g_high_pct = Double(gHi) * inv
+            clipping.b_high_pct = Double(bHi) * inv
+        }
+
+        var histR = [Float](repeating: 0, count: 64)
+        var histG = [Float](repeating: 0, count: 64)
+        var histB = [Float](repeating: 0, count: 64)
+        var histL = [Float](repeating: 0, count: 64)
+        var histIn = [Float](repeating: 0, count: 64)
+        var wfLuma = [Float](repeating: 0, count: 64 * 32)
+        var wfR = [Float](repeating: 0, count: 64 * 32)
+        var wfG = [Float](repeating: 0, count: 64 * 32)
+        var wfB = [Float](repeating: 0, count: 64 * 32)
+        var vecGrid = [Float](repeating: 0, count: 40 * 40)
+        var zoneCasts = [Float](repeating: 0, count: 6)
+
+        let scopesOk: Int32
+        if let params = activeParams {
+            scopesOk = pad_scan_scopes(finalRaster.data, pregamut.data,
+                                       Int32(finalRaster.w), Int32(finalRaster.h), params,
+                                       &histR, &histG, &histB, &histL, &histIn,
+                                       &wfLuma, &wfR, &wfG, &wfB, &vecGrid, &zoneCasts)
+        } else {
+            scopesOk = pad_scan_scopes(finalRaster.data, pregamut.data,
+                                       Int32(finalRaster.w), Int32(finalRaster.h), nil,
+                                       &histR, &histG, &histB, &histL, &histIn,
+                                       &wfLuma, &wfR, &wfG, &wfB, &vecGrid, &zoneCasts)
+        }
+        guard scopesOk == 1 else { throw Failure("Could not compute Scan scopes.") }
+
+        return ScanScopesData(
+            inputLabel: "Output · sRGB",
+            scopeLabel: evalEdit.crop == nil ? "Frame" : "Crop",
+            statusLabel: settled ? "Settled" : "Draft",
+            bins: 64,
+            histR: histR.map(Double.init),
+            histG: histG.map(Double.init),
+            histB: histB.map(Double.init),
+            histLuma: histL.map(Double.init),
+            histInput: histIn.map(Double.init),
+            clipping: clipping,
+            wfCols: 64,
+            wfRows: 32,
+            wfLuma: wfLuma.map(Double.init),
+            wfR: wfR.map(Double.init),
+            wfG: wfG.map(Double.init),
+            wfB: wfB.map(Double.init),
+            vecSize: 40,
+            vecGrid: vecGrid.map(Double.init),
+            shadowCast: (Double(zoneCasts[0]), Double(zoneCasts[1])),
+            midtoneCast: (Double(zoneCasts[2]), Double(zoneCasts[3])),
+            highlightCast: (Double(zoneCasts[4]), Double(zoneCasts[5]))
         )
     }
 

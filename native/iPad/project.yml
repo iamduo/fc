@@ -20,6 +20,7 @@ targets:
       - ../Brand.swift
       - ../FilmModel.swift
       - ../ScanModel.swift
+      - ../ScanScopes.swift
       - ../CropEditor.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift

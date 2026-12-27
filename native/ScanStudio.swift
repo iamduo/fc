@@ -33,6 +33,14 @@ final class ScanSession: ObservableObject {
     @Published var draftPerOutput: [String: ScanFinish]
     @Published var outputImages: [NSImage] = []
     @Published var outputMeta: [Object] = []
+    @Published var showScopes = false
+    @Published var scopeKind: ScanScopeKind = .histogram
+    @Published var scopesData: ScanScopesData? = nil
+    @Published var surround: ScanSurround = .dark
+    @Published var loupeActive = false
+    @Published var loupePoint = CGPoint(x: 0.5, y: 0.5)
+    @Published var loupeImage: NSImage? = nil
+    @Published var loupeLoading = false
     @Published var fadeMacro: Double = 0.0
     @Published var glowMacro: Double = 0.0
     @Published var secondaryPoint: CGPoint? = nil
@@ -71,6 +79,7 @@ final class ScanSession: ObservableObject {
     private var stripTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
     private var outputsTask: Task<Void, Never>?
+    private var loupeTask: Task<Void, Never>?
 
     init(studio: Studio, initialDraft: ScanFinish? = nil) {
         let existing = initialDraft ?? studio.edit.scanForScanWorkspace()
@@ -237,11 +246,43 @@ final class ScanSession: ObservableObject {
         windowCenters[activeControl] = activeControl.alignCenter(activeCenter, for: draft.value(for: activeControl))
     }
 
+    func applyDetailPreset(_ preset: ScanDetailPreset) {
+        applyDraftTransition(preset.apply(to: draft), grouped: false)
+    }
+
+    func refreshLoupe(studio: Studio) {
+        guard loupeActive else { return }
+        loupeTask?.cancel()
+        let currentDraft = draft
+        let bypass = bypassHeld
+        let pt = loupePoint
+        let viewOverride: String? = isReversal ? "lab_scan" : nil
+        let pOverride: String? = isNegative ? draftOutputCode : nil
+        loupeLoading = true
+        loupeTask = Task {
+            do {
+                let tile = try await studio.renderScanDetail(
+                    scan: bypass ? nil : currentDraft,
+                    slideViewOverride: viewOverride,
+                    paperOverride: pOverride,
+                    point: pt, viewport: CGSize(width: 240, height: 240), bypass: bypass
+                )
+                if !Task.isCancelled {
+                    self.loupeImage = tile
+                    self.loupeLoading = false
+                }
+            } catch {
+                if !Task.isCancelled { self.loupeLoading = false }
+            }
+        }
+    }
+
     func cancelTasks() {
         mainTask?.cancel()
         stripTask?.cancel()
         detailTask?.cancel()
         outputsTask?.cancel()
+        loupeTask?.cancel()
     }
 
     func selectToneProfile(_ profile: ScanToneProfile) {
@@ -347,22 +388,29 @@ final class ScanSession: ObservableObject {
         mainTask?.cancel()
         let currentDraft = draft
         let viewOverride: String? = isReversal ? "lab_scan" : nil
+        let pOverride: String? = isNegative ? draftOutputCode : nil
+        let wantScopes = showScopes || tab == .inspect
         mainTask = Task {
             busy = true
             defer { if !Task.isCancelled { busy = false } }
             do {
-                let (img, stats) = try await studio.renderScanPreview(
+                let (img, stats, sc) = try await studio.renderScanPreview(
                     scan: currentDraft.isIdentity ? nil : currentDraft,
                     slideViewOverride: viewOverride,
-                    bypass: false, edge: 1160
+                    paperOverride: pOverride,
+                    bypass: false, edge: 1160, includeScopes: wantScopes
                 )
-                if !Task.isCancelled { self.mainImage = img; self.clippingStats = stats; self.error = "" }
-                let (orig, _) = try await studio.renderScanPreview(
-                    scan: nil, slideViewOverride: viewOverride, bypass: true, edge: 1160
+                if !Task.isCancelled {
+                    self.mainImage = img; self.clippingStats = stats
+                    if let sc { self.scopesData = sc }
+                    self.error = ""
+                }
+                let (orig, _, _) = try await studio.renderScanPreview(
+                    scan: nil, slideViewOverride: viewOverride, paperOverride: pOverride, bypass: true, edge: 1160
                 )
                 if !Task.isCancelled { self.originalImage = orig }
                 if isReversal {
-                    let (box, _) = try await studio.renderScanPreview(
+                    let (box, _, _) = try await studio.renderScanPreview(
                         scan: nil, slideViewOverride: "lightbox", bypass: true, edge: 1160
                     )
                     if !Task.isCancelled { self.lightboxImage = box }
@@ -379,20 +427,22 @@ final class ScanSession: ObservableObject {
         let bypass = bypassHeld
         let showClip = clippingHeld
         let maskZone = maskPreviewZone
+        let wantScopes = showScopes || tab == .inspect
         let viewOverride: String? = isReversal ? "lab_scan" : nil
         let pOverride: String? = isNegative ? draftOutputCode : nil
         mainTask = Task {
             busy = true
             defer { if !Task.isCancelled { busy = false } }
             do {
-                let (img, stats) = try await studio.renderScanPreview(
+                let (img, stats, sc) = try await studio.renderScanPreview(
                     scan: bypass ? nil : currentDraft,
                     slideViewOverride: viewOverride,
                     paperOverride: pOverride,
                     bypass: bypass,
                     edge: edge,
                     clippingOverlay: showClip,
-                    tonalMask: maskZone
+                    tonalMask: maskZone,
+                    includeScopes: wantScopes
                 )
                 if !Task.isCancelled {
                     if showClip {
@@ -405,6 +455,7 @@ final class ScanSession: ObservableObject {
                         self.maskImage = nil
                     }
                     self.clippingStats = stats
+                    if let sc { self.scopesData = sc }
                     self.error = ""
                 }
             } catch {
@@ -463,14 +514,16 @@ struct ScanStudio: View {
     @ViewState private var numericText = ""
     @ViewState private var canvasPixels = CGSize(width: 1024, height: 768)
 
-    init(m: Studio, titleInset: CGFloat, initialDraft: ScanFinish? = nil, initialSecondary: CGPoint? = nil, initialAdvanced: Bool = false, initialTab: ScanTab = .tone) {
+    init(m: Studio, titleInset: CGFloat, initialDraft: ScanFinish? = nil, initialSecondary: CGPoint? = nil, initialAdvanced: Bool = false, initialTab: ScanTab = .tone, initialScopes: Bool = false) {
         self.m = m
         self.titleInset = titleInset
         let sess = ScanSession(studio: m, initialDraft: initialDraft)
         sess.secondaryPoint = initialSecondary
         sess.showAdvancedTone = initialAdvanced
         sess.tab = initialTab
+        sess.showScopes = initialScopes || initialTab == .inspect
         if initialTab == .color { sess.activeControl = .warmth }
+        else if initialTab == .detail { sess.activeControl = .sharpenAmount }
         self._s = StateObject(wrappedValue: sess)
     }
 
@@ -504,9 +557,22 @@ struct ScanStudio: View {
                         Button("Dismiss") { s.error = "" }
                     }.padding(10).background(accent.opacity(0.15))
                 }
-                canvasArea(narrow: narrow)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 24).padding(.vertical, 16)
+                HStack(spacing: 14) {
+                    canvasArea(narrow: narrow)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(s.surround.backgroundColor, in: RoundedRectangle(cornerRadius: 6))
+                    if s.showScopes && !narrow {
+                        VStack(spacing: 10) {
+                            ScanScopesPanel(scopes: s.scopesData, finish: s.draft, selectedKind: $s.scopeKind)
+                            if s.loupeActive {
+                                loupeSideCard
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(width: 310)
+                    }
+                }
+                .padding(.horizontal, 24).padding(.vertical, 14)
                 Rectangle().fill(hairline).frame(height: 1).padding(.horizontal, 24)
                 bottomDeck(narrow: narrow)
             }
@@ -524,6 +590,7 @@ struct ScanStudio: View {
             s.refreshMain(studio: m)
             s.refreshStrip(studio: m)
             if s.inspecting1to1 { s.refreshDetail(studio: m, point: primaryPoint, viewport: canvasPixels) }
+            if s.loupeActive { s.refreshLoupe(studio: m) }
         }
         .onChange(of: s.activeControl) { _, _ in
             s.refreshStrip(studio: m)
@@ -551,10 +618,24 @@ struct ScanStudio: View {
                 s.activeControl = .exposure
             } else if next == .color && !ScanControl.colorFields.contains(s.activeControl) {
                 s.activeControl = .warmth
+            } else if next == .detail && !ScanControl.detailFields.contains(s.activeControl) {
+                s.activeControl = .sharpenAmount
+            }
+            if next == .inspect && !s.showScopes {
+                s.showScopes = true
             }
             if next != .color && s.maskPreviewZone != nil {
                 s.maskPreviewZone = nil
             }
+        }
+        .onChange(of: s.showScopes) { _, on in
+            if on { s.refreshMain(studio: m) }
+        }
+        .onChange(of: s.loupeActive) { _, on in
+            if on { s.refreshLoupe(studio: m) }
+        }
+        .onChange(of: s.loupePoint) { _, _ in
+            if s.loupeActive { s.refreshLoupe(studio: m) }
         }
         .sheet(isPresented: $s.showSuggestSheet) {
             suggestedBalanceSheet
@@ -744,6 +825,20 @@ struct ScanStudio: View {
                                       y: (samp.box.minY + samp.box.height * 0.5) * h)
                     }
 
+                    // Movable Native-Detail Loupe reticle on canvas (position persists across edits)
+                    if s.loupeActive {
+                        Circle().stroke(Color.cyan, lineWidth: 1.8)
+                            .frame(width: 40, height: 40)
+                            .overlay(Circle().fill(Color.cyan.opacity(0.12)))
+                            .position(x: s.loupePoint.x * w, y: s.loupePoint.y * h)
+                            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                                s.loupePoint = CGPoint(
+                                    x: min(max(v.location.x / max(w, 1), 0.04), 0.96),
+                                    y: min(max(v.location.y / max(h, 1), 0.04), 0.96)
+                                )
+                            })
+                    }
+
                     // Primary detail bracket (white)
                     RoundedRectangle(cornerRadius: 2)
                         .stroke(.white.opacity(0.92), lineWidth: 1.5)
@@ -802,16 +897,16 @@ struct ScanStudio: View {
     private func bottomDeck(narrow: Bool) -> some View {
         let current = s.draft.value(for: s.activeControl)
         return VStack(spacing: 8) {
-            // Workspace group tabs (Tone | Color) + Profile/Treatment + Clipping/Readouts bar
+            // Workspace group tabs (Tone | Color | Detail | Inspect) + Profile/Treatment + Readouts bar
             HStack(spacing: 12) {
                 HStack(spacing: 4) {
-                    ForEach([ScanTab.tone, ScanTab.color]) { tab in
+                    ForEach(ScanTab.allCases) { tab in
                         let sel = s.tab == tab
                         Button { s.tab = tab } label: {
                             Text(tab.rawValue)
                                 .font(.system(size: 11, weight: sel ? .semibold : .regular))
                                 .foregroundStyle(sel ? .white : silver)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .padding(.horizontal, 9).padding(.vertical, 4)
                                 .background(sel ? Color.white.opacity(0.14) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 5))
                         }
                     }
@@ -819,22 +914,39 @@ struct ScanStudio: View {
                 Rectangle().fill(hairline).frame(width: 1, height: 16)
                 if s.tab == .tone {
                     toneProfileBar
-                } else {
+                } else if s.tab == .color {
                     colorTreatmentBar
+                } else if s.tab == .detail {
+                    detailPresetBar
+                } else {
+                    inspectOptionsBar
                 }
                 Spacer(minLength: 8)
                 if s.tab == .tone {
                     clippingReadoutBar
-                } else {
+                } else if s.tab == .color {
                     colorActionBar
+                } else {
+                    Button { s.showScopes.toggle() } label: {
+                        Label(s.showScopes ? "Hide scopes" : "Scopes", systemImage: "waveform.path.ecg")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(s.showScopes ? accent : .white)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(s.showScopes ? accent.opacity(0.18) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+                    }
                 }
             }
             .padding(.horizontal, 24).padding(.top, 8)
 
             if s.tab == .tone {
                 toneControlsBar(current: current)
-            } else {
+            } else if s.tab == .color {
                 colorControlsBar(current: current)
+            } else if s.tab == .detail {
+                detailControlsBar(current: current)
+            } else if narrow && s.showScopes {
+                ScanScopesPanel(scopes: s.scopesData, finish: s.draft, selectedKind: $s.scopeKind)
+                    .padding(.horizontal, 24)
             }
 
             // Five linked previews (dual-detail when secondary point is pinned and not narrow)
@@ -1170,6 +1282,90 @@ struct ScanStudio: View {
             }
         }
         .padding(.horizontal, 24)
+    }
+
+    private var detailPresetBar: some View {
+        HStack(spacing: 6) {
+            Text("Detail preset").font(.system(size: 11, weight: .medium)).foregroundStyle(silver)
+            ForEach(ScanDetailPreset.allCases) { preset in
+                Button { s.applyDetailPreset(preset) } label: {
+                    Text(preset.title)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(silver)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                }
+            }
+            Text(s.inspecting1to1 ? "Native 1:1" : "Reduced preview — check at 1:1 for native detail")
+                .font(.system(size: 10)).foregroundStyle(s.inspecting1to1 ? accent : silver)
+                .padding(.leading, 6)
+        }
+    }
+
+    private var inspectOptionsBar: some View {
+        HStack(spacing: 10) {
+            Text("Surround").font(.system(size: 11, weight: .medium)).foregroundStyle(silver)
+            ForEach(ScanSurround.allCases) { sur in
+                let sel = s.surround == sur
+                Button { s.surround = sur } label: {
+                    Text(sur.rawValue)
+                        .font(.system(size: 11, weight: sel ? .semibold : .regular))
+                        .foregroundStyle(sel ? .black : silver)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(sel ? accent : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                }
+            }
+            Divider().frame(height: 16)
+            Button { s.loupeActive.toggle() } label: {
+                Label(s.loupeActive ? "Hide Loupe" : "Native Loupe", systemImage: "magnifyingglass.circle")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(s.loupeActive ? accent : .white)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(s.loupeActive ? accent.opacity(0.18) : Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
+            }
+            Text("Surround, Loupe & Scopes never appear in saved photos.")
+                .font(.system(size: 10)).foregroundStyle(silver)
+        }
+    }
+
+    private func detailControlsBar(current: Double) -> some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(ScanControl.detailControls) { ctrl in controlPill(ctrl) }
+                }
+            }
+            Spacer(minLength: 6)
+            if s.draft.hasDetailChanges {
+                Button("Reset Detail") { s.resetGroup(.detail) }
+                    .font(.system(size: 11)).foregroundStyle(silver)
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private var loupeSideCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Native Detail Loupe").font(.system(size: 11, weight: .semibold))
+                Spacer()
+                Text(s.loupeLoading ? "Preview" : "1:1 Native")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(s.loupeLoading ? accent : Color.white.opacity(0.65))
+            }
+            Group {
+                if let img = s.loupeImage {
+                    Image(nsImage: img).interpolation(.none).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(height: 190)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.cyan.opacity(0.65), lineWidth: 1))
+        }
+        .padding(10)
+        .background(Color(red: 0.08, green: 0.08, blue: 0.09), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var suggestedBalanceSheet: some View {

@@ -83,12 +83,156 @@ void applyScanBuffer(float *rgb, int w, int h, const fcscan::ScanParams &p, bool
     }
 }
 
+int opticalKernelRadius(double sigma) {
+    if (sigma <= 0.001) return 0;
+    if (sigma < 0.65) return 1;
+    if (sigma <= 6.0) return int(4.0 * sigma + 0.5);
+    double v = 3.0 * sigma * sigma + 1.0;
+    int low = int((std::sqrt(v) - 1.0) / 2.0) * 2 + 1;
+    int count = int(std::lrint(4.0 * (v - low * low) / (4.0 * low + 4.0)));
+    return 4 * (low / 2) + count;
+}
+
+int computeOpticalMargin(const Material &m, int fullW, int fullH, const double *controls) {
+    if (fullW <= 0 || fullH <= 0 || !controls || m.neutral) return 0;
+    const double halation = controls[5];
+    const double diffusion = controls[6];
+    const double gate = controls[7];
+    if (halation == 0.0 && diffusion == 0.0) return 0;
+    const double pitch = gate * 1000.0 / double(std::max(fullW, fullH));
+    const Optics &o = m.optic;
+    int rScatter = 0, rTail = 0, rLocal = 0;
+    if (diffusion != 0.0) {
+        const double breadth = std::sqrt(diffusion) / pitch;
+        const double maxScatter = std::max({o.scatter[0], o.scatter[1], o.scatter[2]});
+        const double maxTail = std::max({o.tail[0], o.tail[1], o.tail[2]});
+        rScatter = opticalKernelRadius(maxScatter * breadth);
+        rTail = opticalKernelRadius(maxTail * breadth);
+        const bool hasInhib = (o.inhibition[0] != 0.0 || o.inhibition[1] != 0.0 || o.inhibition[2] != 0.0);
+        if (hasInhib) rLocal = std::max(1, opticalKernelRadius(o.local / pitch));
+    }
+    int exposePad = rScatter + rTail;
+    if (halation > 0.0) {
+        if (m.hasSpectralHalation) {
+            int rHal = opticalKernelRadius(m.plateSigma / pitch);
+            for (double s : m.tirSigmas) {
+                rHal = std::max(rHal, opticalKernelRadius(s / pitch));
+            }
+            exposePad = std::max(exposePad, rHal);
+        } else {
+            const double backS = o.back / pitch;
+            exposePad += opticalKernelRadius(backS) + opticalKernelRadius(backS * 2.6);
+        }
+    }
+    return exposePad + rLocal;
+}
+
+void applyGrainTile(float *field, int tileW, int tileH,
+                    int originX, int originY, int fullW, int fullH,
+                    const uint64_t *keys, int radius, const float *weights,
+                    float gain, float corr, const float *invMax) {
+    if (originX == 0 && originY == 0 && tileW == fullW && tileH == fullH) {
+        fc_grain(field, tileH, tileW, keys, radius, weights, gain, corr, invMax);
+        return;
+    }
+    using u64 = uint64_t;
+    using u128 = __uint128_t;
+    auto sampleNoise = [](u64 pos, u64 k0, u64 k1) -> fcscan::Quad {
+        u64 a = pos + 1, b = 0, c = 0, d = 0;
+        for (int i = 0; i < 10; ++i) {
+            u128 ac = u128(a) * 0xD2E7470EE14C6C93ULL;
+            u128 cc = u128(c) * 0xCA5A826395121157ULL;
+            a = u64(cc >> 64) ^ b ^ k0;
+            c = u64(ac >> 64) ^ d ^ k1;
+            b = u64(cc);
+            d = u64(ac);
+            k0 += 0x9E3779B97F4A7C15ULL;
+            k1 += 0xBB67AE8584CAA73BULL;
+        }
+        auto val = [](u64 x) { return (float(x >> 40) + 0.5f) * (1.0f / 16777216.0f); };
+        constexpr float tau = 6.2831853071795864769f;
+        float ra = std::sqrt(-2.0f * std::log(val(a))), pb = tau * val(b);
+        float rc = std::sqrt(-2.0f * std::log(val(c))), pd = tau * val(d);
+        return {ra * std::cos(pb), ra * std::sin(pb), rc * std::cos(pd), rc * std::sin(pd)};
+    };
+
+    const float share = std::sqrt(corr);
+    const float residual = std::sqrt(1.0f - corr);
+    const int extW = tileW + 2 * radius;
+    std::vector<int> mapX(static_cast<size_t>(extW));
+    for (int kx = 0; kx < extW; ++kx) {
+        mapX[size_t(kx)] = fcscan::reflect_index(originX - radius + kx, fullW);
+    }
+
+    const int step = std::max(24, 65536 / std::max(1, extW));
+    const size_t slabs = size_t((tileH + step - 1) / step);
+    const u64 k0 = keys[0], k1 = keys[1];
+    const u64 fw = u64(fullW);
+
+    scanParallel(slabs, 1, [&](size_t begin, size_t end) {
+        std::vector<fcscan::Quad> raw, row(static_cast<size_t>(extW)), filtered(static_cast<size_t>(tileW));
+        for (size_t slab = begin; slab < end; ++slab) {
+            const int ty0 = int(slab) * step;
+            const int ty1 = std::min(tileH, ty0 + step);
+            const int extH = (ty1 - ty0) + 2 * radius;
+            raw.resize(size_t(extH) * size_t(extW));
+            for (int ry = 0; ry < extH; ++ry) {
+                const int gy = fcscan::reflect_index(originY + ty0 - radius + ry, fullH);
+                const u64 rowBase = u64(gy) * fw;
+                fcscan::Quad *dst = raw.data() + size_t(ry) * size_t(extW);
+                for (int kx = 0; kx < extW; ++kx) {
+                    dst[kx] = sampleNoise(rowBase + u64(mapX[size_t(kx)]), k0, k1);
+                }
+            }
+            const float w0 = weights[0];
+            for (int ty = ty0; ty < ty1; ++ty) {
+                const int cy = (ty - ty0) + radius;
+                const fcscan::Quad *centerRow = raw.data() + size_t(cy) * size_t(extW);
+                for (int kx = 0; kx < extW; ++kx) {
+                    fcscan::Quad acc{};
+                    for (int c = 0; c < 4; ++c) acc[c] = centerRow[kx][c] * w0;
+                    for (int j = 1; j <= radius; ++j) {
+                        const fcscan::Quad *a = raw.data() + size_t(cy - j) * size_t(extW);
+                        const fcscan::Quad *b = raw.data() + size_t(cy + j) * size_t(extW);
+                        const float wj = weights[j];
+                        for (int c = 0; c < 4; ++c) acc[c] += (a[kx][c] + b[kx][c]) * wj;
+                    }
+                    row[size_t(kx)] = acc;
+                }
+                for (int tx = 0; tx < tileW; ++tx) {
+                    const int cx = tx + radius;
+                    fcscan::Quad acc{};
+                    for (int c = 0; c < 4; ++c) acc[c] = row[size_t(cx)][c] * w0;
+                    for (int j = 1; j <= radius; ++j) {
+                        const float wj = weights[j];
+                        for (int c = 0; c < 4; ++c)
+                            acc[c] += (row[size_t(cx - j)][c] + row[size_t(cx + j)][c]) * wj;
+                    }
+                    filtered[size_t(tx)] = acc;
+                }
+                for (int tx = 0; tx < tileW; ++tx) {
+                    const fcscan::Quad &value = filtered[size_t(tx)];
+                    const float common = value[3] * share;
+                    float *p = field + (size_t(ty) * size_t(tileW) + size_t(tx)) * 3;
+                    for (int c = 0; c < 3; ++c) {
+                        float v = fcscan::clamp01(p[c] * invMax[c]);
+                        p[c] += gain * (common + residual * value[c]) * std::sqrt(4.0f * v * (1.0f - v));
+                    }
+                }
+            }
+        }
+    });
+}
+
 void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h, Knobs x,
                     double grain, double halation, double diffusion, double gate,
-                    uint32_t seed, int filter, double scale) {
+                    uint32_t seed, int filter, double scale,
+                    int originX = 0, int originY = 0, int fullW = 0, int fullH = 0) {
     const int n = w * h;
+    const int fw = fullW > 0 ? fullW : w;
+    const int fh = fullH > 0 ? fullH : h;
     const Optics &o = m.optic;
-    const double pitch = gate * 1000.0 / max(h, w);
+    const double pitch = gate * 1000.0 / max(fh, fw);
 
     // Spectral halation reads the original source after exposure; protect against in-place aliasing.
     vector<float> srcCopy;
@@ -179,8 +323,9 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
         double t = pitch / (2 * o.grain);
         double rms = sqrt(acos(-1.)) / t * erf(t) + expm1(-t * t) / (t * t);
         double gain = grainKernel(taps, t, rms, scale) * grain * o.rms;
-        fc_grain(outRgb, h, w, keys.data(), int(taps.size()) - 1, taps.data(),
-                 float(gain), float(o.correlation), m.finv);
+        applyGrainTile(outRgb, w, h, originX, originY, fw, fh,
+                       keys.data(), int(taps.size()) - 1, taps.data(),
+                       float(gain), float(o.correlation), m.finv);
     }
 
     const fcscan::Quad *qlamp = m.paper ? reinterpret_cast<const fcscan::Quad *>(printerLUT(m, x)) : nullptr;
@@ -196,8 +341,10 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
 
 void renderScan(Material &m, const float *inRgb, float *outRgb, int w, int h, Knobs x,
                 double grain, double halation, double diffusion, double gate,
-                uint32_t seed, int filter, double scale, const fcscan::ScanParams &sp) {
-    renderPregamut(m, inRgb, outRgb, w, h, x, grain, halation, diffusion, gate, seed, filter, scale);
+                uint32_t seed, int filter, double scale, const fcscan::ScanParams &sp,
+                int originX = 0, int originY = 0, int fullW = 0, int fullH = 0) {
+    renderPregamut(m, inRgb, outRgb, w, h, x, grain, halation, diffusion, gate, seed, filter, scale,
+                   originX, originY, fullW, fullH);
     applyScanBuffer(outRgb, w, h, sp, true);
 }
 
@@ -249,6 +396,223 @@ extern "C" int pad_render_scan(void *stock, const float *rgb, int w, int h, cons
                         {controls[0], controls[1], controls[2], controls[3]},
                         controls[4], controls[5], controls[6], controls[7],
                         seed, m.filtered.empty() ? 0 : filter, controls[8], sp);
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+extern "C" int pad_scan_detail_margin(const float *params28) {
+    if (!params28) return 0;
+    const auto sp = pad::unpackScan(params28);
+    return fcscan::detail_margin(sp);
+}
+
+extern "C" int pad_scan_optical_margin(void *stock, int fullW, int fullH, const double *controls) {
+    try {
+        if (!stock || !controls || fullW <= 0 || fullH <= 0) return 0;
+        const auto &m = *static_cast<const pad::Material *>(stock);
+        return pad::computeOpticalMargin(m, fullW, fullH, controls);
+    } catch (...) {
+        return 0;
+    }
+}
+
+extern "C" int pad_render_scan_tile(void *stock, const float *tile_rgb, int tileW, int tileH,
+                                    int originX, int originY, int fullW, int fullH,
+                                    const double *controls, uint32_t seed, int filter,
+                                    const float *scan_params28, float *linear_srgb) {
+    try {
+        if (!stock || !tile_rgb || !controls || !linear_srgb ||
+            tileW <= 0 || tileH <= 0 || fullW <= 0 || fullH <= 0) return 0;
+        auto &m = *static_cast<pad::Material *>(stock);
+        if (m.neutral) {
+            return pad_render(stock, tile_rgb, tileW, tileH, controls, seed, filter, linear_srgb);
+        }
+        const fcscan::ScanParams sp = scan_params28 ? pad::unpackScan(scan_params28) : fcscan::identity_params();
+        pad::renderScan(m, tile_rgb, linear_srgb, tileW, tileH,
+                        {controls[0], controls[1], controls[2], controls[3]},
+                        controls[4], controls[5], controls[6], controls[7],
+                        seed, m.filtered.empty() ? 0 : filter, controls[8], sp,
+                        originX, originY, fullW, fullH);
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+// Matches filmcomputer/scan_tools.py::compute_scopes exactly:
+// 64 histogram bins, 64x32 waveform/RGB parade, 40x40 vectorscope, and 3x2 (Cb, Cr) zone casts.
+extern "C" int pad_scan_scopes(const float *final_rgb, const float *pregamut_rgb, int w, int h,
+                               const float *params28,
+                               float *hist_r64, float *hist_g64, float *hist_b64,
+                               float *hist_l64, float *hist_in64,
+                               float *wf_luma, float *wf_r, float *wf_g, float *wf_b,
+                               float *vec_grid, float *zone_casts6) {
+#pragma STDC FP_CONTRACT OFF
+    try {
+        if (!final_rgb || w <= 0 || h <= 0) return 0;
+        const fcscan::ScanParams sp = params28 ? pad::unpackScan(params28) : fcscan::identity_params();
+        const float gain = (sp.exposure != 0.0f) ? std::exp2(sp.exposure) : 1.0f;
+
+        auto safe01 = [](float v) -> float {
+            return std::isfinite(v) ? fcscan::clamp01(v) : 0.0f;
+        };
+        auto encodeSrgb = [](float v) -> float {
+            float c = (v <= 0.0031308f) ? (12.92f * v) : (1.055f * std::pow(std::max(v, 0.0031308f), 1.0f / 2.4f) - 0.055f);
+            return fcscan::clamp01(c);
+        };
+        auto bin64 = [](float v) -> int {
+            return std::clamp(int(v * 64.0f), 0, 63);
+        };
+
+        std::array<uint64_t, 64> cntR{}, cntG{}, cntB{}, cntL{}, cntIn{};
+        const size_t n = size_t(w) * size_t(h);
+        for (size_t i = 0; i < n; ++i) {
+            const float r = safe01(final_rgb[3 * i]);
+            const float g = safe01(final_rgb[3 * i + 1]);
+            const float b = safe01(final_rgb[3 * i + 2]);
+            const float sr = encodeSrgb(r);
+            const float sg = encodeSrgb(g);
+            const float sb = encodeSrgb(b);
+            const float yd = fcscan::clamp01((0.2126f * sr + 0.7152f * sg) + 0.0722f * sb);
+            ++cntR[size_t(bin64(sr))];
+            ++cntG[size_t(bin64(sg))];
+            ++cntB[size_t(bin64(sb))];
+            ++cntL[size_t(bin64(yd))];
+
+            float yIn = 0.0f;
+            if (pregamut_rgb) {
+                const float pr = pregamut_rgb[3 * i] * gain;
+                const float pg = pregamut_rgb[3 * i + 1] * gain;
+                const float pb = pregamut_rgb[3 * i + 2] * gain;
+                yIn = safe01(fcscan::luma(pr, pg, pb));
+            } else {
+                yIn = safe01(fcscan::luma(r, g, b));
+            }
+            ++cntIn[size_t(bin64(yIn))];
+        }
+
+        auto writeHist = [](const std::array<uint64_t, 64> &cnt, float *dst) {
+            if (!dst) return;
+            uint64_t peak = 1;
+            for (uint64_t c : cnt) peak = std::max(peak, c);
+            const double inv = 1.0 / double(peak);
+            for (int i = 0; i < 64; ++i) dst[i] = float(double(cnt[size_t(i)]) * inv);
+        };
+        writeHist(cntR, hist_r64);
+        writeHist(cntG, hist_g64);
+        writeHist(cntB, hist_b64);
+        writeHist(cntL, hist_l64);
+        writeHist(cntIn, hist_in64);
+
+        constexpr int kWfCols = 64;
+        constexpr int kWfRows = 32;
+        constexpr int kVecSize = 40;
+        const int stepY = std::max(1, h / 128);
+        const int stepX = std::max(1, w / 256);
+        const int sh = (h + stepY - 1) / stepY;
+        const int sw = (w + stepX - 1) / stepX;
+
+        std::vector<float> gL(kWfRows * kWfCols, 0.0f);
+        std::vector<float> gR(kWfRows * kWfCols, 0.0f);
+        std::vector<float> gG(kWfRows * kWfCols, 0.0f);
+        std::vector<float> gB(kWfRows * kWfCols, 0.0f);
+        std::vector<float> vGrid(kVecSize * kVecSize, 0.0f);
+
+        double sumCb[3] = {0.0, 0.0, 0.0};
+        double sumCr[3] = {0.0, 0.0, 0.0};
+        uint64_t zoneCnt[3] = {0, 0, 0};
+
+        auto waveRow = [](float v) -> int {
+            return std::clamp(int(v * float(kWfRows - 1)), 0, kWfRows - 1);
+        };
+
+        for (int sy = 0; sy < sh; ++sy) {
+            const int py = sy * stepY;
+            for (int sx = 0; sx < sw; ++sx) {
+                const int px = sx * stepX;
+                const size_t idx = size_t(py) * size_t(w) + size_t(px);
+                const float r = safe01(final_rgb[3 * idx]);
+                const float g = safe01(final_rgb[3 * idx + 1]);
+                const float b = safe01(final_rgb[3 * idx + 2]);
+                const float sr = encodeSrgb(r);
+                const float sg = encodeSrgb(g);
+                const float sb = encodeSrgb(b);
+                const float yd = fcscan::clamp01((0.2126f * sr + 0.7152f * sg) + 0.0722f * sb);
+
+                const int col = std::clamp((sx * kWfCols) / std::max(1, sw), 0, kWfCols - 1);
+                gL[size_t(waveRow(yd) * kWfCols + col)] += 1.0f;
+                gR[size_t(waveRow(sr) * kWfCols + col)] += 1.0f;
+                gG[size_t(waveRow(sg) * kWfCols + col)] += 1.0f;
+                gB[size_t(waveRow(sb) * kWfCols + col)] += 1.0f;
+
+                const float cb = (sb - yd) * 0.5389f;
+                const float cr = (sr - yd) * 0.6350f;
+                const int vx = std::clamp(int(std::floor((cb + 0.5f) * float(kVecSize - 1) + 0.5f)), 0, kVecSize - 1);
+                const int vy = std::clamp(int(std::floor((cr + 0.5f) * float(kVecSize - 1) + 0.5f)), 0, kVecSize - 1);
+                vGrid[size_t(vy * kVecSize + vx)] += 1.0f;
+
+                if (yd < 0.30f) {
+                    sumCb[0] += double(cb);
+                    sumCr[0] += double(cr);
+                    ++zoneCnt[0];
+                } else if (yd < 0.70f) {
+                    sumCb[1] += double(cb);
+                    sumCr[1] += double(cr);
+                    ++zoneCnt[1];
+                } else if (yd < 1.01f) {
+                    sumCb[2] += double(cb);
+                    sumCr[2] += double(cr);
+                    ++zoneCnt[2];
+                }
+            }
+        }
+
+        auto writeWave = [](const std::vector<float> &grid, float *dst) {
+            if (!dst) return;
+            std::vector<float> nz;
+            nz.reserve(grid.size());
+            for (float v : grid) if (v > 0.0f) nz.push_back(v);
+            double peak = 1.0;
+            if (!nz.empty()) {
+                std::sort(nz.begin(), nz.end());
+                const double pos = 0.98 * double(nz.size() - 1);
+                const size_t lo = size_t(std::floor(pos));
+                const size_t hi = std::min(nz.size() - 1, lo + 1);
+                const double frac = pos - double(lo);
+                peak = std::max(1.0, double(nz[lo]) * (1.0 - frac) + double(nz[hi]) * frac);
+            }
+            const double inv = 1.0 / peak;
+            for (size_t i = 0; i < grid.size(); ++i) {
+                dst[i] = fcscan::clamp01(float(double(grid[i]) * inv));
+            }
+        };
+        writeWave(gL, wf_luma);
+        writeWave(gR, wf_r);
+        writeWave(gG, wf_g);
+        writeWave(gB, wf_b);
+
+        if (vec_grid) {
+            float vPeak = 1.0f;
+            for (float v : vGrid) vPeak = std::max(vPeak, v);
+            const float inv = 1.0f / vPeak;
+            for (size_t i = 0; i < vGrid.size(); ++i) {
+                vec_grid[i] = std::sqrt(vGrid[i] * inv);
+            }
+        }
+
+        if (zone_casts6) {
+            for (int z = 0; z < 3; ++z) {
+                if (zoneCnt[z] > 0) {
+                    zone_casts6[2 * z] = float(sumCb[z] / double(zoneCnt[z]));
+                    zone_casts6[2 * z + 1] = float(sumCr[z] / double(zoneCnt[z]));
+                } else {
+                    zone_casts6[2 * z] = 0.0f;
+                    zone_casts6[2 * z + 1] = 0.0f;
+                }
+            }
+        }
         return 1;
     } catch (...) {
         return 0;

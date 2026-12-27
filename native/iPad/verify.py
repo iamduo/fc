@@ -51,6 +51,14 @@ def compare(lib):
     lib.pad_render_pregamut.restype = I
     lib.pad_render_scan.argtypes = [P, P, I, I, P, c.c_uint32, I, P, P]
     lib.pad_render_scan.restype = I
+    lib.pad_scan_detail_margin.argtypes = [P]
+    lib.pad_scan_detail_margin.restype = I
+    lib.pad_scan_optical_margin.argtypes = [P, I, I, P]
+    lib.pad_scan_optical_margin.restype = I
+    lib.pad_render_scan_tile.argtypes = [P, P, I, I, I, I, I, I, P, c.c_uint32, I, P, P]
+    lib.pad_render_scan_tile.restype = I
+    lib.pad_scan_scopes.argtypes = [P, P, I, I, P, P, P, P, P, P, P, P, P, P, P, P]
+    lib.pad_scan_scopes.restype = I
     lib.pad_scan_clipping_stats.argtypes = [P, I, P, P]
     lib.pad_scan_clipping_stats.restype = I
     lib.pad_scan_clipping_overlay.argtypes = [P, I]
@@ -623,6 +631,128 @@ def check_scan(lib, rgb):
         max_lsb = int(np.max(np.abs(rgba_in[:, :3].astype(np.int32) - ref_u16.astype(np.int32))))
         assert max_lsb <= 3, (zname, max_lsb)
     print("Scan M3 pad_scan_tonal_mask parity OK", flush=True)
+
+    # Milestone 5: Manual Detail (iPad C++ pad_render_scan & padded tile vs Python scan_render.render_accelerated_cpu)
+    active_m5 = scan.ScanFinish(
+        sharpen_amount=55.0,
+        sharpen_radius=1.2,
+        sharpen_threshold=0.015,
+        grain_smooth=25.0,
+        chroma_smooth=35.0,
+    )
+    params_m5 = np.array(active_m5.params28(), dtype=np.float32)
+    assert lib.pad_scan_detail_margin(params_identity.ctypes.data) == 0
+    assert lib.pad_scan_detail_margin(params_m5.ctypes.data) == active_m5.detail_margin
+    m5_e100_final = None
+    for key, code, cfg in cases:
+        film = lib.pad_stock(bytes(DATA / (code + ".fcp")))
+        assert film
+        try:
+            xs = np.array((*cfg.vector(), finish.grain, finish.halation, finish.diffusion, finish.gate_mm, 1.0), "d")
+            actual = np.empty_like(rgb)
+            assert lib.pad_render_scan(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0,
+                                       params_m5.ctypes.data, actual.ctypes.data)
+            s = _settings_for(key, code, finish=finish, manual=cfg, area_grain=True, scan=active_m5)
+            job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+            ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
+            err = float(np.max(np.abs(ref - actual)))
+            print(key, "Scan M5 Manual Detail max error", err, flush=True)
+            np.testing.assert_allclose(actual, ref, atol=3e-6, rtol=0)
+            if key == "reversal":
+                m5_e100_final = actual.copy()
+
+            # Padded tile crop with optical + detail margin must match full-frame export crop exactly.
+            opt_pad = lib.pad_scan_optical_margin(film, w, h, xs.ctypes.data)
+            det_pad = lib.pad_scan_detail_margin(params_m5.ctypes.data)
+            pad = min(max(w, h), opt_pad + det_pad)
+            cx0, cy0, cw, ch = 37, 19, 64, 48
+            left, top = max(0, cx0 - pad), max(0, cy0 - pad)
+            right, bottom = min(w, cx0 + cw + pad), min(h, cy0 + ch + pad)
+            tile_in = np.ascontiguousarray(rgb[top:bottom, left:right], dtype=np.float32)
+            tile_out = np.empty_like(tile_in)
+            assert lib.pad_render_scan_tile(
+                film, tile_in.ctypes.data, right - left, bottom - top,
+                left, top, w, h, xs.ctypes.data, finish.seed, 0,
+                params_m5.ctypes.data, tile_out.ctypes.data,
+            ) == 1
+            trimmed = tile_out[cy0 - top:cy0 - top + ch, cx0 - left:cx0 - left + cw]
+            tile_err = float(np.max(np.abs(trimmed - actual[cy0:cy0 + ch, cx0:cx0 + cw])))
+            np.testing.assert_allclose(trimmed, actual[cy0:cy0 + ch, cx0:cx0 + cw], atol=1e-6, rtol=0)
+            print(key, f"Scan M5 padded tile crop max error (pad={pad})", tile_err, flush=True)
+        finally:
+            lib.pad_close(film)
+
+    # Milestone 5: verify pad_scan_scopes against scan_tools.compute_scopes on
+    # (1) left-to-right ramp, (2) neutral step chart, and (3) real E100 M5 output.
+    def check_scopes_case(name, final_arr, pre_arr, sc_finish):
+        fin32 = np.ascontiguousarray(final_arr, dtype=np.float32)
+        pre32 = np.ascontiguousarray(pre_arr, dtype=np.float32) if pre_arr is not None else None
+        sh, sw = fin32.shape[:2]
+        p28 = np.array((sc_finish or scan.IDENTITY).params28(), dtype=np.float32)
+        hr = np.zeros(64, dtype=np.float32)
+        hg = np.zeros(64, dtype=np.float32)
+        hb = np.zeros(64, dtype=np.float32)
+        hl = np.zeros(64, dtype=np.float32)
+        hi = np.zeros(64, dtype=np.float32)
+        wfl = np.zeros(32 * 64, dtype=np.float32)
+        wfr = np.zeros(32 * 64, dtype=np.float32)
+        wfg = np.zeros(32 * 64, dtype=np.float32)
+        wfb = np.zeros(32 * 64, dtype=np.float32)
+        vg = np.zeros(40 * 40, dtype=np.float32)
+        zc = np.zeros(6, dtype=np.float32)
+        ok = lib.pad_scan_scopes(
+            fin32.ctypes.data, pre32.ctypes.data if pre32 is not None else None,
+            sw, sh, p28.ctypes.data,
+            hr.ctypes.data, hg.ctypes.data, hb.ctypes.data, hl.ctypes.data, hi.ctypes.data,
+            wfl.ctypes.data, wfr.ctypes.data, wfg.ctypes.data, wfb.ctypes.data,
+            vg.ctypes.data, zc.ctypes.data,
+        )
+        assert ok == 1, name
+        py = scan_tools.compute_scopes(fin32, pre32, sc_finish)
+        np.testing.assert_allclose(hr, py['hist_r'], atol=2e-3, rtol=0, err_msg=f"{name} hist_r")
+        np.testing.assert_allclose(hg, py['hist_g'], atol=2e-3, rtol=0, err_msg=f"{name} hist_g")
+        np.testing.assert_allclose(hb, py['hist_b'], atol=2e-3, rtol=0, err_msg=f"{name} hist_b")
+        np.testing.assert_allclose(hl, py['hist_luma'], atol=2e-3, rtol=0, err_msg=f"{name} hist_luma")
+        np.testing.assert_allclose(hi, py['hist_input'], atol=2e-3, rtol=0, err_msg=f"{name} hist_input")
+        np.testing.assert_allclose(wfl, py['wf_luma'], atol=2e-3, rtol=0, err_msg=f"{name} wf_luma")
+        np.testing.assert_allclose(wfr, py['wf_r'], atol=2e-3, rtol=0, err_msg=f"{name} wf_r")
+        np.testing.assert_allclose(wfg, py['wf_g'], atol=2e-3, rtol=0, err_msg=f"{name} wf_g")
+        np.testing.assert_allclose(wfb, py['wf_b'], atol=2e-3, rtol=0, err_msg=f"{name} wf_b")
+        np.testing.assert_allclose(vg, py['vec_grid'], atol=2e-3, rtol=0, err_msg=f"{name} vec_grid")
+        py_zc = np.array([
+            py['color_by_brightness']['shadows']['cb'], py['color_by_brightness']['shadows']['cr'],
+            py['color_by_brightness']['midtones']['cb'], py['color_by_brightness']['midtones']['cr'],
+            py['color_by_brightness']['highlights']['cb'], py['color_by_brightness']['highlights']['cr'],
+        ], dtype=np.float32)
+        np.testing.assert_allclose(zc, py_zc, atol=2e-4, rtol=0, err_msg=f"{name} zone_casts")
+        return wfl.reshape(32, 64), vg.reshape(40, 40), zc
+
+    # 1. Left-to-right neutral ramp: waveform rises strictly left -> right
+    ramp_x = np.linspace(0.0, 1.0, 128, dtype=np.float32)
+    lr_ramp = np.broadcast_to(ramp_x[None, :, None], (96, 128, 3)).copy()
+    wf_ramp, vg_ramp, zc_ramp = check_scopes_case("lr_ramp", lr_ramp, lr_ramp, scan.IDENTITY)
+    rows_idx = np.arange(32, dtype=np.float32)[:, None]
+    left_row = float(np.sum(wf_ramp[:, :16] * rows_idx) / max(1e-6, np.sum(wf_ramp[:, :16])))
+    mid_row = float(np.sum(wf_ramp[:, 24:40] * rows_idx) / max(1e-6, np.sum(wf_ramp[:, 24:40])))
+    right_row = float(np.sum(wf_ramp[:, 48:] * rows_idx) / max(1e-6, np.sum(wf_ramp[:, 48:])))
+    assert left_row < mid_row < right_row, (left_row, mid_row, right_row)
+    assert float(np.max(np.abs(zc_ramp))) < 1e-4, zc_ramp
+
+    # 2. Neutral step chart: vectorscope centered at (20, 20), shadow/midtone/highlight chroma ~ 0
+    step_vals = np.array([0.02, 0.08, 0.18, 0.32, 0.50, 0.68, 0.84, 0.96], dtype=np.float32)
+    step_chart = np.repeat(step_vals[:, None, None], 12, axis=0)
+    step_chart = np.broadcast_to(step_chart, (96, 128, 3)).copy()
+    _, vg_step, zc_step = check_scopes_case("neutral_step_chart", step_chart, step_chart, scan.IDENTITY)
+    assert vg_step[20, 20] == 1.0, np.unravel_index(np.argmax(vg_step), vg_step.shape)
+    off_center = vg_step.copy()
+    off_center[19:22, 19:22] = 0.0
+    assert float(np.max(off_center)) == 0.0
+    assert float(np.max(np.abs(zc_step))) < 1e-4, zc_step
+
+    # 3. Developed E100 + Scan M5 scopes cross-check
+    if e100_pregamut is not None and m5_e100_final is not None:
+        check_scopes_case("e100_m5_detail", m5_e100_final, e100_pregamut, active_m5)
+    print("Scan M5 Manual Detail & pad_scan_scopes parity OK", flush=True)
 
 
 def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):

@@ -116,6 +116,28 @@ import SwiftUI
         try crep.representation(using: .png, properties: [:])!
             .write(to: URL(fileURLWithPath: ".work/scan-m3-mac.png"))
 
+        // Milestone 5 visual check: Detail + Inspect Scopes drawer rendered cleanly offscreen
+        let detailDraft = ScanFinish(exposure: 1.4, midtones: 30.0, contrast: 12.0,
+                                     sharpen_amount: 35.0, sharpen_radius: 1.2, sharpen_threshold: 0.02,
+                                     grain_smooth: 18.0, chroma_smooth: 22.0)
+        let detHost = NSHostingView(rootView: ScanStudio(
+            m: studio, titleInset: 24,
+            initialDraft: detailDraft,
+            initialTab: .detail,
+            initialScopes: true
+        ))
+        window.contentView = detHost
+        detHost.frame = size
+        for _ in 0..<25 {
+            pump(0.08)
+            detHost.layoutSubtreeIfNeeded()
+            detHost.displayIfNeeded()
+        }
+        let drep = detHost.bitmapImageRepForCachingDisplay(in: detHost.bounds)!
+        detHost.cacheDisplay(in: detHost.bounds, to: drep)
+        try drep.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: ".work/scan-m5-mac.png"))
+
         // 3. Test Cancel restores entry state untouched
         let beforeCancel = studio.edit
         let canUndoBefore = studio.canUndo

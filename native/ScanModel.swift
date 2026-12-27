@@ -318,6 +318,8 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
     static let colorGlobalControls: [ScanControl] = [.warmth, .tint, .saturation]
     /// Milestone 3 tonal range boundary controls.
     static let colorRangeControls: [ScanControl] = [.shadowEnd, .highlightStart, .feather]
+    /// Milestone 5 manual scanner detail controls.
+    static let detailControls: [ScanControl] = [.sharpenAmount, .sharpenRadius, .sharpenThreshold, .grainSmooth, .chromaSmooth]
 
     var axisEndLabels: (String, String)? {
         switch self {

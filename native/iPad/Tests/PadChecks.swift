@@ -3080,4 +3080,282 @@ import XCTest
         let dyeReplayed = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(dyeRecipe)).replay(on: frame)
         XCTAssertEqual(dyeReplayed.virtual, dyeVirtualEdit.virtual)
     }
+
+    func testScanMilestone5DetailAndScopes() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let autoRoom = Darkroom(backend: .automatic)
+        let ids = frame.stocks.map(\.id)
+        let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
+        let e100Index = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+
+        func readPixels16(_ img: CGImage) -> [UInt16] {
+            let w = img.width, h = img.height
+            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            buf.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16,
+                                       bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.interpolationQuality = .none
+                    ctx.setBlendMode(.copy)
+                    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            return buf
+        }
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let bufA = readPixels16(a)
+            let bufB = readPixels16(b)
+            var worst = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        // 1. Detail presets (Off | Gentle | Crisp), detail_margin, Detail off == identity, and grain seed independence.
+        let offPreset = ScanDetailPreset.off.apply(to: .identity)
+        XCTAssertTrue(offPreset.isIdentity)
+        XCTAssertFalse(offPreset.hasDetail)
+        XCTAssertEqual(pad_scan_detail_margin(offPreset.params28()), 0)
+
+        let gentlePreset = ScanDetailPreset.gentle.apply(to: .identity)
+        let crispPreset = ScanDetailPreset.crisp.apply(to: .identity)
+        XCTAssertTrue(gentlePreset.hasDetail)
+        XCTAssertTrue(crispPreset.hasDetail)
+        XCTAssertGreaterThan(crispPreset.sharpen_amount, gentlePreset.sharpen_amount)
+
+        let detailScan = ScanFinish(
+            exposure: 0.15, contrast: 12.0, warmth: -0.06,
+            sharpen_amount: 55.0, sharpen_radius: 1.2, sharpen_threshold: 0.015,
+            grain_smooth: 25.0, chroma_smooth: 35.0
+        )
+        XCTAssertTrue(detailScan.hasDetail)
+        XCTAssertEqual(pad_scan_detail_margin(detailScan.params28()), 14)
+
+        let baseFinish = Finish(grain: 1.0, halation: 0.75, diffusion: 1.1, gate_mm: 36.0, seed: 137)
+        let baseNeg = Edit(finish: baseFinish, index: portraIndex, assisted: false)
+        var offNeg = baseNeg
+        offNeg.storeScan(offPreset)
+        XCTAssertNil(offNeg.activeScan)
+        let legacyNegImg = try await cpu.develop(frame, baseNeg, resolution: .native)
+        let offNegImg = try await cpu.develop(frame, offNeg, resolution: .native)
+        XCTAssertEqual(maxChannelDiff(legacyNegImg, offNegImg), 0, "Detail Off must match legacy bit-for-bit")
+
+        // Resetting detail on an edited ScanFinish restores exact tone+color-only output and preserves grain seed.
+        var detailOnlyToneColor = detailScan
+        detailOnlyToneColor.resetDetail()
+        XCTAssertFalse(detailOnlyToneColor.hasDetail)
+        XCTAssertEqual(detailOnlyToneColor.exposure, detailScan.exposure, accuracy: 1e-9)
+        XCTAssertEqual(detailOnlyToneColor.contrast, detailScan.contrast, accuracy: 1e-9)
+        XCTAssertEqual(detailOnlyToneColor.warmth, detailScan.warmth, accuracy: 1e-9)
+
+        var withDetail = baseNeg
+        withDetail.storeScan(detailScan)
+        var withoutDetail = baseNeg
+        withoutDetail.storeScan(detailOnlyToneColor)
+        let withDetailImg = try await cpu.develop(frame, withDetail, resolution: .native)
+        let withoutDetailImg = try await cpu.develop(frame, withoutDetail, resolution: .native)
+        XCTAssertGreaterThan(meanAbsDiff(withDetailImg, withoutDetailImg), 50.0, "Manual detail must visibly affect pixels")
+        XCTAssertEqual(withDetail.finish.seed, baseFinish.seed, "Enabling Detail must never alter simulated grain seed")
+
+        // Different grain seed produces different output with Detail active (proves grain seed remains active/unaffected).
+        var altSeedDetail = withDetail
+        altSeedDetail.finish.seed = 991
+        let altSeedImg = try await cpu.develop(frame, altSeedDetail, resolution: .native)
+        XCTAssertGreaterThan(meanAbsDiff(withDetailImg, altSeedImg), 20.0, "Simulated film grain seed must remain active with Detail")
+
+        // Recipe round-trip preserves all 5 Detail fields identically.
+        let detailRecipe = Recipe(frame, edit: withDetail, decision: Decision())
+        let detailReplayed = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(detailRecipe)).replay(on: frame)
+        XCTAssertEqual(detailReplayed.activeScan, detailScan)
+
+        // 2. Native 1:1 crop matches full-frame export crop with Detail enabled (zero seams at ALL edges, exact pixel match!).
+        let cropConfigs: [(String, Int, String?, [Double]?)] = [
+            ("portra400-uncropped", portraIndex, nil, nil),
+            ("portra400-cropped", portraIndex, nil, [0.15, 0.12, 0.70, 0.72]),
+            ("ektachrome100-cropped", e100Index, "lab_scan", [0.12, 0.14, 0.74, 0.70]),
+        ]
+        let testRegions: [(String, CGRect)] = [
+            ("interior", CGRect(x: 0.25, y: 0.20, width: 0.35, height: 0.35)),
+            ("top-left-edge", CGRect(x: 0.0, y: 0.0, width: 0.35, height: 0.35)),
+            ("bottom-right-edge", CGRect(x: 0.65, y: 0.65, width: 0.35, height: 0.35)),
+        ]
+        for (label, stockIdx, slideView, crop) in cropConfigs {
+            var edit = Edit(crop: crop, finish: baseFinish, slideView: slideView, index: stockIdx, assisted: false)
+            edit.storeScan(detailScan)
+            let fullExport = try await cpu.develop(frame, edit, resolution: .native)
+
+            for (rName, visibleRect) in testRegions {
+                for (bName, room) in [("cpu", cpu), ("auto", autoRoom)] {
+                    let (covered, tile) = try await room.developRegion(frame, edit, visible: visibleRect)
+                    let pxRect = CGRect(
+                        x: (covered.minX * CGFloat(fullExport.width)).rounded(),
+                        y: (covered.minY * CGFloat(fullExport.height)).rounded(),
+                        width: CGFloat(tile.width),
+                        height: CGFloat(tile.height)
+                    )
+                    let refCrop = try XCTUnwrap(fullExport.cropping(to: pxRect))
+                    let worst = maxChannelDiff(refCrop, tile)
+                    XCTAssertEqual(worst, 0,
+                                   "Native 1:1 crop mismatch for \(label)/\(rName)/\(bName): worst=\(worst) LSB")
+                }
+            }
+        }
+
+        // Also check independent .fcv variant native crop parity with Detail enabled (when bundled).
+        let releasedE100 = Edit(slideView: "lab_scan", index: e100Index, assisted: false)
+        if let variantID = releasedE100.versions.experiments.compactMap(\.variant).first {
+            var varDetail = Edit(crop: [0.10, 0.10, 0.80, 0.80],
+                                 finish: Finish(grain: 0.6, halation: 0.5, diffusion: 0.5, gate_mm: 36.0, seed: 137),
+                                 slideView: "lab_scan", stockVariant: variantID, index: e100Index, assisted: false)
+            varDetail.storeScan(detailScan)
+            let fullVar = try await cpu.develop(frame, varDetail, resolution: .native)
+            let (covered, tile) = try await autoRoom.developRegion(frame, varDetail, visible: CGRect(x: 0.20, y: 0.20, width: 0.40, height: 0.40))
+            let pxRect = CGRect(
+                x: (covered.minX * CGFloat(fullVar.width)).rounded(),
+                y: (covered.minY * CGFloat(fullVar.height)).rounded(),
+                width: CGFloat(tile.width),
+                height: CGFloat(tile.height)
+            )
+            let refCrop = try XCTUnwrap(fullVar.cropping(to: pxRect))
+            XCTAssertLessThanOrEqual(maxChannelDiff(refCrop, tile), 1, ".fcv variant native crop mismatch with Detail")
+        }
+
+        // 3. Scopes on left-to-right ramp (waveform rises left->right) and neutral step chart (vectorscope centered, chroma ~0).
+        func runScopesC(_ rgb: [Float], w: Int, h: Int, finish: ScanFinish = .identity) -> (
+            histL: [Float], wfLuma: [Float], wfR: [Float], wfG: [Float], wfB: [Float], vec: [Float], casts: [Float]
+        ) {
+            var hr = [Float](repeating: 0, count: 64)
+            var hg = [Float](repeating: 0, count: 64)
+            var hb = [Float](repeating: 0, count: 64)
+            var hl = [Float](repeating: 0, count: 64)
+            var hi = [Float](repeating: 0, count: 64)
+            var wfl = [Float](repeating: 0, count: 64 * 32)
+            var wfr = [Float](repeating: 0, count: 64 * 32)
+            var wfg = [Float](repeating: 0, count: 64 * 32)
+            var wfb = [Float](repeating: 0, count: 64 * 32)
+            var vg = [Float](repeating: 0, count: 40 * 40)
+            var zc = [Float](repeating: 0, count: 6)
+            let params = finish.params28()
+            let ok = pad_scan_scopes(rgb, rgb, Int32(w), Int32(h), params,
+                                     &hr, &hg, &hb, &hl, &hi, &wfl, &wfr, &wfg, &wfb, &vg, &zc)
+            XCTAssertEqual(ok, 1)
+            return (hl, wfl, wfr, wfg, wfb, vg, zc)
+        }
+
+        // 3a. Left-to-right ramp
+        let rw = 128, rh = 96
+        var ramp = [Float](repeating: 0, count: rw * rh * 3)
+        for y in 0..<rh {
+            for x in 0..<rw {
+                let v = Float(x) / Float(rw - 1)
+                let i = (y * rw + x) * 3
+                ramp[i] = v; ramp[i + 1] = v; ramp[i + 2] = v
+            }
+        }
+        let rampScopes = runScopesC(ramp, w: rw, h: rh)
+        func meanWaveformRow(_ wf: [Float], cols: Range<Int>) -> Double {
+            var num = 0.0, den = 0.0
+            for row in 0..<32 {
+                for col in cols {
+                    let v = Double(wf[row * 64 + col])
+                    num += Double(row) * v
+                    den += v
+                }
+            }
+            return den > 0 ? num / den : 0
+        }
+        let leftMean = meanWaveformRow(rampScopes.wfLuma, cols: 0..<16)
+        let midMean = meanWaveformRow(rampScopes.wfLuma, cols: 24..<40)
+        let rightMean = meanWaveformRow(rampScopes.wfLuma, cols: 48..<64)
+        XCTAssertLessThan(leftMean, midMean, "Waveform must rise left -> mid on L->R ramp")
+        XCTAssertLessThan(midMean, rightMean, "Waveform must rise mid -> right on L->R ramp")
+        XCTAssertGreaterThan(rightMean - leftMean, 12.0, "Waveform should span low to high across L->R ramp")
+        XCTAssertEqual(rampScopes.wfR, rampScopes.wfG)
+        XCTAssertEqual(rampScopes.wfG, rampScopes.wfB)
+        XCTAssertEqual(rampScopes.histL.max() ?? 0, 1.0, accuracy: 1e-5)
+
+        // 3b. Neutral step chart
+        let stepVals: [Float] = [0.02, 0.08, 0.18, 0.32, 0.50, 0.68, 0.84, 0.96]
+        var chart = [Float](repeating: 0, count: rw * rh * 3)
+        for y in 0..<rh {
+            let v = stepVals[min(stepVals.count - 1, y / (rh / stepVals.count))]
+            for x in 0..<rw {
+                let i = (y * rw + x) * 3
+                chart[i] = v; chart[i + 1] = v; chart[i + 2] = v
+            }
+        }
+        let chartScopes = runScopesC(chart, w: rw, h: rh)
+        XCTAssertEqual(chartScopes.vec[20 * 40 + 20], 1.0, accuracy: 1e-5, "Vectorscope must peak at exact center (20,20) on neutral step chart")
+        for row in 0..<40 {
+            for col in 0..<40 where abs(row - 20) > 1 || abs(col - 20) > 1 {
+                XCTAssertEqual(chartScopes.vec[row * 40 + col], 0.0, accuracy: 1e-6, "Neutral step chart must have zero off-center vectorscope energy")
+            }
+        }
+        for z in 0..<3 {
+            let cb = Double(chartScopes.casts[2 * z])
+            let cr = Double(chartScopes.casts[2 * z + 1])
+            XCTAssertLessThan(hypot(cb, cr), 1e-4, "Zone \(z) chroma must be ~0 on neutral step chart")
+        }
+
+        // 3c. Darkroom.scanScopes labels (Frame vs Crop, Draft vs Settled) & buffers
+        let frameScopes = try await cpu.scanScopes(frame: frame, edit: withDetail, decision: Decision(),
+                                                   scan: detailScan, settled: false)
+        XCTAssertEqual(frameScopes.inputLabel, "Output · sRGB")
+        XCTAssertEqual(frameScopes.scopeLabel, "Frame")
+        XCTAssertEqual(frameScopes.statusLabel, "Draft")
+        XCTAssertEqual(frameScopes.histLuma.count, 64)
+        XCTAssertEqual(frameScopes.histInput.count, 64)
+        XCTAssertEqual(frameScopes.wfLuma.count, 64 * 32)
+        XCTAssertEqual(frameScopes.vecGrid.count, 40 * 40)
+
+        var croppedDetail = withDetail
+        croppedDetail.crop = [0.15, 0.15, 0.70, 0.70]
+        let cropScopes = try await cpu.scanScopes(frame: frame, edit: croppedDetail, decision: Decision(),
+                                                  scan: detailScan, settled: true)
+        XCTAssertEqual(cropScopes.inputLabel, "Output · sRGB")
+        XCTAssertEqual(cropScopes.scopeLabel, "Crop")
+        XCTAssertEqual(cropScopes.statusLabel, "Settled")
+
+        // 4. Changing Surround, Loupe, or Scopes NEVER alters Edit or exported pixels!
+        let session = Session(frame, savedData: nil)
+        session.update {
+            $0.selectStock(portraIndex)
+            $0.assisted = false
+            $0.finish = baseFinish
+            $0.crop = [0.10, 0.10, 0.80, 0.80]
+            $0.storeScan(detailScan)
+        }
+        let editBefore = session.edit
+        let exportBefore = try await cpu.export(frame, editBefore, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: exportBefore[0].deletingLastPathComponent()) }
+        let pixelsBefore = readPixels16(try await cpu.develop(frame, editBefore, resolution: .native))
+        let sidecarBefore = try Data(contentsOf: exportBefore[1])
+
+        // Exercise Surround options, Scope kinds, Darkroom.scanScopes, and Movable Native Loupe region renders.
+        XCTAssertEqual(ScanSurround.allCases, [.dark, .midGray, .light])
+        for surround in ScanSurround.allCases { _ = surround.backgroundColor }
+        for kind in ScanScopeKind.allCases { _ = kind.rawValue }
+        _ = try await autoRoom.scanScopes(frame: frame, edit: session.edit, decision: Decision(),
+                                          scan: session.edit.activeScan, settled: true)
+        for pt in [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.65)] {
+            let loupeRect = CGRect(x: pt.x - 0.10, y: pt.y - 0.10, width: 0.20, height: 0.20)
+            _ = try await autoRoom.developRegion(frame, session.edit, visible: loupeRect)
+        }
+
+        XCTAssertEqual(session.edit, editBefore, "Surround, Loupe, and Scopes must never alter Edit")
+        let exportAfter = try await cpu.export(frame, session.edit, format: .tiff, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: exportAfter[0].deletingLastPathComponent()) }
+        let pixelsAfter = readPixels16(try await cpu.develop(frame, session.edit, resolution: .native))
+        let sidecarAfter = try Data(contentsOf: exportAfter[1])
+        XCTAssertEqual(pixelsBefore, pixelsAfter, "Surround, Loupe, and Scopes must never alter exported pixels")
+        XCTAssertEqual(sidecarBefore, sidecarAfter, "Surround, Loupe, and Scopes must never alter recipe sidecar")
+    }
 }

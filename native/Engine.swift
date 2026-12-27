@@ -711,7 +711,7 @@ struct Inspection {
     }
 
     func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, paperOverride: String? = nil, bypass: Bool = false, edge: Int = 1160,
-                           clippingOverlay: Bool = false, tonalMask: String? = nil) async throws -> (NSImage, ScanClippingStats) {
+                           clippingOverlay: Bool = false, tonalMask: String? = nil, includeScopes: Bool = false) async throws -> (NSImage, ScanClippingStats, ScanScopesData?) {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
@@ -724,10 +724,11 @@ struct Inspection {
         if bypass { request["bypass_scan"] = true }
         if clippingOverlay { request["clipping_overlay"] = true }
         if let tonalMask { request["tonal_mask"] = tonalMask }
+        if includeScopes { request["scan_scopes"] = true }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
-        return (img, ScanClippingStats.parse(reply["clipping"] as? Object))
+        return (img, ScanClippingStats.parse(reply["clipping"] as? Object), ScanScopesData.parse(reply["scopes"] as? Object))
     }
 
     func sampleScanNeutral(at point: CGPoint, slideViewOverride: String? = nil) async throws -> ScanNeutralSample {

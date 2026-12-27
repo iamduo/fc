@@ -54,6 +54,11 @@ def main():
     parser.add_argument('--scan-warmth',type=float,default=0.)
     parser.add_argument('--scan-tint',type=float,default=0.)
     parser.add_argument('--scan-saturation',type=float,default=100.)
+    parser.add_argument('--scan-sharpen',type=float,default=0.)
+    parser.add_argument('--scan-sharpen-radius',type=float,default=1.2)
+    parser.add_argument('--scan-sharpen-threshold',type=float,default=0.02)
+    parser.add_argument('--scan-grain-smooth',type=float,default=0.)
+    parser.add_argument('--scan-chroma-smooth',type=float,default=0.)
     parser.add_argument('--gate',type=float,default=36.,help='Long edge of film in mm')
     parser.add_argument('--seed',type=int,default=137)
     parser.add_argument('--stock-grain',action='store_true',help='Try experimental slide-specific grain strengths. Pixel-area sampling is standard.')
@@ -120,6 +125,9 @@ def main():
                 blacks=args.scan_blacks, whites=args.scan_whites,
                 shadow_rolloff=args.scan_shadow_rolloff, highlight_rolloff=args.scan_highlight_rolloff,
                 warmth=args.scan_warmth, tint=args.scan_tint, saturation=args.scan_saturation,
+                sharpen_amount=args.scan_sharpen, sharpen_radius=args.scan_sharpen_radius,
+                sharpen_threshold=args.scan_sharpen_threshold,
+                grain_smooth=args.scan_grain_smooth, chroma_smooth=args.scan_chroma_smooth,
             )
             eff_slide_view = args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN)
             if not scan_cfg.is_identity and not scan_mod.supports_scan(args.material, eff_slide_view):

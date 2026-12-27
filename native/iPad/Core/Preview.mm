@@ -839,6 +839,140 @@ extern "C" int pad_gpu_render_subregion_scan(const float *rgb, const PadZoomRaw 
     }
 }
 
+extern "C" int pad_cpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
+                                             int fullW, int fullH,
+                                             int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                             void *stock, const double *controls, uint32_t seed, int filter,
+                                             const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA) {
+    using namespace std;
+    if (pad_zoom_is_cancelled(cancelToken)) return 2;
+    if (!stock || (rgb == nullptr) == (raw == nullptr) || !controls || !outRGBA) return 0;
+    if (fullW <= 0 || fullH <= 0 || regionW <= 0 || regionH <= 0 || dstW <= 0 || dstH <= 0) return 0;
+    if (x0 < 0 || y0 < 0 || x0 > fullW - regionW || y0 > fullH - regionH) return 0;
+    if (dstW > regionW || dstH > regionH) return 0;
+    try {
+        const int optPad = pad_scan_optical_margin(stock, fullW, fullH, controls);
+        const int detailPad = scan_params28 ? pad_scan_detail_margin(scan_params28) : 0;
+        const int pad = clamp(optPad + detailPad, 0, max(fullW, fullH));
+
+        constexpr size_t kMaxTilePixels = 1800000;
+        const bool downsample = (dstW < regionW || dstH < regionH);
+        const double scaleX = double(regionW) / double(dstW);
+        const double scaleY = double(regionH) / double(dstH);
+
+        const int fullLeft = max(0, x0 - pad), fullTop = max(0, y0 - pad);
+        const int fullRight = min(fullW, x0 + regionW + pad), fullBottom = min(fullH, y0 + regionH + pad);
+        const size_t singlePixels = size_t(fullRight - fullLeft) * size_t(fullBottom - fullTop);
+        const bool multiTile = singlePixels > kMaxTilePixels;
+
+        int dStepW = dstW, dStepH = dstH;
+        if (multiTile) {
+            int maxInnerSrc = max(192, 1340 - 2 * pad);
+            size_t tileBudget = kMaxTilePixels;
+            if (2 * pad >= 1024) {
+                size_t minTile = size_t(min(fullW, 2 * pad + 256)) * size_t(min(fullH, 2 * pad + 256));
+                tileBudget = max(kMaxTilePixels, minTile);
+            }
+            dStepW = max(32, min(dstW, int(floor(maxInnerSrc / scaleX))));
+            dStepH = max(32, min(dstH, int(floor(maxInnerSrc / scaleY))));
+            auto tileArea = [&](int dw, int dh) -> size_t {
+                int sw = min(fullW, int(ceil(dw * scaleX)) + 1 + 2 * pad);
+                int sh = min(fullH, int(ceil(dh * scaleY)) + 1 + 2 * pad);
+                return size_t(sw) * size_t(sh);
+            };
+            while (tileArea(dStepW, dStepH) > tileBudget && (dStepW > 32 || dStepH > 32)) {
+                if (dStepW >= dStepH && dStepW > 32) dStepW = max(32, dStepW * 3 / 4);
+                else if (dStepH > 32) dStepH = max(32, dStepH * 3 / 4);
+            }
+            const size_t largestTile = tileArea(dStepW, dStepH);
+            if (largestTile > kMaxTilePixels) {
+                constexpr uint64_t bytesPerPixel = 64;
+                const uint64_t available = pad_available_memory();
+                if (available && largestTile * bytesPerPixel + (128ULL << 20) > available) return PAD_RAW_MEMORY;
+            }
+        }
+
+        vector<float> tileIn, tileOut;
+        vector<uint16_t> encoded;
+        for (int dy0 = 0; dy0 < dstH; dy0 += dStepH) {
+            const int dy1 = min(dstH, dy0 + dStepH);
+            const int sy0 = downsample ? (y0 + int(floor(dy0 * scaleY))) : (y0 + dy0);
+            const int sy1 = downsample ? min(y0 + regionH, y0 + int(ceil(dy1 * scaleY))) : (y0 + dy1);
+            const int top = max(0, sy0 - pad);
+            const int bottom = min(fullH, sy1 + pad);
+            const int tileH = bottom - top;
+            for (int dx0 = 0; dx0 < dstW; dx0 += dStepW) {
+                if (pad_zoom_is_cancelled(cancelToken)) return 2;
+                const int dx1 = min(dstW, dx0 + dStepW);
+                const int sx0 = downsample ? (x0 + int(floor(dx0 * scaleX))) : (x0 + dx0);
+                const int sx1 = downsample ? min(x0 + regionW, x0 + int(ceil(dx1 * scaleX))) : (x0 + dx1);
+                const int left = max(0, sx0 - pad);
+                const int right = min(fullW, sx1 + pad);
+                const int tileW = right - left;
+                const size_t pixels = size_t(tileW) * size_t(tileH);
+
+                tileIn.resize(pixels * 3);
+                if (raw) {
+                    const int status = pad_zoom_copy(raw, left, top, tileW, tileH, tileIn.data());
+                    if (status == PAD_RAW_MEMORY) return PAD_RAW_MEMORY;
+                    if (status != 1) return pad_zoom_is_cancelled(cancelToken) ? 2 : 0;
+                } else {
+                    for (int row = 0; row < tileH; ++row) {
+                        const float *srcRow = rgb + (size_t(top + row) * size_t(fullW) + size_t(left)) * 3;
+                        memcpy(tileIn.data() + size_t(row) * size_t(tileW) * 3, srcRow, size_t(tileW) * 12);
+                    }
+                }
+                if (pad_zoom_is_cancelled(cancelToken)) return 2;
+
+                tileOut.resize(pixels * 3);
+                if (pad_render_scan_tile(stock, tileIn.data(), tileW, tileH,
+                                         left, top, fullW, fullH,
+                                         controls, seed, filter, scan_params28, tileOut.data()) != 1) {
+                    return 0;
+                }
+                if (pad_zoom_is_cancelled(cancelToken)) return 2;
+
+                encoded.resize(pixels * 4);
+                pad_encode(tileOut.data(), int(pixels), encoded.data());
+                const uint16_t *src = encoded.data();
+                if (!downsample) {
+                    const int ox = sx0 - left, oy = sy0 - top;
+                    const int tw = dx1 - dx0, th = dy1 - dy0;
+                    for (int row = 0; row < th; ++row) {
+                        const uint16_t *srcRow = src + (size_t(oy + row) * size_t(tileW) + size_t(ox)) * 4;
+                        uint16_t *dstRow = outRGBA + (size_t(dy0 + row) * size_t(dstW) + size_t(dx0)) * 4;
+                        memcpy(dstRow, srcRow, size_t(tw) * 8);
+                    }
+                } else {
+                    for (int dy = dy0; dy < dy1; ++dy) {
+                        const int r0 = max(sy0, y0 + int(floor(dy * scaleY)));
+                        const int r1 = min(sy1, max(r0 + 1, y0 + int(ceil((dy + 1) * scaleY))));
+                        uint16_t *dstRow = outRGBA + (size_t(dy) * size_t(dstW) + size_t(dx0)) * 4;
+                        for (int dx = dx0; dx < dx1; ++dx, dstRow += 4) {
+                            const int c0 = max(sx0, x0 + int(floor(dx * scaleX)));
+                            const int c1 = min(sx1, max(c0 + 1, x0 + int(ceil((dx + 1) * scaleX))));
+                            uint64_t sr = 0, sg = 0, sb = 0;
+                            const uint64_t count = uint64_t(r1 - r0) * uint64_t(c1 - c0);
+                            for (int ry = r0; ry < r1; ++ry) {
+                                const uint16_t *p = src + (size_t(ry - top) * size_t(tileW) + size_t(c0 - left)) * 4;
+                                for (int rx = c0; rx < c1; ++rx, p += 4) {
+                                    sr += p[0]; sg += p[1]; sb += p[2];
+                                }
+                            }
+                            dstRow[0] = uint16_t((sr + count / 2) / count);
+                            dstRow[1] = uint16_t((sg + count / 2) / count);
+                            dstRow[2] = uint16_t((sb + count / 2) / count);
+                            dstRow[3] = 65535;
+                        }
+                    }
+                }
+            }
+        }
+        return pad_zoom_is_cancelled(cancelToken) ? 2 : 1;
+    } catch (const std::bad_alloc &) { return PAD_RAW_MEMORY; }
+    catch (...) { return 0; }
+}
+
 extern "C" int pad_gpu_render_region(const float *rgb, int fullW, int fullH, uint64_t sourceToken,
                                      int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                                      void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,

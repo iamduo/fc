@@ -112,7 +112,7 @@ def _pregamut_paper_finish(d, p, controls, bias, stock, code):
 
 def apply_scan_cpu(pregamut_rgb: np.ndarray, scan: ScanFinish, *, apply_gamut: bool = True) -> np.ndarray:
     """Apply Tone + Color (+ optional Detail) + single gamut compression in compiled C++."""
-    arr = np.ascontiguousarray(pregamut_rgb, dtype=np.float32)
+    arr = np.array(pregamut_rgb, dtype=np.float32, copy=True, order='C')
     h, w = arr.shape[:2]
     lib = _library()
     cp = _to_cparams(scan)

@@ -169,7 +169,7 @@ class Workspace:
                     metadata=camera_metadata(path)
                     if metadata is not None:crops[name]=metadata
             return dict(ok=True,framing=crops)
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs'):
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes'):
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         settings=request.get('settings',{})
@@ -229,7 +229,7 @@ class Workspace:
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
-        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs'):
+        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs','scan_scopes'):
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
@@ -534,7 +534,7 @@ class Workspace:
             shown=replace(recipe, settings=replace(recipe.settings, scan=None)) if bypass else recipe
             reply['settled']=bool(request.get('settled'))
             img=preview(shown,edge,settled=reply['settled'])
-            if request.get('scan_clipping') or request.get('clipping_overlay'):
+            if request.get('scan_clipping') or request.get('clipping_overlay') or request.get('scan_scopes'):
                 clip_disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))
                 active_f=None if bypass else cfg.active_scan
                 pre_rgb=None
@@ -544,6 +544,12 @@ class Workspace:
                     if shown.settings.crop is not None and not request.get('uncropped'):
                         pre_rgb=framed(pre_rgb, shown.settings.crop)
                 reply['clipping']=scan_tools.clipping_stats(pre_rgb if pre_rgb is not None else img, active_f, final_rgb=img)
+                if request.get('scan_scopes'):
+                    reply['scopes']=scan_tools.compute_scopes(
+                        img, pre_rgb, active_f,
+                        cropped=bool(shown.settings.crop is not None and not request.get('uncropped')),
+                        settled=bool(reply['settled']),
+                    )
                 if request.get('clipping_overlay'):
                     img=scan_tools.paint_clipping_overlay(img, pre_rgb, active_f)
             if request.get('tonal_mask') and not bypass:

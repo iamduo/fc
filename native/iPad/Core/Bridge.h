@@ -32,6 +32,18 @@ int pad_render_pregamut(void *stock, const float *rgb, int w, int h, const doubl
                         uint32_t seed, int filter, float *pregamut_srgb);
 int pad_render_scan(void *stock, const float *rgb, int w, int h, const double *controls,
                     uint32_t seed, int filter, const float *scan_params28, float *linear_srgb);
+int pad_scan_detail_margin(const float *params28);
+int pad_scan_optical_margin(void *stock, int fullW, int fullH, const double *controls);
+int pad_render_scan_tile(void *stock, const float *tile_rgb, int tileW, int tileH,
+                         int originX, int originY, int fullW, int fullH,
+                         const double *controls, uint32_t seed, int filter,
+                         const float *scan_params28, float *linear_srgb);
+int pad_scan_scopes(const float *final_rgb, const float *pregamut_rgb, int w, int h,
+                    const float *params28,
+                    float *hist_r64, float *hist_g64, float *hist_b64,
+                    float *hist_l64, float *hist_in64,
+                    float *wf_luma, float *wf_r, float *wf_g, float *wf_b,
+                    float *vec_grid, float *zone_casts6);
 int pad_scan_clipping_stats(const float *linear_rgb, int count, const float *params28, float *out_stats10);
 void pad_scan_clipping_overlay(uint16_t *rgba16, int count);
 int pad_scan_sample_neutral(const float *pregamut_rgb, int w, int h, float x, float y, float radius,
@@ -89,6 +101,11 @@ int pad_gpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
                                   int fullW, int fullH, uint64_t sourceToken,
                                   int x0, int y0, int regionW, int regionH, int dstW, int dstH,
                                   void *stock, uint64_t stockToken, const double *controls, uint32_t seed, int filter,
+                                  const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
+int pad_cpu_render_subregion_scan(const float *rgb, const PadZoomRaw *raw,
+                                  int fullW, int fullH,
+                                  int x0, int y0, int regionW, int regionH, int dstW, int dstH,
+                                  void *stock, const double *controls, uint32_t seed, int filter,
                                   const float *scan_params28, uint64_t cancelToken, uint16_t *outRGBA);
 void pad_gpu_trim(void);
 uint64_t pad_gpu_zoom_scratch_bytes(void);

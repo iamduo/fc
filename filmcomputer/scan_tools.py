@@ -340,3 +340,103 @@ def dye_study_deltas(dye_saturation: float = 0.0, purity: float = 0.0, overlap: 
         if abs(clamped) > 1e-9:
             resolved[k] = float(clamped)
     return resolved
+
+
+def compute_scopes(final_rgb: np.ndarray, pregamut_rgb: np.ndarray | None = None,
+                   finish: scan_mod.ScanFinish | None = None, *,
+                   cropped: bool = False, settled: bool = False,
+                   bins: int = 64, wf_cols: int = 64, wf_rows: int = 32,
+                   vec_size: int = 40) -> dict:
+    """Compute labeled RGB histogram, tone response, waveform/parade, and vectorscope.
+
+    Read-only observation of the active proof; never alters image pixels or recipes.
+    """
+    f = finish or scan_mod.IDENTITY
+    rgb = np.clip(np.asarray(final_rgb, dtype=np.float32), 0.0, 1.0)
+    # Encode display sRGB [0, 1] for perceptual histogram, waveform & vectorscope axes
+    srgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * np.power(np.maximum(rgb, 0.0031308), 1.0 / 2.4) - 0.055)
+    srgb = np.clip(srgb, 0.0, 1.0)
+    y_disp = (0.2126 * srgb[..., 0] + 0.7152 * srgb[..., 1] + 0.0722 * srgb[..., 2]).astype(np.float32)
+
+    def _hist(channel):
+        counts, _ = np.histogram(channel, bins=bins, range=(0.0, 1.0))
+        peak = max(1, int(counts.max()))
+        return [round(float(c) / peak, 4) for c in counts]
+
+    # Input luminance distribution for Tone Response overlay
+    if pregamut_rgb is not None:
+        pre = np.asarray(pregamut_rgb, dtype=np.float32)
+        if f.exposure != 0.0:
+            pre = pre * np.float32(2.0 ** f.exposure)
+        y_in_lin = np.clip(pre[..., 0] * np.float32(scan_mod.WR)
+                           + pre[..., 1] * np.float32(scan_mod.WG)
+                           + pre[..., 2] * np.float32(scan_mod.WB), 0.0, 1.0)
+    else:
+        y_in_lin = np.clip(rgb[..., 0] * np.float32(scan_mod.WR)
+                           + rgb[..., 1] * np.float32(scan_mod.WG)
+                           + rgb[..., 2] * np.float32(scan_mod.WB), 0.0, 1.0)
+    input_hist = _hist(y_in_lin)
+
+    # Waveform & RGB Parade (columns = horizontal spatial position, rows = bottom-to-top intensity)
+    h, w = srgb.shape[:2]
+    step_y = max(1, h // 128)
+    step_x = max(1, w // 256)
+    sub = srgb[::step_y, ::step_x]
+    sub_y = y_disp[::step_y, ::step_x]
+    sh, sw = sub.shape[:2]
+    col_idx = np.clip((np.arange(sw) * wf_cols) // max(1, sw), 0, wf_cols - 1)
+    col_grid = np.broadcast_to(col_idx[None, :], (sh, sw)).ravel()
+
+    def _wave(plane):
+        row_idx = np.clip((plane.ravel() * (wf_rows - 1)).astype(np.int32), 0, wf_rows - 1)
+        grid = np.zeros((wf_rows, wf_cols), dtype=np.float32)
+        np.add.at(grid, (row_idx, col_grid), 1.0)
+        peak = max(1.0, float(np.percentile(grid[grid > 0], 98)) if np.any(grid > 0) else 1.0)
+        grid = np.clip(grid / peak, 0.0, 1.0)
+        return [round(float(v), 3) for v in grid.ravel()]
+
+    # Vectorscope (Cb, Cr in [-0.5, 0.5] mapped to vec_size x vec_size; neutral -> exact center!)
+    cb = (sub[..., 2] - sub_y) * 0.5389   # BT.709 Cb in [-0.5, 0.5]
+    cr = (sub[..., 0] - sub_y) * 0.6350   # BT.709 Cr in [-0.5, 0.5]
+    vx = np.clip(((cb.ravel() + 0.5) * (vec_size - 1) + 0.5).astype(np.int32), 0, vec_size - 1)
+    vy = np.clip(((cr.ravel() + 0.5) * (vec_size - 1) + 0.5).astype(np.int32), 0, vec_size - 1)
+    vgrid = np.zeros((vec_size, vec_size), dtype=np.float32)
+    np.add.at(vgrid, (vy, vx), 1.0)
+    vpeak = max(1.0, float(np.max(vgrid)))
+    vgrid = np.sqrt(vgrid / vpeak)
+
+    # Color by brightness (mean Cb, Cr in shadows / midtones / highlights)
+    by_zone = {}
+    for zname, lo, hi in (('shadows', 0.0, 0.30), ('midtones', 0.30, 0.70), ('highlights', 0.70, 1.01)):
+        mask = (sub_y >= lo) & (sub_y < hi)
+        if np.any(mask):
+            by_zone[zname] = {
+                'cb': round(float(np.mean(cb[mask])), 4),
+                'cr': round(float(np.mean(cr[mask])), 4),
+                'chroma': round(float(np.hypot(np.mean(cb[mask]), np.mean(cr[mask]))), 4),
+            }
+        else:
+            by_zone[zname] = {'cb': 0.0, 'cr': 0.0, 'chroma': 0.0}
+
+    return {
+        'input_label': 'Output · sRGB',
+        'scope_label': 'Crop' if cropped else 'Frame',
+        'status_label': 'Settled' if settled else 'Draft',
+        'bins': bins,
+        'hist_r': _hist(srgb[..., 0]),
+        'hist_g': _hist(srgb[..., 1]),
+        'hist_b': _hist(srgb[..., 2]),
+        'hist_luma': _hist(y_disp),
+        'hist_input': input_hist,
+        'clipping': clipping_stats(pregamut_rgb if pregamut_rgb is not None else rgb, f, final_rgb=rgb),
+        'tone_curve': tone_curve_samples(f, count=65),
+        'wf_cols': wf_cols,
+        'wf_rows': wf_rows,
+        'wf_luma': _wave(sub_y),
+        'wf_r': _wave(sub[..., 0]),
+        'wf_g': _wave(sub[..., 1]),
+        'wf_b': _wave(sub[..., 2]),
+        'vec_size': vec_size,
+        'vec_grid': [round(float(v), 3) for v in vgrid.ravel()],
+        'color_by_brightness': by_zone,
+    }
