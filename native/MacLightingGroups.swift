@@ -20,7 +20,7 @@ extension Studio {
             specs.append(row)
         }
         guard !specs.isEmpty else { return [] }
-        let (reply, _) = try await requestFrames([
+        let (reply, _) = try await callWorkerDirect([
             "mode": "lighting_groups",
             "edge": 280,
             "frames": specs,
