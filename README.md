@@ -204,7 +204,20 @@ The [assistant](research/Intelligence.md) caches scene measurements, tries a gri
 
 ### Installation boundary
 
-This is a development build for this Mac. Keep the app alongside `env.sh`, `native/` and `filmcomputer/`. It reads the installed Python environment and external material data from `../pocketlab/.pocketlab-local/Proof-Map/stock-data`. The sample and public research photos are also external. In a linked checkout, export `FC_LAB` with the absolute path to the existing `.pocketlab-local` directory before running `bash native/build.sh`. The local app remembers that path. If the lab is in Documents, macOS may ask for access on first launch. No server or upload is required. See [environment variables](env.sh) and [profile and data credits](research/Materials.md). The profiles are supplied under CC BY-SA 4.0. A redistributable build would need dependency packaging and a distribution review.
+This is a development build for this Mac. Keep the app alongside `env.sh`, `native/` and `filmcomputer/` (or run `bash native/build.sh --install` to install `/Applications/Film Computer.app` linked back to this checkout via `Root.txt`).
+
+Runtime rendering and iPad/Android material packing require two external, gitignored ingredients under `.work/lab/Proof-Map/stock-data` (overridable via `FC_LAB` / `FC_DATA` / `FC_PYTHON` in [env.sh](env.sh)):
+
+1. **Python 3.13.12 virtual environment** (`$FC_DATA/venv/bin/python3`) with the pinned numerical and imaging packages (`colour-science`, `numpy`, `scipy`, `rawpy`, `Pillow`, `OpenImageIO`, `tifffile`, `scikit-image`, `matplotlib`).
+2. **Two pinned upstream film-profile archives** read by the 13 released stocks and 20 prior Under Review stocks: `spektrafilm-0.3.3` (CC BY-SA 4.0) and `spectral_film_lut` commit `9245e7fb83e3fdf01a755369e55f25dfc1cd0e5d` (MIT). *(The 6 archival vector-PDF slide stocks in [slide_stocks_data.py](filmcomputer/slide_stocks_data.py) are self-contained and do not read `FC_DATA`.)*
+
+On a fresh checkout, run the idempotent bootstrap script once to download both pinned archives, build the venv, and verify every profile SHA-256 against [stock_versions.json](filmcomputer/stock_versions.json):
+
+```bash
+bash native/setup-lab.sh
+```
+
+Both [env.sh](env.sh) and [Engine.swift](native/Engine.swift) default to `$FC_HOME/.work/lab` (falling back to the historical sibling `../pocketlab/.pocketlab-local` only if `.work/lab` is absent). The frozen core stock modules (`material.py`, `emulsions.py`, `review.py`) keep their original default-path string untouched because their source bytes are hashed into all released stock fingerprints; every CLI, worker, app, and test entry point passes `FC_DATA` from `env.sh` / `Engine.swift`. In a linked git worktree, share the main checkout's lab without duplicating it by exporting `export FC_LAB="/abs/path/to/filmcomputer/.work/lab"` before running `bash native/build.sh` or `bash native/iPad/prepare.sh`. Optional public test RAWs (`FilmComputerPublicRAWs/`) are also external and skipped automatically when absent. No server or upload is required. See [profile and data credits](research/Materials.md). A redistributable build would need dependency packaging and a distribution review.
 
 ### Independent E100 in the editor
 

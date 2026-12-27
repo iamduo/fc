@@ -9,7 +9,7 @@ A Mac design study for Film Computer. Imagine setting exposure on a small instru
 Field uses the [same local environment and renderer](../../README.md#installation-boundary) as the editor. From the project root, run these commands in Bash.
 
 ```bash
-# In a linked checkout, first set FC_LAB to the absolute path of the existing .pocketlab-local directory.
+# On a fresh checkout, run `bash native/setup-lab.sh` first. In a linked worktree, set FC_LAB to the main checkout's .work/lab directory.
 bash native/build-field.sh
 open "Film Computer Field.app"
 ```

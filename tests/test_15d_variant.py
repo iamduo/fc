@@ -15,7 +15,7 @@ from filmcomputer.worker import Workspace
 
 
 def _public_raw(name: str) -> Path | None:
-    lab = Path(os.environ.get("FC_LAB", Path(__file__).resolve().parent.parent.parent / "pocketlab/.pocketlab-local"))
+    lab = Path(os.environ.get("FC_LAB", Path(__file__).resolve().parent.parent / ".work/lab"))
     p = lab / "FilmComputerPublicRAWs" / name
     return p if p.is_file() else None
 

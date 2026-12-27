@@ -134,8 +134,8 @@ def snapshot():
     if dest.exists():
         raise FileExistsError(f'Existing snapshot left unchanged at {dest}')
     ARCHIVE.mkdir(mode=0o700,exist_ok=True)
-    # Use the same path spelling as material._path, including the sibling
-    # directory (../pocketlab) in the default development environment.
+    # Use the same path spelling as material._path, resolved from FC_DATA
+    # (.work/lab/Proof-Map/stock-data by default via env.sh).
     data=Path(os.environ['FC_DATA'])
     with tempfile.TemporaryDirectory(dir=ARCHIVE) as tmp:
         folder=Path(tmp)

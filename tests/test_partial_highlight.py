@@ -123,7 +123,9 @@ class PartialHighlightTests(unittest.TestCase):
             self.assertNotIn('highlight_recovery', rp.as_dict()['settings'])
 
     def test_real_raw_v5_vs_v6_and_worker_cache(self):
-        sample = Path('/Users/duo/Documents/ChatGPT/pocketlab/.pocketlab-local/FilmComputerPublicRAWs/p02.raf')
+        import os
+        lab = Path(os.environ.get('FC_LAB', Path(__file__).resolve().parents[1] / '.work/lab'))
+        sample = lab / 'FilmComputerPublicRAWs/p02.raf'
         if not sample.is_file():
             self.skipTest('Local sample RAW not available')
         p5 = load(sample, edge=512, daylight_gate=True, highlight_recovery=False)

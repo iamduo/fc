@@ -5,7 +5,7 @@ from filmcomputer.photo import load, sha256, Photo
 import numpy as np
 
 HOME = Path(__file__).resolve().parents[1]
-LAB = Path(os.environ.get('FC_LAB', HOME.parent/'pocketlab/.pocketlab-local'))
+LAB = Path(os.environ.get('FC_LAB', HOME / '.work/lab'))
 NOTES = LAB.parent/'Docs/RD/Notes'
 CACHE = HOME/'.work/cache'
 def roll():

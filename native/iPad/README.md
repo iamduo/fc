@@ -4,7 +4,7 @@ A native iPadOS 17+ darkroom. The iPad decodes, meters, develops and exports pho
 
 ## Build
 
-Use Xcode with its Metal toolchain, XcodeGen and the [Mac lab environment](../../README.md#installation-boundary). In a separate worktree, point `FC_LAB` at the existing `.pocketlab-local` directory. From the repository root run
+Use Xcode with its Metal toolchain, XcodeGen and the [Mac lab environment](../../README.md#installation-boundary) (`bash native/setup-lab.sh` on a fresh checkout). In a separate worktree, point `FC_LAB` at the existing `.work/lab` directory. From the repository root run
 
 ```bash
 bash native/iPad/prepare.sh
