@@ -848,7 +848,7 @@ actor Darkroom {
         if let result = films[key] { return result }
         if wb != nil {
             let timedKeys = films.keys.filter { $0.contains("#t:") }
-            let maxTimed = gallery ? 1 : 4
+            let maxTimed = gallery ? 1 : 8
             if timedKeys.count >= maxTimed {
                 metal = nil
                 if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
@@ -1366,6 +1366,104 @@ actor Darkroom {
         ]
         return ScanBalanceSuggestion(withheld: withheld, reason: reason, confidence: confidence, candidates: candidates)
     }
+
+    /// Renders all four negative outputs (Endura, Crystal Archive, Kodak 2383, Lab Scan M)
+    /// from the exact same frozen working negative, exposure anchor, stock version,
+    /// developed film, grain seed, crop, Lab Tech decision/totals, and locks without
+    /// ever re-metering during preview.
+    func renderNegativeOutputGrid(frame: Frame, edit: Edit, decision: Decision,
+                                  compareMode: ScanOutputCompareMode,
+                                  draftScan: ScanFinish) async throws -> [NegativeOutputTile] {
+        try Task.checkCancellation()
+        var stock = frame.stocks[edit.index]
+        guard stock.paper else {
+            throw Failure("Four-output comparison applies to color negatives.")
+        }
+        stock.decision = decision
+        let defaultPaper = stock.defaultPaper ?? "endura"
+        let activePaper = stock.effectivePaper(edit.paper) ?? defaultPaper
+        let frozenPrintEV = edit.total(.paper, stock)
+        let (wkey, item) = try await entry(frame, edit)
+        let proof = item.raster
+        let wb = timingWB(frame, edit, stock, proof)
+        let sourceEdge = max(frame.width, frame.height)
+        let normalizedDraft = draftScan.isIdentity ? nil : draftScan
+
+        var tiles: [NegativeOutputTile] = []
+        tiles.reserveCapacity(NegativeOutputCode.allCases.count)
+        for code in NegativeOutputCode.allCases {
+            try Task.checkCancellation()
+            let isNative = code.rawValue == defaultPaper
+            let isActive = code.rawValue == activePaper
+            let outputKey = ScanSupport.outputKey(stockKey: edit.scanStockKey, outputID: code.rawValue)
+            let saved = edit.scans[outputKey].flatMap { $0.isIdentity ? nil : $0 }
+            let tileScan: ScanFinish?
+            switch compareMode {
+            case .same:
+                tileScan = normalizedDraft
+            case .saved:
+                tileScan = isActive ? (normalizedDraft ?? saved) : saved
+            }
+
+            var candEdit = edit
+            candEdit.paper = isNative ? nil : code.rawValue
+            candEdit.frozen = edit.assisted ? decision : edit.frozen
+            candEdit.scan = tileScan
+
+            let key = PrintKey(frame, candEdit, .proof)
+            let image: CGImage
+            if let hit = cached(key) {
+                image = hit
+            } else {
+                let process = try printFilm(stock, candEdit, sceneWB: wb)
+                let gpu: MetalPreview?
+                if process.variant == nil && backend != .cpu {
+                    if let active = metal, active.0 == wkey {
+                        gpu = active.1
+                    } else if let created = MetalPreview(proof) {
+                        metal = (wkey, created)
+                        gpu = created
+                    } else {
+                        gpu = nil
+                    }
+                } else {
+                    gpu = nil
+                }
+                image = try render(proof, stock: stock, process: process, edit: candEdit,
+                                   metal: gpu, backend: backend, sourceEdge: sourceEdge)
+                let limit = 8
+                let peers = order.filter { $0.resolution == .proof }
+                if peers.count >= limit, let oldest = peers.first {
+                    prints.removeValue(forKey: oldest)
+                    order.removeAll { $0 == oldest }
+                }
+                order.append(key)
+                prints[key] = image
+            }
+
+            tiles.append(NegativeOutputTile(
+                code: code,
+                image: image,
+                isNative: isNative,
+                isActive: isActive,
+                hasSavedFinish: saved != nil,
+                appliedScan: tileScan,
+                printEV: frozenPrintEV
+            ))
+        }
+        return tiles
+    }
+}
+
+struct NegativeOutputTile: Identifiable {
+    let code: NegativeOutputCode
+    let image: CGImage
+    let isNative: Bool
+    let isActive: Bool
+    let hasSavedFinish: Bool
+    let appliedScan: ScanFinish?
+    let printEV: Double
+    var id: String { code.rawValue }
 }
 
 enum ScanClippingOverlay {

@@ -169,7 +169,7 @@ class Workspace:
                     metadata=camera_metadata(path)
                     if metadata is not None:crops[name]=metadata
             return dict(ok=True,framing=crops)
-        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance'):
+        if mode not in ('current','unassisted','compare','proof','export','detail','load','strips','scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs'):
             raise ValueError('Unknown workbench command')
         is_raw=Path(request['source']).suffix.lower()[1:] in RAWS
         settings=request.get('settings',{})
@@ -229,7 +229,7 @@ class Workspace:
                 recipe=replace(recipe,settings=cfg,model=cfg.renderer_for(recipe.scene_wb))
         else:
             recipe=room.resolve(cfg)
-        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance'):
+        if mode not in ('scale','lab','films','scan_scale','scan_sample_neutral','scan_suggest_balance','scan_outputs'):
             self.last=recipe
         state=recipe.as_dict()
         evidence=state['evidence']
@@ -381,6 +381,43 @@ class Workspace:
             if request.get('include_source'):
                 frames.append(preview(variation(base),680))
             emit(frames)
+        elif mode=='scan_outputs':
+            if cfg.material != 'negative':
+                raise ValueError('Four-output comparison applies to color negatives.')
+            from . import papers
+            edge=max(240,min(960,int(request.get('edge',640))))
+            compare_mode=request.get('compare_mode','same')
+            saved_map=request.get('saved_scans') or {}
+            native_paper=catalog.default_paper(cfg.stock)
+            active_paper=catalog.effective_paper(cfg.stock, cfg.paper)
+            outputs_meta=[]
+            images=[]
+            titles={'endura':'Endura','crystal_archive':'Crystal Archive',
+                    'kodak_2383':'Kodak 2383','lab_scan_m':'Lab Scan M'}
+            for code in papers.CODES:
+                checkpoint()
+                paper_override=None if code == native_paper else code
+                if compare_mode == 'saved':
+                    raw_scan=saved_map.get(code)
+                    tile_scan=scan_mod.ScanFinish.parse_flat(raw_scan) if raw_scan else None
+                else:
+                    tile_scan=cfg.scan
+                cand_cfg=replace(cfg, paper=paper_override, scan=tile_scan)
+                # Freeze the developed negative, grain seed, crop, Lab Tech totals, and locks
+                # across all four output tiles without re-metering!
+                cand_rec=replace(recipe, settings=cand_cfg, model=cand_cfg.renderer_for(recipe.scene_wb))
+                images.append(preview(cand_rec, edge))
+                outputs_meta.append({
+                    'code': code,
+                    'title': titles.get(code, code),
+                    'is_native': code == native_paper,
+                    'is_active': code == active_paper,
+                    'has_saved': bool(saved_map.get(code)),
+                    'print_ev': float(recipe.final.print_ev),
+                })
+            reply['outputs']=outputs_meta
+            reply['compare_mode']=compare_mode
+            emit(images)
         elif mode=='scan_sample_neutral':
             edge=max(240,min(960,int(request.get('edge',640))))
             disp=self.sizes.get(edge) or replace(photo,rgb=resize(photo.rgb,edge))

@@ -2762,4 +2762,322 @@ import XCTest
         let afterMaskPx = readPixels16(sourceImg)
         XCTAssertEqual(beforeMaskPx, afterMaskPx, "Tonal mask preview must NEVER mutate cached/exported pixels")
     }
+
+    func testScanMilestone4NegativeOutputsAndDye() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+        let ids = frame.stocks.map(\.id)
+        let portraIndex = try XCTUnwrap(ids.firstIndex(of: "negative"))
+        let csIndex = try XCTUnwrap(ids.firstIndex(of: "cinestill800t"))
+        let aeroIndex = try XCTUnwrap(ids.firstIndex(of: "aerocolor125"))
+
+        func readPixels16(_ img: CGImage) -> [UInt16] {
+            let w = img.width, h = img.height
+            var buf = [UInt16](repeating: 0, count: w * h * 4)
+            let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+            let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+            buf.withUnsafeMutableBytes { p in
+                if let ctx = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 16,
+                                       bytesPerRow: w * 8, space: cs, bitmapInfo: info) {
+                    ctx.interpolationQuality = .none
+                    ctx.setBlendMode(.copy)
+                    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                }
+            }
+            return buf
+        }
+
+        func maxChannelDiff(_ a: CGImage, _ b: CGImage) -> Int {
+            XCTAssertEqual(a.width, b.width)
+            XCTAssertEqual(a.height, b.height)
+            let bufA = readPixels16(a)
+            let bufB = readPixels16(b)
+            var worst = 0
+            for i in 0..<(a.width * a.height) {
+                for c in 0..<3 {
+                    worst = max(worst, abs(Int(bufA[i * 4 + c]) - Int(bufB[i * 4 + c])))
+                }
+            }
+            return worst
+        }
+
+        let m4Scan = ScanFinish(
+            exposure: 0.22, midtones: 14.0, contrast: 16.0, shadows: 12.0, highlights: -14.0,
+            blacks: 1.5, whites: 97.5, shadow_rolloff: 18.0, highlight_rolloff: 26.0,
+            warmth: -0.10, tint: 0.05, saturation: 112.0,
+            shadows_warmth: 0.14, shadows_tint: -0.04,
+            highlights_warmth: -0.08, highlights_tint: 0.03
+        )
+        let fixedFinish = Finish(grain: 0.85, halation: 0.65, diffusion: 0.9, gate_mm: 36.0, seed: 211)
+        let fixedDecision = Decision(
+            delta: ["film_ev": 0.18, "print_ev": -0.22, "warmth": 0.03, "tint": -0.01],
+            reason: "Frozen Lab Tech for 4-output comparison",
+            status: "apply",
+            source: "scene"
+        )
+        let portraStock = frame.stocks[portraIndex]
+        let virtualNeg = VirtualStock(
+            name: "M4 Virtual Negative",
+            parent: portraStock.parent,
+            revision: portraStock.revision,
+            renderer: portraStock.model,
+            transform: Catalog.shared.transform,
+            changes: ["r.shift": 0.12, "g.contrast": 4.0, "b.dye": -5.0, "interaction": 0.06]
+        )
+        XCTAssertTrue(virtualNeg.valid(for: portraStock))
+        XCTAssertTrue(frame.stocks[csIndex].tungsten == true)
+        XCTAssertEqual(frame.stocks[aeroIndex].defaultPaper, "lab_scan_m")
+
+        // 1. All 4 negative outputs with fixed development/grain/Lab Tech totals + CPU vs Metal parity (<= 2 LSB)
+        // on Portra 400, CineStill 800T (tungsten), Aerocolor 125, and a virtual negative.
+        let targets: [(String, Int, VirtualStock?, NegativeOutputCode)] = [
+            ("portra400", portraIndex, nil, .endura),
+            ("cinestill800t", csIndex, nil, .endura),
+            ("aerocolor125", aeroIndex, nil, .labScanM),
+            ("virtual-portra400", portraIndex, virtualNeg, .endura),
+        ]
+        for (label, idx, virt, expectedNative) in targets {
+            var edit = Edit(
+                crop: [0.08, 0.08, 0.84, 0.84],
+                finish: fixedFinish,
+                virtual: virt,
+                frozen: fixedDecision,
+                index: idx,
+                assisted: true
+            )
+            edit.manual = [.exposure: 0.15, .paper: -0.10, .warmth: 0.04, .tint: -0.02]
+            edit.pins = [.exposure] // exposure locked; paper uses manual (-0.10) + frozen Lab Tech (-0.22) = -0.32 EV
+
+            let cpuTiles = try await cpu.renderNegativeOutputGrid(
+                frame: frame, edit: edit, decision: fixedDecision,
+                compareMode: .same, draftScan: m4Scan
+            )
+            let gpuTiles = try await gpu.renderNegativeOutputGrid(
+                frame: frame, edit: edit, decision: fixedDecision,
+                compareMode: .same, draftScan: m4Scan
+            )
+            XCTAssertEqual(cpuTiles.map(\.code), NegativeOutputCode.allCases, label)
+            XCTAssertEqual(gpuTiles.map(\.code), NegativeOutputCode.allCases, label)
+
+            for (cTile, gTile) in zip(cpuTiles, gpuTiles) {
+                XCTAssertEqual(cTile.isNative, cTile.code == expectedNative, "\(label) native mismatch on \(cTile.code.rawValue)")
+                XCTAssertEqual(cTile.printEV, -0.32, accuracy: 1e-9, "\(label) printEV must hold frozen total across \(cTile.code.rawValue)")
+                XCTAssertEqual(cTile.appliedScan, m4Scan, "\(label) same-settings mode must apply draftScan")
+                let worst = maxChannelDiff(cTile.image, gTile.image)
+                XCTAssertLessThanOrEqual(worst, 2, "M4 Metal parity failed for \(label) \(cTile.code.rawValue): worst=\(worst) LSB")
+
+                // Exact agreement with direct develop() using identical frozen decision (proves zero re-metering)
+                var direct = edit
+                direct.paper = cTile.isNative ? nil : cTile.code.rawValue
+                direct.frozen = fixedDecision
+                direct.scan = m4Scan
+                let directCPU = try await cpu.develop(frame, direct)
+                XCTAssertEqual(maxChannelDiff(cTile.image, directCPU), 0, "\(label) \(cTile.code.rawValue) grid tile must match direct frozen develop")
+            }
+
+            // Confirm all 4 outputs are visually distinct under fixed development & grain seed
+            for i in 0..<cpuTiles.count {
+                for j in (i + 1)..<cpuTiles.count {
+                    let diff = meanAbsDiff(cpuTiles[i].image, cpuTiles[j].image)
+                    XCTAssertGreaterThan(diff, 100.0, "\(label) outputs \(cpuTiles[i].code.rawValue) and \(cpuTiles[j].code.rawValue) should differ")
+                }
+            }
+        }
+
+        // Verify Same settings vs Saved finishes comparison mode semantics
+        let finishEndura = ScanFinish(exposure: -0.30, contrast: -12.0, warmth: 0.08)
+        let finishCA = ScanFinish(exposure: 0.35, midtones: 22.0, warmth: -0.14, tint: 0.07)
+        let finish2383 = ScanFinish(exposure: 0.12, contrast: 28.0, shadows: -10.0, saturation: 118.0)
+        let finishScanM = ScanFinish(exposure: -0.15, highlights: -24.0, tint: -0.06)
+
+        var compareEdit = Edit(finish: fixedFinish, paper: "kodak_2383", frozen: fixedDecision, index: portraIndex, assisted: true)
+        let stockKey = compareEdit.scanStockKey
+        compareEdit.scans[ScanSupport.outputKey(stockKey: stockKey, outputID: "endura")] = finishEndura
+        compareEdit.scans[ScanSupport.outputKey(stockKey: stockKey, outputID: "crystal_archive")] = finishCA
+        compareEdit.scans[ScanSupport.outputKey(stockKey: stockKey, outputID: "kodak_2383")] = finish2383
+
+        let sameTiles = try await cpu.renderNegativeOutputGrid(
+            frame: frame, edit: compareEdit, decision: fixedDecision,
+            compareMode: .same, draftScan: finish2383
+        )
+        let savedTiles = try await cpu.renderNegativeOutputGrid(
+            frame: frame, edit: compareEdit, decision: fixedDecision,
+            compareMode: .saved, draftScan: finish2383
+        )
+        XCTAssertEqual(sameTiles.map(\.appliedScan), [finish2383, finish2383, finish2383, finish2383])
+        XCTAssertEqual(savedTiles.map(\.appliedScan), [finishEndura, finishCA, finish2383, nil])
+        XCTAssertEqual(savedTiles.map(\.hasSavedFinish), [true, true, true, false])
+        XCTAssertEqual(savedTiles.map(\.isActive), [false, false, true, false])
+        XCTAssertGreaterThan(meanAbsDiff(sameTiles[0].image, savedTiles[0].image), 150.0, "Endura must differ between Same and Saved modes")
+        XCTAssertEqual(maxChannelDiff(sameTiles[2].image, savedTiles[2].image), 0, "Active Kodak 2383 must match between Same and Saved modes")
+
+        // 2. Applying a finish to Crystal Archive, switching to Kodak 2383 & Lab Scan M, returning to Crystal Archive
+        // recovers the exact edit; plus single-step Apply preserving frozen Lab Tech & undoable Re-evaluate Lab Tech.
+        let session = Session(frame, savedData: nil)
+        session.update {
+            $0.selectStock(portraIndex)
+            $0.assisted = true
+            $0.manual = [.exposure: 0.10, .paper: -0.05]
+        }
+        try await session.meter()
+        let entryDecision = try XCTUnwrap(session.stock.decision)
+
+        // Commit output switch (Endura -> Crystal Archive) with finishCA in ONE undoable edit preserving Lab Tech totals
+        session.applyScanDraft(finishCA, outputPaper: "crystal_archive", frozenDecision: entryDecision)
+        XCTAssertEqual(session.edit.paper, "crystal_archive")
+        XCTAssertEqual(session.edit.activeScan, finishCA)
+        XCTAssertEqual(session.edit.frozen, entryDecision, "Switching output in Scan must preserve proofed Lab Tech totals")
+        XCTAssertTrue(session.pendingLabTechReEvaluation)
+        XCTAssertTrue(session.canReEvaluateLabTech)
+
+        // Single undo restores Endura cleanly; redo restores Crystal Archive + finishCA + preserved frozen totals
+        session.undo()
+        XCTAssertNil(session.edit.paper)
+        XCTAssertNil(session.edit.activeScan)
+        XCTAssertNil(session.edit.frozen)
+        XCTAssertFalse(session.pendingLabTechReEvaluation)
+        session.redo()
+        XCTAssertEqual(session.edit.paper, "crystal_archive")
+        XCTAssertEqual(session.edit.activeScan, finishCA)
+        XCTAssertEqual(session.edit.frozen, entryDecision)
+
+        // Explicit Re-evaluate Lab Tech clears frozen as a separate undoable action
+        session.reEvaluateLabTechForCurrentOutput()
+        XCTAssertNil(session.edit.frozen, "reEvaluateLabTechForCurrentOutput must clear frozen for fresh metering")
+        XCTAssertFalse(session.pendingLabTechReEvaluation)
+        XCTAssertEqual(session.edit.paper, "crystal_archive")
+        XCTAssertEqual(session.edit.activeScan, finishCA)
+        session.undo()
+        XCTAssertEqual(session.edit.frozen, entryDecision, "Undo after re-evaluation must restore preserved frozen decision")
+        XCTAssertEqual(session.edit.paper, "crystal_archive")
+        XCTAssertEqual(session.edit.activeScan, finishCA)
+        session.redo()
+        XCTAssertNil(session.edit.frozen)
+
+        // Switch to Kodak 2383 (apply finish2383), then Lab Scan M (apply finishScanM), then return to Crystal Archive
+        session.applyScanDraft(finish2383, outputPaper: "kodak_2383", frozenDecision: entryDecision)
+        XCTAssertEqual(session.edit.paper, "kodak_2383")
+        XCTAssertEqual(session.edit.activeScan, finish2383)
+        session.applyScanDraft(finishScanM, outputPaper: "lab_scan_m", frozenDecision: entryDecision)
+        XCTAssertEqual(session.edit.paper, "lab_scan_m")
+        XCTAssertEqual(session.edit.activeScan, finishScanM)
+
+        // Returning to Crystal Archive recovers the exact edit!
+        session.update { $0.paper = "crystal_archive" }
+        XCTAssertEqual(session.edit.activeScan, finishCA, "Returning to Crystal Archive must recover exact Scan finish")
+        session.update { $0.paper = "kodak_2383" }
+        XCTAssertEqual(session.edit.activeScan, finish2383, "Returning to Kodak 2383 must recover exact Scan finish")
+        session.update { $0.paper = "lab_scan_m" }
+        XCTAssertEqual(session.edit.activeScan, finishScanM, "Returning to Lab Scan M must recover exact Scan finish")
+
+        // 3. filmcomputer.photo.2 export/replay with non-default paper (kodak_2383 and lab_scan_m),
+        // virtual negative, crop, filter, and Lab Tech locked!
+        for nonDefaultPaper in ["kodak_2383", "lab_scan_m"] {
+            var richEdit = Edit(
+                crop: [0.12, 0.08, 0.76, 0.80],
+                finish: fixedFinish,
+                lens_filter: .amber,
+                paper: nonDefaultPaper,
+                virtual: virtualNeg,
+                index: portraIndex,
+                assisted: true
+            )
+            richEdit.manual = [.exposure: 0.25, .paper: -0.15, .warmth: 0.04, .tint: -0.02]
+            richEdit.pins = [.exposure, .paper]
+            richEdit.storeScan(m4Scan)
+
+            let exported = try await cpu.export(frame, richEdit, format: .tiff, sidecar: true)
+            defer { try? FileManager.default.removeItem(at: exported[0].deletingLastPathComponent()) }
+            let rawObj = try XCTUnwrap(JSONSerialization.jsonObject(with: try Data(contentsOf: exported[1])) as? [String: Any])
+            XCTAssertEqual(rawObj["schema"] as? String, ScanFinish.schemaV2)
+            let settingsDict = try XCTUnwrap(rawObj["settings"] as? [String: Any])
+            XCTAssertEqual(settingsDict["paper"] as? String, nonDefaultPaper)
+            XCTAssertEqual(settingsDict["lens_filter"] as? String, "85B")
+            XCTAssertEqual(settingsDict["crop"] as? [Double], [0.12, 0.08, 0.76, 0.80])
+            XCTAssertEqual(Set(settingsDict["locks"] as? [String] ?? []), Set(["film_ev", "print_ev"]))
+            XCTAssertNotNil(settingsDict["virtual"])
+            let scanDict = try XCTUnwrap(rawObj["scan"] as? [String: Any])
+            XCTAssertEqual(scanDict["output"] as? String, nonDefaultPaper)
+
+            let replayed = try await cpu.readRecipe(exported[1], for: frame)
+            XCTAssertEqual(replayed.paper, nonDefaultPaper)
+            XCTAssertEqual(replayed.virtual, virtualNeg)
+            XCTAssertEqual(replayed.crop, [0.12, 0.08, 0.76, 0.80])
+            XCTAssertEqual(replayed.lens, .amber)
+            XCTAssertEqual(replayed.pins, [.exposure, .paper])
+            XCTAssertEqual(replayed.activeScan, m4Scan)
+            XCTAssertNotNil(replayed.frozen)
+
+            let origCPU = try await cpu.develop(frame, richEdit)
+            let replayCPU = try await cpu.develop(frame, replayed)
+            let replayGPU = try await gpu.develop(frame, replayed)
+            XCTAssertEqual(maxChannelDiff(origCPU, replayCPU), 0, "Replay CPU mismatch for \(nonDefaultPaper)")
+            XCTAssertLessThanOrEqual(maxChannelDiff(replayCPU, replayGPU), 2, "Replay Metal parity mismatch for \(nonDefaultPaper)")
+        }
+
+        // 4. ExperimentalDyeControls zero restoration & Stock Lab LabSession.applyDyeStudy / resetDyeStudy
+        // integration with PadStockLab.
+        let axes = try XCTUnwrap(portraStock.axes)
+        let limits = Dictionary(uniqueKeysWithValues: axes.map { ($0.key, ($0.value.lo, $0.value.hi, $0.value.step)) })
+        var dye = ExperimentalDyeControls()
+        XCTAssertTrue(dye.isZero)
+        XCTAssertTrue(dye.resolvedDeltas(limits: limits).isEmpty)
+
+        dye = ExperimentalDyeControls(dyeSaturation: 45, purity: 25, overlap: 20)
+        XCTAssertFalse(dye.isZero)
+        let deltas = dye.resolvedDeltas(limits: limits)
+        XCTAssertFalse(deltas.isEmpty)
+        for (k, v) in deltas {
+            let axis = try XCTUnwrap(axes[k], "ExperimentalDyeControls emitted unknown Stock Lab axis \(k)")
+            XCTAssertTrue((axis.lo...axis.hi).contains(v), "Delta \(k)=\(v) outside [\(axis.lo), \(axis.hi)]")
+        }
+        let zeroed = ExperimentalDyeControls(dyeSaturation: 0, purity: 0, overlap: 0)
+        XCTAssertTrue(zeroed.isZero)
+        XCTAssertTrue(zeroed.resolvedDeltas(limits: limits).isEmpty)
+
+        let s = Session(frame, savedData: nil)
+        s.update { $0.selectStock(portraIndex); $0.assisted = false }
+        let host = LabHost(s)
+        _ = PadStockLab(session: s)
+        let baseChanges: [String: Double] = ["r.shift": 0.15]
+        let lab = LabSession(baseChanges)
+
+        lab.applyDyeStudy(dye, axes: axes)
+        XCTAssertFalse(lab.dyeStudy.isZero)
+        XCTAssertEqual(lab.changes["r.shift"], 0.15, "Dye study must preserve non-dye Stock Lab edits")
+        XCTAssertTrue(lab.modified)
+        XCTAssertFalse(lab.past.isEmpty)
+        for (k, v) in lab.changes {
+            let axis = try XCTUnwrap(axes[k])
+            XCTAssertTrue((axis.lo...axis.hi).contains(v), "Merged dye change \(k)=\(v) out of bounds")
+        }
+        let appliedChanges = lab.changes
+
+        let job = LabRequest(key: "r.dye", changes: appliedChanges)
+        let proof = try await host.stockLabFrames(job, previous: nil)
+        XCTAssertEqual(proof.frames.count, 5)
+        try host.applyVariation(proof.frozen, name: "Dye Study Film", save: false)
+        XCTAssertEqual(s.edit.virtual?.changes, appliedChanges)
+        XCTAssertTrue(s.edit.virtual?.valid(for: s.stock) == true)
+
+        // Reset dye study restores exact pre-dye-study changes & zero state
+        lab.resetDyeStudy()
+        XCTAssertTrue(lab.dyeStudy.isZero)
+        XCTAssertEqual(lab.changes, baseChanges, "resetDyeStudy must restore exact pre-dye-study changes")
+
+        // Undo/redo in LabSession restores and re-resets dye study changes cleanly
+        lab.undo()
+        XCTAssertEqual(lab.changes, appliedChanges)
+        lab.undo(true)
+        XCTAssertEqual(lab.changes, baseChanges)
+
+        let dyeVirtualEdit = s.edit
+        let dyeCPU = try await cpu.develop(frame, dyeVirtualEdit)
+        let dyeGPU = try await gpu.develop(frame, dyeVirtualEdit)
+        XCTAssertLessThanOrEqual(maxChannelDiff(dyeCPU, dyeGPU), 2, "Dye study virtual stock Metal parity failed")
+        let dyeRecipe = Recipe(frame, edit: dyeVirtualEdit, decision: try XCTUnwrap(dyeVirtualEdit.frozen))
+        let dyeReplayed = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(dyeRecipe)).replay(on: frame)
+        XCTAssertEqual(dyeReplayed.virtual, dyeVirtualEdit.virtual)
+    }
 }

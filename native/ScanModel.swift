@@ -581,6 +581,81 @@ enum ScanSupport {
     }
 }
 
+enum NegativeOutputCode: String, CaseIterable, Identifiable {
+    case endura = "endura"
+    case crystalArchive = "crystal_archive"
+    case kodak2383 = "kodak_2383"
+    case labScanM = "lab_scan_m"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .endura: return "Endura"
+        case .crystalArchive: return "Crystal Archive"
+        case .kodak2383: return "Kodak 2383"
+        case .labScanM: return "Lab Scan M"
+        }
+    }
+}
+
+enum ScanOutputCompareMode: String, CaseIterable, Identifiable {
+    case same = "same"
+    case saved = "saved"
+
+    var id: String { rawValue }
+    var title: String { self == .same ? "Same settings" : "Saved finishes" }
+}
+
+/// Experimental Stock Lab linked dye controls mapping strictly onto existing valid Stock Lab layer deltas.
+struct ExperimentalDyeControls: Equatable {
+    var dyeSaturation: Double = 0.0  // -100..+100
+    var purity: Double = 0.0         // -100..+100
+    var overlap: Double = 0.0        // -100..+100
+
+    var isZero: Bool { dyeSaturation == 0 && purity == 0 && overlap == 0 }
+
+    func resolvedDeltas(limits: [String: (lo: Double, hi: Double, step: Double)] = [:]) -> [String: Double] {
+        let s = max(-100.0, min(100.0, dyeSaturation)) / 100.0
+        let p = max(-100.0, min(100.0, purity)) / 100.0
+        let o = max(-100.0, min(100.0, overlap)) / 100.0
+        if s == 0 && p == 0 && o == 0 { return [:] }
+        let raw: [String: Double] = [
+            "interaction": 0.22 * s,
+            "r.strength": 6.0 * s,
+            "g.strength": 6.0 * s,
+            "b.strength": 6.0 * s,
+            "r.spread": -18.0 * s - 28.0 * p,
+            "g.spread": -18.0 * s - 28.0 * p + 18.0 * o,
+            "b.spread": -18.0 * s - 28.0 * p + 18.0 * o,
+            "r.width": -18.0 * p,
+            "g.width": -18.0 * p,
+            "b.width": -18.0 * p,
+            "r.peak": 8.0 * p,
+            "b.peak": -8.0 * p,
+            "g.dye": 12.0 * o,
+            "b.dye": 14.0 * o,
+        ]
+        let defaults: [String: (Double, Double, Double)] = [
+            "peak": (-40, 40, 1),
+            "width": (-40, 60, 1),
+            "dye": (-40, 40, 1),
+            "spread": (-40, 55, 1),
+            "strength": (-45, 45, 1),
+            "interaction": (-0.35, 0.45, 0.01),
+        ]
+        var out: [String: Double] = [:]
+        for (k, val) in raw {
+            let suffix = String(k.split(separator: ".").last ?? Substring(k))
+            let lim = limits[k] ?? defaults[suffix] ?? (-40, 40, 1)
+            let snapped = ((val / lim.2).rounded() * lim.2 * 10000).rounded() / 10000
+            let clamped = max(lim.0, min(lim.1, snapped))
+            if abs(clamped) > 1e-9 { out[k] = clamped }
+        }
+        return out
+    }
+}
+
 enum ScanToneProfile: String, CaseIterable, Identifiable, Codable {
     case linear = "linear"
     case soft = "soft"

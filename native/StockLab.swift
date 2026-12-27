@@ -90,10 +90,42 @@ struct LabProof {
     @Published var past = [LabRequest]()
     @Published var future = [LabRequest]()
     @Published var drag: LabRequest?
+    @Published var dyeStudy = ExperimentalDyeControls()
+    @Published var showDyeStudy = false
+    private var dyeStudyBase: [String:Double]? = nil
     let initial: [String:Double]
     init(_ changes: [String:Double]) {
         initial = changes
         self.changes = changes
+    }
+
+    func applyDyeStudy(_ next: ExperimentalDyeControls, axes: [String: StockAxis]) {
+        if dyeStudyBase == nil { dyeStudyBase = changes }
+        let base = dyeStudyBase ?? initial
+        let limits = Dictionary(uniqueKeysWithValues: axes.map { ($0.key, ($0.value.lo, $0.value.hi, $0.value.step)) })
+        let deltas = next.resolvedDeltas(limits: limits)
+        var merged = base
+        for (k, d) in deltas {
+            let lim = limits[k] ?? (-40, 40, 1)
+            let raw = (base[k] ?? 0) + d
+            let snapped = ((raw / lim.2).rounded() * lim.2 * 10000).rounded() / 10000
+            let clamped = max(lim.0, min(lim.1, snapped))
+            if abs(clamped) < 1e-9 { merged.removeValue(forKey: k) } else { merged[k] = clamped }
+        }
+        recordStep(request)
+        dyeStudy = next
+        changes = merged
+    }
+
+    func resetDyeStudy() {
+        guard let base = dyeStudyBase, !dyeStudy.isZero else {
+            dyeStudy = ExperimentalDyeControls()
+            return
+        }
+        recordStep(request)
+        dyeStudy = ExperimentalDyeControls()
+        changes = base
+        dyeStudyBase = nil
     }
     var band: Int { Int((wavelength-380)/5) }
     var key: String {
@@ -358,7 +390,56 @@ struct StockLab: View {
                     }.frame(height: 42).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
+            Divider()
+            DisclosureGroup(isExpanded: $lab.showDyeStudy) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Experimental · Changes simulated film dye material on a virtual copy.")
+                        .font(.caption).foregroundStyle(silver)
+                    dyeStudySlider("Dye saturation", value: Binding(
+                        get: { lab.dyeStudy.dyeSaturation },
+                        set: { var n = lab.dyeStudy; n.dyeSaturation = $0; lab.applyDyeStudy(n, axes: p.data.axes) }
+                    ))
+                    dyeStudySlider("Purity", value: Binding(
+                        get: { lab.dyeStudy.purity },
+                        set: { var n = lab.dyeStudy; n.purity = $0; lab.applyDyeStudy(n, axes: p.data.axes) }
+                    ))
+                    dyeStudySlider("Overlap", value: Binding(
+                        get: { lab.dyeStudy.overlap },
+                        set: { var n = lab.dyeStudy; n.overlap = $0; lab.applyDyeStudy(n, axes: p.data.axes) }
+                    ))
+                    let deltas = lab.dyeStudy.resolvedDeltas(limits: Dictionary(
+                        uniqueKeysWithValues: p.data.axes.map { ($0.key, ($0.value.lo, $0.value.hi, $0.value.step)) }
+                    ))
+                    if !deltas.isEmpty {
+                        Text("Resolved layer deltas: " + deltas.keys.sorted().prefix(4).map {
+                            "\($0) \(String(format: "%+.2g", deltas[$0]!))"
+                        }.joined(separator: ", ") + (deltas.count > 4 ? " (+\(deltas.count - 4))" : ""))
+                            .font(.caption2).monospacedDigit().foregroundStyle(silver)
+                    }
+                    if !lab.dyeStudy.isZero {
+                        Button("Reset dye study") { lab.resetDyeStudy() }
+                            .font(.caption).foregroundStyle(accent).buttonStyle(.plain)
+                    }
+                }.padding(.top, 6)
+            } label: {
+                HStack {
+                    Text("Dye study").font(.subheadline.weight(.medium))
+                    Text("Experimental").font(.caption2).foregroundStyle(accent)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                }
+            }.padding(.top, 6)
         }.padding(.horizontal,21).padding(.vertical,17)
+    }
+
+    private func dyeStudySlider(_ title: String, value: Binding<Double>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.caption).frame(width: 90, alignment: .leading)
+            Slider(value: value, in: -100...100, step: 5)
+            Text(String(format: "%+.0f", value.wrappedValue))
+                .font(.caption).monospacedDigit().foregroundStyle(value.wrappedValue == 0 ? silver : accent)
+                .frame(width: 36, alignment: .trailing)
+        }
     }
 
     private var tuneGesture: some Gesture {

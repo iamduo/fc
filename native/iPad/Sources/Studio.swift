@@ -28,6 +28,10 @@ struct Studio: View {
                 if !immersive {
                     bar(layout)
                     Rectangle().fill(Color.rule).frame(height: 0.5)
+                    if mode == .develop && session.pendingLabTechReEvaluation && session.canReEvaluateLabTech {
+                        labTechReEvaluateBanner(layout)
+                        Rectangle().fill(Color.rule).frame(height: 0.5)
+                    }
                 }
                 switch mode {
                 case .develop:
@@ -221,6 +225,44 @@ struct Studio: View {
             Image(systemName: name).font(.system(size: 19, weight: .regular))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel(label).disabled(!enabled).opacity(enabled ? 1 : 0.48)
+    }
+
+    func labTechReEvaluateBanner(_ layout: Layout) -> some View {
+        let outputName = NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output"
+        return HStack(spacing: layout.compact ? 8 : 12) {
+            Image(systemName: "pin.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.marker)
+            Text("Output switched to \(outputName) · Lab Tech totals held")
+                .font(.system(size: layout.compact ? 12.5 : 13.5, weight: .medium))
+                .foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 6)
+            Button {
+                session.reEvaluateLabTechForCurrentOutput()
+            } label: {
+                Text("Re-evaluate Lab Tech")
+                    .font(.system(size: layout.compact ? 12.5 : 13.5, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, layout.compact ? 10 : 12)
+                    .frame(height: 30)
+                    .background(Color.marker, in: RoundedRectangle(cornerRadius: 6))
+            }
+            .accessibilityIdentifier("re-evaluate-lab-tech")
+            Button {
+                session.pendingLabTechReEvaluation = false
+            } label: {
+                Text("Keep")
+                    .font(.system(size: layout.compact ? 12.5 : 13.5, weight: .medium))
+                    .foregroundStyle(Color.silver)
+                    .padding(.horizontal, 8)
+                    .frame(height: 30)
+            }
+            .accessibilityIdentifier("keep-lab-tech")
+        }
+        .padding(.horizontal, layout.margin)
+        .padding(.vertical, 6)
+        .background(Color.marker.opacity(0.11))
     }
 
     func scanButton(_ layout: Layout) -> some View {

@@ -14,6 +14,22 @@ private struct ClippingTaskKey: Equatable {
     let bypassing: Bool
 }
 
+private struct ScanDraftSnapshot: Equatable {
+    let output: String
+    let finish: ScanFinish
+    let perOutput: [String: ScanFinish]
+}
+
+private struct OutputsGridTaskKey: Equatable {
+    let showing: Bool
+    let draftOutput: String
+    let compareMode: ScanOutputCompareMode
+    let liveDraft: ScanFinish
+    let draftPerOutput: [String: ScanFinish]
+    let frozenDecision: Decision?
+    let bypassing: Bool
+}
+
 struct ScanDeck: View {
     let session: Session
     @Environment(\.dismiss) private var dismiss
@@ -23,12 +39,26 @@ struct ScanDeck: View {
     private let entryEdit: Edit
     private let baseEdit: Edit
     private let initialDraft: ScanFinish
+    private let isNegative: Bool
+    private let nativeOutput: String
+    private let entryOutput: String
+    private let entryPerOutput: [String: ScanFinish]
 
+    @State private var frozenDecision: Decision?
+    @State private var draftOutput: String
+    @State private var draftPerOutput: [String: ScanFinish]
     @State private var draft: ScanFinish
     @State private var audition: Double?
     @State private var macroAudition: ScanFinish?
-    @State private var draftHistory: [ScanFinish] = []
-    @State private var draftFuture: [ScanFinish] = []
+    @State private var draftHistory: [ScanDraftSnapshot] = []
+    @State private var draftFuture: [ScanDraftSnapshot] = []
+
+    // Milestone 4: Negative 4-Output Synchronized Comparison Grid
+    @State private var showingOutputs = false
+    @State private var outputCompareMode: ScanOutputCompareMode = .same
+    @State private var outputLinkedDetail = false
+    @State private var outputTiles: [NegativeOutputTile] = []
+    @State private var outputsError: String? = nil
     @State private var activeTab: ScanTab = .tone
     @State private var lastToneControl: ScanControl = .exposure
     @State private var lastColorControl: ScanControl = .warmth
@@ -102,9 +132,34 @@ struct ScanDeck: View {
             base.frozen = decision
         }
         let start = base.activeScan ?? .identity
+        let neg = base.material == "negative"
+        let nativeOut = base.parentStock.defaultPaper ?? "endura"
+        let startOut = base.scanOutputID
+        var savedMap: [String: ScanFinish] = [:]
+        if neg {
+            let stockKey = base.scanStockKey
+            for code in NegativeOutputCode.allCases {
+                let key = ScanSupport.outputKey(stockKey: stockKey, outputID: code.rawValue)
+                if let saved = base.scans[key], !saved.isIdentity {
+                    savedMap[code.rawValue] = saved
+                }
+            }
+            if !start.isIdentity {
+                savedMap[startOut] = start
+            } else {
+                savedMap.removeValue(forKey: startOut)
+            }
+        }
         self.entryEdit = entry
         self.baseEdit = base
         self.initialDraft = start
+        self.isNegative = neg
+        self.nativeOutput = nativeOut
+        self.entryOutput = startOut
+        self.entryPerOutput = savedMap
+        _frozenDecision = State(initialValue: base.frozen)
+        _draftOutput = State(initialValue: startOut)
+        _draftPerOutput = State(initialValue: savedMap)
         _draft = State(initialValue: start)
         var centers: [ScanControl: Double] = [:]
         for c in ScanControl.allCases {
@@ -116,7 +171,7 @@ struct ScanDeck: View {
 
     private var bypassing: Bool { holdingBypass || accessibleBypass }
     private var showingClipping: Bool { holdingClipping || accessibleClipping }
-    private var isDirty: Bool { draft != initialDraft }
+    private var isDirty: Bool { draft != initialDraft || draftOutput != entryOutput }
     private var canDraftUndo: Bool { !draftHistory.isEmpty }
     private var canDraftRedo: Bool { !draftFuture.isEmpty }
     private var liveDraft: ScanFinish {
@@ -128,27 +183,72 @@ struct ScanDeck: View {
 
     private var outputTitle: String {
         if session.stock.slide { return "Lab Scan" }
-        switch session.stock.effectivePaper(entryEdit.paper) {
-        case "crystal_archive": return "Crystal Archive"
-        case "kodak_2383": return "Kodak 2383"
-        case "lab_scan_m": return "Lab Scan M"
-        default: return "Endura"
-        }
+        return NegativeOutputCode(rawValue: draftOutput)?.title ?? "Endura"
     }
     private var comparisonModes: [ScanComparisonMode] {
         session.stock.slide ? [.adjusted, .original, .wipe, .lightbox] : [.adjusted, .original, .wipe]
     }
     private var aspect: CGFloat { session.aspect }
 
+    private var frozenPrintEV: Double {
+        var stock = session.frame.stocks[baseEdit.index]
+        if let frozenDecision {
+            stock.decision = frozenDecision
+        } else if let current = session.stock.decision {
+            stock.decision = current
+        }
+        return baseEdit.total(.paper, stock)
+    }
+
     private func editFor(scan: ScanFinish?, lightbox: Bool = false) -> Edit {
         var copy = baseEdit
+        if copy.assisted, let frozenDecision {
+            copy.frozen = frozenDecision
+        }
         if lightbox && session.stock.slide {
             copy.slideView = "lightbox"
             copy.scan = nil
         } else {
+            if isNegative {
+                copy.paper = (draftOutput == nativeOutput) ? nil : draftOutput
+            }
             copy.scan = scan.flatMap { $0.isIdentity ? nil : $0 }
         }
         return copy
+    }
+
+    private func outputsCandidateEdit() -> Edit {
+        var copy = editFor(scan: liveDraft)
+        if isNegative {
+            let stockKey = copy.scanStockKey
+            for code in NegativeOutputCode.allCases {
+                let key = ScanSupport.outputKey(stockKey: stockKey, outputID: code.rawValue)
+                let finish: ScanFinish?
+                if code.rawValue == draftOutput {
+                    finish = liveDraft.isIdentity ? nil : liveDraft
+                } else {
+                    finish = draftPerOutput[code.rawValue].flatMap { $0.isIdentity ? nil : $0 }
+                }
+                if let finish {
+                    copy.scans[key] = finish
+                } else {
+                    copy.scans.removeValue(forKey: key)
+                }
+            }
+        }
+        return copy
+    }
+
+    private var outputsGridTaskKey: OutputsGridTaskKey {
+        OutputsGridTaskKey(
+            showing: isNegative && showingOutputs,
+            draftOutput: draftOutput,
+            compareMode: outputCompareMode,
+            liveDraft: liveDraft,
+            draftPerOutput: draftPerOutput,
+            frozenDecision: frozenDecision,
+            bypassing: bypassing
+        )
     }
 
     private var adjustedEdit: Edit { editFor(scan: liveDraft) }
@@ -304,11 +404,57 @@ struct ScanDeck: View {
             if recenter { alignCenters(for: draft, recenterActive: true) }
             return
         }
-        draftHistory.append(draft)
+        draftHistory.append(ScanDraftSnapshot(output: draftOutput, finish: draft, perOutput: draftPerOutput))
         if draftHistory.count > 80 { draftHistory.removeFirst() }
         draftFuture.removeAll()
         draft = next
+        if isNegative {
+            if next.isIdentity {
+                draftPerOutput.removeValue(forKey: draftOutput)
+            } else {
+                draftPerOutput[draftOutput] = next
+            }
+        }
         alignCenters(for: next, recenterActive: recenter)
+    }
+
+    private func selectNegativeOutput(_ code: NegativeOutputCode) {
+        let target = code.rawValue
+        guard isNegative, target != draftOutput else { return }
+        audition = nil
+        macroAudition = nil
+        draftHistory.append(ScanDraftSnapshot(output: draftOutput, finish: draft, perOutput: draftPerOutput))
+        if draftHistory.count > 80 { draftHistory.removeFirst() }
+        draftFuture.removeAll()
+        if draft.isIdentity {
+            draftPerOutput.removeValue(forKey: draftOutput)
+        } else {
+            draftPerOutput[draftOutput] = draft
+        }
+        draftOutput = target
+        let restored = draftPerOutput[target] ?? .identity
+        draft = restored
+        selectedProfile = nil
+        profileEntry = nil
+        profileStrength = 1.0
+        profileRefined = false
+        fadeGlowEntry = nil
+        fadeValue = 0
+        glowValue = 0
+        selectedColorTreatment = nil
+        colorEntry = nil
+        colorTreatmentStrength = 1.0
+        colorTreatmentRefined = false
+        samplingNeutral = false
+        neutralSample = nil
+        neutralBase = nil
+        neutralChoice = nil
+        sampleError = nil
+        showBalanceProofs = false
+        balanceSuggestion = nil
+        suggestError = nil
+        tonalMaskZone = nil
+        alignCenters(for: restored, recenterActive: false)
     }
 
     private func commitActive(_ value: Double, recenter: Bool = false) {
@@ -328,9 +474,11 @@ struct ScanDeck: View {
         glowValue = 0
         if selectedProfile != nil { profileRefined = true }
         if selectedColorTreatment != nil { colorTreatmentRefined = true }
-        draftFuture.append(draft)
-        draft = prev
-        alignCenters(for: prev)
+        draftFuture.append(ScanDraftSnapshot(output: draftOutput, finish: draft, perOutput: draftPerOutput))
+        draftOutput = prev.output
+        draftPerOutput = prev.perOutput
+        draft = prev.finish
+        alignCenters(for: prev.finish)
     }
 
     private func draftRedo() {
@@ -342,9 +490,11 @@ struct ScanDeck: View {
         glowValue = 0
         if selectedProfile != nil { profileRefined = true }
         if selectedColorTreatment != nil { colorTreatmentRefined = true }
-        draftHistory.append(draft)
-        draft = next
-        alignCenters(for: next)
+        draftHistory.append(ScanDraftSnapshot(output: draftOutput, finish: draft, perOutput: draftPerOutput))
+        draftOutput = next.output
+        draftPerOutput = next.perOutput
+        draft = next.finish
+        alignCenters(for: next.finish)
     }
 
     private func resetControl(_ control: ScanControl) {
@@ -489,7 +639,7 @@ struct ScanDeck: View {
         if neutralBase == nil { neutralBase = draft }
         samplingBusy = true
         sampleError = nil
-        let targetEdit = baseEdit
+        let targetEdit = editFor(scan: nil)
         let targetFrame = session.frame
         Task {
             do {
@@ -557,7 +707,7 @@ struct ScanDeck: View {
     private func requestBalanceSuggestion() {
         suggestingBalance = true
         suggestError = nil
-        let targetEdit = baseEdit
+        let targetEdit = editFor(scan: nil)
         let targetFrame = session.frame
         Task {
             do {
@@ -663,12 +813,9 @@ struct ScanDeck: View {
 
     private func applyAndDismiss() {
         session.point = primaryPoint
-        session.update { edit in
-            if edit.parentStock.slide {
-                edit.slideView = "lab_scan"
-            }
-            edit.storeScan(draft.isIdentity ? nil : draft)
-        }
+        session.applyScanDraft(draft,
+                               outputPaper: isNegative ? draftOutput : nil,
+                               frozenDecision: frozenDecision)
         dismiss()
     }
 
@@ -718,6 +865,40 @@ struct ScanDeck: View {
         .ignoresSafeArea(.container, edges: [.top, .bottom])
         .statusBarHidden(true)
         .interactiveDismissDisabled(isDirty)
+        .task {
+            if baseEdit.assisted && frozenDecision == nil {
+                if let resolved = try? await Darkroom.shared.resolve(session.frame, baseEdit), !Task.isCancelled {
+                    frozenDecision = resolved
+                }
+            }
+        }
+        .task(id: outputsGridTaskKey, priority: .userInitiated) {
+            guard outputsGridTaskKey.showing else { return }
+            if isAdjusting {
+                try? await Task.sleep(for: .milliseconds(40))
+                if Task.isCancelled { return }
+            }
+            outputsError = nil
+            let candidate = outputsCandidateEdit()
+            let activeDecision = frozenDecision ?? session.stock.decision ?? Decision()
+            let mode: ScanOutputCompareMode = bypassing ? .same : outputCompareMode
+            let scanToApply: ScanFinish = bypassing ? .identity : liveDraft
+            do {
+                let tiles = try await Darkroom.shared.renderNegativeOutputGrid(
+                    frame: session.frame,
+                    edit: candidate,
+                    decision: activeDecision,
+                    compareMode: mode,
+                    draftScan: scanToApply
+                )
+                if !Task.isCancelled {
+                    outputTiles = tiles
+                }
+            } catch is CancellationError {
+            } catch {
+                if !Task.isCancelled { outputsError = error.localizedDescription }
+            }
+        }
         .task(id: clippingTaskKey, priority: .utility) {
             if isAdjusting {
                 try? await Task.sleep(for: .milliseconds(35))
@@ -734,7 +915,9 @@ struct ScanDeck: View {
             Button("Discard", role: .destructive) { dismiss() }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text("Apply these post-development Scan adjustments to \(outputTitle), or discard your draft?")
+            Text(draftOutput != entryOutput
+                 ? "Apply the \(outputTitle) output and Scan adjustments, or discard your draft?"
+                 : "Apply these post-development Scan adjustments to \(outputTitle), or discard your draft?")
         }
         .popover(item: $precisionControl) { control in
             ScanPrecisionPopover(
@@ -785,9 +968,11 @@ struct ScanDeck: View {
                     Text(session.filmName).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.silver)
                 }
                 .lineLimit(1)
-                Text(outputTitle + (draft.isIdentity ? "  ·  Unadjusted" : "  ·  Modified"))
+                Text(outputTitle
+                     + (draftOutput != entryOutput ? " (switched)" : "")
+                     + (draft.isIdentity ? "  ·  Unadjusted" : "  ·  Modified"))
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(draft.isIdentity ? Color.silver : Color.marker)
+                    .foregroundStyle((draft.isIdentity && draftOutput == entryOutput) ? Color.silver : Color.marker)
                     .lineLimit(1)
             }
 
@@ -917,8 +1102,11 @@ struct ScanDeck: View {
     private func comparisonBar(compact: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(comparisonModes) { item in
-                let selected = comparison == item
-                Button { comparison = item } label: {
+                let selected = !showingOutputs && comparison == item
+                Button {
+                    showingOutputs = false
+                    comparison = item
+                } label: {
                     Text(item.rawValue)
                         .font(.system(size: compact ? 13 : 14, weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Color.white : .silver)
@@ -934,38 +1122,283 @@ struct ScanDeck: View {
                 .accessibilityIdentifier("scan-compare-\(item.rawValue.lowercased())")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            if isNegative {
+                Button {
+                    showingOutputs.toggle()
+                } label: {
+                    Text("Outputs")
+                        .font(.system(size: compact ? 13 : 14, weight: showingOutputs ? .semibold : .regular))
+                        .foregroundStyle(showingOutputs ? Color.white : .silver)
+                        .padding(.horizontal, compact ? 8 : 11)
+                        .frame(height: 36)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .bottom) {
+                            if showingOutputs {
+                                Rectangle().fill(Color.marker).frame(height: 2)
+                            }
+                        }
+                }
+                .accessibilityIdentifier("scan-compare-outputs")
+                .accessibilityLabel("Outputs 2 by 2 comparison")
+                .accessibilityAddTraits(showingOutputs ? .isSelected : [])
+            }
         }
     }
 
     // MARK: - Canvas
 
+    @ViewBuilder
     private func canvasSection(tileAspect: CGFloat) -> some View {
-        ScanCanvas(
-            frame: session.frame,
-            aspect: aspect,
-            printWidth: session.printSize.width,
-            adjustedEdit: adjustedEdit,
-            unadjustedEdit: unadjustedEdit,
-            lightboxEdit: lightboxEdit,
-            comparison: bypassing ? .original : comparison,
-            bypassing: bypassing,
-            showingClipping: showingClipping,
-            tonalMaskZone: tonalMaskZone,
-            tonalMaskFinish: liveDraft,
-            samplingNeutral: samplingNeutral,
-            neutralSample: neutralSample,
-            adjusting: isAdjusting,
-            tileAspect: tileAspect,
-            zoom: $zoom,
-            primaryPoint: $primaryPoint,
-            secondaryPoint: $secondaryPoint,
-            placingSecondary: $placingSecondary,
-            wipeSplit: $wipeSplit,
-            canvasSize: $canvasSize,
-            onSampleNeutral: { performNeutralSample(at: $0) },
-            onCancelSampling: { cancelNeutralSampler() },
-            onClearTonalMask: { tonalMaskZone = nil }
-        )
+        if isNegative && showingOutputs {
+            outputsGridSection
+        } else {
+            ScanCanvas(
+                frame: session.frame,
+                aspect: aspect,
+                printWidth: session.printSize.width,
+                adjustedEdit: adjustedEdit,
+                unadjustedEdit: unadjustedEdit,
+                lightboxEdit: lightboxEdit,
+                comparison: bypassing ? .original : comparison,
+                bypassing: bypassing,
+                showingClipping: showingClipping,
+                tonalMaskZone: tonalMaskZone,
+                tonalMaskFinish: liveDraft,
+                samplingNeutral: samplingNeutral,
+                neutralSample: neutralSample,
+                adjusting: isAdjusting,
+                tileAspect: tileAspect,
+                zoom: $zoom,
+                primaryPoint: $primaryPoint,
+                secondaryPoint: $secondaryPoint,
+                placingSecondary: $placingSecondary,
+                wipeSplit: $wipeSplit,
+                canvasSize: $canvasSize,
+                onSampleNeutral: { performNeutralSample(at: $0) },
+                onCancelSampling: { cancelNeutralSampler() },
+                onClearTonalMask: { tonalMaskZone = nil }
+            )
+        }
+    }
+
+    // MARK: - Milestone 4: Synchronized 2x2 Negative Outputs Comparison Grid
+
+    private func outputTileFinishStatus(for code: NegativeOutputCode) -> (label: String, isDraft: Bool)? {
+        let committed = entryPerOutput[code.rawValue]
+        let working: ScanFinish?
+        if code.rawValue == draftOutput {
+            working = liveDraft.isIdentity ? nil : liveDraft
+        } else {
+            working = draftPerOutput[code.rawValue].flatMap { $0.isIdentity ? nil : $0 }
+        }
+        if working != committed {
+            return ("Draft", true)
+        }
+        if working != nil {
+            return ("Saved finish", false)
+        }
+        return nil
+    }
+
+    private var outputsGridSection: some View {
+        let tileByCode = Dictionary(uniqueKeysWithValues: outputTiles.map { ($0.code, $0) })
+        let defaultEV = frozenPrintEV
+        return GeometryReader { geo in
+            let compactGrid = geo.size.width < 580
+            VStack(spacing: 10) {
+                // Controls bar above the 2x2 grid
+                HStack(spacing: compactGrid ? 6 : 10) {
+                    // Same settings vs Saved finishes picker
+                    HStack(spacing: 2) {
+                        ForEach(ScanOutputCompareMode.allCases) { mode in
+                            let selected = outputCompareMode == mode
+                            Button { outputCompareMode = mode } label: {
+                                Text(mode.title)
+                                    .font(.system(size: compactGrid ? 11.5 : 12.5, weight: selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? .black : Color.silver)
+                                    .padding(.horizontal, compactGrid ? 8 : 11)
+                                    .frame(height: 30)
+                                    .background(selected ? Color.marker : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 6))
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("scan-outputs-compare-\(mode.rawValue)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
+                    }
+                    .padding(2)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+
+                    // Full frame vs Linked detail toggle
+                    HStack(spacing: 2) {
+                        Button { outputLinkedDetail = false } label: {
+                            Text("Full frame")
+                                .font(.system(size: compactGrid ? 11.5 : 12.5, weight: !outputLinkedDetail ? .semibold : .regular))
+                                .foregroundStyle(!outputLinkedDetail ? .white : Color.silver)
+                                .padding(.horizontal, compactGrid ? 8 : 10)
+                                .frame(height: 30)
+                                .background(!outputLinkedDetail ? Color.white.opacity(0.14) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("scan-outputs-full-frame")
+                        .accessibilityAddTraits(!outputLinkedDetail ? .isSelected : [])
+
+                        Button { outputLinkedDetail = true } label: {
+                            Text("Linked detail")
+                                .font(.system(size: compactGrid ? 11.5 : 12.5, weight: outputLinkedDetail ? .semibold : .regular))
+                                .foregroundStyle(outputLinkedDetail ? .white : Color.silver)
+                                .padding(.horizontal, compactGrid ? 8 : 10)
+                                .frame(height: 30)
+                                .background(outputLinkedDetail ? Color.white.opacity(0.14) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("scan-outputs-linked-detail")
+                        .accessibilityAddTraits(outputLinkedDetail ? .isSelected : [])
+                    }
+                    .padding(2)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+
+                    Spacer(minLength: 4)
+
+                    if !compactGrid {
+                        HStack(spacing: 5) {
+                            Image(systemName: "lock.fill").font(.system(size: 10))
+                            Text("Fixed dev · grain · crop · Lab Tech")
+                                .font(.system(size: 11))
+                        }
+                        .foregroundStyle(Color.silver)
+                        .lineLimit(1)
+                    }
+                }
+
+                if let outputsError {
+                    Text(outputsError)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.marker)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                // Synchronized 2x2 grid of Endura, Crystal Archive, Kodak 2383, Lab Scan M
+                let rows: [[NegativeOutputCode]] = [
+                    [.endura, .crystalArchive],
+                    [.kodak2383, .labScanM],
+                ]
+                VStack(spacing: 10) {
+                    ForEach(0..<2, id: \.self) { rowIndex in
+                        HStack(spacing: 10) {
+                            ForEach(rows[rowIndex]) { code in
+                                negativeOutputTileView(
+                                    code: code,
+                                    tile: tileByCode[code],
+                                    fallbackEV: defaultEV,
+                                    compact: compactGrid
+                                )
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if draftOutput != entryOutput && baseEdit.assisted {
+                    HStack(spacing: 6) {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.marker)
+                        Text("Apply switches to \(outputTitle) while holding Lab Tech totals. You can re-evaluate Lab Tech afterward.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.silver)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                        Spacer()
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    private func negativeOutputTileView(code: NegativeOutputCode, tile: NegativeOutputTile?,
+                                        fallbackEV: Double, compact: Bool) -> some View {
+        let isActive = draftOutput == code.rawValue
+        let isNative = nativeOutput == code.rawValue
+        let status = outputTileFinishStatus(for: code)
+        let ev = tile?.printEV ?? fallbackEV
+        let evText = String(format: "Paper %+.2f EV", abs(ev) < 0.005 ? 0.0 : ev)
+
+        return Button {
+            selectNegativeOutput(code)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    Color.black.opacity(0.32)
+                    if let img = tile?.image {
+                        ScanOutputTileImage(
+                            image: img,
+                            linkedDetail: outputLinkedDetail,
+                            point: primaryPoint,
+                            clippingOverlay: showingClipping
+                        )
+                    } else {
+                        ProgressView().tint(.marker).controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(isActive ? Color.marker : Color.rule.opacity(0.85),
+                                  lineWidth: isActive ? 2.0 : 0.75))
+
+                HStack(spacing: 5) {
+                    Text(code.title)
+                        .font(.system(size: compact ? 11.5 : 13, weight: isActive ? .semibold : .medium))
+                        .foregroundStyle(isActive ? .white : Color.silver)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+
+                    if isNative {
+                        Text("Native")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    if isActive {
+                        Text("Active")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(Color.marker, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    if let status {
+                        Text(status.label)
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(status.isDraft ? Color.marker : Color.silver)
+                            .padding(.horizontal, 5).padding(.vertical, 1.5)
+                            .background(status.isDraft ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
+                                        in: RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Text(evText)
+                        .font(.system(size: compact ? 9.5 : 10.5, design: .monospaced))
+                        .foregroundStyle(Color.silver)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+            }
+            .padding(8)
+            .background(Color.white.opacity(isActive ? 0.065 : 0.025), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(isActive ? Color.marker.opacity(0.55) : Color.rule.opacity(0.45), lineWidth: 0.75))
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("scan-output-tile-\(code.rawValue)")
+        .accessibilityLabel("\(code.title)\(isNative ? ", stock native" : "")\(isActive ? ", active" : "")\(status.map { ", \($0.label)" } ?? ""), \(evText)")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func zoomAndPinControls(compact: Bool) -> some View {
@@ -3357,6 +3790,60 @@ private struct ScanCanvas: View {
     private func normalized(_ p: CGPoint, _ rect: CGRect) -> CGPoint {
         CGPoint(x: min(1, max(0, (p.x - rect.minX) / max(1, rect.width))),
                 y: min(1, max(0, (p.y - rect.minY) / max(1, rect.height))))
+    }
+}
+
+private struct ScanOutputTileImage: View {
+    let image: CGImage
+    let linkedDetail: Bool
+    let point: CGPoint
+    let clippingOverlay: Bool
+    @State private var clippedCache: (CGImage, CGImage)?
+
+    private var displayed: CGImage {
+        if clippingOverlay, let cached = clippedCache, cached.0 === image {
+            return cached.1
+        }
+        return image
+    }
+
+    var body: some View {
+        let shown = displayed
+        Group {
+            if linkedDetail {
+                Canvas { ctx, size in
+                    let tileAspect = size.width / max(1, size.height)
+                    let imgAspect = CGFloat(shown.width) / max(1, CGFloat(shown.height))
+                    let crop = Viewport(size: size, aspect: imgAspect).crop(point: point, tileAspect: tileAspect)
+                    let w = size.width / max(1e-5, crop.width)
+                    let h = size.height / max(1e-5, crop.height)
+                    let rect = CGRect(x: -crop.minX * w, y: -crop.minY * h, width: w, height: h)
+                    ctx.draw(Image(decorative: shown, scale: 1), in: rect)
+                }
+                .clipped()
+            } else {
+                Image(decorative: shown, scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+        }
+        .onChange(of: clippingOverlay, initial: true) { _, on in
+            refreshClipping(on)
+        }
+        .onChange(of: ObjectIdentifier(image)) { _, _ in
+            refreshClipping(clippingOverlay)
+        }
+    }
+
+    private func refreshClipping(_ on: Bool) {
+        guard on else {
+            clippedCache = nil
+            return
+        }
+        if clippedCache?.0 === image { return }
+        if let overlaid = ScanClippingOverlay.apply(to: image) {
+            clippedCache = (image, overlaid)
+        }
     }
 }
 

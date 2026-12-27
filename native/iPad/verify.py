@@ -383,6 +383,121 @@ def check_scan(lib, rgb):
         finally:
             lib.pad_close(film)
 
+    # Milestone 4: verify all 4 negative outputs (Endura, Crystal Archive, Kodak 2383, Lab Scan M)
+    # with active Scan finish on Portra 400 and CineStill 800T (Lab Timing & One-light).
+    assert tuple(papers.CODES) == ("endura", "crystal_archive", "kodak_2383", "lab_scan_m")
+    m4_scan_configs = [("M2", active_m2), ("M3", active_m3)]
+    m4_neg_cfg = Controls(0.30, -0.14, 0.12, -0.05)
+    m4_xs = np.array((*m4_neg_cfg.vector(), finish.grain, finish.halation, finish.diffusion, finish.gate_mm, 1.0), "d")
+
+    # 1. Portra 400 across all 4 negative outputs
+    portra_path = bytes(DATA / "negative.fcp")
+    for pcode in papers.CODES:
+        override = None if pcode == catalog.default_paper("negative") else pcode
+        p_bytes = override.encode("ascii") if override else None
+        p_film = lib.pad_stock_paper(portra_path, p_bytes, 0)
+        assert p_film, f"missing negative paper={pcode}"
+        try:
+            legacy = np.empty_like(rgb)
+            ident = np.empty_like(rgb)
+            assert lib.pad_render(p_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0, legacy.ctypes.data)
+            assert lib.pad_render_scan(p_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0,
+                                       params_identity.ctypes.data, ident.ctypes.data)
+            np.testing.assert_array_equal(ident, legacy)
+
+            for label, sc in m4_scan_configs:
+                params = np.array(sc.params28(), dtype=np.float32)
+                actual = np.empty_like(rgb)
+                assert lib.pad_render_scan(p_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0,
+                                           params.ctypes.data, actual.ctypes.data)
+                s = darkroom.Settings(
+                    material="negative", negative_stock="portra400",
+                    paper=override, finish=finish, manual=m4_neg_cfg, area_grain=True, scan=sc,
+                )
+                job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
+                err = float(np.max(np.abs(ref - actual)))
+                print(f"portra400 paper={pcode} Scan {label} max error", err, flush=True)
+                np.testing.assert_allclose(actual, ref, atol=3e-6, rtol=0)
+        finally:
+            lib.pad_close(p_film)
+
+    # 2. CineStill 800T (Lab Timing & One-light) across all 4 negative outputs
+    cs_path = bytes(DATA / "cinestill800t.fcp")
+    cs_wb = [1.22, 0.96, 0.47]
+    cs_wb_arr = np.array(cs_wb, "d")
+    cs_cwb = balance.canonical_wb(cs_wb)
+    finish_no_hal = darkroom.Finish(grain=1.0, halation=0.0, diffusion=1.1, gate_mm=36.0, seed=137)
+    m4_xs_no_hal = np.array((*m4_neg_cfg.vector(), finish_no_hal.grain, finish_no_hal.halation,
+                             finish_no_hal.diffusion, finish_no_hal.gate_mm, 1.0), "d")
+    # Spectral halation introduces ~1.1-1.7e-6 float32 convolution rounding pre-scan (see atol=4e-6 above);
+    # test M2 (full physical finish) and M3 (halation=0) at atol=3e-6, plus M3 (full physical finish) at atol=4e-6.
+    cs_scan_cases = [
+        ("M2", active_m2, finish, m4_xs, 3e-6),
+        ("M3 (no-hal)", active_m3, finish_no_hal, m4_xs_no_hal, 3e-6),
+        ("M3", active_m3, finish, m4_xs, 4e-6),
+    ]
+    for pcode in papers.CODES:
+        override = None if pcode == catalog.default_paper("cinestill800t") else pcode
+        p_bytes = override.encode("ascii") if override else None
+
+        # 2a. Lab Timing
+        t_film = lib.pad_stock_timed_paper(cs_path, p_bytes, cs_wb_arr.ctypes.data)
+        assert t_film, f"missing cinestill800t timed paper={pcode}"
+        try:
+            legacy = np.empty_like(rgb)
+            ident = np.empty_like(rgb)
+            assert lib.pad_render(t_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0, legacy.ctypes.data)
+            assert lib.pad_render_scan(t_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0,
+                                       params_identity.ctypes.data, ident.ctypes.data)
+            np.testing.assert_array_equal(ident, legacy)
+
+            for label, sc, fin, xs_vec, tol in cs_scan_cases:
+                params = np.array(sc.params28(), dtype=np.float32)
+                actual = np.empty_like(rgb)
+                assert lib.pad_render_scan(t_film, rgb.ctypes.data, w, h, xs_vec.ctypes.data, fin.seed, 0,
+                                           params.ctypes.data, actual.ctypes.data)
+                s = darkroom.Settings(
+                    material="negative", negative_stock="cinestill800t",
+                    one_light=False, paper=override, finish=fin, manual=m4_neg_cfg, area_grain=True, scan=sc,
+                )
+                job = darkroom.Recipe("", s.renderer_for(cs_cwb), 0., s, Controls(), "{}", cs_cwb)
+                ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
+                err = float(np.max(np.abs(ref - actual)))
+                print(f"cinestill800t timed paper={pcode} Scan {label} max error", err, flush=True)
+                np.testing.assert_allclose(actual, ref, atol=tol, rtol=0)
+        finally:
+            lib.pad_close(t_film)
+
+        # 2b. One-light
+        ol_film = lib.pad_stock_paper(cs_path, p_bytes, 1)
+        assert ol_film, f"missing cinestill800t one-light paper={pcode}"
+        try:
+            legacy = np.empty_like(rgb)
+            ident = np.empty_like(rgb)
+            assert lib.pad_render(ol_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0, legacy.ctypes.data)
+            assert lib.pad_render_scan(ol_film, rgb.ctypes.data, w, h, m4_xs.ctypes.data, finish.seed, 0,
+                                       params_identity.ctypes.data, ident.ctypes.data)
+            np.testing.assert_array_equal(ident, legacy)
+
+            for label, sc, fin, xs_vec, tol in cs_scan_cases:
+                params = np.array(sc.params28(), dtype=np.float32)
+                actual = np.empty_like(rgb)
+                assert lib.pad_render_scan(ol_film, rgb.ctypes.data, w, h, xs_vec.ctypes.data, fin.seed, 0,
+                                           params.ctypes.data, actual.ctypes.data)
+                s = darkroom.Settings(
+                    material="negative", negative_stock="cinestill800t",
+                    one_light=True, paper=override, finish=fin, manual=m4_neg_cfg, area_grain=True, scan=sc,
+                )
+                job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+                ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
+                err = float(np.max(np.abs(ref - actual)))
+                print(f"cinestill800t one-light paper={pcode} Scan {label} max error", err, flush=True)
+                np.testing.assert_allclose(actual, ref, atol=tol, rtol=0)
+        finally:
+            lib.pad_close(ol_film)
+    print("Scan M4 all 4 negative outputs (Portra 400 + CineStill 800T timed & one-light) OK", flush=True)
+
     # Verify 16-bit clipping overlay paints <=131 blue, >=65404 coral-red, leaving midtones untouched.
     rgba = np.array([
         [0, 0, 0, 65535],          # clipped low -> blue

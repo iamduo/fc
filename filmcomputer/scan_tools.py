@@ -286,3 +286,57 @@ def paint_tonal_mask(final_rgb: np.ndarray, finish: scan_mod.ScanFinish, zone: s
         tint_rgb = w_sh[..., None] * blue + w_mid[..., None] * green + w_hi[..., None] * amber
         out = 0.25 * gray + 0.75 * tint_rgb
     return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
+def dye_study_deltas(dye_saturation: float = 0.0, purity: float = 0.0, overlap: float = 0.0,
+                     *, axes: dict | None = None) -> dict:
+    """Map experimental Dye saturation, Purity, and Overlap (-100..+100) onto clamped Stock Lab deltas.
+
+    Preserves exact zero restoration (all zeros -> empty dict) and stays strictly
+    within existing Stock Lab parameter bounds so VirtualStock hashes and iPad bridges
+    require no breaking schema change.
+    """
+    s = max(-100.0, min(100.0, float(dye_saturation))) / 100.0
+    p = max(-100.0, min(100.0, float(purity))) / 100.0
+    o = max(-100.0, min(100.0, float(overlap))) / 100.0
+    if s == 0.0 and p == 0.0 and o == 0.0:
+        return {}
+
+    raw = {
+        'interaction': 0.22 * s,
+        'r.strength': 6.0 * s,
+        'g.strength': 6.0 * s,
+        'b.strength': 6.0 * s,
+        'r.spread': -18.0 * s - 28.0 * p,
+        'g.spread': -18.0 * s - 28.0 * p + 18.0 * o,
+        'b.spread': -18.0 * s - 28.0 * p + 18.0 * o,
+        'r.width': -18.0 * p,
+        'g.width': -18.0 * p,
+        'b.width': -18.0 * p,
+        'r.peak': 8.0 * p,
+        'b.peak': -8.0 * p,
+        'g.dye': 12.0 * o,
+        'b.dye': 14.0 * o,
+    }
+    # Clamp to exact Stock Lab axis limits & steps when axes are supplied
+    default_limits = {
+        'peak': (-40.0, 40.0, 1.0),
+        'width': (-40.0, 60.0, 1.0),
+        'dye': (-40.0, 40.0, 1.0),
+        'spread': (-40.0, 55.0, 1.0),
+        'strength': (-45.0, 45.0, 1.0),
+        'interaction': (-0.35, 0.45, 0.01),
+    }
+    resolved = {}
+    for k, val in raw.items():
+        if axes is not None and k in axes:
+            ax = axes[k]
+            lo, hi, step = float(ax['lo']), float(ax['hi']), float(ax['step'])
+        else:
+            suffix = k.split('.')[-1]
+            lo, hi, step = default_limits[suffix]
+        snapped = round(round(val / step) * step, 4)
+        clamped = max(lo, min(hi, snapped))
+        if abs(clamped) > 1e-9:
+            resolved[k] = float(clamped)
+    return resolved

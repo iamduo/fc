@@ -104,7 +104,7 @@ def _pregamut_paper_finish(d, p, controls, bias, stock, code):
         paper_x = material._transmit(d, p.film.dye, lamp)
         e = np.log10(np.maximum(paper_x, 1e-15)) + material._LOG2 * controls.print_ev
         if catalog.uses_scanner(stock, code):
-            spec = review.scan_spec(stock, 'lab_scan_m') if stock in review.STOCKS else papers.scan_spec(stock, 'lab_scan_m')
+            spec = review.scan_spec(stock, 'lab_scan_m') if stock in review.DEFAULTS else papers.scan_spec(stock, 'lab_scan_m')
             return papers.scan_eval(e, spec)
         return material._transmit(p.paper.develop(e), p.paper.dye, p.view)
     return material._transmit(d, p.film.dye, p.view)

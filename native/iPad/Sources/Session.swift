@@ -509,6 +509,8 @@ extension Edit {
     var axis: Control = .exposure
     var point: CGPoint
     var detailVisible: Bool?
+    var pendingLabTechReEvaluation = false
+    var canReEvaluateLabTech: Bool { edit.assisted && edit.frozen != nil }
     private(set) var audition: Double?
     var finishPreview: Finish?
     var adjusting: Bool { audition != nil || finishPreview != nil }
@@ -614,14 +616,17 @@ extension Edit {
         audition = nil
         finishPreview = nil
         edit = value
+        if !value.assisted || value.frozen == nil {
+            pendingLabTechReEvaluation = false
+        }
         alignScales()
         saveEdit()
         if !stock.controls.contains(axis) { axis = .exposure }
     }
-    func update(replay: Bool = false, _ change: (inout Edit) -> Void) {
+    func update(replay: Bool = false, preserveFrozen: Bool = false, manageScan: Bool = true, _ change: (inout Edit) -> Void) {
         var copy = edit
         change(&copy)
-        if !replay && (copy.scanStorageKey != edit.scanStorageKey || copy.supportsScan != edit.supportsScan) {
+        if !replay && manageScan && (copy.scanStorageKey != edit.scanStorageKey || copy.supportsScan != edit.supportsScan) {
             if copy.scan == edit.scan {
                 if edit.supportsScan {
                     if let s = edit.scan, !s.isIdentity { copy.scans[edit.scanStorageKey] = s }
@@ -638,7 +643,7 @@ extension Edit {
         if !replay && (edit.autoExposure != copy.autoExposure || anchorChanged) {
             copy.replayAnchor = nil
         }
-        if !replay && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
+        if !replay && !preserveFrozen && MeterKey(frame, edit) != MeterKey(frame, copy) { copy.frozen = nil }
         audition = nil
         finishPreview = nil
         guard copy != edit else { return }
@@ -646,6 +651,37 @@ extension Edit {
         if previous.count > 80 { previous.removeFirst() }
         future.removeAll()
         restore(copy)
+    }
+    /// Commits a Scan workspace draft (and optional negative output paper switch) as one
+    /// undoable edit while preserving proofed Lab Tech totals by default.
+    func applyScanDraft(_ finish: ScanFinish, outputPaper: String? = nil, frozenDecision: Decision? = nil) {
+        let prevOutput = edit.scanOutputID
+        let prevDecision = frozenDecision ?? edit.frozen ?? stock.decision
+        let outputChanged = edit.parentStock.paper && outputPaper != nil && outputPaper != prevOutput
+        update(preserveFrozen: true, manageScan: false) { copy in
+            if copy.parentStock.slide {
+                copy.preserveScanIfSupported()
+                copy.slideView = "lab_scan"
+                copy.restoreScanForCurrentOutput()
+            } else if copy.parentStock.paper, let paperCode = outputPaper {
+                copy.preserveScanIfSupported()
+                let defaultPaper = copy.parentStock.defaultPaper ?? "endura"
+                copy.paper = (paperCode == defaultPaper) ? nil : paperCode
+                copy.restoreScanForCurrentOutput()
+            }
+            copy.storeScan(finish.isIdentity ? nil : finish)
+            if copy.assisted, outputChanged || copy.frozen != nil, let decision = prevDecision {
+                copy.frozen = decision
+            }
+        }
+        pendingLabTechReEvaluation = outputChanged && edit.assisted && edit.frozen != nil
+    }
+    /// Explicitly clears any frozen Lab Tech decision so Lab Tech evaluates fresh for the
+    /// current output paper, recorded as its own separate undoable action.
+    func reEvaluateLabTechForCurrentOutput() {
+        pendingLabTechReEvaluation = false
+        guard edit.assisted, edit.frozen != nil else { return }
+        update(preserveFrozen: true, manageScan: false) { $0.frozen = nil }
     }
     func activate(_ newAxis: Control) {
         guard stock.controls.contains(newAxis) else { return }

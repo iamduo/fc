@@ -26,6 +26,13 @@ final class ScanSession: ObservableObject {
     @Published var balanceSuggestion: ScanBalanceSuggestion? = nil
     @Published var balanceProofs: [NSImage] = []
     @Published var showSuggestSheet = false
+    @Published var showOutputsGrid = false
+    @Published var outputCompareMode: ScanOutputCompareMode = .same
+    @Published var outputLinkedDetail = false
+    @Published var draftOutputCode: String
+    @Published var draftPerOutput: [String: ScanFinish]
+    @Published var outputImages: [NSImage] = []
+    @Published var outputMeta: [Object] = []
     @Published var fadeMacro: Double = 0.0
     @Published var glowMacro: Double = 0.0
     @Published var secondaryPoint: CGPoint? = nil
@@ -44,8 +51,16 @@ final class ScanSession: ObservableObject {
     @Published var confirmLeave = false
 
     let entryFinish: ScanFinish
+    let entryOutputCode: String
     let isReversal: Bool
-    let outputLabel: String
+    let isNegative: Bool
+    let nativeOutputCode: String
+    var outputLabel: String {
+        if isReversal { return "\(stockDisplayName) · Lab Scan" }
+        let title = NegativeOutputCode(rawValue: draftOutputCode)?.title ?? draftOutputCode
+        return "\(stockDisplayName) · \(title)"
+    }
+    private let stockDisplayName: String
     private var profileEntry: ScanFinish
     private var colorEntry: ScanFinish
     private var macroEntry: ScanFinish
@@ -55,6 +70,7 @@ final class ScanSession: ObservableObject {
     private var mainTask: Task<Void, Never>?
     private var stripTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
+    private var outputsTask: Task<Void, Never>?
 
     init(studio: Studio, initialDraft: ScanFinish? = nil) {
         let existing = initialDraft ?? studio.edit.scanForScanWorkspace()
@@ -64,13 +80,63 @@ final class ScanSession: ObservableObject {
         self.colorEntry = existing
         self.macroEntry = existing
         self.isReversal = studio.edit.material == "reversal"
-        if isReversal {
-            self.outputLabel = "\(studio.edit.stockName) · Lab Scan"
-        } else {
-            self.outputLabel = "\(studio.edit.stockName) · \(studio.edit.outputCaption)"
+        self.isNegative = studio.edit.material == "negative"
+        self.stockDisplayName = studio.edit.stockName
+        self.nativeOutputCode = studio.edit.defaultPaper ?? "endura"
+        self.entryOutputCode = studio.edit.scanOutputID
+        self.draftOutputCode = studio.edit.scanOutputID
+        var map: [String: ScanFinish] = [:]
+        if isNegative {
+            let prefix = "\(studio.edit.scanStockKey)::"
+            for (k, v) in (studio.edit.scans ?? [:]) where k.hasPrefix(prefix) {
+                map[String(k.dropFirst(prefix.count))] = v
+            }
+            if !existing.isIdentity { map[studio.edit.scanOutputID] = existing }
         }
+        self.draftPerOutput = map
         for c in ScanControl.allCases {
             windowCenters[c] = c.alignCenter(c.resetValue, for: existing.value(for: c))
+        }
+    }
+
+    func selectNegativeOutput(_ code: String, studio: Studio) {
+        guard isNegative, code != draftOutputCode else { return }
+        if draft.isIdentity { draftPerOutput.removeValue(forKey: draftOutputCode) }
+        else { draftPerOutput[draftOutputCode] = draft }
+        draftOutputCode = code
+        let restored = draftPerOutput[code] ?? .identity
+        draft = restored
+        profileEntry = restored
+        colorEntry = restored
+        macroEntry = restored
+        selectedProfile = nil
+        selectedColorTreatment = nil
+        refreshMain(studio: studio)
+        refreshStrip(studio: studio)
+        if showOutputsGrid { refreshOutputsGrid(studio: studio) }
+    }
+
+    func refreshOutputsGrid(studio: Studio) {
+        guard isNegative else { return }
+        outputsTask?.cancel()
+        var saved = draftPerOutput
+        if draft.isIdentity { saved.removeValue(forKey: draftOutputCode) } else { saved[draftOutputCode] = draft }
+        let mode = outputCompareMode
+        let current = draft
+        outputsTask = Task {
+            busy = true
+            defer { if !Task.isCancelled { busy = false } }
+            do {
+                let (meta, imgs) = try await studio.renderNegativeOutputs(
+                    compareMode: mode, draftScan: current, savedScans: saved
+                )
+                if !Task.isCancelled {
+                    self.outputMeta = meta
+                    self.outputImages = imgs
+                }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
         }
     }
 
@@ -175,6 +241,7 @@ final class ScanSession: ObservableObject {
         mainTask?.cancel()
         stripTask?.cancel()
         detailTask?.cancel()
+        outputsTask?.cancel()
     }
 
     func selectToneProfile(_ profile: ScanToneProfile) {
@@ -313,6 +380,7 @@ final class ScanSession: ObservableObject {
         let showClip = clippingHeld
         let maskZone = maskPreviewZone
         let viewOverride: String? = isReversal ? "lab_scan" : nil
+        let pOverride: String? = isNegative ? draftOutputCode : nil
         mainTask = Task {
             busy = true
             defer { if !Task.isCancelled { busy = false } }
@@ -320,6 +388,7 @@ final class ScanSession: ObservableObject {
                 let (img, stats) = try await studio.renderScanPreview(
                     scan: bypass ? nil : currentDraft,
                     slideViewOverride: viewOverride,
+                    paperOverride: pOverride,
                     bypass: bypass,
                     edge: edge,
                     clippingOverlay: showClip,
@@ -353,7 +422,8 @@ final class ScanSession: ObservableObject {
             do {
                 let items = try await studio.scanScaleFrames(
                     axis: axis, stops: stops, scan: currentDraft,
-                    slideViewOverride: isReversal ? "lab_scan" : nil
+                    slideViewOverride: isReversal ? "lab_scan" : nil,
+                    paperOverride: isNegative ? draftOutputCode : nil
                 )
                 if !Task.isCancelled {
                     self.stripItems = items
@@ -374,6 +444,7 @@ final class ScanSession: ObservableObject {
                 let tile = try await studio.renderScanDetail(
                     scan: bypass ? nil : currentDraft,
                     slideViewOverride: isReversal ? "lab_scan" : nil,
+                    paperOverride: isNegative ? draftOutputCode : nil,
                     point: point, viewport: viewport, bypass: bypass
                 )
                 if !Task.isCancelled { self.detailImage = tile }
@@ -469,6 +540,12 @@ struct ScanStudio: View {
         .onChange(of: s.maskPreviewZone) { _, _ in
             s.refreshMain(studio: m)
         }
+        .onChange(of: s.showOutputsGrid) { _, on in
+            if on { s.refreshOutputsGrid(studio: m) }
+        }
+        .onChange(of: s.outputCompareMode) { _, _ in
+            if s.showOutputsGrid { s.refreshOutputsGrid(studio: m) }
+        }
         .onChange(of: s.tab) { _, next in
             if next == .tone && !ScanControl.toneFields.contains(s.activeControl) {
                 s.activeControl = .exposure
@@ -504,13 +581,22 @@ struct ScanStudio: View {
             Spacer(minLength: 8)
             HStack(spacing: 12) {
                 ForEach(s.isReversal ? ScanComparisonMode.allCases : [.adjusted, .original, .wipe]) { mode in
-                    let active = s.comparison == mode
-                    Button { s.comparison = mode } label: {
+                    let active = !s.showOutputsGrid && s.comparison == mode
+                    Button { s.showOutputsGrid = false; s.comparison = mode } label: {
                         Text(mode.rawValue)
                             .font(.system(size: 12, weight: active ? .semibold : .regular))
                             .foregroundStyle(active ? .white : silver)
                             .frame(height: 39)
                             .overlay(alignment: .bottom) { if active { NavigationRule() } }
+                    }
+                }
+                if s.isNegative {
+                    Button { s.showOutputsGrid.toggle() } label: {
+                        Text("4 Outputs")
+                            .font(.system(size: 12, weight: s.showOutputsGrid ? .semibold : .regular))
+                            .foregroundStyle(s.showOutputsGrid ? .white : silver)
+                            .frame(height: 39)
+                            .overlay(alignment: .bottom) { if s.showOutputsGrid { NavigationRule() } }
                     }
                 }
             }
@@ -594,7 +680,9 @@ struct ScanStudio: View {
             let px = CGSize(width: max(256, min(2048, geo.size.width * 2)),
                             height: max(256, min(2048, geo.size.height * 2)))
             ZStack {
-                if s.inspecting1to1, let tile = s.detailImage {
+                if s.showOutputsGrid && s.isNegative {
+                    negativeOutputsGrid
+                } else if s.inspecting1to1, let tile = s.detailImage {
                     Image(nsImage: tile)
                         .interpolation(.none)
                         .resizable()
@@ -1190,9 +1278,76 @@ struct ScanStudio: View {
         }.padding(14).frame(width: 220)
     }
 
+    private var negativeOutputsGrid: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Picker("Compare", selection: $s.outputCompareMode) {
+                    ForEach(ScanOutputCompareMode.allCases) { cm in Text(cm.title).tag(cm) }
+                }.pickerStyle(.segmented).frame(width: 240)
+                Toggle("Linked detail", isOn: $s.outputLinkedDetail)
+                    .toggleStyle(.button).font(.system(size: 11))
+                Spacer()
+                Text("Development, grain seed, crop & Lab Tech totals held fixed across all four outputs.")
+                    .font(.system(size: 11)).foregroundStyle(silver)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(Array(NegativeOutputCode.allCases.enumerated()), id: \.element.id) { idx, out in
+                    let isSelected = s.draftOutputCode == out.rawValue
+                    let isNative = s.nativeOutputCode == out.rawValue
+                    let hasSaved = s.draftPerOutput[out.rawValue].map { !$0.isIdentity } ?? false
+                    let printEV = (s.outputMeta.indices.contains(idx) ? s.outputMeta[idx]["print_ev"] as? Double : nil) ?? 0
+                    Button {
+                        s.selectNegativeOutput(out.rawValue, studio: m)
+                    } label: {
+                        VStack(spacing: 6) {
+                            Group {
+                                if s.outputImages.indices.contains(idx) {
+                                    if s.outputLinkedDetail {
+                                        LinkedCrop(image: s.outputImages[idx], point: primaryPoint)
+                                    } else {
+                                        Image(nsImage: s.outputImages[idx])
+                                            .resizable().aspectRatio(contentMode: .fit)
+                                    }
+                                } else {
+                                    Rectangle().fill(Color.white.opacity(0.05))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSelected ? accent : hairline, lineWidth: isSelected ? 2 : 1))
+                            HStack(spacing: 6) {
+                                Text(out.title).font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                    .foregroundStyle(isSelected ? .white : silver)
+                                if isNative {
+                                    Text("Native").font(.system(size: 9, weight: .semibold))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                                }
+                                if isSelected {
+                                    Text("Active").font(.system(size: 9, weight: .semibold)).foregroundStyle(.black)
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(accent, in: RoundedRectangle(cornerRadius: 3))
+                                }
+                                if hasSaved {
+                                    Text("Finished").font(.system(size: 9)).foregroundStyle(accent)
+                                }
+                                Spacer()
+                                Text(String(format: "Paper %+.2f EV", printEV))
+                                    .font(.system(size: 10)).monospacedDigit().foregroundStyle(silver)
+                            }
+                        }
+                        .padding(8)
+                        .background(Color.white.opacity(isSelected ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     private func applyAndClose() {
         s.cancelTasks()
-        m.applyScanDraft(s.draft)
+        m.applyScanDraft(s.draft, outputPaper: s.isNegative ? s.draftOutputCode : nil)
     }
 
     private func cancelAndClose() {
