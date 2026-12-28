@@ -2883,6 +2883,63 @@ import XCTest
         XCTAssertEqual(beforeMaskPx, afterMaskPx, "Tonal mask preview must NEVER mutate cached/exported pixels")
     }
 
+    func testScanFadeGlowKeepsInterveningEditsOnChangeAndReset() {
+        let entry = ScanFinish(highlights: 8, blacks: 7, whites: 95)
+        var current = ScanFinish.resolvingFadeGlow(from: entry, fade: -45, glow: 60)
+        current.warmth = 0.4
+        current.sharpen_amount = 0.6
+        current.exposure = -0.3
+        var expected = entry
+        expected.warmth = current.warmth
+        expected.sharpen_amount = current.sharpen_amount
+        expected.exposure = current.exposure
+        let changed = ScanDeck.resolveFadeGlow(from: entry, onto: current, fade: 20, glow: -10)
+        XCTAssertEqual(changed, ScanFinish.resolvingFadeGlow(from: expected, fade: 20, glow: -10))
+        XCTAssertEqual(ScanDeck.resolveFadeGlow(from: entry, onto: changed, fade: 0, glow: 0), expected)
+    }
+
+    func testScanAppliesAllPaperDraftsInOneUndoStep() async throws {
+        let frame = try await fixture()
+        let session = Session(frame, savedData: nil)
+        let portra = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "negative" })
+        let otherKey = ScanSupport.outputKey(stockKey: "cinestill800t:area", outputID: "endura")
+        let original = ScanFinish(exposure: 0.25)
+        let crystal = ScanFinish(midtones: 18)
+        let print = ScanFinish(contrast: -12)
+        session.update {
+            $0.selectStock(portra)
+            $0.assisted = false
+            $0.storeScan(original)
+            $0.scans[otherKey] = original
+        }
+        let before = session.edit
+        // Clear Endura, adjust two other papers and apply while viewing Kodak 2383.
+        let drafts = ["crystal_archive": crystal, "kodak_2383": print]
+        var visible = before
+        visible.paper = "kodak_2383"
+        visible.scan = print
+        let snapshot = ScanDeck.scanSnapshot(visible, outputDrafts: drafts)
+        let proof = try ProofCoding.decodeEdit(ProofCoding.encodeEdit(snapshot))
+        XCTAssertEqual(session.edit, before)
+        session.applyScanDraft(print, outputPaper: "kodak_2383", outputDrafts: drafts)
+        let applied = session.edit
+        XCTAssertEqual(proof, applied, "Proof and Apply must preserve the same paper finishes and resets")
+        XCTAssertEqual(applied.activeScan, print)
+        XCTAssertEqual(applied.scans[otherKey], original)
+        session.undo()
+        XCTAssertEqual(session.edit, before)
+        session.redo()
+        XCTAssertEqual(session.edit, applied)
+
+        let reopened = Session(frame, savedData: try JSONEncoder().encode(applied))
+        reopened.update { $0.paper = "crystal_archive" }
+        XCTAssertEqual(reopened.edit.activeScan, crystal)
+        reopened.update { $0.paper = nil }
+        XCTAssertNil(reopened.edit.activeScan)
+        reopened.update { $0.paper = "kodak_2383" }
+        XCTAssertEqual(reopened.edit.activeScan, print)
+    }
+
     func testScanMilestone4NegativeOutputsAndDye() async throws {
         let frame = try await fixture()
         let cpu = Darkroom(backend: .cpu)
@@ -5416,6 +5473,39 @@ import XCTest
 
         renderView(ScanDeck(session: session, presetStore: library.presetStore), size: portrait)
         renderView(ScanDeck(session: session, presetStore: library.presetStore), size: landscape)
+        renderView(ScanGuide(), size: portrait)
+        renderView(ScanGuide(), size: landscape)
+        // Exercise real device rendering without installing the separate UI test runner.
+        // Only capture fixtures when explicitly requested in the isolated test library.
+        if Session.testing, ProcessInfo.processInfo.arguments.contains("-ScanSnapshots") {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let container = UIViewController()
+            window.rootViewController = container
+            window.isHidden = false
+            defer { window.isHidden = true }
+            let host = UIHostingController(rootView: ScanDeck(session: session, presetStore: library.presetStore)
+                .environment(library))
+            container.addChild(host)
+            container.view.addSubview(host.view)
+            host.didMove(toParent: container)
+            let screen = scene.screen.bounds.size
+            let wide = max(screen.width, screen.height), narrow = min(screen.width, screen.height)
+            for size in [CGSize(width: wide, height: narrow), CGSize(width: narrow, height: wide)] {
+                host.view.frame = CGRect(origin: .zero, size: size)
+                host.view.layoutIfNeeded()
+                // Allow the async full-frame preview and five independent detail crops to settle.
+                try await Task.sleep(for: .seconds(3))
+                XCTAssertEqual(host.view.bounds.size, size)
+                let image = UIGraphicsImageRenderer(size: size).image { _ in
+                    XCTAssertTrue(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
+                }
+                let attachment = XCTAttachment(image: image)
+                attachment.name = size.width > size.height ? "Device landscape" : "Device portrait"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
         renderView(Studio(session: session), size: portrait)
         renderView(Studio(session: session), size: landscape)
         renderView(LibraryBrowser().environment(Intake()), size: portrait)

@@ -24,6 +24,12 @@ Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer f
 
 ## Mac and iPad parity
 
+**[Scan on Mac · illustrated guide](docs/ScanGuide/index.html)** and the illustrated iPad guide both open offline from **Guide** in Scan. Open a negative or slide in Develop and choose **Scan**. Pick an adjustment in Tone, Color or Detail and drag a bracket on the photo to compare five linked crops. On Mac and landscape iPad, the inspector scrolls beside the image. In portrait on iPad, use the chevron to collapse or expand the controls below it. See the [touch walkthrough](native/iPad/README.md#scan-on-ipad).
+
+**4 Outputs** compares negative papers and scan output. Slide film offers **Lightbox** for comparison. Each negative output keeps its own finish. Saving a proof records the draft across outputs, and **Apply** commits it as one undoable edit. **Cancel** asks before discarding changes. Export from Develop to write the image and recipe. Stock defaults and recipe formats are unchanged.
+
+Mac checks passed at 1000 × 680, 1280 × 840 and 1440 × 920. The 11-inch iPad Pro simulator passed 12 Scan tests and a portrait and landscape gesture walkthrough using a synthetic landscape. The walkthrough covered the guide, scrolling, zoom, paired crops, pinned proofs, output switching, precise exposure entry, Apply and reopening the edit. Renderer checks passed across 39 catalog entries and all four negative outputs. The signed Release installed on the paired iPad 11. Guided Access blocked launch, and the free-profile app limit blocked the separate gesture runner. Physical touch and display comparisons remain unverified.
+
 **Categorized Under Review stock picker.** Across Mac (`Controls`, `Gallery` New Roll + nested Library menus), Field (`StockBay`), iPad (`Deck`, `RollPanels`), and Android (`DarkroomSheets`, `LibraryScreen`), the collapsible **Under Review (26)** section now groups stocks by film type under labeled sub-headers using a shared model ([UnderReviewCategory](native/FilmModel.swift) / `UnderReviewCategory` in [Models.kt](android/app/src/main/java/studio/filmcomputer/android/core/Models.kt)): **Color Negative (12)**, **Cinema (7)** (`defaultPaper == "kodak_2383"`), and **Reversal (7)**. Stock indices, calibration, renderer hashes (`research.stock_versions check` 51/51), and `.film.json` recipes are unchanged. Verification passed across Mac (`bash native/build.sh --install` to `/Applications/Film Computer.app`, `Bridge.swift`), Field (`bash native/build-field.sh`), Android (`compileDebugKotlin`, `testDebugUnitTest`), iPad Pro Simulator `PadChecks` (`testUnderReviewStocks`, `testRealStockRender`, `testSlideViewing`, `testRollRelinkPromoteAndStockSelection`), and signed Release installation onto the paired `Duo’s iPad 11` (launch was declined while Guided Access was active; interactive touch and display checks remain unverified).
 
 **Archival vector-PDF slide stocks (6 additional Under Review reversal films).** Mac, Field, iPad, Android, and CLI now include six archival discontinued slide stocks extracted directly from native manufacturer vector PDFs and cross-validated against fresh-era Wolf Faust IT8.7/1 spectral archives (with severity-ranked modeling limits documented in [research/Archival-slides.md](research/Archival-slides.md)): **Fujichrome Astia 100F** (`astia100f`, `AF3-149E`), **Fujichrome Provia 400X** (`provia400x`, `AF3-0213E`), **Fujichrome T64** (`t64`, `AF3-178E`, 3200 K tungsten slide — no enlarger or Lab Timing; renders cool cyan-blue under unfiltered daylight, warms toward neutral with Wratten `85B`, and renders neutral under 3200 K RAW daylight-gate `One-light`), **Kodak Ektachrome E100VS** (`e100vs`, `E-163`, 3-channel RGB MTF), **Kodak Kodachrome 25** (`kodachrome25`, `E-88`, 122% MTF adjacency peak), and **Kodak Kodachrome 200** (`kodachrome200`, `E-88`, RMS 16). All six live in [slide_stocks.py](filmcomputer/slide_stocks.py) and [slide_stocks_data.py](filmcomputer/slide_stocks_data.py) behind [catalog.py](filmcomputer/catalog.py), keeping all 13 released stocks (including CineStill 800T `v6`/`v5`/`15D`) and all 20 prior Under Review stocks bit-identical (`research.stock_versions check` 51/51 installed revisions), and are appended after existing entries in the iPad/Android catalog so saved edit indices never shift. Every stock supports **Lightbox** and **Lab Scan** views, all seven spectral lens filters, Stock Lab, Lab Tech, Scan workspace (`filmcomputer.photo.2`), and `.film.json` replay.
@@ -350,6 +356,23 @@ To measure adjustment latency on this Mac, repeat the Swift scale check below wi
 The app has been built, signed locally and checked through the Swift transport, proof surfaces and actual worker. An offscreen macOS window test also checked 1:1 panning and 3200% pixel replication. The preview measurements above cover rendered pixels before the operating system draws the window.
 
 ### Reproduce the checks
+
+For Mac Scan, run the following in Bash with the local lab configured. Set `FC_SCAN_SOURCE` to a local test photo if the sample is unavailable. Both suites use an isolated session and keep screenshots in the ignored `.work` directory.
+
+```bash
+source env.sh
+export FC_ROOT="$PWD" FC_DETECTOR=cascade
+mkdir -p .work/swift
+mac_sources=()
+for file in native/*.swift; do
+    if [[ "$file" != native/Faces.swift ]]; then mac_sources+=("$file"); fi
+done
+for suite in ScanWorkspaceChecks ScanChecks; do
+    swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
+        "${mac_sources[@]}" "tests/$suite.swift" -o ".work/$suite" &&
+        ".work/$suite" "${FC_SCAN_SOURCE:-$FC_LAB/FilmComputerPublicRAWs/p02.raf}"
+done
+```
 
 Use Bash on this Mac. The full study commands regenerate local reports and proof sheets. The two Node scripts use the locally installed Sharp package. The complete reference runs can take several minutes.
 

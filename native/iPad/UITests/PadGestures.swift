@@ -29,6 +29,128 @@ import XCTest
         first.tap()
     }
 
+    func testScanLayouts() throws {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+
+        func button(_ id: String) -> XCUIElement {
+            let item = app.buttons[id]
+            if !item.exists || !item.isHittable {
+                XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 12), id)
+            }
+            return item
+        }
+        func checkDetailTools() {
+            let zoom = button("scan-zoom-1to1")
+            let fit = button("scan-zoom-fit")
+            XCTAssertTrue(fit.isSelected)
+            zoom.tap()
+            XCTAssertTrue(zoom.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertEqual(button("scan-detail-toggle-1to1").label, "Fit")
+            capture("Scan landscape native detail")
+            button("scan-detail-toggle-1to1").tap()
+            XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            button("scan-detail-toggle-1to1").tap()
+            XCTAssertTrue(zoom.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            fit.tap()
+            XCTAssertTrue(fit.wait(for: \.isSelected, toEqual: true, timeout: 5))
+
+            let pin = button("scan-pin-secondary")
+            pin.tap()
+            XCTAssertTrue(pin.label.contains("Clear 2nd"), pin.label)
+            // Place the second bracket left of the centered crop on the landscape canvas.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.21, dy: 0.46)).tap()
+            capture("Scan landscape second crop")
+            pin.tap()
+            XCTAssertTrue(pin.label.contains("Pin 2nd detail"), pin.label)
+        }
+        func checkTabs(_ layout: String) {
+            XCTAssertTrue(button("scan-apply").isEnabled)
+            XCTAssertTrue(button("scan-cancel").isEnabled)
+            for tab in ["tone", "color", "detail", "inspect"] {
+                let item = button("scan-tab-\(tab)")
+                if !item.isSelected { item.tap() }
+                XCTAssertTrue(item.wait(for: \.isSelected, toEqual: true, timeout: 5), tab)
+                capture("Scan \(layout) \(tab)")
+                if layout == "landscape" && tab == "detail" { checkDetailTools() }
+            }
+            button("scan-tab-tone").tap()
+        }
+
+        button("open-scan").tap()
+        XCTAssertTrue(button("scan-control-exposure").isSelected)
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        button("scan-guide").tap()
+        let done = button("scan-guide-done")
+        capture("Scan guide")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        checkTabs("landscape")
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(button("scan-active-numeric").isEnabled)
+        XCTAssertTrue(button("scan-zoom-1to1").isEnabled)
+        button("scan-tab-color").tap()
+        button("scan-tab-tone").tap()
+
+        button("scan-open-proofs").tap()
+        button("save-named-proof-button").tap()
+        button("Pin & Compare").tap()
+        XCTAssertTrue(button("scan-compare-pinned").isSelected)
+        capture("Scan landscape pinned")
+        for mode in ["original", "wipe", "adjusted"] {
+            let item = button("scan-compare-\(mode)")
+            item.tap()
+            XCTAssertTrue(item.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertTrue(button("scan-zoom-fit").isEnabled)
+        }
+        button("scan-compare-pinned").tap()
+        XCTAssertFalse(app.buttons["scan-zoom-fit"].exists)
+        button("scan-compare-adjusted").tap()
+
+        button("scan-compare-outputs").tap()
+        for output in ["endura", "crystal_archive", "kodak_2383", "lab_scan_m"] {
+            XCTAssertTrue(button("scan-output-tile-\(output)").isEnabled)
+        }
+        XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 25))
+        capture("Scan landscape outputs")
+        let endura = button("scan-output-tile-endura")
+        let alternate = button("scan-output-tile-crystal_archive")
+        alternate.tap()
+        XCTAssertTrue(alternate.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(endura.isSelected)
+        endura.tap()
+        XCTAssertTrue(endura.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(alternate.isSelected)
+        button("scan-compare-adjusted").tap()
+        XCTAssertTrue(app.buttons["scan-output-tile-endura"].waitForNonExistence(timeout: 5))
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(button("scan-deck-toggle").isEnabled)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+        checkTabs("portrait")
+        button("scan-deck-toggle").tap()
+        XCTAssertTrue(app.buttons["scan-active-numeric"].waitForNonExistence(timeout: 4))
+        button("scan-deck-toggle").tap()
+
+        button("scan-active-numeric").tap()
+        button("scan-precision-increase").tap()
+        capture("Scan portrait precision")
+        button("scan-precision-apply").tap()
+        XCTAssertTrue(button("scan-undo").isEnabled)
+        let exposure = button("scan-control-exposure")
+        XCTAssertTrue(exposure.label.contains("+0.01"), exposure.label)
+        button("scan-apply").tap()
+        let reopen = button("open-scan")
+        XCTAssertEqual(reopen.label, "Scan, active")
+        reopen.tap()
+        XCTAssertTrue(button("scan-control-exposure").label.contains("+0.01"))
+        button("scan-cancel").tap()
+        XCTAssertTrue(button("open-scan").isEnabled)
+    }
+
     func testLensMount() throws {
         app.launch()
         try openExample()

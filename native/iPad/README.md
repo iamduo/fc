@@ -47,9 +47,20 @@ The local library records membership, frame order, picks and recent positions in
 
 Camera RAW imports support up to 200 MP of active image area and 240 MP including sensor margins. TIFF and other display SDR images (JPEG, HEIC, PNG and legacy TIFF edits) support up to 200 MP. The [shared TIFF importer](Core/Tiff.mm) converts to floating-point linear Rec.2020 in strips and averages pixels for previews. For RAWs and display images above 40 MP, the app prepares a 1440-pixel working image on import instead of retaining the full-size decoded buffer. Inspection and export decode the original at native dimensions. Available memory can limit full-size processing. Camera support depends on LibRaw and the codecs enabled here. The SDR path uses Image I/O and ColorSync. Decoder, resampling and Vision differences can change fresh decisions slightly across devices. Saved recipes preserve the chosen controls. The Mac worker accepts up to 0.0000001 EV of RAW meter rounding for a matching iPad recipe.
 
+## Scan on iPad
+
+1. Open a negative or slide in **Develop** and tap **Scan**. Tap **Guide** for the illustrated walkthrough. The controls sit on the right in landscape and below the photo in portrait. Use the chevron to make more room for the image.
+2. For a negative, tap **4 Outputs**, compare **Same settings** with **Saved finishes**, then tap a tile and **Adjusted**. You can also change output from the menu under the film name. On a slide, use **Lightbox** to compare against the film.
+3. In **Tone**, tap **Scan exposure**. Drag the bracket to a face or another important area, then sweep across the five crops. Lift on a crop to keep the change or slide off the row to cancel. Drag the ruler for fine changes or tap the value above the crops to enter a number.
+4. In **Color**, choose **Sample Neutral** and tap a gray area in the image. In **Detail**, tap **1:1** to judge sharpening. Use **Pin 2nd detail** to check another area in the second row. **Fit** restores the whole photo.
+5. Use **Inspect** to check the loupe and scopes. Hold the warning triangle for clipping or the eye for bypass. Drag the **Wipe** divider to see the original and adjusted versions together.
+6. In **Proofs**, save a version and choose **Pin & Compare**. Switch back to **Adjusted** to keep working. **Pinned** returns to the proof. **Apply** saves all draft finishes together and returns to Develop, where you can export the image and recipe.
+
 ## Verification
 
-Use the PadRendering scheme on a connected iPad to compare Metal with the CPU at matching preview dimensions. The parity test forces both paths, samples 16-bit channel differences across all thirty-three stocks (13 released + 20 Under Review) and exercises all seven spectral filters, optical controls, legacy grain, area grain, slide strengths and Stock Lab variations. The benchmark times five strip proofs, six cached taps and ten different ruler positions. It measures rendering work after warmup, excluding display and touch latency. The FilmComputerPad scheme also runs the UI tests on the simulator.
+Use the PadRendering scheme on a connected iPad to compare Metal with the CPU at matching preview dimensions. The parity test forces both paths, samples 16-bit channel differences across the stock catalog and exercises all seven spectral filters, optical controls, legacy grain, area grain, slide strengths and Stock Lab variations. The benchmark times five strip proofs, six cached taps and ten different ruler positions. It measures rendering work after warmup, excluding display and touch latency. The FilmComputerPad scheme also runs the UI tests on the simulator.
+
+For the Scan walkthrough, pass a synthetic image to `bash native/iPad/prepare.sh` and run `PadGestures/PadGestures/testScanLayouts` from the FilmComputerPad scheme on the 11-inch iPad Pro simulator. To capture layouts inside the app, run `PadChecks/PadChecks/testScanDeckAndSheetsInstantiateWithoutStackOverflow` with the test arguments `-Testing -ScanSnapshots`. Prepare again without examples before building Release.
 
 For Mac comparisons, run from the repository root after preparation.
 
@@ -58,7 +69,7 @@ source env.sh
 FC_DETECTOR=cascade "$PY" native/iPad/verify.py
 ```
 
-The bridge test compares generated inputs with the Mac renderer for all thirty-three stock choices and compares Lab Tech decisions across multiple intents, masks and locks. To add a local RAW check, run
+The bridge test compares generated inputs with the Mac renderer for all catalog entries and compares Lab Tech decisions across multiple intents, masks and locks. To add a local RAW check, run
 
 ```bash
 FC_DETECTOR=cascade "$PY" native/iPad/verify.py --raw "$FC_LAB/FilmComputerPublicRAWs/p02.raf"

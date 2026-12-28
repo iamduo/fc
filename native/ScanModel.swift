@@ -535,6 +535,16 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// Shift the entire strip to preserve the minimum gap between color zones.
+    func stops(around center: Double, in draft: ScanFinish) -> [Double] {
+        let half = 2 * stripStep
+        switch self {
+        case .shadowEnd: return stops(around: min(center, draft.highlight_start - 0.05 - half))
+        case .highlightStart: return stops(around: max(center, draft.shadow_end + 0.05 + half))
+        default: return stops(around: center)
+        }
+    }
+
     func stops(around center: Double) -> [Double] {
         let half = 2.0 * stripStep
         let c = max(low + half, min(high - half, center))

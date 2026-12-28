@@ -35,7 +35,7 @@ import SwiftUI
         // 2. Open Scan workspace, render offscreen, adjust Exposure & Midtones, pin 2nd detail, capture PNG
         let scanSession = ScanSession(studio: studio)
         studio.openScan()
-        precondition(studio.inScan)
+        precondition(studio.inScan && scanSession.draftOutputCode == "lab_scan")
         studio.placeScale(CGPoint(x: 0.44, y: 0.30))
         scanSession.secondaryPoint = CGPoint(x: 0.56, y: 0.62)
         scanSession.setValue(0.35, for: .exposure)
@@ -61,6 +61,16 @@ import SwiftUI
         profSession.setProfileStrength(0.0)
         precondition(profSession.draft == m2Draft)
         profSession.resetToneProfile()
+        let profileCheck = ScanSession(studio: studio)
+        profileCheck.selectToneProfile(.cinematicRich)
+        profileCheck.setValue(1, for: .exposure)
+        profileCheck.setValue(0.1, for: .warmth)
+        profileCheck.setProfileStrength(0, grouped: false)
+        precondition(profileCheck.draft.exposure == 1 && profileCheck.draft.warmth == 0.1)
+        profileCheck.setValue(0.4, for: .highlightStart)
+        profileCheck.activeControl = .shadowEnd
+        profileCheck.recenterWindow(for: .shadowEnd, around: 0.6)
+        precondition(profileCheck.activeStops.count == 5 && profileCheck.activeStops.last! <= 0.350001)
         let faded = ScanFinish.resolvingFadeGlow(from: .identity, fade: 50, glow: 40)
         precondition(faded.blacks > 0 && faded.shadow_rolloff > 0 && faded.whites < 100 && faded.highlight_rolloff > 0)
         // Verify ScanMath Swift curve preserves 18% pivot for Contrast and endpoints for Midtones

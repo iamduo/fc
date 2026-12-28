@@ -37,6 +37,14 @@ class TIFF(unittest.TestCase):
             worker.execute(dict(mode='load', source=str(self.path), recipe=str(file)))
             np.testing.assert_array_equal(worker.full.rgb, (photo if wide else old).rgb)
 
+    def test_scaled_scan_preview_uses_native_float_buffer(self):
+        chart = np.full((96, 144, 3), 32768, dtype=np.uint16)
+        tifffile.imwrite(self.path, chart, iccprofile=self.p3)
+        preview, native = load(self.path, edge=72, with_native=True)
+        self.assertEqual(preview.rgb.shape, (48, 72, 3))
+        self.assertEqual(native.rgb.shape, (96, 144, 3))
+        np.testing.assert_allclose(preview.rgb, native.rgb[::2, ::2], atol=1e-6)
+
     def test_color_orientation_and_transparency(self):
         pixels = np.array([[[65535,0,0,65535],[0,0,0,0]]], dtype=np.uint16)
         tifffile.imwrite(self.path, pixels, iccprofile=self.p3, photometric='rgb',

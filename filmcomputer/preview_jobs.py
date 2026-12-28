@@ -47,14 +47,19 @@ class PreviewJobs:
                 return dict(ok=True)
             raise ValueError('Preview superseded')
 
-        if mode in ('scale', 'lab', 'scan_scale', 'scan_sample_neutral', 'scan_suggest_balance', 'scan_outputs'):
+        # Only a newer request for the same visible component supersedes it.
+        # Keep the lane set finite: each owns a worker and temporary surfaces.
+        if mode in ('scan_scale', 'scan_sample_neutral', 'scan_suggest_balance', 'scan_outputs'):
+            lane = mode
+        elif mode in ('scale', 'lab'):
             lane = 'alternatives'
         elif mode == 'current' and request.get('scan_preview'):
-            lane = 'scan_preview'
+            role = request.get('scan_role')
+            lane = 'scan_' + role if role in ('baseline', 'pinned') else 'scan_preview'
         elif mode == 'films':
             lane = 'films'
         elif mode == 'detail' and request.get('split'):
-            lane = 'inspection'
+            lane = 'scan_loupe' if request.get('scan_role') == 'loupe' else 'inspection'
         elif mode in ('current', 'unassisted') and request.get('settled'):
             lane = 'refinement'
         else:

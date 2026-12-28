@@ -333,7 +333,7 @@ struct Desktop: View {
                     return true
                 } isTargeted: { m.over = $0 }
                 .sheet(isPresented: $m.showProofsSheet) {
-                    ProofsHistorySheet(m: m)
+                    ProofsHistorySheet(m: m, scan: nil)
                 }
                 .sheet(isPresented: $m.showBatchExportSheet) {
                     MacBatchExportSheet(m: m, defaultScope: .current, repeatLast: m.batchExportRepeatLast)
@@ -424,6 +424,8 @@ struct Desktop: View {
     @StateObject private var studio = Studio(libraryURL: MacLibrary.location)
     @StateObject private var scale = VisualScale()
 
+    private var drafting: Bool { studio.inStockLab || studio.inScan }
+
     var body: some Scene {
         Window("Film Computer", id: "studio") {
             Desktop(m: studio, scale: scale)
@@ -431,26 +433,27 @@ struct Desktop: View {
             .commands {
                 CommandGroup(replacing: .newItem) {
                     Button("Open photograph…") { studio.open() }.keyboardShortcut("o")
-                        .disabled(studio.exporting || studio.inStockLab)
-                    Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting || studio.inStockLab)
+                        .disabled(studio.exporting || drafting)
+                    Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting || drafting)
                     Button("Export JPEG and recipe…") { studio.save(accelerated: studio.edit.virtual == nil, jpeg: true) }
-                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || studio.inStockLab)
+                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || drafting)
                     Button("Export reference PNG and recipe…") { studio.save() }.keyboardShortcut("e")
-                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || studio.inStockLab)
+                        .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || drafting)
                 }
                 CommandGroup(after: .toolbar) {
                     Button("Zoom in") { studio.stepZoom(inward: true) }.keyboardShortcut("=")
-                        .disabled(!studio.canInspect)
+                        .disabled(!studio.canInspect || drafting)
                     Button("Zoom out") { studio.stepZoom(inward: false) }.keyboardShortcut("-")
-                        .disabled(!studio.canInspect)
+                        .disabled(!studio.canInspect || drafting)
                     Divider()
                     Button("Without assist") { studio.setMode("unassisted") }.keyboardShortcut("b")
-                        .disabled(!studio.hasImage || studio.exporting || studio.inStockLab)
+                        .disabled(!studio.hasImage || studio.exporting || drafting)
                     Button("Final proof") { studio.setMode("proof") }.keyboardShortcut("p", modifiers: [.command, .shift])
-                        .disabled(!studio.hasImage || studio.exporting || studio.inStockLab)
+                        .disabled(!studio.hasImage || studio.exporting || drafting)
                 }
                 CommandGroup(replacing: .undoRedo) {
-                    if !studio.inStockLab {
+                    // Scan and Stock Lab own their draft undo and redo shortcuts.
+                    if !drafting {
                         Button("Undo edit") { studio.undo() }.keyboardShortcut("z").disabled(!studio.canUndo)
                         Button("Redo edit") { studio.undo(true) }.keyboardShortcut("z", modifiers: [.command, .shift])
                             .disabled(!studio.canRedo)

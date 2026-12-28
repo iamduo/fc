@@ -140,6 +140,48 @@ class ScanMilestone4Tests(unittest.TestCase):
             self.assertTrue(r_saved['outputs'][1]['has_saved'])
             self.assertFalse(r_saved['outputs'][2]['has_saved'])
 
+    def test_scan_paper_previews_and_commit_preserve_validated_entry_decision(self):
+        desk = Workspace(self.folder)
+        cfg = Settings('negative', True, manual=Controls(.2, .12, 0., 0.),
+                       locks=('film_ev',), crop=(.1, .2, .7, .65),
+                       scan=scan.ScanFinish(contrast=11.))
+        saved = self.room.resolve(cfg).as_dict()
+        draft = scan.ScanFinish(midtones=17.).as_flat_dict()
+        req = dict(source=str(self.src), settings=dict(saved['settings'], scan=draft),
+                   frozen=saved, linear_surface=True, edge=256)
+        with patch.object(Darkroom, 'resolve', side_effect=AssertionError('Scan must not re-meter')):
+            grid = desk.execute(dict(req, mode='scan_outputs', freeze_scan_outputs=True))
+            self.assertEqual(set(grid['scan_decisions']), set(papers.CODES))
+            tiles = {out['code']: Path(path).read_bytes() for out, path in zip(grid['outputs'], grid['paths'])}
+            for paper, frozen in grid['scan_decisions'].items():
+                with self.subTest(paper=paper):
+                    parsed = Recipe.parse(frozen)
+                    self.assertEqual(parsed.settings.scan_output, paper)
+                    self.assertEqual(frozen['resolved'], saved['resolved'])
+                    self.assertEqual(frozen['evidence'], saved['evidence'])
+                    self.assertIsNone(parsed.settings.scan)
+                    for extra in (dict(scan_paper=paper),
+                                  dict(settings=dict(frozen['settings'], scan=draft), frozen=frozen)):
+                        result = desk.execute(dict(req, mode='current', freeze_decision=True, **extra))
+                        self.assertEqual(Path(result['paths'][0]).read_bytes(), tiles[paper])
+                        restored = Recipe.parse(result['frozen'])
+                        self.assertEqual(restored.settings.scan_output, paper)
+                        self.assertEqual(restored.settings.scan.midtones, 17.)
+            for command in (dict(mode='scan_sample_neutral'), dict(mode='scan_suggest_balance'),
+                            dict(mode='detail', viewport=[64, 64]),
+                            dict(mode='scan_scale', axis='midtones', stops=[-20, 0, 20, 40, 60])):
+                result = desk.execute(dict(req, scan_paper='kodak_2383', **command))
+                self.assertEqual(result['scan_output'], 'kodak_2383')
+                self.assertEqual(result['resolved'], saved['resolved'])
+            with self.assertRaisesRegex(ValueError, 'Invalid Scan preview output'):
+                desk.execute(dict(req, mode='current', scan_paper='lab_scan'))
+            # A preview output must never authorize changing the underlying
+            # paper or development settings in a frozen decision.
+            for change in (dict(paper='crystal_archive'), dict(manual={'film_ev': 1.2})):
+                with self.assertRaisesRegex(ValueError, 'Settings differ'):
+                    desk.execute(dict(req, mode='current', scan_paper='lab_scan_m',
+                                      settings=dict(req['settings'], **change)))
+
     def test_experimental_dye_controls_zero_restoration_bounds_and_gray_axis(self):
         axes = stock_lab.axes('negative')
         # Zero returns exact empty delta -> identical parent stock

@@ -4,14 +4,35 @@ import SwiftUI
 /// Mac darkroom sheet for persistent per-frame Edit History, Named Proofs, and Pin & Compare.
 struct ProofsHistorySheet: View {
     @ObservedObject var m: Studio
+    let scan: ScanSession?
     @Environment(\.dismiss) private var dismiss
     @ViewState private var selectedTab = 0 // 0: Named Proofs, 1: History, 2: Other Frames
     @ViewState private var newProofName = ""
     @ViewState private var renamingID: String? = nil
     @ViewState private var renameText = ""
     @ViewState private var feedback: String? = nil
+    @ViewState private var pendingRestore: RestoreTarget? = nil
+
+    private enum RestoreTarget {
+        case proof(NamedProof)
+        case history(FrameHistoryEntry)
+
+        var title: String {
+            switch self {
+            case .proof(let proof): return proof.name
+            case .history(let entry): return entry.label
+            }
+        }
+    }
 
     private var record: FrameHistoryRecord { m.currentHistoryRecord }
+    private var outputReady: Bool { m.canCommitScan(outputPaper: scan?.draftOutputCode) }
+    private var proofHelp: String {
+        guard scan != nil else { return "Named proofs save this frame’s edit and Lab Tech decision. You can undo a restore." }
+        return outputReady
+            ? "Save the current Scan draft as a proof without applying it to the photograph."
+            : "Wait for the selected output preview before saving this draft as a proof."
+    }
     private var otherFrames: [MacFrame] {
         m.library.order.compactMap { id -> MacFrame? in
             guard id != m.currentFrameKey else { return nil }
@@ -24,7 +45,7 @@ struct ProofsHistorySheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Proofs & History").font(.system(size: 16, weight: .semibold))
-                    Text("Named proofs freeze one frame’s full edit and Lab Tech decision. Restoring creates a new undoable edit.")
+                    Text(proofHelp)
                         .font(.system(size: 11)).foregroundStyle(silver)
                 }
                 Spacer()
@@ -50,17 +71,10 @@ struct ProofsHistorySheet: View {
             HStack(spacing: 8) {
                 TextField("Name this proof (e.g. Warm Portrait Print)", text: $newProofName)
                     .textFieldStyle(.roundedBorder)
-                Button("Save named proof") {
-                    let trimmed = newProofName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let title = trimmed.isEmpty ? "\(m.edit.stockName) · \(m.edit.outputCaption)" : trimmed
-                    if let saved = m.saveNamedProof(name: title) {
-                        newProofName = ""
-                        feedback = "Saved proof “\(saved.name)”."
-                    }
-                }
+                Button(scan == nil ? "Save named proof" : "Save draft as proof", action: saveProof)
                 .buttonStyle(.borderedProminent)
                 .tint(accent)
-                .disabled(!m.hasImage)
+                .disabled(!m.hasImage || !outputReady)
             }
 
             Picker("", selection: $selectedTab) {
@@ -87,6 +101,56 @@ struct ProofsHistorySheet: View {
         .padding(20)
         .frame(width: 640, height: 500)
         .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+        .alert("Restore and close Scan?", isPresented: Binding(
+            get: { pendingRestore != nil },
+            set: { if !$0 { pendingRestore = nil } }
+        ), presenting: pendingRestore) { target in
+            Button("Restore and close Scan", role: .destructive) { restore(target) }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in
+            Text("Restoring “\(target.title)” discards the open Scan draft. Save the draft as a proof first if you want to keep it.")
+        }
+    }
+
+    private func saveProof() {
+        let trimmed = newProofName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = scan?.outputLabel ?? "\(m.edit.stockName) · \(m.edit.outputCaption)"
+        let negativeScan = scan?.isNegative == true ? scan : nil
+        if let saved = m.saveNamedProof(
+            name: trimmed.isEmpty ? fallback : trimmed,
+            scanDraft: scan?.draft,
+            outputPaper: negativeScan?.draftOutputCode,
+            outputDrafts: negativeScan?.resolvedOutputDrafts
+        ) {
+            newProofName = ""
+            feedback = "Saved proof “\(saved.name)”."
+        } else {
+            feedback = "Could not save this proof."
+        }
+    }
+
+    private func requestRestore(_ target: RestoreTarget) {
+        if scan != nil { pendingRestore = target }
+        else { restore(target) }
+    }
+
+    private func restore(_ target: RestoreTarget) {
+        do {
+            switch target {
+            case .proof(let proof): try m.restoreNamedProof(proof)
+            case .history(let entry): try m.restoreHistoryEntry(entry)
+            }
+            // A failed restore must leave both the editor and its draft available.
+            if let scan {
+                scan.cancelTasks()
+                m.showProofsSheet = false
+                m.cancelScanDraft()
+            } else {
+                feedback = "Restored “\(target.title)” as a new undoable edit."
+            }
+        } catch {
+            feedback = error.localizedDescription
+        }
     }
 
     @ViewBuilder private var proofsList: some View {
@@ -141,14 +205,7 @@ struct ProofsHistorySheet: View {
                         else { m.pinNamedProof(proof); dismiss() }
                     }
                     .disabled(!avail.isAvailable && !isPinned)
-                    Button("Restore") {
-                        do {
-                            try m.restoreNamedProof(proof)
-                            feedback = "Restored “\(proof.name)” as a new undoable edit."
-                        } catch {
-                            feedback = error.localizedDescription
-                        }
-                    }
+                    Button("Restore") { requestRestore(.proof(proof)) }
                     .disabled(!avail.isAvailable)
                     Menu("···") {
                         Button("Rename") { renameText = proof.name; renamingID = proof.id }
@@ -188,14 +245,7 @@ struct ProofsHistorySheet: View {
                         else { m.pinHistoryEntry(entry); dismiss() }
                     }
                     .disabled(!avail.isAvailable && !isPinned)
-                    Button("Restore") {
-                        do {
-                            try m.restoreHistoryEntry(entry)
-                            feedback = "Restored history step as a new undoable edit."
-                        } catch {
-                            feedback = error.localizedDescription
-                        }
-                    }
+                    Button("Restore") { requestRestore(.history(entry)) }
                     .disabled(!avail.isAvailable)
                 }
                 .padding(9)
@@ -244,39 +294,41 @@ struct PinnedComparisonStage: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
                     Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(accent)
                     Text("\(pinnedRef.kind.rawValue): \(pinnedRef.title)")
                         .font(.system(size: 11, weight: .semibold))
                     Text("· \(pinnedRef.subtitle)").font(.system(size: 11)).foregroundStyle(silver)
-                }
-                Spacer()
-                Picker("", selection: $m.pinnedLayout) {
-                    ForEach(ProofCompareLayout.allCases) { layout in
-                        Text(layout.rawValue).tag(layout)
+                }.lineLimit(1)
+                HStack(spacing: 10) {
+                    Picker("", selection: $m.pinnedLayout) {
+                        ForEach(ProofCompareLayout.allCases) { layout in
+                            Text(layout.rawValue).tag(layout)
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 220)
+                    .pickerStyle(.segmented)
+                    .frame(width: 220)
 
-                Toggle("Linked view", isOn: $m.pinnedLinkedView)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
-                    .help("Link zoom and pan across both views, or uncheck for independent inspection of different compositions")
+                    Spacer(minLength: 0)
+                    Toggle("Linked view", isOn: $m.pinnedLinkedView)
+                        .toggleStyle(.checkbox)
+                        .font(.system(size: 11))
+                        .help("Link zoom and pan across both views, or uncheck for independent inspection of different compositions")
 
-                HStack(spacing: 4) {
-                    Button("-") { sharedZoom = max(1.0, sharedZoom - 0.5) }
-                    Text("\(Int(sharedZoom * 100))%").font(.system(size: 10).monospacedDigit()).frame(width: 34)
-                    Button("+") { sharedZoom = min(4.0, sharedZoom + 0.5) }
-                    if sharedZoom > 1 || pinnedZoom > 1 || sharedPan != .zero || pinnedPan != .zero {
-                        Button("Reset") { sharedZoom = 1; sharedPan = .zero; pinnedZoom = 1; pinnedPan = .zero }
+                    HStack(spacing: 4) {
+                        Button("-") { sharedZoom = max(1.0, sharedZoom - 0.5) }
+                        Text("\(Int(sharedZoom * 100))%").font(.system(size: 10).monospacedDigit()).frame(width: 34)
+                        Button("+") { sharedZoom = min(4.0, sharedZoom + 0.5) }
+                        if sharedZoom > 1 || pinnedZoom > 1 || sharedPan != .zero || pinnedPan != .zero {
+                            Button("Reset") { sharedZoom = 1; sharedPan = .zero; pinnedZoom = 1; pinnedPan = .zero }
+                        }
                     }
-                }
-                .font(.system(size: 10)).buttonStyle(.bordered)
+                    .font(.system(size: 10)).buttonStyle(.bordered)
 
-                Button("Unpin") { m.unpinProof() }
-                    .font(.system(size: 11)).buttonStyle(.bordered)
+                    Button("Unpin") { m.unpinProof() }
+                        .font(.system(size: 11)).buttonStyle(.bordered)
+                }
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
@@ -388,6 +440,10 @@ struct ScanPresetsSheet: View {
     @ViewState private var saveAsName = ""
     @ViewState private var statusBanner: String? = nil
 
+    private var preferredOutput: NegativeOutputCode? {
+        s.isNegative ? NegativeOutputCode(rawValue: s.draftOutputCode) : nil
+    }
+
     private var filteredPresets: [FinishPreset] {
         let all = m.presetLibrary.presets
         if selectedGroup == "All" { return all }
@@ -458,7 +514,9 @@ struct ScanPresetsSheet: View {
                         Slider(value: Binding(
                             get: { s.presetStrength },
                             set: { s.setPresetStrength($0) }
-                        ), in: 0...1)
+                        ), in: 0...1, onEditingChanged: { editing in
+                            if !editing { s.endDrag() }
+                        })
                         Text("\(Int((s.presetStrength * 100).rounded()))%")
                             .font(.system(size: 11).monospacedDigit()).frame(width: 38, alignment: .trailing)
                     }
@@ -470,8 +528,8 @@ struct ScanPresetsSheet: View {
                                 .font(.system(size: 10)).foregroundStyle(silver)
                         }
                     }
-                    if let pref = active.preferred_output, s.isNegative {
-                        Toggle("Include categorical output (\(NegativeOutputCode(rawValue: pref)?.title ?? pref))",
+                    if s.isNegative, let pref = active.preferred_output, let output = NegativeOutputCode(rawValue: pref) {
+                        Toggle("Use \(output.title) output",
                                isOn: Binding(
                                 get: { s.includePresetOutput },
                                 set: { s.setIncludePresetOutput($0, studio: m) }
@@ -585,7 +643,7 @@ struct ScanPresetsSheet: View {
                             let res = try m.createFinishPreset(
                                 name: createName, group: createGroup, from: s.draft,
                                 groups: selectedGroups,
-                                preferredOutput: savePreferredOutput ? s.draftOutputCode : nil
+                                preferredOutput: savePreferredOutput ? preferredOutput?.rawValue : nil
                             )
                             createName = ""
                             statusBanner = res.renamed
@@ -607,8 +665,10 @@ struct ScanPresetsSheet: View {
                         .toggleStyle(.checkbox).font(.system(size: 11))
                     }
                 }
-                Toggle("Record preferred output (\(s.draftOutputCode), opt-in when applying)", isOn: $savePreferredOutput)
-                    .toggleStyle(.checkbox).font(.system(size: 11)).foregroundStyle(silver)
+                if let preferredOutput {
+                    Toggle("Save \(preferredOutput.title) as the preferred output", isOn: $savePreferredOutput)
+                        .toggleStyle(.checkbox).font(.system(size: 11)).foregroundStyle(silver)
+                }
             }
         }
         .padding(20)

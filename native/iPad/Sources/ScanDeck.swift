@@ -42,7 +42,6 @@ struct ScanDeck: View {
     let presetStore: PresetStore
     @Environment(PhotoLibrary.self) private var library: PhotoLibrary?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let entryEdit: Edit
@@ -63,7 +62,16 @@ struct ScanDeck: View {
     @State private var draftFuture: [ScanDraftSnapshot] = []
 
     // Milestone 4: Negative 4-Output Synchronized Comparison Grid
-    @State private var showingOutputs = false
+    private enum Display: Equatable {
+        case single(ScanComparisonMode), outputs, pinned
+    }
+    @State private var display: Display
+    @State private var showingGuide = false
+    private var showingOutputs: Bool { display == .outputs }
+    private var comparison: ScanComparisonMode {
+        if case let .single(mode) = display { return mode }
+        return .adjusted
+    }
     @State private var outputCompareMode: ScanOutputCompareMode = .same
     @State private var outputLinkedDetail = false
     @State private var outputTiles: [NegativeOutputTile] = []
@@ -138,7 +146,6 @@ struct ScanDeck: View {
     @State private var tonalMaskZone: String? = nil
 
     // Comparison, inspection & layout state (preserved across rotation)
-    @State private var comparison: ScanComparisonMode = .adjusted
     @State private var wipeSplit: CGFloat = 0.5
     @State private var zoom = Zoom()
     @State private var primaryPoint: CGPoint
@@ -147,7 +154,6 @@ struct ScanDeck: View {
     @State private var deckCollapsed = false
     @State private var precisionControl: ScanControl?
     @State private var showNavigationGuard = false
-    @State private var canvasSize: CGSize = .zero
     @State private var accessibleBypass = false
     @GestureState private var holdingBypass = false
 
@@ -182,11 +188,7 @@ struct ScanDeck: View {
                     savedMap[code.rawValue] = saved
                 }
             }
-            if !workingStart.isIdentity {
-                savedMap[startOut] = workingStart
-            } else {
-                savedMap.removeValue(forKey: startOut)
-            }
+            savedMap[startOut] = start.isIdentity ? nil : start
         }
         self.entryEdit = entry
         self.baseEdit = base
@@ -195,6 +197,7 @@ struct ScanDeck: View {
         self.nativeOutput = nativeOut
         self.entryOutput = startOut
         self.entryPerOutput = savedMap
+        if neg { savedMap[startOut] = workingStart.isIdentity ? nil : workingStart }
         _frozenDecision = State(initialValue: base.frozen)
         _draftOutput = State(initialValue: startOut)
         _draftPerOutput = State(initialValue: savedMap)
@@ -208,13 +211,16 @@ struct ScanDeck: View {
             centers[c] = c.alignCenter(c.resetValue, for: workingStart.value(for: c))
         }
         _stripCenters = State(initialValue: centers)
+        _display = State(initialValue: session.pinnedProof == nil ? .single(.adjusted) : .pinned)
         _primaryPoint = State(initialValue: session.point)
         _loupePoint = State(initialValue: session.point)
     }
 
     private var bypassing: Bool { holdingBypass || accessibleBypass }
     private var showingClipping: Bool { holdingClipping || accessibleClipping }
-    private var isDirty: Bool { draft != initialDraft || draftOutput != entryOutput }
+    private var isDirty: Bool {
+        draft != initialDraft || draftOutput != entryOutput || draftPerOutput != entryPerOutput
+    }
     private var canDraftUndo: Bool { !draftHistory.isEmpty }
     private var canDraftRedo: Bool { !draftFuture.isEmpty }
     private var liveDraft: ScanFinish {
@@ -260,26 +266,19 @@ struct ScanDeck: View {
         return copy
     }
 
-    private func outputsCandidateEdit() -> Edit {
-        var copy = editFor(scan: liveDraft)
-        if isNegative {
-            let stockKey = copy.scanStockKey
-            for code in NegativeOutputCode.allCases {
-                let key = ScanSupport.outputKey(stockKey: stockKey, outputID: code.rawValue)
-                let finish: ScanFinish?
-                if code.rawValue == draftOutput {
-                    finish = liveDraft.isIdentity ? nil : liveDraft
-                } else {
-                    finish = draftPerOutput[code.rawValue].flatMap { $0.isIdentity ? nil : $0 }
-                }
-                if let finish {
-                    copy.scans[key] = finish
-                } else {
-                    copy.scans.removeValue(forKey: key)
-                }
-            }
-        }
+    static func scanSnapshot(_ edit: Edit, outputDrafts: [String: ScanFinish]) -> Edit {
+        var copy = edit
+        copy.storeScan(edit.activeScan, outputDrafts: outputDrafts)
         return copy
+    }
+
+    private func outputsCandidateEdit() -> Edit {
+        Self.scanSnapshot(editFor(scan: liveDraft), outputDrafts: draftPerOutput)
+    }
+
+    private var proofEdit: Edit {
+        // A proof records committed stops, even if a preview is still being auditioned.
+        Self.scanSnapshot(editFor(scan: draft), outputDrafts: draftPerOutput)
     }
 
     private var outputsGridTaskKey: OutputsGridTaskKey {
@@ -313,7 +312,7 @@ struct ScanDeck: View {
     private var scopesTaskKey: ScopesTaskKey {
         ScopesTaskKey(
             enabled: showScopes && !(isNegative && showingOutputs),
-            edit: clippingTaskKey.edit,
+            edit: adjustedEdit,
             frozenDecision: frozenDecision,
             adjusting: isAdjusting
         )
@@ -350,6 +349,7 @@ struct ScanDeck: View {
     }
 
     private func selectTab(_ next: ScanTab) {
+        deckCollapsed = false
         guard next != activeTab else { return }
         audition = nil
         macroAudition = nil
@@ -373,18 +373,6 @@ struct ScanDeck: View {
             activeControl = ScanControl.detailFields.contains(lastDetailControl) ? lastDetailControl : .sharpenAmount
         } else if next == .inspect && !scopesUserToggled {
             showScopes = true
-        }
-    }
-
-    private var primaryControlsForActiveTab: [ScanControl] {
-        switch activeTab {
-        case .color:
-            return [.warmth, .tint, .saturation,
-                    selectedColorZone.warmthControl, selectedColorZone.tintControl]
-        case .detail:
-            return ScanControl.detailControls
-        default:
-            return ScanControl.tonePrimaryControls
         }
     }
 
@@ -872,6 +860,19 @@ struct ScanDeck: View {
 
     // MARK: - Linked Fade / Glow macro actions (non-cumulative, store explicit resolved values)
 
+    static func resolveFadeGlow(from entry: ScanFinish, onto current: ScanFinish,
+                                fade: Double, glow: Double) -> ScanFinish {
+        // Only the linked tone values use the original baseline. Keep intervening edits.
+        var base = current
+        base.blacks = entry.blacks
+        base.black_clip = entry.black_clip
+        base.shadow_rolloff = entry.shadow_rolloff
+        base.whites = entry.whites
+        base.highlights = entry.highlights
+        base.highlight_rolloff = entry.highlight_rolloff
+        return ScanFinish.resolvingFadeGlow(from: base, fade: fade, glow: glow)
+    }
+
     private func previewFadeGlow(fade: Double, glow: Double) {
         let f = max(-100.0, min(100.0, fade.rounded()))
         let g = max(-100.0, min(100.0, glow.rounded()))
@@ -879,7 +880,7 @@ struct ScanDeck: View {
         if fadeGlowEntry == nil { fadeGlowEntry = base }
         fadeValue = f
         glowValue = g
-        macroAudition = ScanFinish.resolvingFadeGlow(from: base, fade: f, glow: g)
+        macroAudition = Self.resolveFadeGlow(from: base, onto: draft, fade: f, glow: g)
     }
 
     private func commitFadeGlow() {
@@ -887,7 +888,7 @@ struct ScanDeck: View {
             macroAudition = nil
             return
         }
-        let resolved = ScanFinish.resolvingFadeGlow(from: base, fade: fadeValue, glow: glowValue)
+        let resolved = Self.resolveFadeGlow(from: base, onto: draft, fade: fadeValue, glow: glowValue)
         if fadeValue == 0 && glowValue == 0 {
             fadeGlowEntry = nil
         }
@@ -903,7 +904,8 @@ struct ScanDeck: View {
         fadeValue = 0
         glowValue = 0
         fadeGlowEntry = nil
-        commit(base, recenter: false, source: .fadeGlow)
+        commit(Self.resolveFadeGlow(from: base, onto: draft, fade: 0, glow: 0),
+               recenter: false, source: .fadeGlow)
     }
 
     private func toggleSecondaryPin() {
@@ -995,6 +997,7 @@ struct ScanDeck: View {
         session.point = primaryPoint
         session.applyScanDraft(draft,
                                outputPaper: isNegative ? draftOutput : nil,
+                               outputDrafts: isNegative ? draftPerOutput : nil,
                                frozenDecision: frozenDecision)
         dismiss()
     }
@@ -1011,34 +1014,23 @@ struct ScanDeck: View {
         let base = AnyView(
             GeometryReader { geo in
                 let sideInspector = geo.size.width > geo.size.height && geo.size.width >= 900
-                let inspectorWidth = min(416, max(340, geo.size.width * 0.355))
-                let compact = geo.size.width < 655
+                let inspectorWidth = min(400, max(350, geo.size.width * 0.32))
+                let compact = geo.size.width < 760
                 VStack(spacing: 0) {
-                    AnyView(topBar(sideInspector: sideInspector, compact: compact))
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
+                    topBar(compact: compact, shortenTools: geo.size.width < 940)
+                    Divider()
                     if sideInspector {
                         HStack(spacing: 0) {
-                            AnyView(canvasWithScopes(
-                                tileAspect: tileAspect(for: inspectorWidth - 36),
-                                availableWidth: geo.size.width - inspectorWidth,
-                                horizontalPadding: 18,
-                                verticalPadding: 14
-                            ))
-                            Rectangle().fill(Color.rule).frame(width: 0.5)
-                            AnyView(inspectorPanel(width: inspectorWidth))
+                            canvasStage(width: geo.size.width - inspectorWidth - 1, collapsed: false)
+                            Divider()
+                            inspectorPanel(portrait: false, compact: false)
                                 .frame(width: inspectorWidth)
                         }
                     } else {
-                        VStack(spacing: 0) {
-                            AnyView(canvasWithScopes(
-                                tileAspect: tileAspect(for: geo.size.width - (compact ? 28 : 48)),
-                                availableWidth: geo.size.width,
-                                horizontalPadding: compact ? 14 : 24,
-                                verticalPadding: 10
-                            ))
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            AnyView(portraitDeck(width: geo.size.width, height: geo.size.height, compact: compact))
-                        }
+                        canvasStage(width: geo.size.width, collapsed: deckCollapsed)
+                        Divider()
+                        inspectorPanel(portrait: true, compact: compact)
+                            .frame(height: deckCollapsed ? 54 : min(410, geo.size.height * 0.35))
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -1145,6 +1137,17 @@ struct ScanDeck: View {
                 onReset: { resetControl(control) }
             )
         }
+        .sheet(isPresented: $showingGuide) { ScanGuide() }
+        .onChange(of: session.pinnedProof?.id) { _, id in
+            if id != nil { selectDisplay(.pinned) }
+            else if display == .pinned { selectDisplay(.single(.adjusted)) }
+        }
+        .onChange(of: samplingNeutral || tonalMaskZone != nil) { _, active in
+            if active { display = .single(.adjusted) }
+        }
+        .onChange(of: loupeEnabled) { _, enabled in
+            if enabled && (showingOutputs || display == .pinned) { display = .single(.adjusted) }
+        }
         .sheet(isPresented: $showingPresets) {
             FinishPresetsSheet(
                 frame: session.frame,
@@ -1168,7 +1171,7 @@ struct ScanDeck: View {
             ProofsHistorySheet(
                 session: session,
                 otherSessions: (library?.sessions ?? []).filter { $0.id != session.id },
-                draftEdit: adjustedEdit,
+                draftEdit: proofEdit,
                 draftDecision: frozenDecision ?? session.stock.decision,
                 onRestored: { dismiss() }
             )
@@ -1201,18 +1204,27 @@ struct ScanDeck: View {
         }
     }
 
-    private func tileAspect(for stripWidth: CGFloat) -> CGFloat {
-        let tileW = max(44, (stripWidth - 12) / 5)
-        let tileH = min(84, max(54, tileW * (secondaryPoint != nil ? 0.72 : 0.62)))
-        if secondaryPoint != nil {
-            return (tileW / 2) / max(1, tileH)
-        }
-        return tileW / max(1, tileH)
-    }
-
     // MARK: - Top bar
 
-    private func topBar(sideInspector: Bool, compact: Bool) -> some View {
+    private var outputLabel: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text("Scan").font(.system(size: 17, weight: .semibold))
+                Text(session.filmName).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.silver)
+            }
+            HStack(spacing: 5) {
+                Text(outputTitle).font(.system(size: 13, weight: .medium))
+                if isNegative { Image(systemName: "chevron.up.chevron.down").font(.caption2) }
+                if !draft.isIdentity { Text("Modified").font(.caption2) }
+            }
+            .foregroundStyle(draft.isIdentity && draftOutput == entryOutput ? Color.silver : Color.marker)
+        }
+        .lineLimit(1)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private func topBar(compact: Bool, shortenTools: Bool) -> some View {
         HStack(spacing: compact ? 6 : 10) {
             Button { requestCancel() } label: {
                 Text("Cancel")
@@ -1224,27 +1236,23 @@ struct ScanDeck: View {
             .accessibilityIdentifier("scan-cancel")
             .keyboardShortcut(.escape, modifiers: [])
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("Scan").font(.system(size: 17, weight: .semibold))
-                    Text("·").foregroundStyle(Color.silver)
-                    Text(session.filmName).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.silver)
-                }
-                .lineLimit(1)
-                Text(outputTitle
-                     + (draftOutput != entryOutput ? " (switched)" : "")
-                     + (draft.isIdentity ? "  ·  Unadjusted" : "  ·  Modified"))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle((draft.isIdentity && draftOutput == entryOutput) ? Color.silver : Color.marker)
-                    .lineLimit(1)
+            if isNegative {
+                Menu {
+                    ForEach(NegativeOutputCode.allCases) { code in
+                        Button {
+                            selectNegativeOutput(code)
+                        } label: {
+                            if draftOutput == code.rawValue { Label(code.title, systemImage: "checkmark") }
+                            else { Text(code.title) }
+                        }
+                    }
+                } label: { outputLabel }
+                .accessibilityIdentifier("scan-output-menu")
+                .accessibilityLabel("Output, \(outputTitle)")
+            } else {
+                outputLabel
             }
-
-            Spacer(minLength: 6)
-
-            if sideInspector {
-                comparisonBar(compact: false)
-                Spacer(minLength: 6)
-            }
+            Spacer(minLength: 4)
 
             HStack(spacing: compact ? 2 : 4) {
                 Button { draftUndo() } label: {
@@ -1267,8 +1275,20 @@ struct ScanDeck: View {
                 .disabled(!canDraftRedo).opacity(canDraftRedo ? 1 : 0.42)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
 
-                clippingButton(compact: compact)
-                bypassButton(compact: compact)
+                clippingButton(compact: shortenTools)
+                bypassButton(compact: shortenTools)
+                Button { showingGuide = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "book")
+                        if !compact { Text("Guide") }
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 40, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Scan guide")
+                .accessibilityIdentifier("scan-guide")
                 presetsButton(compact: compact)
                 proofsButton(compact: compact)
 
@@ -1288,6 +1308,7 @@ struct ScanDeck: View {
         }
         .padding(.horizontal, compact ? 12 : 20)
         .frame(height: 60)
+        .lineLimit(1)
     }
 
     private func clippingButton(compact: Bool) -> some View {
@@ -1415,82 +1436,67 @@ struct ScanDeck: View {
         .accessibilityLabel(pinned ? "Proofs and History, comparison pinned" : "Proofs and History")
     }
 
+    private func selectDisplay(_ next: Display) {
+        display = next
+        samplingNeutral = false
+        placingSecondary = false
+        tonalMaskZone = nil
+        if next == .pinned || next == .outputs { loupeEnabled = false }
+    }
+
+    private func compareButton(_ title: String, id: String, mode: Display, compact: Bool) -> some View {
+        let selected = display == mode
+        return Button { selectDisplay(mode) } label: {
+            Text(title)
+                .font(.system(size: compact ? 13 : 14, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.white : .silver)
+                .padding(.horizontal, compact ? 8 : 11)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    if selected { Rectangle().fill(Color.marker).frame(height: 2) }
+                }
+        }
+        .accessibilityIdentifier("scan-compare-\(id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func comparisonBar(compact: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(comparisonModes) { item in
-                let selected = !showingOutputs && comparison == item
-                Button {
-                    showingOutputs = false
-                    comparison = item
-                } label: {
-                    Text(item.rawValue)
-                        .font(.system(size: compact ? 13 : 14, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.white : .silver)
-                        .padding(.horizontal, compact ? 8 : 11)
-                        .frame(height: 36)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if selected {
-                                Rectangle().fill(Color.marker).frame(height: 2)
-                            }
-                        }
-                }
-                .accessibilityIdentifier("scan-compare-\(item.rawValue.lowercased())")
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                compareButton(item.rawValue, id: item.rawValue.lowercased(), mode: .single(item), compact: compact)
             }
-            if isNegative {
-                Button {
-                    showingOutputs.toggle()
-                } label: {
-                    Text("Outputs")
-                        .font(.system(size: compact ? 13 : 14, weight: showingOutputs ? .semibold : .regular))
-                        .foregroundStyle(showingOutputs ? Color.white : .silver)
-                        .padding(.horizontal, compact ? 8 : 11)
-                        .frame(height: 36)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if showingOutputs {
-                                Rectangle().fill(Color.marker).frame(height: 2)
-                            }
-                        }
-                }
-                .accessibilityIdentifier("scan-compare-outputs")
-                .accessibilityLabel("Outputs 2 by 2 comparison")
-                .accessibilityAddTraits(showingOutputs ? .isSelected : [])
-            }
+            if isNegative { compareButton("4 Outputs", id: "outputs", mode: .outputs, compact: compact) }
+            if session.pinnedProof != nil { compareButton("Pinned", id: "pinned", mode: .pinned, compact: compact) }
         }
     }
 
-    // MARK: - Canvas + Neutral Surround + Optional Scopes Panel
-
-    @ViewBuilder
-    private func canvasWithScopes(tileAspect: CGFloat, availableWidth: CGFloat,
-                                  horizontalPadding: CGFloat, verticalPadding: CGFloat) -> some View {
-        let showingGrid = isNegative && showingOutputs
-        VStack(spacing: 0) {
-            canvasSection(tileAspect: tileAspect)
+    // Keep comparison, detail crops and the ruler in reach while scrolling the inspector.
+    private func canvasStage(width: CGFloat, collapsed: Bool) -> some View {
+        let stripWidth = max(240, width - 32)
+        let compact = width < 730
+        let single = !showingOutputs && display != .pinned
+        let tiles = ScanTiles(width: stripWidth, paired: secondaryPoint != nil)
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                comparisonBar(compact: compact)
+                Spacer(minLength: 0)
+                if single && width >= 630 { zoomAndPinControls(compact: compact) }
+            }
+            .padding(.horizontal, 10)
+            if single && width < 630 {
+                zoomAndPinControls(compact: true).padding(.horizontal, 12)
+            }
+            Divider()
+            canvasSection(tileAspect: tiles.aspect)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, verticalPadding)
-                .background(showingGrid ? Color.surround : surround.backgroundColor)
-                .accessibilityIdentifier("scan-surround-canvas")
-
-            if showScopes && !showingGrid {
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-                Group {
-                    if availableWidth < 490 {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            ScanScopesPanel(scopes: scopesData, finish: liveDraft, selectedKind: $selectedScopeKind)
-                                .frame(minWidth: 470)
-                        }
-                    } else {
-                        ScanScopesPanel(scopes: scopesData, finish: liveDraft, selectedKind: $selectedScopeKind)
-                    }
-                }
-                .padding(.horizontal, max(10, horizontalPadding - 4))
-                .padding(.vertical, 8)
-                .background(Color.surround)
-                .accessibilityIdentifier("scan-scopes-panel")
+                .clipped()
+                .padding(10)
+                .background(showingOutputs ? Color.surround : surround.backgroundColor)
+            if single && !collapsed && activeTab != .inspect {
+                Divider()
+                scaleSection(stripWidth: stripWidth, compact: compact)
+                    .padding(.vertical, 6)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1500,7 +1506,7 @@ struct ScanDeck: View {
     private func canvasSection(tileAspect: CGFloat) -> some View {
         if isNegative && showingOutputs {
             AnyView(outputsGridSection)
-        } else if let pinned = session.pinnedProof {
+        } else if display == .pinned, let pinned = session.pinnedProof {
             AnyView(PinnedCompareView(
                 workingFrame: session.frame,
                 workingEdit: bypassing ? unadjustedEdit : adjustedEdit,
@@ -1546,7 +1552,6 @@ struct ScanDeck: View {
                 placingSecondary: $placingSecondary,
                 loupePoint: $loupePoint,
                 wipeSplit: $wipeSplit,
-                canvasSize: $canvasSize,
                 onSampleNeutral: { performNeutralSample(at: $0) },
                 onCancelSampling: { cancelNeutralSampler() },
                 onClearTonalMask: { tonalMaskZone = nil }
@@ -1774,8 +1779,13 @@ struct ScanDeck: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
+    private func showActualPixels() {
+        if showingOutputs || display == .pinned { selectDisplay(.single(.adjusted)) }
+        // Resolve the scale inside the visible canvas with its current viewport.
+        zoom.showingPixels = true
+    }
+
     private func zoomAndPinControls(compact: Bool) -> some View {
-        let port = Viewport(size: canvasSize, aspect: aspect)
         return HStack(spacing: compact ? 4 : 8) {
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { zoom = Zoom() }
@@ -1786,28 +1796,25 @@ struct ScanDeck: View {
                     .frame(minWidth: 40, minHeight: 38).contentShape(Rectangle())
             }
             .accessibilityIdentifier("scan-zoom-fit")
+            .accessibilityAddTraits(zoom.factor == 1 && !zoom.showingPixels ? .isSelected : [])
 
-            Button {
-                guard canvasSize.width > 0 && canvasSize.height > 0 else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                    zoom.actual(primaryPoint, port: port, pixels: session.printSize.width, scale: displayScale)
-                }
-            } label: {
+            Button { showActualPixels() } label: {
                 Text("1:1")
                     .font(.system(size: 14, weight: zoom.showingPixels ? .semibold : .regular))
                     .foregroundStyle(zoom.showingPixels ? Color.marker : .silver)
                     .frame(minWidth: 40, minHeight: 38).contentShape(Rectangle())
             }
             .accessibilityIdentifier("scan-zoom-1to1")
+            .accessibilityAddTraits(zoom.showingPixels ? .isSelected : [])
             .accessibilityLabel("Actual 1 to 1 pixels")
 
-            if zoom.factor > 1.01 {
+            if zoom.factor > 1.01 && !compact {
                 Text(String(format: "%.1f×", zoom.factor))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(Color.silver)
             }
 
-            Spacer(minLength: 4)
+            Divider().frame(height: 20)
 
             Button { toggleSecondaryPin() } label: {
                 HStack(spacing: 5) {
@@ -1825,6 +1832,7 @@ struct ScanDeck: View {
                     .strokeBorder(secondaryPoint != nil ? Color.marker.opacity(0.5) : Color.rule, lineWidth: 0.75))
             }
             .accessibilityIdentifier("scan-pin-secondary")
+            .accessibilityAddTraits(secondaryPoint != nil ? .isSelected : [])
             .accessibilityHint("Pin a second detail crop to inspect shadows and highlights together")
         }
     }
@@ -1857,7 +1865,7 @@ struct ScanDeck: View {
                     }
                     .padding(.horizontal, equalWidth ? 6 : (compact ? 8 : 11))
                     .frame(maxWidth: equalWidth ? .infinity : nil)
-                    .frame(height: compact ? 30 : 32)
+                    .frame(height: 36)
                     .background(selected ? Color.white.opacity(0.14) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7)
@@ -1873,185 +1881,81 @@ struct ScanDeck: View {
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
     }
 
-    // MARK: - Landscape Side Inspector
+    // MARK: - Fixed tabs with independently scrolling controls
 
-    private func inspectorPanel(width: CGFloat) -> some View {
-        let stripWidth = width - 36
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    tabBar(compact: false, equalWidth: true)
-                    HStack(spacing: 8) {
-                        if activeTab == .tone && draft.hasToneChanges {
-                            Button("Reset Tone") { resetToneGroup() }
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Color.silver)
-                                .frame(minHeight: 30)
-                                .accessibilityIdentifier("scan-reset-tone")
-                        } else if activeTab == .color && draft.hasColorChanges {
-                            Button("Reset Color") { resetColorGroup() }
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Color.silver)
-                                .frame(minHeight: 30)
-                                .accessibilityIdentifier("scan-reset-color")
-                        } else if activeTab == .detail && hasAnyDetailDeviation {
-                            Button("Reset Detail") { resetDetailGroup() }
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Color.silver)
-                                .frame(minHeight: 30)
-                                .accessibilityIdentifier("scan-reset-detail")
-                        } else if activeTab == .inspect {
-                            Text("Read-only tools · never alters export")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Color.silver.opacity(0.85))
-                        }
-                        Spacer(minLength: 4)
-                        Button("Reset All") { resetAllScan() }
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(draft.isIdentity ? Color.silver.opacity(0.4) : Color.marker)
-                            .frame(minHeight: 30)
-                            .disabled(draft.isIdentity)
-                            .accessibilityIdentifier("scan-reset")
-                            .accessibilityLabel("Reset all Scan controls")
-                    }
-                }
-
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-
-                if personalDefaultApplied != nil || activePreset != nil {
-                    AnyView(activeFinishPresetBanner(compact: false))
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                }
-
-                if activeTab != .inspect {
-                    AnyView(scaleSection(stripWidth: stripWidth, compact: false))
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                }
-
-                activeTabBody(compact: false)
-
-                if activeTab != .inspect {
-                    Rectangle().fill(Color.rule).frame(height: 0.5)
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionCaption("Inspection")
-                        AnyView(zoomAndPinControls(compact: false))
-                        if samplingNeutral {
-                            Text("Tap any neutral surface on the photograph to sample global scan balance.")
-                                .font(.caption).foregroundStyle(Color.marker)
-                        } else if placingSecondary {
-                            Text("Tap the photograph to place Detail 2, or drag either bracket.")
-                                .font(.caption).foregroundStyle(Color.marker)
-                        } else if secondaryPoint != nil {
-                            Text("Drag bracket 1 (white) or bracket 2 (coral) to compare two regions across all five stops.")
-                                .font(.caption).foregroundStyle(Color.silver)
-                        } else {
-                            Text("Developed emulsion and film exposure stay locked while adjusting Scan \(activeTab.rawValue.lowercased()).")
-                                .font(.caption).foregroundStyle(Color.silver)
-                        }
-                    }
-                }
-            }
-            .padding(18)
-        }
-    }
-
-    // MARK: - Portrait Collapsible Deck
-
-    private func portraitDeck(width: CGFloat, height: CGFloat, compact: Bool) -> some View {
-        let margin: CGFloat = compact ? 14 : 24
-        let stripWidth = max(240, width - 2 * margin)
-        let activeVal = liveDraft.value(for: activeControl)
-        let maxDeckHeight = max(260, min(460, height * 0.48))
-        let splitHeader = width < 760
+    private func inspectorPanel(portrait: Bool, compact: Bool) -> some View {
+        let collapsed = portrait && deckCollapsed
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                        deckCollapsed.toggle()
+            HStack(spacing: 6) {
+                if portrait {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { deckCollapsed.toggle() }
+                    } label: {
+                        Image(systemName: collapsed ? "chevron.up" : "chevron.down")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: deckCollapsed ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 13, weight: .semibold))
-                        if deckCollapsed {
-                            Text(activeTab == .inspect
-                                 ? "Inspect · \(surround.rawValue)"
-                                 : "\(activeControl.title)  \(activeControl.format(activeVal))")
-                                .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 32, minHeight: 38).contentShape(Rectangle())
+                    .accessibilityIdentifier("scan-deck-toggle")
+                    .accessibilityLabel(collapsed ? "Expand Scan controls" : "Collapse Scan controls")
                 }
-                .accessibilityIdentifier("scan-deck-toggle")
-                .accessibilityLabel(deckCollapsed ? "Expand Scan controls" : "Collapse Scan controls")
-
-                if !deckCollapsed {
-                    tabBar(compact: true)
-                }
-
-                Spacer(minLength: 4)
-
-                if !splitHeader || deckCollapsed {
-                    comparisonBar(compact: compact)
-                }
-
-                if !deckCollapsed {
-                    Button("Reset") { resetAllScan() }
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(draft.isIdentity ? Color.silver.opacity(0.4) : Color.marker)
-                        .frame(minHeight: 38)
-                        .disabled(draft.isIdentity)
-                        .accessibilityIdentifier("scan-reset")
-                }
+                tabBar(compact: compact, equalWidth: true)
             }
-            .padding(.horizontal, margin)
-            .padding(.top, 4)
-
-            if !deckCollapsed && splitHeader {
-                HStack {
-                    comparisonBar(compact: true)
-                    Spacer()
-                }
-                .padding(.horizontal, margin)
-                .padding(.bottom, 2)
-            }
-
-            if !deckCollapsed {
+            .padding(.horizontal, 12)
+            .frame(height: 54)
+            if !collapsed {
+                Divider()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if personalDefaultApplied != nil || activePreset != nil {
-                            AnyView(activeFinishPresetBanner(compact: compact))
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !draft.isIdentity {
+                            HStack {
+                                if activeTab == .tone && draft.hasToneChanges {
+                                    Button("Reset Tone") { resetToneGroup() }.accessibilityIdentifier("scan-reset-tone")
+                                } else if activeTab == .color && draft.hasColorChanges {
+                                    Button("Reset Color") { resetColorGroup() }.accessibilityIdentifier("scan-reset-color")
+                                } else if activeTab == .detail && hasAnyDetailDeviation {
+                                    Button("Reset Detail") { resetDetailGroup() }.accessibilityIdentifier("scan-reset-detail")
+                                }
+                                Spacer()
+                                Button("Reset All") { resetAllScan() }
+                                    .foregroundStyle(Color.marker)
+                                    .accessibilityIdentifier("scan-reset")
+                                    .accessibilityLabel("Reset all Scan controls")
+                            }
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(minHeight: 30)
                         }
-                        if activeTab != .inspect {
-                            AnyView(scaleSection(stripWidth: stripWidth, compact: compact))
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
+                        if personalDefaultApplied != nil || activePreset != nil {
+                            activeFinishPresetBanner(compact: compact)
+                            Divider()
                         }
                         activeTabBody(compact: compact)
-                        if activeTab != .inspect {
-                            Rectangle().fill(Color.rule).frame(height: 0.5)
-                            AnyView(zoomAndPinControls(compact: compact))
+                        if activeTab != .inspect && showScopes && !showingOutputs {
+                            scopesPanel
                         }
                     }
-                    .padding(.horizontal, margin)
-                    .padding(.bottom, 16)
+                    .padding(16)
                 }
-                .frame(maxHeight: maxDeckHeight)
-            } else {
-                Spacer().frame(height: 10)
+                .id(activeTab)
             }
         }
+        .background(Color.white.opacity(0.025))
+    }
+
+    private var scopesPanel: some View {
+        ScanScopesPanel(scopes: scopesData, finish: liveDraft, selectedKind: $selectedScopeKind)
     }
 
     private func activeTabBody(compact: Bool) -> AnyView {
         switch activeTab {
         case .tone:
             return AnyView(VStack(alignment: .leading, spacing: 12) {
-                AnyView(toneCurveAndClippingSection(compact: compact))
-                Rectangle().fill(Color.rule).frame(height: 0.5)
                 AnyView(toneProfileSection(compact: compact))
                 Rectangle().fill(Color.rule).frame(height: 0.5)
+                ForEach(ScanControl.tonePrimaryControls) { control in
+                    toneSliderRow(control)
+                }
+                Divider()
+                AnyView(toneCurveAndClippingSection(compact: compact))
+                Divider()
                 AnyView(fadeGlowSection(compact: compact))
                 Rectangle().fill(Color.rule).frame(height: 0.5)
                 AnyView(advancedToneSection(compact: compact))
@@ -2176,7 +2080,6 @@ struct ScanDeck: View {
         ScanVisualScale(
             frame: session.frame,
             aspect: aspect,
-            primaryControls: primaryControlsForActiveTab,
             activeControl: $activeControl,
             draft: draft,
             liveDraft: liveDraft,
@@ -2562,8 +2465,8 @@ struct ScanDeck: View {
                                 .foregroundStyle(clippingStats.hasInputDiscard ? Color.orange : Color.silver)
                         }
 
-                        advancedSliderRow(.blackClip)
-                        advancedSliderRow(.whiteClip)
+                        toneSliderRow(.blackClip)
+                        toneSliderRow(.whiteClip)
 
                         if inputThresholdsDiscard {
                             HStack(alignment: .top, spacing: 7) {
@@ -2599,8 +2502,8 @@ struct ScanDeck: View {
                                 .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(Color.silver)
                         }
-                        advancedSliderRow(.blacks)
-                        advancedSliderRow(.whites)
+                        toneSliderRow(.blacks)
+                        toneSliderRow(.whites)
                         Text("Maps the output range without merging bright or dark detail.")
                             .font(.system(size: 10.5)).foregroundStyle(Color.silver.opacity(0.85))
                     }
@@ -2610,8 +2513,8 @@ struct ScanDeck: View {
                         Text("TOE & SHOULDER ROLL-OFF")
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             .foregroundStyle(Color.silver)
-                        advancedSliderRow(.shadowRolloff)
-                        advancedSliderRow(.highlightRolloff)
+                        toneSliderRow(.shadowRolloff)
+                        toneSliderRow(.highlightRolloff)
                     }
                 }
                 .padding(10)
@@ -2629,7 +2532,7 @@ struct ScanDeck: View {
         return "Input Black/White clip thresholds discard tones outside [\(String(format: "%.1f", liveDraft.black_clip))%, \(String(format: "%.1f", liveDraft.white_clip))%] before the tone curve."
     }
 
-    private func advancedSliderRow(_ control: ScanControl) -> some View {
+    private func toneSliderRow(_ control: ScanControl) -> some View {
         let val = liveDraft.value(for: control)
         let changed = abs(draft.value(for: control) - control.resetValue) > 1e-6
         let selectedOnStrip = activeControl == control
@@ -2650,12 +2553,16 @@ struct ScanDeck: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("scan-advanced-\(control.rawValue)")
+                .accessibilityIdentifier(ScanControl.tonePrimaryControls.contains(control)
+                    ? "scan-control-\(control.rawValue)" : "scan-advanced-\(control.rawValue)")
+                .accessibilityLabel(control.accessibilityText(for: val))
+                .accessibilityAddTraits(selectedOnStrip ? .isSelected : [])
                 .accessibilityHint("Load \(control.title) on the five-stop visual strip")
 
                 Spacer(minLength: 4)
 
                 Button {
+                    activeControl = control
                     precisionControl = control
                 } label: {
                     Text(control.format(val))
@@ -2686,7 +2593,8 @@ struct ScanDeck: View {
                 in: control.low...control.high,
                 step: control.fineStep,
                 onEditingChanged: { editing in
-                    if !editing, let pending = macroAudition {
+                    if editing { activeControl = control }
+                    else if let pending = macroAudition {
                         commit(pending, recenter: activeControl == control, source: .manual(control))
                     }
                 }
@@ -3309,7 +3217,7 @@ struct ScanDeck: View {
 
                 Spacer(minLength: 4)
 
-                Button { precisionControl = control } label: {
+                Button { activeControl = control; precisionControl = control } label: {
                     Text(control.format(val))
                         .font(.system(size: 12, weight: changed ? .semibold : .regular, design: .monospaced))
                         .foregroundStyle(changed ? Color.marker : Color.silver)
@@ -3338,7 +3246,8 @@ struct ScanDeck: View {
                 in: control.low...control.high,
                 step: control.fineStep,
                 onEditingChanged: { editing in
-                    if !editing, let pending = macroAudition {
+                    if editing { activeControl = control }
+                    else if let pending = macroAudition {
                         commit(pending, recenter: activeControl == control, source: .manual(control))
                     }
                 }
@@ -3362,7 +3271,6 @@ struct ScanDeck: View {
     // MARK: - Milestone 5: Manual Scanner Detail Tab
 
     private func detailSection(compact: Bool) -> some View {
-        let port = Viewport(size: canvasSize, aspect: aspect)
         let activePreset = matchedDetailPreset
         let isNativeMain = zoom.showingPixels
         let badgeText = isNativeMain ? "Native 1:1" : (loupeEnabled ? "Preview · Loupe 1:1" : "Preview")
@@ -3400,9 +3308,7 @@ struct ScanDeck: View {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                             if zoom.showingPixels {
                                 zoom = Zoom()
-                            } else if canvasSize.width > 0 && canvasSize.height > 0 {
-                                zoom.actual(primaryPoint, port: port, pixels: session.printSize.width, scale: displayScale)
-                            }
+                            } else { showActualPixels() }
                         }
                     } label: {
                         Text(isNativeMain ? "Fit" : "1:1")
@@ -3545,7 +3451,7 @@ struct ScanDeck: View {
 
                 Spacer(minLength: 4)
 
-                Button { precisionControl = control } label: {
+                Button { activeControl = control; precisionControl = control } label: {
                     Text(control.format(val))
                         .font(.system(size: 12, weight: changed ? .semibold : .regular, design: .monospaced))
                         .foregroundStyle(changed ? Color.marker : Color.silver)
@@ -3574,7 +3480,8 @@ struct ScanDeck: View {
                 in: control.low...control.high,
                 step: control.fineStep,
                 onEditingChanged: { editing in
-                    if !editing, let pending = macroAudition {
+                    if editing { activeControl = control }
+                    else if let pending = macroAudition {
                         commit(pending, recenter: activeControl == control, source: .manual(control))
                     }
                 }
@@ -3619,28 +3526,7 @@ struct ScanDeck: View {
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(Color.silver)
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 84 : 92), spacing: 6)], spacing: 6) {
-                    ForEach(ScanScopeKind.allCases) { kind in
-                        let selected = showScopes && selectedScopeKind == kind
-                        Button {
-                            selectedScopeKind = kind
-                            if !showScopes { toggleScopes(true) }
-                        } label: {
-                            Text(kind.rawValue)
-                                .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? .black : Color.silver)
-                                .lineLimit(1).minimumScaleFactor(0.85)
-                                .frame(maxWidth: .infinity).frame(height: 30)
-                                .padding(.horizontal, 6)
-                                .background(selected ? Color.marker : Color.white.opacity(0.06),
-                                            in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(selected ? Color.marker : Color.rule.opacity(0.7), lineWidth: 0.6))
-                        }
-                        .accessibilityIdentifier("scan-scope-kind-\(kind.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))")
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
+                if showScopes && !showingOutputs { scopesPanel }
 
                 if let s = scopesData, showScopes {
                     VStack(alignment: .leading, spacing: 4) {
@@ -3768,11 +3654,6 @@ struct ScanDeck: View {
             .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.65), lineWidth: 0.6))
 
-            // 4. Zoom & Detail Brackets
-            VStack(alignment: .leading, spacing: 8) {
-                SectionCaption("Zoom & Detail Brackets")
-                zoomAndPinControls(compact: compact)
-            }
         }
     }
 
@@ -3944,12 +3825,21 @@ private struct ScanToneCurvePlot: View {
     }
 }
 
-// MARK: - 5-Control Primary Strip + 5-Tile Visual Scale + Fine Ruler + Full-Range Rail
+// MARK: - Linked detail previews and rulers
+
+/// The brackets on the canvas and both rows of previews must use the same crop.
+private struct ScanTiles {
+    let width: CGFloat
+    let paired: Bool
+    var tileWidth: CGFloat { max(44, (width - 12) / 5) }
+    var height: CGFloat { min(paired ? 126 : 92, max(54, tileWidth * (paired ? 0.9 : 0.62))) }
+    var cropHeight: CGFloat { paired ? (height - 1) / 2 : height }
+    var aspect: CGFloat { tileWidth / cropHeight }
+}
 
 private struct ScanVisualScale: View {
     let frame: Frame
     let aspect: CGFloat
-    let primaryControls: [ScanControl]
     @Binding var activeControl: ScanControl
     let draft: ScanFinish
     let liveDraft: ScanFinish
@@ -3970,10 +3860,9 @@ private struct ScanVisualScale: View {
 
     private var currentValue: Double { draft.value(for: activeControl) }
     private var activeValue: Double { audition ?? liveDraft.value(for: activeControl) }
-    private var tileWidth: CGFloat { max(44, (stripWidth - 12) / 5) }
-    private var tileHeight: CGFloat {
-        min(86, max(52, tileWidth * (secondaryPoint != nil ? 0.72 : 0.62)))
-    }
+    private var tiles: ScanTiles { ScanTiles(width: stripWidth, paired: secondaryPoint != nil) }
+    private var tileWidth: CGFloat { tiles.tileWidth }
+    private var tileHeight: CGFloat { tiles.height }
     private var visibleStops: [Double] {
         let baseCenter = stripCenters[activeControl] ?? activeControl.resetValue
         let center: Double
@@ -3982,12 +3871,11 @@ private struct ScanVisualScale: View {
         } else {
             center = activeControl.alignCenter(baseCenter, for: currentValue)
         }
-        return activeControl.stops(around: center)
+        return activeControl.stops(around: center, in: draft)
     }
 
     var body: some View {
         VStack(spacing: 6) {
-            primaryControlStrip
             activeControlBar
             previewStrip
             fineRuler
@@ -3996,48 +3884,6 @@ private struct ScanVisualScale: View {
         .frame(width: stripWidth)
         .onChange(of: sweeping || adjustingRuler || scrubbingRange) { _, active in
             if !active { audition = nil }
-        }
-    }
-
-    private var primaryControlStrip: some View {
-        HStack(spacing: 4) {
-            ForEach(primaryControls) { c in
-                let selected = c == activeControl
-                let val = selected ? activeValue : liveDraft.value(for: c)
-                let changed = abs(liveDraft.value(for: c) - c.resetValue) > 1e-6
-                Button {
-                    if selected {
-                        onOpenPrecision(c)
-                    } else {
-                        audition = nil
-                        activeControl = c
-                    }
-                } label: {
-                    VStack(spacing: 2) {
-                        Text(c.shortTitle)
-                            .font(.system(size: compact ? 10.5 : 11, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? .white : Color.silver)
-                        Text(c.format(val, compact: true))
-                            .font(.system(size: compact ? 11 : 12, weight: selected || changed ? .semibold : .regular, design: .monospaced))
-                            .foregroundStyle(selected ? Color.marker : (changed ? .white : Color.silver))
-                    }
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .padding(.horizontal, 3)
-                    .background(selected ? Color.white.opacity(0.09) : Color.white.opacity(0.03),
-                                in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(alignment: .bottom) {
-                        Rectangle().fill(selected ? Color.marker : Color.rule.opacity(0.7))
-                            .frame(height: selected ? 2 : 0.5)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("scan-control-\(c.rawValue)")
-                .accessibilityLabel(c.accessibilityText(for: val))
-                .accessibilityHint(selected ? "Tap to enter a numeric value" : "Select \(c.title)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
         }
     }
 
@@ -4104,7 +3950,7 @@ private struct ScanVisualScale: View {
     private var previewStrip: some View {
         let stops = visibleStops
         let port = Viewport(size: .zero, aspect: aspect)
-        let subAspect = secondaryPoint != nil ? (tileWidth / 2) / max(1, tileHeight) : tileWidth / max(1, tileHeight)
+        let subAspect = tiles.aspect
         let primaryCrop = port.crop(point: primaryPoint, tileAspect: subAspect)
         let secondaryCrop = secondaryPoint.map { port.crop(point: $0, tileAspect: subAspect) }
 
@@ -4115,9 +3961,9 @@ private struct ScanVisualScale: View {
                 let selected = abs(activeValue - stop) < activeControl.fineStep * 0.6
                 Group {
                     if let secondaryCrop {
-                        HStack(spacing: 1) {
+                        VStack(spacing: 1) {
                             PrintView(frame: frame, edit: candidateEdit, crop: primaryCrop, secondary: true)
-                                .frame(width: (tileWidth - 1) / 2, height: tileHeight)
+                                .frame(width: tileWidth, height: tiles.cropHeight)
                                 .clipped()
                                 .overlay(alignment: .topLeading) {
                                     Text("1").font(.system(size: 8, weight: .bold, design: .monospaced))
@@ -4125,7 +3971,7 @@ private struct ScanVisualScale: View {
                                         .background(.black.opacity(0.65)).foregroundStyle(.white)
                                 }
                             PrintView(frame: frame, edit: candidateEdit, crop: secondaryCrop, secondary: true)
-                                .frame(width: (tileWidth - 1) / 2, height: tileHeight)
+                                .frame(width: tileWidth, height: tiles.cropHeight)
                                 .clipped()
                                 .overlay(alignment: .topTrailing) {
                                     Text("2").font(.system(size: 8, weight: .bold, design: .monospaced))
@@ -4356,6 +4202,7 @@ private struct ScanPrecisionPopover: View {
                                  caption: control.unit.isEmpty ? "Post-development \(control.group.lowercased())"
                                                                : "Post-development (\(control.unit))")
                     Button("Apply") { apply() }
+                        .accessibilityIdentifier("scan-precision-apply")
                         .font(.body.weight(.semibold)).foregroundStyle(Color.marker)
                         .frame(minWidth: 56, minHeight: 44)
                         .disabled(numeric == nil)
@@ -4429,6 +4276,7 @@ private struct ScanPrecisionPopover: View {
                 .frame(width: 48, height: 48)
                 .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
         }
+        .accessibilityIdentifier(direction > 0 ? "scan-precision-increase" : "scan-precision-decrease")
         .accessibilityLabel(direction > 0 ? "Increase \(control.title)" : "Decrease \(control.title)")
     }
 }
@@ -4461,7 +4309,6 @@ private struct ScanCanvas: View {
     @Binding var placingSecondary: Bool
     @Binding var loupePoint: CGPoint
     @Binding var wipeSplit: CGFloat
-    @Binding var canvasSize: CGSize
     let onSampleNeutral: (CGPoint) -> Void
     let onCancelSampling: () -> Void
     let onClearTonalMask: () -> Void
@@ -4661,8 +4508,10 @@ private struct ScanCanvas: View {
                     primaryPoint = p
                 }
             })
+            .onChange(of: zoom.showingPixels) { _, showing in
+                if showing { zoom.actual(primaryPoint, port: port, pixels: printSize.width, scale: displayScale) }
+            }
             .onChange(of: proxy.size, initial: true) { _, next in
-                canvasSize = next
                 if zoom.showingPixels {
                     let nextPort = Viewport(size: next, aspect: aspect)
                     zoom.actual(primaryPoint, port: nextPort, pixels: printSize.width, scale: displayScale)

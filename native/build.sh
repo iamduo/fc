@@ -11,6 +11,8 @@ swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" 
 cp .work/FilmComputer "$app/MacOS/FilmComputer.new"
 mv "$app/MacOS/FilmComputer.new" "$app/MacOS/FilmComputer"
 cp native/Info.plist "$app/Info.plist"
+mkdir -p "$app/Resources/ScanGuide"
+cp docs/ScanGuide/index.html docs/ScanGuide/*.jpg "$app/Resources/ScanGuide/"
 bash native/prepare-variants.sh
 cp .work/StockVariants.json "$app/Resources/StockVariants.json"
 # A linked checkout or /Applications install may not sit next to the repo or lab.

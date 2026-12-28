@@ -93,3 +93,29 @@ class PreviewJobsTest(TestCase):
         self.assertTrue(out.exists())
         with self.assertRaises(ValueError):
             self.jobs.execute(dict(mode='poll', job='bg-full'))
+
+    def test_scan_components_only_supersede_their_own_previews(self):
+        requests = {
+            'draft': dict(scan_preview=True),
+            'original': dict(scan_preview=True, scan_role='baseline', bypass_scan=True),
+            'pinned': dict(scan_preview=True, scan_role='pinned'),
+            'strip': dict(mode='scan_scale', axis='midtones', stops=[-40,-20,0,20,40]),
+            'grid': dict(mode='scan_outputs'),
+            'sample': dict(mode='scan_sample_neutral'),
+            'balance': dict(mode='scan_suggest_balance'),
+            'detail': dict(mode='detail', split=True, viewport=[96,64]),
+            'loupe': dict(mode='detail', split=True, scan_role='loupe', viewport=[64,64]),
+        }
+        with patch('filmcomputer.metal.available', return_value=False):
+            self.jobs.execute(dict(self.request, job='old', scan_preview=True))
+            for key, request in requests.items():
+                self.jobs.execute(dict(self.request, job=key, **request))
+            with self.assertRaisesRegex(ValueError, 'superseded'):
+                self.wait('old')
+            paths = set()
+            for key in requests:
+                reply = self.wait(key)
+                self.assertTrue(reply['ok'])
+                current = set(reply.get('paths', []))
+                self.assertTrue(paths.isdisjoint(current))
+                paths.update(current)

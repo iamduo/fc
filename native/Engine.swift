@@ -783,21 +783,25 @@ struct Inspection {
     }
 
     @discardableResult
-    func saveNamedProof(name: String) -> NamedProof? {
+    func saveNamedProof(name: String, scanDraft: ScanFinish? = nil, outputPaper: String? = nil,
+                        outputDrafts: [String: ScanFinish]? = nil) -> NamedProof? {
+        guard scanDraft == nil || canCommitScan(outputPaper: outputPaper) else { return nil }
+        let savedEdit = scanDraft.map { scanDraftEdit($0, outputPaper: outputPaper, outputDrafts: outputDrafts) } ?? active.edit
+        let decision = scanDraft == nil ? active.frozen : scanDecision(for: savedEdit)
         guard let key = currentFrameKey,
-              let editData = try? JSONEncoder().encode(active.edit) else { return nil }
-        let decData = active.frozen.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+              let editData = try? JSONEncoder().encode(savedEdit) else { return nil }
+        let decData = decision.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
         let proof = NamedProof(
             name: name,
-            schemaVersion: active.edit.activeScan != nil ? 2 : 1,
+            schemaVersion: savedEdit.activeScan != nil ? 2 : 1,
             sourceName: self.name,
-            stockID: active.edit.stockID,
-            stockName: active.edit.stockName,
-            outputID: active.edit.scanOutputID,
-            outputLabel: active.edit.outputCaption,
-            hasScan: active.edit.activeScan != nil,
-            variantID: active.edit.stock_variant,
-            virtualFingerprint: active.edit.virtual?.fingerprint,
+            stockID: savedEdit.stockID,
+            stockName: savedEdit.stockName,
+            outputID: savedEdit.scanOutputID,
+            outputLabel: savedEdit.outputCaption,
+            hasScan: savedEdit.activeScan != nil,
+            variantID: savedEdit.stock_variant,
+            virtualFingerprint: savedEdit.virtual?.fingerprint,
             editData: editData,
             decisionData: decData
         )
@@ -955,7 +959,7 @@ struct Inspection {
                 var req: Object = [
                     "source": ref.frameID, "linear_surface": true,
                     "settings": pinnedEdit.json, "mode": "current", "edge": 1160,
-                    "scan_preview": true,
+                    "scan_preview": true, "scan_role": "pinned",
                 ]
                 if let d = ref.decisionData,
                    let frozen = try? JSONSerialization.jsonObject(with: d) as? Object {
@@ -1063,7 +1067,7 @@ struct Inspection {
         }
     }
     func undo(_ redo: Bool = false) {
-        guard !exporting, !inStockLab, let target = redo ? future.popLast() : past.popLast() else { return }
+        guard !exporting, !inStockLab, !inScan, let target = redo ? future.popLast() : past.popLast() else { return }
         var previous = active.edit
         let viewerChanged = previous.material == "reversal" && previous.effectiveSlideView != target.edit.effectiveSlideView
         previous.slide_view = target.edit.slide_view
@@ -1081,28 +1085,60 @@ struct Inspection {
         update(extra: ["resolve": !viewerChanged || previous != target.edit])
     }
 
+    // A Scan session owns decisions from the same developed negative. The
+    // worker computes output-specific renderer identities without re-metering.
+    @Published private var scanDecisions: [String: Object] = [:]
+
+    func canCommitScan(outputPaper: String?) -> Bool {
+        guard edit.material == "negative", let paper = outputPaper, paper != edit.effectivePaper else { return true }
+        return scanDecisions[paper] != nil
+    }
+
+    private func scanDecision(for draft: Edit) -> Object? {
+        if draft.material == "negative" {
+            if let decision = scanDecisions[draft.scanOutputID] { return decision }
+            if draft.effectivePaper != edit.effectivePaper { return nil }
+        }
+        return active.frozen
+    }
+
     func openScan() {
         guard hasImage, ScanSupport.canOpenScanWorkspace(material: edit.material) else { return }
+        scanDecisions.removeAll()
         inScan = true
     }
 
-    func applyScanDraft(_ draft: ScanFinish, outputPaper: String? = nil) {
+    func scanDraftEdit(_ draft: ScanFinish, outputPaper: String? = nil,
+                       outputDrafts: [String: ScanFinish]? = nil) -> Edit {
         let prevKey = edit.scanStorageKey
         let prevPaper = edit.effectivePaper
         var revised = edit
         if revised.material == "reversal" {
             revised.slide_view = "lab_scan"
             revised.switchScanOutput(from: prevKey)
-        } else if revised.material == "negative", let p = outputPaper, p != prevPaper {
+        } else if revised.material == "negative", let p = outputPaper, NegativeOutputCode(rawValue: p) != nil, p != prevPaper {
             revised.paper = (p == revised.defaultPaper) ? nil : p
             revised.switchScanOutput(from: prevKey)
         }
+        if revised.material == "negative", let outputDrafts {
+            for output in NegativeOutputCode.allCases {
+                revised.storeScan(outputDrafts[output.rawValue], forOutput: output.rawValue)
+            }
+        }
         revised.storeScan(draft.isIdentity ? nil : draft)
+        return revised
+    }
+
+    func applyScanDraft(_ draft: ScanFinish, outputPaper: String? = nil, outputDrafts: [String: ScanFinish]? = nil) {
+        guard canCommitScan(outputPaper: outputPaper) else { return }
+        let revised = scanDraftEdit(draft, outputPaper: outputPaper, outputDrafts: outputDrafts)
+        let decision = scanDecision(for: revised)
         groupDrag(false)
         edit = revised
         // Preserve proofed Lab Tech totals on commit (fresh Lab Tech evaluation is offered separately).
         let label = draft.isIdentity ? "Clear Scan · \(revised.outputCaption)" : "Scan · \(revised.outputCaption)"
-        remember(frozen: active.frozen, label: label)
+        if revised != active.edit { remember(frozen: decision, label: label) }
+        scanDecisions.removeAll()
         inScan = false
         session += 1
         fileSaved = nil
@@ -1130,38 +1166,49 @@ struct Inspection {
             "saved_scans": savedDict, "edge": 640, "freeze_decision": true,
         ]
         if let frozen = active.frozen { request["frozen"] = frozen }
+        request["freeze_scan_outputs"] = scanDecisions.isEmpty
         let (reply, frames) = try await requestFrames(request)
+        if inScan, let decisions = reply["scan_decisions"] as? [String: Object] { scanDecisions = decisions }
         let meta = reply["outputs"] as? [Object] ?? []
         let imgs = try proofImages(frames, reply: reply)
         return (meta, imgs)
     }
 
     func cancelScanDraft() {
+        scanDecisions.removeAll()
         inScan = false
     }
 
     func renderScanPreview(scan: ScanFinish?, slideViewOverride: String? = nil, paperOverride: String? = nil, bypass: Bool = false, edge: Int = 1160,
-                           clippingOverlay: Bool = false, tonalMask: String? = nil, includeScopes: Bool = false) async throws -> (NSImage, ScanClippingStats, ScanScopesData?) {
+                           clippingOverlay: Bool = false, tonalMask: String? = nil, includeScopes: Bool = false, baseline: Bool = false) async throws -> (NSImage, ScanClippingStats, ScanScopesData?) {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
-        if let paperOverride, draft.material == "negative" {
-            draft.paper = (paperOverride == draft.defaultPaper) ? nil : paperOverride
-        }
         draft.scan = bypass ? nil : scan
-        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+        var settings = draft.json
+        // A range adjustment can move the mask before any color shift is
+        // visible. Identity edits are still omitted from saved recipes.
+        if tonalMask != nil, !bypass, let scan { settings["scan"] = scan.flatJSON() }
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": settings,
                                "mode": "current", "edge": edge, "scan_preview": true, "scan_clipping": true]
+        if baseline {
+            request["scan_role"] = "baseline"
+            request["scan_clipping"] = false
+        }
+        if draft.material == "negative" && scanDecisions.isEmpty { request["freeze_scan_outputs"] = true }
         if bypass { request["bypass_scan"] = true }
         if clippingOverlay { request["clipping_overlay"] = true }
         if let tonalMask { request["tonal_mask"] = tonalMask }
         if includeScopes { request["scan_scopes"] = true }
+        if draft.material == "negative" { request["scan_paper"] = paperOverride }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
+        if inScan, let decisions = reply["scan_decisions"] as? [String: Object] { scanDecisions = decisions }
         guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
         return (img, ScanClippingStats.parse(reply["clipping"] as? Object), ScanScopesData.parse(reply["scopes"] as? Object))
     }
 
-    func sampleScanNeutral(at point: CGPoint, slideViewOverride: String? = nil) async throws -> ScanNeutralSample {
+    func sampleScanNeutral(at point: CGPoint, slideViewOverride: String? = nil, paperOverride: String? = nil) async throws -> ScanNeutralSample {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
@@ -1169,18 +1216,20 @@ struct Inspection {
         var request: Object = ["source": url.path, "settings": draft.json,
                                "mode": "scan_sample_neutral",
                                "point": [point.x, point.y], "radius": 0.025]
+        if draft.material == "negative" { request["scan_paper"] = paperOverride }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, _) = try await requestFrames(request)
         return ScanNeutralSample.parse(reply["sample"] as? Object)
     }
 
-    func suggestScanBalance(scan: ScanFinish, slideViewOverride: String? = nil) async throws -> (ScanBalanceSuggestion, [NSImage]) {
+    func suggestScanBalance(scan: ScanFinish, slideViewOverride: String? = nil, paperOverride: String? = nil) async throws -> (ScanBalanceSuggestion, [NSImage]) {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
         draft.scan = scan
         var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
                                "mode": "scan_suggest_balance", "edge": 480]
+        if draft.material == "negative" { request["scan_paper"] = paperOverride }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         let suggestion = ScanBalanceSuggestion.parse(reply["suggestion"] as? Object)
@@ -1192,12 +1241,12 @@ struct Inspection {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
-        if let paperOverride, draft.material == "negative" {
-            draft.paper = (paperOverride == draft.defaultPaper) ? nil : paperOverride
-        }
-        draft.scan = scan
-        var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
+        var settings = draft.json
+        // The strip may activate a previously inactive range or radius.
+        settings["scan"] = scan.flatJSON()
+        var request: Object = ["source": url.path, "linear_surface": true, "settings": settings,
                                "mode": "scan_scale", "axis": axis.rawValue, "stops": stops, "edge": 820]
+        if draft.material == "negative" { request["scan_paper"] = paperOverride }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5 else {
@@ -1208,20 +1257,19 @@ struct Inspection {
         }
     }
 
-    func renderScanDetail(scan: ScanFinish?, slideViewOverride: String? = nil, paperOverride: String? = nil, point: CGPoint, viewport: CGSize, bypass: Bool = false) async throws -> NSImage {
+    func renderScanDetail(scan: ScanFinish?, slideViewOverride: String? = nil, paperOverride: String? = nil, point: CGPoint, viewport: CGSize, bypass: Bool = false, loupe: Bool = false) async throws -> NSImage {
         guard let url = source else { throw Problem("Open a photograph first.") }
         var draft = edit
         if let slideViewOverride { draft.slide_view = slideViewOverride }
-        if let paperOverride, draft.material == "negative" {
-            draft.paper = (paperOverride == draft.defaultPaper) ? nil : paperOverride
-        }
         draft.scan = bypass ? nil : scan
         var request: Object = ["source": url.path, "linear_surface": true, "settings": draft.json,
                                "mode": "detail", "split": true,
                                "point": [point.x, point.y],
                                "viewport": [max(64, min(4096, Int(viewport.width))),
                                             max(64, min(4096, Int(viewport.height)))]]
+        if loupe { request["scan_role"] = "loupe" }
         if bypass { request["bypass_scan"] = true }
+        if draft.material == "negative" { request["scan_paper"] = paperOverride }
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let tile = try proofImages(frames, reply: reply, interpolate: false).first else {
