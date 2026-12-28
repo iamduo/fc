@@ -681,6 +681,7 @@ struct Inspection {
     // Stage selection is view state. Merely visiting Output must never
     // rewrite a recipe, re-meter the frame, or add an undo step.
     @Published private var workingStage: EditingStage = .develop
+    @Published private(set) var filmCalibrationOpen = false
     private(set) var compareOutputsOnOpen = false
     @Published var inScan = false
     var supportsOutput: Bool { ScanSupport.canOpenScanWorkspace(material: edit.material) }
@@ -689,7 +690,7 @@ struct Inspection {
         return supportsOutput ? workingStage : .develop
     }
 
-    func selectStage(_ stage: EditingStage) {
+    func selectStage(_ stage: EditingStage, filmCalibration: Bool = false) {
         guard hasImage, !inStockLab, !inScan, !exporting, stage == .develop || supportsOutput else { return }
         groupDrag(false)
         if stage == .finish {
@@ -697,6 +698,7 @@ struct Inspection {
             return
         }
         tray = false
+        filmCalibrationOpen = filmCalibration && stage == .develop && edit.material == "reversal"
         workingStage = stage
         if mode != "current" && !(mode == "detail" && detailOrigin == "current") { setMode("current") }
     }
@@ -1489,7 +1491,13 @@ struct Inspection {
             throw error
         }
     }
-    @Published var edit=Edit()
+    @Published var edit = Edit() {
+        didSet {
+            if filmCalibrationOpen && (edit.material != "reversal" || edit.scanStockKey != oldValue.scanStockKey) {
+                filmCalibrationOpen = false
+            }
+        }
+    }
     @Published var presentation=Presentation()
     @Published var zoom=1.0
     @Published var viewport=CGSize(width:1024,height:768)
@@ -1592,6 +1600,7 @@ struct Inspection {
         browsing = false
         tray = false
         session += 1; document += 1; scalePoint = nil
+        filmCalibrationOpen = false
         presentation=Presentation();overview=nil;zoom=1;detailOrigin="current"
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=active.edit;mode="current"

@@ -179,8 +179,8 @@ private fun Rect.normalized(p: Offset) = Offset(((p.x - left) / width).coerceIn(
 
 private fun Rect.at(p: Offset) = Offset(left + p.x * width, top + p.y * height)
 
-private fun detailBox(point: Offset, aspect: Float, tileAspect: Float): Rect {
-    val w = min(.17f, tileAspect / aspect)
+private fun detailBox(point: Offset, aspect: Float, tileAspect: Float, fraction: Float = .17f): Rect {
+    val w = min(fraction, tileAspect / aspect)
     val h = min(1f, w * aspect / tileAspect)
     val x = (point.x - w / 2).coerceIn(0f, 1f - w)
     val y = (point.y - h / 2).coerceIn(0f, 1f - h)
@@ -407,11 +407,11 @@ private fun ScanPhoto(
     }
 }
 @Composable
-private fun DetailCrop(bmp: Bitmap, point: Offset, modifier: Modifier) {
+internal fun DetailCrop(bmp: Bitmap, point: Offset, modifier: Modifier, fraction: Float = .17f) {
     Canvas(modifier.clipToBounds()) {
         // Rotation and the software keyboard can collapse a tile for a frame.
         if (size.isEmpty()) return@Canvas
-        val crop = detailBox(point, bmp.width.toFloat() / bmp.height, size.width / size.height)
+        val crop = detailBox(point, bmp.width.toFloat() / bmp.height, size.width / size.height, fraction)
         val w = size.width / crop.width
         val h = size.height / crop.height
         paint(bmp, Rect(-crop.left * w, -crop.top * h, (1f - crop.left) * w, (1f - crop.top) * h))

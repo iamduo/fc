@@ -30,9 +30,9 @@ import androidx.compose.ui.window.DialogProperties
 
 private val scanSteps = listOf(
     "Start in Develop" to
-        "Choose a color negative or slide. Set Film Exposure and open Film settings to adjust filters and grain. Then tap Output.",
+        "Tap the stock name for Film settings. Set Film Exposure. For negatives, tap the medium beside it to open Output. For slides, tap Advanced Film Calibration to adjust Warmth or Tint. Tap Film Exposure to return.",
     "Choose an output" to
-        "Pick a paper, cinema print or direct scan. Higher Print Exposure makes the print darker. For slides, choose Lightbox or Lab Scan. Export now or tap Finish.",
+        "Tap the output name below the ruler for paper, a cinema print, a direct scan or Compare 4. Higher Print Exposure makes a darker print. For slides, tap the Lightbox or Lab Scan proof. Export now or tap Finish.",
     "Set the tone" to
         "Digital Exposure adjusts the rendered image. Sweep across the five crops. Lift on a crop to keep it or slide off to cancel. Tap a value for precise entry.",
     "Balance the color" to

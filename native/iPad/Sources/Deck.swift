@@ -15,84 +15,47 @@ struct Deck: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduce
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if session.editingStage == .output && session.stock.paper {
-                outputPicker.padding(.horizontal, layout.margin)
-            }
-            deck
-        }
-    }
-
-    // The selector edits the existing output field directly. Comparing four
-    // finishes opens a separate draft, so Cancel always returns to this edit.
-    private var outputPicker: some View {
-        HStack(spacing: 0) {
-            ForEach(NegativeOutputCode.allCases) { code in
-                PanelOption(title: code.title, selected: session.edit.scanOutputID == code.rawValue) {
-                    session.chooseOutput(code)
-                }
-                .accessibilityIdentifier("output-" + code.rawValue)
-            }
-            Button(action: compareOutputs) {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2")
-                    if !layout.compact { Text("Compare 4") }
-                }
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color.silver)
-                .frame(minWidth: 44, minHeight: 44)
-                .padding(.horizontal, layout.compact ? 0 : 16)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Compare 4 outputs")
-            .accessibilityIdentifier("output-compare")
-        }
-    }
-
     @ViewBuilder private var center: some View {
         if session.editingStage == .output && session.stock.slide {
-            HStack(spacing: 8) {
-                slideTile(lightbox: true)
-                slideTile(lightbox: false)
+            let size = layout.slideProofSize
+            let port = Viewport(size: size, aspect: session.aspect)
+            let fill = max(size.width / port.fitted.width, size.height / port.fitted.height)
+            let crop = port.detailCrop(session.point, size: size, power: fill)
+            HStack(spacing: 3) {
+                slideTile(lightbox: true, crop: crop)
+                slideTile(lightbox: false, crop: crop)
             }
-            .frame(width: layout.stripWidth)
-            .padding(.vertical, 8)
         } else {
             VisualScale(session: session, layout: layout)
         }
     }
 
-    private func slideTile(lightbox: Bool) -> some View {
+    private func slideTile(lightbox: Bool, crop: CGRect) -> some View {
         let title = lightbox ? "Lightbox" : "Lab Scan"
         let selected = session.edit.lightbox == lightbox
+        let size = layout.slideProofSize
         let trial = session.slidePreview(lightbox: lightbox)
         return Button { session.chooseSlideView(lightbox: lightbox) } label: {
-            VStack(spacing: 6) {
-                session.printView(edit: trial)
-                    .aspectRatio(session.aspect, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(72, layout.tileHeight + 12))
-                    .background(Color.surround)
-                    .clipped().allowsHitTesting(false)
-                Text(title).font(.system(size: 15, weight: selected ? .semibold : .regular))
-                Text(lightbox ? "Transparency on a D50 lamp" : "Clear film as white")
-                    .font(.caption).foregroundStyle(Color.silver)
-                    .lineLimit(1).minimumScaleFactor(0.75)
+            VStack(spacing: 0) {
+                Text(title)
+                    .font(.system(size: layout.compact ? 13 : layout.type, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.white : .silver)
+                    .frame(height: layout.scaleTitleHeight)
+                PrintView(frame: session.frame, edit: trial, crop: crop, secondary: true)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .overlay { if selected { ProofOutline() } }
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .foregroundStyle(selected ? Color.white : .silver)
-            .padding(.bottom, 8)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
-            }
         }
         .accessibilityIdentifier(lightbox ? "output-lightbox" : "output-lab_scan")
         .accessibilityLabel(title)
+        .accessibilityHint(lightbox ? "View the transparency on a D50 lamp" : "Use clear film as white")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder private var deck: some View {
+    var body: some View {
         if layout.stacked {
             VStack(spacing: 4) {
                 center
@@ -142,8 +105,7 @@ struct Deck: View {
         let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
         let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
         let gate = session.edit.oneLight == true ? "  One-light" : ""
-        let output = session.stock.slide ? "  " + session.edit.slideViewName
-            : session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
+        let output = session.stock.slide && session.editingStage == .develop ? "  " + session.edit.slideViewName : ""
         let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
         if let roll = library.editorRoll {
             return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
@@ -152,24 +114,59 @@ struct Deck: View {
         return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
     }
 
-    var stock: some View {
-        Button { films = true } label: {
-            HStack(spacing: 11) {
-                let diverged = library.editorRoll.map { !$0.follows(session) } == true
-                StockRule(diverged: diverged).frame(height: layout.compact ? 43 : 54)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 7) {
-                        Text(session.filmName)
-                            .font(.system(size: layout.compact ? 17 : max(20, layout.type * 1.35), weight: .semibold))
-                            .tracking(-0.55)
-                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
-                    }
-                    Text(stockDetail)
-                        .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
-                        .foregroundStyle(diverged ? Color.marker : Color.silver)
+    private func stockLabel(title: String, detail: String) -> some View {
+        HStack(spacing: 11) {
+            let diverged = library.editorRoll.map { !$0.follows(session) } == true
+            StockRule(diverged: diverged).frame(height: layout.compact ? 43 : 54)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 7) {
+                    Text(title)
+                        .font(.system(size: layout.compact ? 17 : max(20, layout.type * 1.35), weight: .semibold))
+                        .tracking(-0.55)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
                 }
-            }.lineLimit(1).minimumScaleFactor(0.68)
-                .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
+                Text(detail)
+                    .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
+                    .foregroundStyle(diverged ? Color.marker : Color.silver)
+            }
+        }.lineLimit(1).minimumScaleFactor(0.68)
+            .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var stock: some View {
+        if session.editingStage == .output && session.stock.paper {
+            outputMenu
+        } else {
+            filmPicker
+        }
+    }
+
+    // One choice occupies the stock position in either stage. Using the
+    // native menu leaves the main photograph and proof strip in place.
+    private var outputMenu: some View {
+        let selection = NegativeOutputCode(rawValue: session.edit.scanOutputID) ?? .endura
+        return Menu {
+            Picker("Output", selection: Binding(get: { selection }, set: { session.chooseOutput($0) })) {
+                ForEach(NegativeOutputCode.allCases) { code in
+                    Text(code.title).tag(code)
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button(action: compareOutputs) {
+                Label("Compare 4", systemImage: "square.grid.2x2")
+            }
+            .accessibilityIdentifier("output-compare")
+        } label: {
+            stockLabel(title: selection.title, detail: session.filmName)
+        }
+        .accessibilityIdentifier("output-menu")
+        .accessibilityHint("Choose or compare outputs. Change the film in Develop.")
+    }
+
+    private var filmPicker: some View {
+        Button { films = true } label: {
+            stockLabel(title: session.filmName, detail: stockDetail)
         }
         .accessibilityIdentifier("stocks")
         .accessibilityHint("Opens film stock and settings")
@@ -242,15 +239,8 @@ struct Deck: View {
                 .accessibilityLabel("Toggle Lab Tech")
                 .accessibilityValue(session.edit.assisted ? "On" : "Off")
             }
-            Button { lab = true } label: {
-                if session.stageControls.isEmpty {
-                    Text(session.edit.slideViewName)
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .foregroundStyle(Color.silver)
-                } else {
-                    figures
-                }
+            if !session.stageControls.isEmpty {
+                Button { lab = true } label: { figures }
             }
         }
         .padding(.leading, layout.compact ? 12 : layout.gutter)

@@ -2,7 +2,7 @@
 
 **Want to brighten a photo you already like?** Go straight to **Finish → Tone → Digital Exposure**. Try **+0.50 EV**, drag **Wipe** across the image, then choose **Apply** to keep it or **Cancel** to return to your previous edit.
 
-[Mac](output.jpg) · [iPad](touch/ipad-output.png) · [Android phone](touch/android-output.png) · [Android tablet](touch/android-tablet.png) · [Compare outputs](#compare-outputs) · [Save and export](#compare-and-save)
+[Slide calibration](#advanced-film-calibration) · [Mac](output.jpg) · [iPad](touch/ipad-output.png) · [Android phone](touch/android-output.png) · [Android tablet](touch/android-tablet.png) · [Compare outputs](#compare-outputs) · [Save and export](#compare-and-save)
 
 ## Which control should I use?
 
@@ -24,17 +24,41 @@ Open a photograph and select a color negative such as Portra 400. In this exampl
 
 [Mac Develop](develop.jpg) · [Android Develop](touch/android-develop.png)
 
+## Advanced Film Calibration
+
+Select a slide film such as **Ektachrome 100**. In Develop, find **Advanced Film Calibration** to the right of **Film Exposure**, above the previews. A small coral dot marks an existing offset or lock.
+
+![Slide film in Mac Develop with Film Exposure at the left and Advanced Film Calibration at the right](slide-develop.jpg)
+
+1. Open **Advanced Film Calibration**. The photo and five previews stay in place.
+2. Select **Warmth** for cooler or warmer color, or **Tint** to move between green and magenta. Try a preview or use the ruler for a fine change. Select the active value for precise entry.
+3. Choose **‹ Film Exposure** to return. The slide keeps the adjustments. Look for the [coral dot](touch/android-calibrated.png). Undo reverses the last change.
+
+![The same controls on Mac with Warmth at plus 0.12 and Tint at minus 0.06](calibration-tint.jpg)
+
+[Open on iPad](touch/ipad-slide.png) · [iPad calibration](touch/ipad-calibration.png) · [Open on Android](touch/android-slide.png) · [Android calibration](touch/android-calibration.png) · [Tablet calibration](touch/android-tablet-calibration.png)
+
+Calibration adjusts the simulated film layers before development. It affects **both** slide views. For the effect of a specific optical filter, use the spectral filters in Film settings. To change just the digital version, use **Finish → Color**.
+
 ## Output
 
-Select **Output**. On Mac and iPad choose a process in the row above the controls. On Android tap the current output name to open the list. Start with **Endura** and try **−0.50 EV** for a lighter print. Use **Warmth** and **Tint** to balance the output color.
+**For slides**, choose **Lightbox** to view the transparency or **Lab Scan** for a digital rendering. The matching previews show the difference on the same part of the frame. Applying a Finish selects Lab Scan and leaves Lightbox intact.
 
-![Output on iPad with four processes above Print Exposure, Warmth and Tint](touch/ipad-output.png)
+![Slide Output with two views of the cabin on iPad](touch/ipad-slide-output.png)
 
-**Using slide film?** Set Film Exposure, Warmth and Tint in Develop. Choose **Lightbox** to view the transparency or **Lab Scan** for a digital rendering. Applying a Finish selects Lab Scan. Lightbox stays unchanged. Neutral, Original 01 and instant films skip Output and Finish.
+[Mac slide views](slide-output.jpg) · [Android slide views](touch/android-slide-output.png)
+
+**For negatives**, select **Output**. The name of the active process takes the place of the stock selector. Open it to choose a paper, cinema print or direct scan. Start with **Endura** and try **−0.50 EV** for a lighter print. **Warmth** and **Tint** stay beside the output exposure control.
+
+![Output on iPad with Endura above the film name, next to the five previews](touch/ipad-output.png)
+
+[See the iPad output menu](touch/ipad-output-menu.png) · [Mac Output](output.jpg) · [Android Output](touch/android-output.png) · [Small phone in landscape](touch/android-landscape.png)
+
+Neutral, Original 01 and instant films skip Output and Finish.
 
 ## Compare outputs
 
-Choose **Compare 4** on Mac or iPad, or **4 Outputs** on Android. The grid opens in Finish with **Saved finishes** selected, showing each output’s own edits. Select **Same settings** to preview one finish on all four outputs. Tap the tile you prefer and return to **Adjusted**.
+Choose **Compare 4** beneath the output name on Mac or from the output menu on iPad and Android. The grid opens in Finish with **Saved finishes** selected, showing each output’s own edits. Select **Same settings** to preview one finish on all four outputs. Tap the tile you prefer and return to **Adjusted**.
 
 ![Endura, Crystal Archive, Kodak 2383 and Lab Scan M with Endura selected](touch/android-outputs.png)
 

@@ -18,6 +18,29 @@ struct DeckLayout {
     var deck: CGFloat { strip + 68 + font * 2.4 }
 }
 
+/// The stock and output selectors occupy the same place in the control deck.
+struct DeckLabel: View {
+    let layout: DeckLayout
+    let name: String
+    let subtitle: String
+    var diverged = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            StockRule(diverged: diverged).frame(height: layout.font * 3.1)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    Text(name).font(.system(size: layout.font * 1.38, weight: .semibold)).tracking(-0.45)
+                        .lineLimit(1).minimumScaleFactor(0.70)
+                    Image(systemName: "chevron.down").font(.system(size: layout.font * 0.72))
+                }
+                Text(subtitle).font(.system(size: layout.font * 0.84, design: .monospaced))
+                    .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
 struct FilmControl: View {
     @ObservedObject var m: Studio
     let layout: DeckLayout
@@ -348,18 +371,7 @@ struct FilmControl: View {
     }
     var body: some View {
         Button { show.toggle() } label: {
-            HStack(spacing: 12) {
-                StockRule(diverged: diverged).frame(height: layout.font * 3.1)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 7) {
-                        Text(name).font(.system(size: layout.font * 1.38, weight: .semibold)).tracking(-0.45)
-                            .lineLimit(1).minimumScaleFactor(0.70)
-                        Image(systemName: "chevron.down").font(.system(size: layout.font * 0.72))
-                    }
-                    Text(description).font(.system(size: layout.font * 0.84, design: .monospaced))
-                        .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            DeckLabel(layout: layout, name: name, subtitle: description, diverged: diverged)
         }.buttonStyle(.plain).help("Choose film stock, format, filters and film settings")
             .popover(isPresented: $show, arrowEdge: .top) {
                 HStack(alignment: .top, spacing: 0) {
@@ -450,16 +462,17 @@ struct LabReadout: View {
                     Hairline().gridCellUnsizedAxes(.horizontal)
                     GridRow {
                         let target: EditingStage = m.edit.material == "negative" && control != .film ? .output : .develop
+                        let calibration = m.edit.material == "reversal" && control != .film
                         Button {
                             showing = false
-                            m.selectStage(target)
+                            m.selectStage(target, filmCalibration: calibration)
                             scale.select(control, on: m)
                         } label: {
                             Text(control.title(for: m.edit))
                                 .foregroundStyle(control == axis && m.stageControls.contains(control) ? accent : .white)
                         }
                         .buttonStyle(.plain)
-                        .help("Adjust in \(target.rawValue)")
+                        .help(calibration ? "Adjust in Advanced Film Calibration" : "Adjust in \(target.rawValue)")
                         Text(control.number(manual))
                         Text(pending && !locked ? "—" : control.number(total - manual)).foregroundStyle(silver)
                         Text(pending && !locked ? "—" : control.number(total)).fontWeight(.semibold)
@@ -502,15 +515,22 @@ struct LabReadout: View {
                     Button("Test strips") { m.setMode("strips") }.buttonStyle(.plain).foregroundStyle(accent)
                 } else if !m.edit.assist { Text("Off").font(.callout).foregroundStyle(silver) }
             }
-            Button { showing.toggle() } label: {
-                HStack(spacing: 4) {
-                    column("Manual", axis.number(manual))
-                    Spacer(minLength: 3)
-                    column("Lab", pending ? "—" : axis.number(total - manual))
-                    Spacer(minLength: 3)
-                    column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help("\(axis.title(for: m.edit)) · \(state). Open Lab Tech for details.")
+            if m.stageControls.isEmpty {
+                Button { showing.toggle() } label: {
+                    Label("Film metering", systemImage: "scope")
+                        .font(.system(size: layout.font * 0.88)).foregroundStyle(silver)
+                }.buttonStyle(.plain).help("Both views use the same film exposure and calibration.")
+            } else {
+                Button { showing.toggle() } label: {
+                    HStack(spacing: 4) {
+                        column("Manual", axis.number(manual))
+                        Spacer(minLength: 3)
+                        column("Lab", pending ? "—" : axis.number(total - manual))
+                        Spacer(minLength: 3)
+                        column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help("\(axis.title(for: m.edit)) · \(state). Open Lab Tech for details.")
+            }
         }
         .popover(isPresented: $showing, arrowEdge: .top) { details }
     }
@@ -627,6 +647,9 @@ struct Parameter: View {
             }
             if axis == .paper {
                 Text(EditingStage.outputExposureHelp(m.edit.scanOutputID))
+                    .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+            } else if m.filmCalibrationOpen {
+                Text("Adjusts the slide before development. Both Lightbox and Lab Scan use this calibration.")
                     .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
             } else if axis == .film && m.edit.material != "neutral" {
                 Text("Adjust the light reaching the film before development.")

@@ -22,6 +22,7 @@ import studio.filmcomputer.android.core.VirtualStock
 import studio.filmcomputer.android.core.sha256Hex
 import studio.filmcomputer.android.ui.EditingStage
 import studio.filmcomputer.android.ui.axesFor
+import studio.filmcomputer.android.ui.adjustedCalibration
 import studio.filmcomputer.android.ui.controlTitle
 import studio.filmcomputer.android.ui.selectOutput
 import studio.filmcomputer.android.ui.SavedScanArchive
@@ -60,16 +61,39 @@ class ScanRecipeTest {
     fun stagesOnlyChangeWhereTheExistingAxesAreShown() {
         for (stock in catalog.stocks) {
             val axes = EditingStage.entries.flatMap { stock.axesFor(it) }
-            assertEquals(stock.controls, axes)
+            val advanced = if (stock.slide) stock.axesFor(EditingStage.DEVELOP, calibrating = true) else emptyList()
+            assertEquals(stock.controls, axes + advanced)
             assertTrue(stock.axesFor(EditingStage.FINISH).isEmpty())
         }
         assertEquals(listOf(Control.EXPOSURE), negative.axesFor(EditingStage.DEVELOP))
         assertEquals(listOf(Control.PAPER, Control.WARMTH, Control.TINT), negative.axesFor(EditingStage.OUTPUT))
-        assertEquals(listOf(Control.EXPOSURE, Control.WARMTH, Control.TINT), slide.axesFor(EditingStage.DEVELOP))
+        assertEquals(listOf(Control.EXPOSURE), slide.axesFor(EditingStage.DEVELOP))
+        assertEquals(listOf(Control.WARMTH, Control.TINT), slide.axesFor(EditingStage.DEVELOP, calibrating = true))
         assertTrue(slide.axesFor(EditingStage.OUTPUT).isEmpty())
         assertEquals("Print Exposure", negative.controlTitle(Control.PAPER, Edit()))
         assertEquals("Printer Exposure", cinema.controlTitle(Control.PAPER, Edit()))
         assertEquals("Scan Balance", negative.controlTitle(Control.PAPER, Edit(paper = "lab_scan_m")))
+    }
+
+    @Test
+    fun calibrationMarkerIncludesLocksButNotAnAutomaticLabDecision() {
+        val automatic = Edit(index = 1, assisted = true, frozen = Decision(delta = mapOf(Control.TINT.id to 0.13)))
+        assertEquals(null, automatic.adjustedCalibration())
+        assertEquals(Control.TINT, automatic.copy(pins = setOf(Control.TINT)).adjustedCalibration())
+        val both = automatic.copy(manual = mapOf(Control.WARMTH to 0.1, Control.TINT to -0.05))
+        assertEquals(Control.WARMTH, both.adjustedCalibration())
+    }
+
+    @Test
+    fun hiddenSlideCalibrationReplaysBeforeBothOutputs() {
+        val manual = mapOf(Control.EXPOSURE to -0.25, Control.WARMTH to -0.12, Control.TINT to 0.03)
+        val entry = Edit(index = 1, assisted = false, manual = manual).withScan(slide, print)
+        for (mode in listOf("lightbox", "lab_scan")) {
+            val restored = replay(encode(entry.copy(slideView = mode)))
+            manual.forEach { (axis, expected) -> assertEquals(expected, restored.offset(axis), 0.0) }
+            assertEquals(mode, restored.slideView)
+            assertEquals(if (mode == "lab_scan") print else ScanFinish(), restored.activeScan(slide))
+        }
     }
 
     @Test

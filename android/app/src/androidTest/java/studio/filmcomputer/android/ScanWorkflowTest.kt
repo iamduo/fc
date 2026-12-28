@@ -4,6 +4,10 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,6 +22,8 @@ import studio.filmcomputer.android.core.*
 import studio.filmcomputer.android.ui.EditorStages
 import studio.filmcomputer.android.ui.EditingStage
 import studio.filmcomputer.android.ui.OutputPicker
+import studio.filmcomputer.android.ui.SlideProofs
+import studio.filmcomputer.android.ui.DevelopmentAxes
 import studio.filmcomputer.android.ui.FilmComputerTheme
 import studio.filmcomputer.android.ui.ScanState
 import studio.filmcomputer.android.ui.ScanWorkspaceContent
@@ -41,14 +47,25 @@ class ScanWorkflowTest {
             FilmComputerTheme {
                 Column {
                     EditorStages(stage.value, stock.value, edit.value) { stage.value = it }
+                    if (stage.value == EditingStage.DEVELOP && stock.value.paper) {
+                        DevelopmentAxes(stock.value, edit.value, stage.value, Control.EXPOSURE, 0.25,
+                            choose = {}, precise = {}, openOutput = { stage.value = EditingStage.OUTPUT })
+                    }
                     if (stage.value == EditingStage.OUTPUT) {
-                        OutputPicker(stock.value, edit.value, { edit.value = it }) { compare = true }
+                        if (stock.value.slide) {
+                            SlideProofs(edit.value, Decision(), Offset(.5f, .5f), Modifier.height(144.dp),
+                                render = { null }, update = { edit.value = it })
+                        } else {
+                            OutputPicker(stock.value, edit.value, "Current stock", Modifier.height(64.dp),
+                                { edit.value = it }) { compare = true }
+                        }
                     }
                 }
             }
         }
         ui.onNodeWithTag("stage-develop").assertIsSelected()
-        ui.onNodeWithTag("stage-output").performClick().assertIsSelected()
+        ui.onNodeWithText(checkNotNull(PrintPaper.fromCode(entry.scanOutputId(negative))).label).performClick()
+        ui.onNodeWithTag("stage-output").assertIsSelected()
         ui.onNodeWithTag("output-picker").performClick()
         ui.onNodeWithText("Lab Scan M").performClick()
         ui.runOnIdle {
@@ -56,6 +73,9 @@ class ScanWorkflowTest {
             assertEquals(entry.manual, edit.value.manual)
             assertEquals(entry.scans, edit.value.scans)
         }
+        ui.onNodeWithTag("stage-develop").performClick()
+        ui.onNodeWithText("Lab Scan M").performClick()
+        ui.onNodeWithTag("output-picker").performClick()
         ui.onNodeWithTag("compare-outputs").performClick()
         ui.runOnIdle { assertTrue(compare) }
         ui.onNodeWithTag("stage-finish").performClick().assertIsSelected()
@@ -70,6 +90,37 @@ class ScanWorkflowTest {
         ui.onNodeWithTag("stage-output").assertIsNotEnabled()
         ui.onNodeWithTag("stage-finish").assertIsNotEnabled()
         Unit
+    }
+
+    @Test fun slideCalibrationOpensInPlaceAndReturnsToExposure() = runBlocking {
+        val catalog = MaterialsManager(InstrumentationRegistry.getInstrumentation().targetContext).ensureReady()
+        val stock = catalog.stocks.first { it.slide }
+        val axis = mutableStateOf(Control.EXPOSURE)
+        val edit = mutableStateOf(Edit(index = catalog.indexOfStock(stock.id)))
+        var precise: Control? = null
+        ui.setContent {
+            FilmComputerTheme {
+                DevelopmentAxes(stock, edit.value, EditingStage.DEVELOP, axis.value,
+                    edit.value.offset(axis.value), choose = { axis.value = it }, precise = { precise = axis.value },
+                    openOutput = { fail("Slide calibration must open in place") })
+            }
+        }
+        ui.onNodeWithText("Film Exposure").assertIsSelected()
+        ui.onNodeWithText("Warmth").assertDoesNotExist()
+        ui.onNodeWithText("Tint").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Advanced Film Calibration").performClick()
+        ui.onNodeWithText("Warmth").assertIsSelected()
+        ui.onNodeWithText("Tint").performClick().assertIsSelected().performClick()
+        ui.runOnIdle {
+            assertEquals(Control.TINT, precise)
+            edit.value = edit.value.copy(manual = mapOf(Control.TINT to -0.03))
+        }
+        ui.onNodeWithText("Film Exposure").performClick()
+        ui.onNodeWithText("Film Exposure").assertIsSelected()
+        ui.onNodeWithContentDescription("Advanced Film Calibration")
+            .assert(hasStateDescription("Calibration applied")).performClick()
+        ui.onNodeWithText("Tint").assertIsSelected()
+        ui.runOnIdle { assertEquals(-0.03, edit.value.offset(Control.TINT), 0.0) }
     }
 
     @Test fun editNegativeInScan() = runBlocking {

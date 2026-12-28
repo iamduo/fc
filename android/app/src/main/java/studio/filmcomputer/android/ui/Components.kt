@@ -257,6 +257,12 @@ private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float) {
     )
 }
 
+internal val AxisHeaderHeight = 46.dp
+internal val RulerHeight = 46.dp
+internal val RangeHeight = 16.dp
+internal val ProofSpacing = 3.dp
+internal const val ProofAspect = 1.18f
+
 /**
  * Continuous scrollable Vernier tape ruler (Option A): fixed centered coral index,
  * 10 decimal subdivisions per fine step, unclamped drag across the full domain,
@@ -289,12 +295,12 @@ fun DarkroomRuler(
     val onCommitState = androidx.compose.runtime.rememberUpdatedState(onCommit)
 
     Row(
-        modifier = modifier.fillMaxWidth().height(46.dp),
+        modifier = modifier.fillMaxWidth().height(RulerHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(width = 38.dp, height = 46.dp)
+                .size(width = 38.dp, height = RulerHeight)
                 .clickable(enabled = canDec) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onStep(-1)
@@ -314,7 +320,7 @@ fun DarkroomRuler(
         Canvas(
             modifier = Modifier
                 .weight(1f)
-                .height(46.dp)
+                .height(RulerHeight)
                 .pointerInput(axis, lowDomain, highDomain) {
                     detectTapGestures { pt ->
                         val w = size.width.toFloat().coerceAtLeast(1f)
@@ -453,7 +459,7 @@ fun DarkroomRuler(
 
         Box(
             modifier = Modifier
-                .size(width = 38.dp, height = 46.dp)
+                .size(width = 38.dp, height = RulerHeight)
                 .clickable(enabled = canInc) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onStep(1)
@@ -485,7 +491,7 @@ fun DarkroomRangeTrack(
     val span = (high - low).coerceAtLeast(1e-8)
 
     Row(
-        modifier = modifier.fillMaxWidth().height(16.dp),
+        modifier = modifier.fillMaxWidth().height(RangeHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -499,7 +505,7 @@ fun DarkroomRangeTrack(
         Canvas(
             modifier = Modifier
                 .weight(1f)
-                .height(16.dp),
+                .height(RangeHeight),
         ) {
             val midY = size.height * 0.5f
             fun pos(v: Double): Float = (((v - low) / span).coerceIn(0.0, 1.0) * size.width).toFloat()

@@ -6,9 +6,9 @@ struct ScanGuide: View {
 
     private let steps: [(title: String, text: String)] = [
         ("Start in Develop",
-         "Choose a color negative or slide. Film Exposure changes the light reaching the film. In Output, choose a print, a scan or the slide’s Lightbox view."),
+         "Film Exposure sets the light reaching the film. For slides, open Advanced Film Calibration to adjust Warmth or Tint. Tap Film Exposure to return. A dot marks a saved calibration."),
         ("Choose an output",
-         "On negatives, higher Print Exposure, Printer Exposure or Scan Balance values darken the result. Try Compare 4, then tap a tile and Adjusted. Export directly from Output, or open Finish for digital corrections."),
+         "For slides, tap Lightbox or Lab Scan. For negatives, tap the output name to choose a print, a scan or Compare 4. Higher Print Exposure, Printer Exposure or Scan Balance darkens the result. Export here or continue to Finish."),
         ("Set the tone",
          "In Finish, Digital Exposure brightens the output without changing the film or print. Sweep over the crops and lift to keep a value. Drag the ruler for fine steps or tap the number to type it."),
         ("Balance the color",

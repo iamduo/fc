@@ -1756,6 +1756,8 @@ import XCTest
             let layout = Layout(size: CGSize(width: w, height: h))
             XCTAssertGreaterThan(layout.stripWidth, 220)
             XCTAssertGreaterThan(layout.tileWidth, 44)
+            XCTAssertEqual(layout.slideProofSize.width * 2 + 3, layout.stripWidth, accuracy: 0.001)
+            XCTAssertEqual(layout.slideProofSize.height, layout.tileHeight + layout.tapeHeight + 15)
         }
     }
 
@@ -2967,7 +2969,7 @@ import XCTest
         XCTAssertEqual(session.edit.activeScan, finish)
         session.activate(.warmth)
         XCTAssertEqual(session.editingStage, .develop)
-        XCTAssertEqual(session.stageControls, [.exposure, .warmth, .tint])
+        XCTAssertEqual(session.stageControls, [.warmth, .tint])
         session.selectStage(.output)
         session.update { $0.selectStock(instant) }
         XCTAssertEqual(session.editingStage, .develop)
@@ -2976,6 +2978,65 @@ import XCTest
         let neutral = try XCTUnwrap(ids.firstIndex(of: "neutral"))
         session.update { $0.selectStock(neutral) }
         XCTAssertEqual(session.title(for: .exposure), "Exposure")
+    }
+
+    func testAdvancedSlideFilmCalibration() async throws {
+        let frame = try await fixture()
+        let ids = frame.stocks.map(\.id)
+        let e100 = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+        let instant = try XCTUnwrap(ids.firstIndex(of: "fp100c"))
+        var saved = Edit(index: e100, assisted: false)
+        saved.manual = [.exposure: 0.5, .tint: -0.08]
+        saved.slideView = "lab_scan"
+        saved.storeScan(ScanFinish(exposure: 0.25))
+        let session = Session(frame, savedData: try JSONEncoder().encode(saved))
+        let original = session.edit
+        let cpu = Darkroom(backend: .cpu)
+        let before = try await cpu.develop(frame, original)
+        XCTAssertTrue(session.hasFilmCalibration)
+        XCTAssertEqual(session.stageControls, [.exposure])
+        session.openFilmCalibration()
+        XCTAssertEqual(session.axis, .tint)
+        XCTAssertEqual(session.current, -0.08)
+        XCTAssertEqual(session.stageControls, [.warmth, .tint])
+        XCTAssertEqual(session.choices.count, 5)
+        session.preview(0.1)
+        session.activate(.exposure)
+        XCTAssertNil(session.audition)
+        XCTAssertFalse(session.canUndo)
+        XCTAssertEqual(session.edit, original)
+        session.openFilmCalibration()
+        session.activate(.warmth)
+        session.nudge(0.10)
+        session.pin(.warmth)
+        XCTAssertTrue(session.edit.pins.contains(.warmth))
+        XCTAssertEqual(session.current, 0.10)
+        session.selectStage(.output)
+        XCTAssertFalse(session.calibratingFilm)
+        XCTAssertTrue(session.stageControls.isEmpty)
+        XCTAssertEqual(session.edit.activeScan, original.activeScan)
+        session.selectStage(.develop)
+        XCTAssertEqual(session.stageControls, [.exposure])
+        XCTAssertEqual(session.current, 0.5)
+        session.undo()
+        session.undo()
+        XCTAssertEqual(session.edit, original)
+        let after = try await cpu.develop(frame, session.edit)
+        XCTAssertEqual(meanAbsDiff(before, after), 0)
+        let export = try await cpu.export(frame, session.edit, format: .tiff, sidecar: true)
+        let replay = try await cpu.readRecipe(export[1], for: frame)
+        XCTAssertEqual(replay.offset(.tint), -0.08)
+        let replayImage = try await cpu.develop(frame, replay)
+        XCTAssertEqual(meanAbsDiff(before, replayImage), 0)
+        session.update { $0.manual[.tint] = 0 }
+        XCTAssertFalse(session.hasFilmCalibration)
+        session.pin(.warmth)
+        XCTAssertTrue(session.hasFilmCalibration)
+        session.update { $0.selectStock(instant) }
+        session.activate(.tint)
+        XCTAssertEqual(session.stageControls, [.exposure, .warmth, .tint])
+        session.update { $0.selectStock(e100) }
+        XCTAssertEqual(session.stageControls, [.exposure])
     }
 
     func testScanAppliesAllPaperDraftsInOneUndoStep() async throws {

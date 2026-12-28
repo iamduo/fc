@@ -958,7 +958,7 @@ struct ScanStudio: View {
                     ForEach(NegativeOutputCode.allCases) { output in
                         Button(output.title) { s.selectNegativeOutput(output.rawValue, studio: m) }
                     }
-                }.menuStyle(.borderlessButton).lineLimit(1).frame(maxWidth: 240, alignment: .leading)
+                }.menuStyle(.borderlessButton).tint(silver).lineLimit(1).frame(maxWidth: 240, alignment: .leading)
                     .help("Each output keeps its own finish. Choose Apply to save changes.")
             } else {
                 Text(s.outputLabel).foregroundStyle(silver).lineLimit(1).truncationMode(.middle).help(s.outputLabel)
@@ -1016,7 +1016,7 @@ struct ScanStudio: View {
             let compact = geo.size.width < 755
             let stripHeight: CGFloat = geo.size.height < 680 ? 56 : 78
             let cropHeight = s.secondaryPoint == nil ? stripHeight : (stripHeight + 16) / 2
-            let cropAspect = max(1, (geo.size.width - 68) / 5 / cropHeight)
+            let cropAspect = max(1, (geo.size.width - 2 * 18 - 4 * 2) / 5 / cropHeight)
             VStack(spacing: 0) {
                 comparisonBar(compact: compact).frame(height: 48)
                 canvasArea(cropAspect: cropAspect)
@@ -1033,8 +1033,9 @@ struct ScanStudio: View {
         Button(action: action) {
             Text(title).fontWeight(selected ? .semibold : .regular)
                 .foregroundStyle(selected ? .white : silver).lineLimit(1)
-                .padding(.horizontal, 9).frame(height: 26).contentShape(Rectangle())
-                .background(selected ? Color.white.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                .frame(height: 32)
+                .overlay(alignment: .bottom) { if selected { NavigationRule() } }
+                .padding(.horizontal, 9).contentShape(Rectangle())
         }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1244,7 +1245,7 @@ struct ScanStudio: View {
                         .padding(.leading, 10).frame(height: 22)
                 }.help("Show two linked crops at every setting. Drag either marker on the photo.")
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 2) {
                 ForEach(0..<5, id: \.self) { i in
                     let selected = abs(stops[i] - value) < axis.fineStep * 0.5
                     Button {
@@ -1258,8 +1259,11 @@ struct ScanStudio: View {
                                     thumbnail(i, point: second).frame(height: height)
                                 }
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? accent : hairline, lineWidth: selected ? 2 : 1))
+                            .overlay {
+                                if s.hoveredStop == i || (selected && s.hoveredStop == nil) {
+                                    ProofOutline(preview: !selected)
+                                }
+                            }
                             Text(axis.format(stops[i], compact: true)).fontWeight(selected ? .semibold : .regular)
                                 .monospacedDigit().foregroundStyle(selected ? accent : silver)
                         }.contentShape(Rectangle())
@@ -1295,10 +1299,9 @@ struct ScanStudio: View {
                     Button { s.tab = tab } label: {
                         Text(tab.rawValue).font(.system(size: 13, weight: current ? .semibold : .regular))
                             .foregroundStyle(current ? .white : silver)
+                            .frame(height: 32)
+                            .overlay(alignment: .bottom) { if current { NavigationRule() } }
                             .frame(maxWidth: .infinity).frame(height: 47).contentShape(Rectangle())
-                            .overlay(alignment: .bottom) {
-                                if current { Rectangle().fill(accent).frame(height: 2) }
-                            }
                     }.buttonStyle(.plain).accessibilityAddTraits(current ? .isSelected : [])
                 }
             }
@@ -1367,8 +1370,7 @@ struct ScanStudio: View {
                             selectControl(control)
                         } label: {
                             HStack(spacing: 7) {
-                                Image(systemName: "rectangle.split.3x1").font(.system(size: 11))
-                                    .foregroundStyle(selected ? accent : silver.opacity(0.6))
+                                Circle().fill(selected ? accent : Color.clear).frame(width: 5, height: 5)
                                 Text(control.title).fontWeight(selected ? .semibold : .regular)
                                     .foregroundStyle(selected ? .white : silver)
                                 Spacer(minLength: 0)
@@ -1465,13 +1467,9 @@ struct ScanStudio: View {
             amount("Strength", s.profileStrength * 100) { s.setProfileStrength($0 / 100) }
         }
         divider
-        VStack(alignment: .leading, spacing: 4) {
-            groupTitle("Light", reset: s.draft.hasToneChanges ? .tone : nil)
-            Text(s.isReversal
-                 ? "Adjust the Lab Scan. Lightbox stays unchanged."
-                 : "Adjust brightness after printing or scanning.")
-                .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
-        }
+        groupTitle("Light", reset: s.draft.hasToneChanges ? .tone : nil)
+            .help(s.isReversal ? "Adjust the Lab Scan. Lightbox stays unchanged."
+                  : "Adjust brightness after printing or scanning.")
         controls(ScanControl.tonePrimaryControls)
         divider
         DisclosureGroup(isExpanded: $s.showAdvancedTone) {

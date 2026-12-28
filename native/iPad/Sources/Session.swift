@@ -131,16 +131,6 @@ struct Stock: Decodable, Identifiable {
         guard paper else { return nil }
         return overridePaper(selected) ?? defaultPaper ?? "endura"
     }
-    func outputBadge(_ selected: String?) -> String? {
-        guard let code = overridePaper(selected) else { return nil }
-        switch code {
-        case "endura": return "Endura"
-        case "crystal_archive": return "CA II"
-        case "kodak_2383": return "2383"
-        case "lab_scan_m": return "Scan M"
-        default: return nil
-        }
-    }
     func stockLabCaption(_ selected: String?) -> String {
         if paper {
             switch effectivePaper(selected) {
@@ -605,11 +595,26 @@ extension Edit {
     // selected output, meters the frame again, or creates a history entry.
     private(set) var editingStage: EditingStage = .develop
     private var lastOutputControl: Control = .paper
+    // The selected axis is the disclosure state, so undo, preview and Lab
+    // Tech all address the same controls as the ordinary visual scale.
+    var calibratingFilm: Bool {
+        stock.slide && editingStage == .develop && (axis == .warmth || axis == .tint)
+    }
+    private func hasCorrection(_ c: Control) -> Bool {
+        edit.offset(c) != 0 || edit.pins.contains(c)
+    }
+    var hasFilmCalibration: Bool {
+        stock.slide && (hasCorrection(.warmth) || hasCorrection(.tint))
+    }
+    func openFilmCalibration() {
+        guard stock.slide, editingStage == .develop else { return }
+        activate(hasCorrection(.tint) && !hasCorrection(.warmth) ? .tint : .warmth)
+    }
     var stageControls: [Control] {
         if editingStage == .output {
             return stock.paper ? [.paper, .warmth, .tint] : []
         }
-        // On transparencies, warmth and tint change the film's response.
+        if stock.slide { return calibratingFilm ? [.warmth, .tint] : [.exposure] }
         return stock.paper ? [.exposure] : stock.controls
     }
     func title(for control: Control) -> String {
@@ -759,6 +764,8 @@ extension Edit {
     private func restore(_ value: Edit) {
         audition = nil
         finishPreview = nil
+        // A color scale on a different material must not open Advanced.
+        if value.parentStock.slide && !edit.parentStock.slide { axis = .exposure }
         edit = value
         if !value.assisted || value.frozen == nil {
             pendingLabTechReEvaluation = false
@@ -1208,5 +1215,11 @@ struct Layout {
     var tileWidth: CGFloat { (stripWidth - 12) / 5 }
     var tileHeight: CGFloat { min(short ? 50 : 94, max(48, tileWidth * 0.59)) }
     var tileAspect: CGFloat { tileWidth / tileHeight }
+    var scaleTitleHeight: CGFloat { stripWidth < 540 ? 54 : 46 }
+    var tapeHeight: CGFloat { short ? 40 : 44 }
+    // Allocate the tape and its 15 pt range bar to the slide proofs.
+    var slideProofSize: CGSize {
+        CGSize(width: (stripWidth - 3) / 2, height: tileHeight + tapeHeight + 15)
+    }
     var type: CGFloat { min(18, max(14, width / 72)) }
 }

@@ -784,6 +784,7 @@ fun LabTechSheet(
             stock.controls.forEach { c ->
                 if (c == Control.EXPOSURE) SectionCaption("Develop")
                 if (c == Control.PAPER) SectionCaption("Output")
+                if (stock.slide && c == Control.WARMTH) SectionCaption("Advanced Film Calibration")
                 val pinned = c in edit.pins
                 val m = edit.offset(c)
                 val d = edit.contribution(c, decision)

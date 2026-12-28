@@ -147,6 +147,8 @@ struct Studio: View {
     func bar(_ layout: Layout) -> some View {
         let roll = library.editorRoll
         let separate = layout.width < (roll == nil ? 850 : 1090)
+        // Center the stages when there is room for all nine trailing actions.
+        let centered = !layout.stacked && layout.width >= 1160
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button { library.close() } label: {
@@ -161,8 +163,10 @@ struct Studio: View {
                 Spacer(minLength: 4)
                 if !separate {
                     if let roll { counter(roll); Spacer(minLength: 6) }
-                    stages(layout)
-                    Spacer(minLength: 6)
+                    if !centered {
+                        stages(layout)
+                        Spacer(minLength: 6)
+                    }
                 }
                 if layout.width < 510 {
                     ScrollView(.horizontal, showsIndicators: false) { actions(layout) }
@@ -172,6 +176,7 @@ struct Studio: View {
                 }
             }
             .frame(height: layout.compact ? 50 : (layout.short ? 52 : 64))
+            .overlay { if centered { stages(layout) } }
             if separate {
                 if let roll {
                     if layout.width < 490 {
@@ -196,7 +201,7 @@ struct Studio: View {
             symbol("arrow.uturn.forward", "Redo", enabled: session.canRedo) { session.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             PickButton(session: session).keyboardShortcut("p", modifiers: [])
-            proofsButton(layout)
+            proofsButton
             if mode == .develop {
                 symbol("arrow.up.left.and.arrow.down.right", "Hide tools") { immersive = true }
             }
@@ -340,46 +345,24 @@ struct Studio: View {
         .background(Color.marker.opacity(0.11))
     }
 
-    func proofsButton(_ layout: Layout) -> some View {
+    private var proofsButton: some View {
         let count = session.historyRecord.proofs.count
         let pinned = session.pinnedProof != nil
         return Button { showingProofs = true } label: {
-            Group {
-                if layout.width > 940 {
-                    HStack(spacing: 5) {
-                        Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
-                            .font(.system(size: 14, weight: .regular))
-                        Text("Proofs").font(.system(size: 14, weight: pinned ? .semibold : .medium))
-                        if count > 0 {
-                            Text("\(count)")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(pinned ? Color.marker : Color.silver)
-                        }
+            Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(pinned ? Color.marker : .white)
+                .frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if pinned || count > 0 {
+                        Circle().fill(Color.marker).frame(width: 6, height: 6).offset(x: -9, y: 10)
                     }
-                    .foregroundStyle(pinned ? Color.marker : .white)
-                    .padding(.horizontal, 9)
-                    .frame(height: 34)
-                    .background(pinned ? Color.marker.opacity(0.16) : Color.white.opacity(0.07),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(pinned ? Color.marker.opacity(0.55) : Color.rule, lineWidth: 0.75))
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 3)
-                } else {
-                    Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundStyle(pinned ? Color.marker : .white)
-                        .frame(width: 44, height: 44)
-                        .overlay(alignment: .topTrailing) {
-                            if pinned || count > 0 {
-                                Circle().fill(Color.marker).frame(width: 6, height: 6).offset(x: -9, y: 10)
-                            }
-                        }
                 }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("open-proofs-history")
         .accessibilityLabel(pinned ? "Proofs and History, comparison pinned" : "Proofs and History")
+        .accessibilityValue("\(count) proofs")
+        .help("Proofs and History")
     }
 }

@@ -47,63 +47,106 @@ struct VisualScale: View {
     }
 
     var controls: some View {
-        HStack(spacing: 0) {
-            ForEach(session.stageControls) { c in
-                let active = c == session.axis
-                let stacked = layout.stripWidth < 540 && session.stageControls.count > 1
-                let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
-                Button {
-                    if active { precise = c } else { session.activate(c) }
-                } label: {
-                    arrangement {
-                        Text(session.title(for: c))
-                            .foregroundStyle(active ? Color.white : .silver)
-                        HStack(spacing: 3) {
-                            if session.edit.pins.contains(c) {
-                                Image(systemName: "lock.fill").font(.caption2)
-                            }
-                            Text(c.label(session.live.offset(c), unit: c.ev && (session.stageControls.count == 1 || layout.stripWidth > 620)))
-                                .monospacedDigit()
-                            if c == .exposure && session.frame.raw {
-                                if session.edit.autoExposure == true {
-                                    Text("Auto").font(.caption2.weight(.medium))
-                                } else if active {
-                                    Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
-                                }
-                            }
-                        }.foregroundStyle(active ? Color.marker : .silver)
-                    }
-                    .font(.system(size: layout.compact ? 13 : layout.type, weight: active ? .semibold : .regular))
-                    .lineLimit(1).minimumScaleFactor(0.72)
-                    .frame(maxWidth: .infinity).frame(height: stacked ? 54 : 46).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier(c.id)
-                .accessibilityHint(active && c == .exposure && session.frame.raw
-                    ? "Set the offset, RAW exposure or Auto exposure" : active ? "Enter a precise value" : "Select this scale")
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
-            if session.editingStage == .develop && session.stock.paper {
-                if layout.stripWidth >= 540 {
-                    Text("Light reaching the film")
-                        .font(.system(size: layout.type * 0.85))
-                        .foregroundStyle(Color.silver)
-                        .frame(maxWidth: .infinity)
-                }
-                Button { session.selectStage(.output) } label: {
+        let calibrating = session.calibratingFilm
+        let single = session.stageControls.count == 1
+        return HStack(spacing: 0) {
+            if calibrating {
+                Button { session.activate(.exposure) } label: {
                     HStack(spacing: 6) {
-                        Text(NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output")
-                        Image(systemName: "chevron.right").font(.caption)
+                        Image(systemName: "chevron.left").font(.caption)
+                        Text("Film Exposure")
                     }
                     .font(.system(size: layout.compact ? 13 : layout.type, weight: .medium))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1).minimumScaleFactor(0.72)
                     .foregroundStyle(Color.silver)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("current-output")
-                .accessibilityHint("Choose an output and change its balance")
+                .accessibilityIdentifier("back-to-exposure")
+                .accessibilityHint("Return to the exposure scale and keep the film calibration")
+            }
+            ForEach(session.stageControls) { c in
+                axisButton(c, single: single)
+            }
+            if single {
+                Spacer(minLength: 10)
+                if session.stock.slide { calibrationButton }
+                else if session.stock.paper { outputButton }
             }
         }
+        .frame(height: layout.scaleTitleHeight)
+    }
+
+    private func axisButton(_ c: Control, single: Bool) -> some View {
+        let active = c == session.axis
+        let stacked = layout.stripWidth < 540 && !single
+        let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
+        return Button {
+            if active { precise = c } else { session.activate(c) }
+        } label: {
+            arrangement {
+                Text(session.title(for: c))
+                    .foregroundStyle(active ? Color.white : .silver)
+                HStack(spacing: 3) {
+                    if session.edit.pins.contains(c) {
+                        Image(systemName: "lock.fill").font(.caption2)
+                    }
+                    Text(c.label(session.live.offset(c), unit: c.ev && (single || layout.stripWidth > 620)))
+                        .monospacedDigit()
+                    if c == .exposure && session.frame.raw {
+                        if session.edit.autoExposure == true {
+                            Text("Auto").font(.caption2.weight(.medium))
+                        } else if active {
+                            Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+                        }
+                    }
+                }.foregroundStyle(active ? Color.marker : .silver)
+            }
+            .font(.system(size: layout.compact ? 13 : layout.type, weight: active ? .semibold : .regular))
+            .lineLimit(1).minimumScaleFactor(0.72)
+            .frame(maxWidth: single ? nil : .infinity)
+            .frame(height: layout.scaleTitleHeight)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(c.id)
+        .accessibilityHint(active && c == .exposure && session.frame.raw
+            ? "Set the offset, RAW exposure or Auto exposure" : active ? "Enter a precise value" : "Select this scale")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var calibrationButton: some View {
+        Button { session.openFilmCalibration() } label: {
+            HStack(spacing: 7) {
+                if session.hasFilmCalibration { Circle().fill(Color.marker).frame(width: 5, height: 5) }
+                Text("Advanced Film Calibration")
+                Image(systemName: "chevron.right").font(.caption)
+            }
+            .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .foregroundStyle(Color.silver)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("film-calibration")
+        .accessibilityLabel("Advanced Film Calibration")
+        .accessibilityValue(session.hasFilmCalibration ? "Adjusted" : "Default")
+        .accessibilityHint("Adjust the slide film’s warmth and tint")
+    }
+
+    private var outputButton: some View {
+        Button { session.selectStage(.output) } label: {
+            HStack(spacing: 6) {
+                Text(NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output")
+                Image(systemName: "chevron.right").font(.caption)
+            }
+            .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .foregroundStyle(Color.silver)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("current-output")
+        .accessibilityHint("Choose an output and change its balance")
     }
 
     func tile(_ p: CGPoint) -> Int? {
@@ -160,7 +203,7 @@ struct VisualScale: View {
             subdivisions: 10,
             precision: 0.01,
             compact: layout.compact,
-            height: layout.short ? 40 : 44,
+            height: layout.tapeHeight,
             canDecrement: canDec,
             canIncrement: canInc,
             decrementLabel: "Decrease " + session.title(for: axis),

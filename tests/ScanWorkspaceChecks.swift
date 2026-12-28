@@ -51,12 +51,14 @@ import SwiftUI
         precondition(studio.stageControls == [.film])
         let priorUndo = studio.canUndo
         try capture("develop", size: standard)
+        let developViewport = studio.viewport
         try capture("compact-develop", size: minimum)
         studio.selectStage(.output)
         try wait("Output strip") { scale.rendered == scale.key(studio) && scale.rendered?.axis == .paper }
         precondition(studio.stageControls == [.paper, .warmth, .tint])
         precondition(studio.edit == original && studio.canUndo == priorUndo)
         try capture("output", size: standard)
+        precondition(studio.viewport == developViewport)
         try capture("compact-output", size: minimum)
         for (id, title) in [("lab_scan_m", "Scan Balance"), ("kodak_2383", "Printer Exposure"),
                             ("crystal_archive", "Print Exposure"), ("endura", "Print Exposure")] {
@@ -189,10 +191,47 @@ import SwiftUI
         studio.applySlideView("lab_scan")
         studio.selectStage(.develop)
         try wait("slide controls") { studio.settled && !studio.waiting && scale.rendered == scale.key(studio) }
-        precondition(studio.stageControls == [.film, .warmth, .tint])
+        precondition(studio.stageControls == [.film])
         studio.undo()
         try wait("undo slide view") { studio.settled && !studio.waiting }
         precondition(studio.edit == slide)
+        try wait("slide exposure") { scale.rendered == scale.key(studio) }
+        try capture("slide-develop", size: standard)
+        let viewport = studio.viewport
+        studio.selectStage(.develop, filmCalibration: true)
+        try wait("open calibration") { scale.rendered == scale.key(studio) }
+        precondition(studio.stageControls == [.warmth, .tint] && scale.rendered?.axis == .warmth)
+        precondition(studio.edit == slide && studio.viewport == viewport)
+        try capture("calibration", size: standard)
+        try capture("compact-calibration", size: minimum)
+        Adjustment.warmth.set(0.12, on: studio)
+        try wait("calibrate warmth") { studio.settled && !studio.waiting }
+        scale.select(.tint, on: studio)
+        Adjustment.tint.set(-0.06, on: studio)
+        try wait("calibrate tint") { studio.settled && !studio.waiting && scale.rendered == scale.key(studio) }
+        let calibrated = studio.edit
+        precondition(calibrated.manual["warmth"] == 0.12 && calibrated.manual["tint"] == -0.06)
+        try capture("calibration-tint", size: standard)
+        studio.selectStage(.develop)
+        try wait("back to film") { scale.rendered == scale.key(studio) }
+        precondition(scale.rendered?.axis == .film && studio.edit == calibrated)
+        try capture("calibration-saved", size: standard)
+        studio.selectStage(.output)
+        precondition(studio.stageControls.isEmpty && studio.edit == calibrated)
+        studio.selectStage(.develop, filmCalibration: true)
+        scale.select(.tint, on: studio)
+        precondition(scale.key(studio).axis == .tint)
+        studio.undo()
+        try wait("undo tint only") { studio.settled && !studio.waiting }
+        precondition(studio.edit.manual["warmth"] == 0.12 && studio.edit.manual["tint"] == slide.manual["tint"])
+        studio.undo()
+        try wait("undo warmth") { studio.settled && !studio.waiting }
+        precondition(studio.edit == slide)
+        studio.edit.setStock("negative")
+        studio.changed()
+        precondition(!studio.filmCalibrationOpen && studio.stageControls == [.film])
+        studio.selectStage(.output)
+        precondition(studio.stageControls == [.paper, .warmth, .tint])
         print("Mac Finish workspace, output comparison, native inspection, proofs, per-output draft and undo checks passed.")
     }
 }

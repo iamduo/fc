@@ -145,26 +145,26 @@ const chapters = [
     intro:'Follow one Portra 400 frame from film exposure to the final image. Start by looking at the cabin in shadow and the bright sky above it.',
     alt:'Portra 400 in Develop with Film Exposure below the photograph and Output and Finish in the top bar.',
     steps:[
-        ['Choose a film','Open a photograph. Click the stock name at the lower left and choose a color negative such as Portra 400, or choose a slide film.',15,692,199,73],
+        ['Choose a film','Open a photograph. Click the stock name at the lower left and choose a color negative such as Portra 400. For reversal film, see the Slides chapter.',15,692,199,73],
         ['Try Film Exposure','Compare the five previews. Raising Film Exposure gives the simulated film more light, changing how it records the shadows and highlights.',265,665,198,41],
-        ['Open Output','Click Output in the top bar to choose how to print, scan or view the developed film.',512,7,68,40]
+        ['Open Output','Click Output in the top bar to choose how to print, scan or view the developed film.',599,7,81,40]
     ],
     cue:'Which exposure?',note:'Film Exposure changes how the film records light. Use Print Exposure to change the density of a print. If you like both and just want a brighter file, go straight to Digital Exposure in Finish.'
 },
 {
     label:'Output', file:'output', title:'Choose an output',
     intro:'Output controls what happens to the developed film. For this negative, start with an Endura print.',
-    alt:'Output with Endura selected in the row above the strip, Compare 4 beside the output choices, and Print Exposure, Warmth and Tint below.',
+    alt:'Output with Endura selected at the lower left, Compare 4 below the paper name, and Print Exposure, Warmth and Tint above the strip.',
     steps:[
-        ['Select a process','Choose from the row above the strip. Endura and Crystal Archive simulate paper prints. Kodak 2383 simulates motion picture print film. Lab Scan M converts the negative directly to a digital image.',256,618,716,41],
+        ['Select a process','Click Endura in the lower left to open the output menu. Endura and Crystal Archive simulate paper prints. Kodak 2383 simulates motion picture print film. Lab Scan M converts the negative directly to a digital image.',13,678,206,65],
         ['Set the lab controls','More Print Exposure darkens the paper. Try a lower value for a lighter print. Use Warmth and Tint to balance the color. Printer Exposure for 2383 and Scan Balance for Lab Scan M also darken the result as you raise them.',267,663,698,40],
-        ['Compare or export','Click Compare 4 to see the four outputs in a Finish draft. To keep the selected output as it is, use Export. You can also open Finish directly.',1074,618,129,40]
+        ['Compare or export','Click Compare 4 to see the four outputs in a Finish draft. To keep the selected output as it is, use Export. You can also open Finish directly.',24,743,138,39]
     ],
     cue:'Working with a slide?',note:'Choose Lightbox to view the transparency or Lab Scan for a digital rendering. Open Finish for tone and color adjustments. Applying a finish selects Lab Scan and keeps Lightbox unchanged.'
 },
 {
     label:'4 Outputs', file:'outputs', title:'Compare four outputs',
-    intro:'The grid opens in Finish. You can compare different papers and a direct scan before committing to an output.',
+    intro:'Opening Compare 4 in Output shows the saved finishes. Inside Finish, 4 Outputs lets you try one draft on every output, as shown here.',
     alt:'Four previews of one negative. Endura is selected and the alternatives are Crystal Archive, Kodak 2383 and Lab Scan M.',
     steps:[
         ['Find the selected output','In 4 Outputs, the orange outline marks the selected tile. Click a different tile to select it in the draft.',17,151,445,319],
@@ -178,7 +178,7 @@ const chapters = [
     intro:'Digital Exposure adjusts brightness after output. Positive values brighten the image. Here −0.50 EV darkens the sky while the film and lab settings stay fixed.',
     alt:'Tone inspector showing Digital Exposure at minus 0.50 EV, a marker on the cabin and five linked detail previews.',
     steps:[
-        ['Choose Digital Exposure','In Tone, drag the Digital Exposure slider for a broad change, or click the number, enter a value and choose Set.',948,216,325,49],
+        ['Choose Digital Exposure','In Tone, drag the Digital Exposure slider for a broad change, or click the number, enter a value and choose Set.',948,193,325,49],
         ['Move the detail marker','Click or drag on the picture. The white rectangle marks the detail in all five previews. Second detail adds another movable crop.',377,377,95,55],
         ['Try the five previews','In Adjusted, hover over a crop to preview it. Click to keep that value in your draft. Drag the ruler underneath or use its arrows for finer steps.',12,696,912,137]
     ],
@@ -227,6 +227,39 @@ const chapters = [
         ['Apply, then export','Click Apply to return to the editor. Use Export to save the image and recipe. Cancel lets you discard the draft. Saved proofs remain available.',1117,7,152,41]
     ],
     cue:'Undo and reset',note:'In Finish, ⌘Z undoes a change on the selected output. Reset clears that output’s finish. After Apply, ⌘Z in the editor undoes the whole Finish edit.'
+},
+{
+    label:'Slides', file:'slide-develop', title:'Start a slide in Develop',
+    intro:'Choose a reversal stock to see the film itself. The same photograph is shown here on Ektachrome 100.',
+    alt:'Ektachrome in Develop with Film Exposure and Advanced Film Calibration above the five previews.',
+    steps:[
+        ['Choose a slide','Click the stock name and select a reversal film. Film settings contains the spectral filters, grain and other film controls.',15,692,216,73],
+        ['Set Film Exposure','Compare the five details and watch the sky. Click the active exposure number for fine entry or a lock.',265,665,198,41],
+        ['Open Advanced Film Calibration','Click Film Calibration to the right of Film Exposure. A coral dot marks an existing adjustment or lock.',753,665,220,41]
+    ],
+    cue:'When to use calibration',note:'Use calibration when you want to change the slide itself. To keep the transparency as it is and balance just the digital version, use Finish → Color.'
+},
+{
+    label:'Calibration', file:'calibration-tint', title:'Calibrate the slide',
+    intro:'Warmth and Tint replace the Film Exposure control above the same five previews. The photograph stays in place.',
+    alt:'Film Calibration showing Warmth at +0.12 and Tint at −0.06 with the Tint previews active.',
+    steps:[
+        ['Select Warmth','Choose Warmth to move between cooler and warmer color. Select the active number to enter a precise offset.',553,665,166,41],
+        ['Check Tint','Use Tint to balance green and magenta. Try the ruler or click one of the previews. Check the cabin and the neutral areas of the sky together.',820,665,152,41],
+        ['Return to Film Exposure','Click the left chevron to return. Your values stay active for both Lightbox and Lab Scan. Use ⌘Z to undo an adjustment.',263,665,166,41]
+    ],
+    cue:'Keep your place',note:'Click the photograph to move all five detail crops together. Changing the inspection point leaves the film and the exported framing alone.'
+},
+{
+    label:'Slide views', file:'slide-output', title:'View the transparency or scan',
+    intro:'In Output, compare two views of the same slide. Both previews use the same film exposure and calibration.',
+    alt:'Two matching slide crops beneath the Lightbox and Lab Scan controls with Lightbox selected.',
+    steps:[
+        ['Check Lightbox','Use Lightbox to see the transparency against the viewing lamp. The clear film base still absorbs some light.',261,665,356,162],
+        ['View the scan','Choose Lab Scan to use the clear film base as white. This view includes the saved digital finish.',619,665,356,162],
+        ['Make a digital adjustment','Open Finish for digital color and tone. Apply selects Lab Scan and leaves the Lightbox view intact.',691,7,83,40]
+    ],
+    cue:'Ready to save?',note:'Use Export from Develop or Output to write the selected view. You can include the recipe with the image.'
 }
 ]
 const el = id => document.getElementById(id)

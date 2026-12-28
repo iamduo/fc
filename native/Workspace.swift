@@ -70,16 +70,17 @@ private struct CommandBar: View {
         case .finish: hint = "Adjust the digital image in a draft. Apply to keep or Cancel to return."
         }
         return Button { m.selectStage(stage) } label: {
-            HStack(spacing: 5) {
-                Text(stage.rawValue)
-                if stage == .finish, m.edit.activeScan != nil {
-                    Circle().fill(accent).frame(width: 5, height: 5)
+            Text(stage.rawValue)
+                .font(.system(size: font, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? .white : silver)
+                .frame(height: 39)
+                .overlay(alignment: .trailing) {
+                    if stage == .finish, m.edit.activeScan != nil {
+                        Circle().fill(accent).frame(width: 5, height: 5).offset(x: 10)
+                    }
                 }
-            }
-            .font(.system(size: font, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? .white : silver)
-            .frame(height: 39).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if active { NavigationRule() } }
+                .overlay(alignment: .bottom) { if active { NavigationRule() } }
+                .frame(width: font * 5.55).contentShape(Rectangle())
         }
         .accessibilityIdentifier("stage-" + stage.rawValue.lowercased())
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -90,34 +91,36 @@ private struct CommandBar: View {
     func mode(_ id: String, _ title: String, icon: String) -> some View {
         let active = view == id
         return Button { m.setMode(id) } label: {
-            Group {
-                if compact { Image(systemName: icon).frame(width: 22) }
-                else { Text(title) }
-            }
-            .font(.system(size: font, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? .white : silver)
-            .frame(height: 39).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if active { NavigationRule() } }
+            Image(systemName: icon)
+                .font(.system(size: font - 1, weight: .medium))
+                .foregroundStyle(active ? .white : silver)
+                .frame(width: 24, height: 28).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { if active { NavigationRule() } }
         }.accessibilityLabel(title).help(title)
             .accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
     }
     var body: some View {
         ZStack {
-            HStack(spacing: 14) {
+            HStack(spacing: compact ? 9 : 14) {
                 FrameNavigation(m: m)
                 if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 1.5) }
                 documents
                 Spacer()
+                mode("compare", "Compare", icon: "rectangle.split.2x2")
+                mode("strips", "Test strips", icon: "rectangle.split.3x1")
+                Hairline(vertical: true).frame(height: 16)
                 Button { m.showProofsSheet = true } label: {
                     HStack(spacing: 4) {
                         Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
                             .font(.system(size: font - 2))
                             .foregroundStyle(m.pinnedProof != nil ? accent : silver)
-                        Text("Proofs").font(.system(size: font - 1))
-                            .foregroundStyle(m.pinnedProof != nil ? .white : silver)
+                        if !compact {
+                            Text("Proofs").font(.system(size: font - 1))
+                                .foregroundStyle(m.pinnedProof != nil ? .white : silver)
+                        }
                     }
                     .frame(height: 28).contentShape(Rectangle())
-                }.disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
+                }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
                 Button { m.undo() } label: {
                     Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
                 }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.4).accessibilityLabel("Undo").help("Undo (⌘Z)")
@@ -152,13 +155,10 @@ private struct CommandBar: View {
                 .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
                 .help("Export the active edit with its recipe")
             }.padding(.leading, inset).padding(.trailing, 24)
-            HStack(spacing: compact ? 15 : font * 1.32) {
+            HStack(spacing: 0) {
                 stage(.develop)
                 stage(.output)
                 stage(.finish)
-                Hairline(vertical: true).frame(height: 16)
-                mode("compare", "Compare", icon: "rectangle.split.2x2")
-                mode("strips", "Test strips", icon: "rectangle.split.3x1")
             }.fixedSize()
         }.buttonStyle(.plain).font(.system(size: font)).frame(height: 54)
     }
@@ -219,11 +219,11 @@ private struct SlideOutputs: View {
     @ViewState private var previewIssue = ""
 
     var body: some View {
-        HStack(spacing: 14) {
-            tile("lightbox", "Lightbox", "View against D50 light")
-            tile("lab_scan", "Lab Scan", "Balance the clear film base to white")
+        HStack(spacing: 3) {
+            tile("lightbox", "Lightbox", "View the transparency against a D50 lamp")
+            tile("lab_scan", "Lab Scan", "Use the clear film base as white and include the saved finish")
         }
-        .task(id: Key(document: m.document, edit: m.edit)) {
+        .task(id: previewKey) {
             previews = [:]
             previewIssue = ""
             for id in ["lightbox", "lab_scan"] {
@@ -244,26 +244,41 @@ private struct SlideOutputs: View {
 
     private struct Key: Equatable { let document: Int; let edit: Edit }
 
+    // Changing only the selected view should leave both proofs in place.
+    private var previewKey: Key {
+        var reference = m.edit
+        let finish = reference.scanForScanWorkspace()
+        reference.slide_view = "lab_scan"
+        reference.storeScan(finish)
+        return Key(document: m.document, edit: reference)
+    }
+
     private func tile(_ id: String, _ name: String, _ detail: String) -> some View {
         let selected = m.edit.effectiveSlideView == id
         return Button { m.applySlideView(id) } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Text(name).font(.system(size: layout.font, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .white : silver)
-                ZStack {
-                    Color.black.opacity(0.25)
-                    if let image = previews[id] {
-                        Image(nsImage: image).resizable().scaledToFit()
-                    } else if previewIssue.isEmpty {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("Preview unavailable").foregroundStyle(silver)
+                    .foregroundStyle(selected ? .white : silver).frame(height: 30)
+                Rectangle().fill(FilmIdentity.panel)
+                    .frame(height: layout.strip + 55)
+                    .overlay {
+                        if let image = previews[id] {
+                            GeometryReader { geo in
+                                let point = m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)
+                                let zoom = max(geo.size.width / image.size.width, geo.size.height / image.size.height)
+                                let w = image.size.width * zoom, h = image.size.height * zoom
+                                Image(nsImage: image).resizable().frame(width: w, height: h)
+                                    .offset(x: max(geo.size.width - w, min(0, geo.size.width / 2 - point.x * w)),
+                                            y: max(geo.size.height - h, min(0, geo.size.height / 2 - point.y * h)))
+                            }.allowsHitTesting(false).accessibilityHidden(true)
+                        } else if previewIssue.isEmpty {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Preview unavailable").foregroundStyle(silver)
+                        }
                     }
-                }
-                .frame(height: layout.strip + 16)
-                .overlay { if selected { ProofOutline() } }
-                Text(detail).font(.system(size: layout.font * 0.83))
-                    .foregroundStyle(silver).lineLimit(1).minimumScaleFactor(0.8)
+                    .clipped()
+                    .overlay { if selected { ProofOutline() } }
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(name)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -271,39 +286,35 @@ private struct SlideOutputs: View {
     }
 }
 
-private struct NegativeOutputs: View {
+private struct OutputControl: View {
     @ObservedObject var m: Studio
     let layout: DeckLayout
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack {
-                SmallCap("Negative output")
-                Spacer()
-            }.padding(.leading, 28).frame(width: layout.stock + layout.gap)
-            ForEach(NegativeOutputCode.allCases) { code in
-                let active = m.edit.scanOutputID == code.rawValue
-                Button { m.selectPrintOutput(code.rawValue) } label: {
-                    Text(code.title)
-                        .font(.system(size: layout.font * 0.95, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? .white : silver)
-                        .frame(maxWidth: .infinity).frame(height: 36).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) { if active { NavigationRule() } }
+        let active = NegativeOutputCode(rawValue: m.edit.scanOutputID) ?? .endura
+        Menu {
+            Picker("Output", selection: Binding(get: { m.edit.scanOutputID }, set: { m.selectPrintOutput($0) })) {
+                ForEach(NegativeOutputCode.allCases) { code in
+                    Text(code.title).tag(code.rawValue)
                 }
-                .accessibilityIdentifier("output-" + code.rawValue)
-                .accessibilityAddTraits(active ? .isSelected : [])
-                .help(EditingStage.outputExposureHelp(code.rawValue))
-            }
-            Button { m.openScan(compareOutputs: true) } label: {
-                Label("Compare 4", systemImage: "square.grid.2x2")
-                    .foregroundStyle(silver).frame(height: 36).contentShape(Rectangle())
-            }
-            .frame(width: layout.lab + layout.gap)
-            .accessibilityIdentifier("output-compare")
-            .help("Compare all four saved outputs in Finish. Cancel returns to this edit.")
+            }.pickerStyle(.inline).labelsHidden()
+            Divider()
+            Button("Compare 4 Outputs…") { m.openScan(compareOutputs: true) }
+        } label: {
+            DeckLabel(layout: layout, name: active.title, subtitle: m.edit.versionedName)
         }
-        .buttonStyle(.plain).frame(height: 40)
-        .disabled(!m.hasImage)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .accessibilityIdentifier("output-picker")
+        .accessibilityLabel("Output")
+        .accessibilityValue(active.title)
+        .help("Choose paper, cinema print film or a direct negative scan")
+        Button { m.openScan(compareOutputs: true) } label: {
+            Label("Compare 4", systemImage: "square.grid.2x2")
+                .font(.system(size: max(12, layout.font * 0.88)))
+                .foregroundStyle(silver).frame(height: 26).contentShape(Rectangle())
+        }.buttonStyle(.plain).padding(.leading, 15)
+            .accessibilityIdentifier("output-compare")
+            .help("Compare saved finishes for all four outputs")
     }
 }
 
@@ -312,31 +323,67 @@ private struct ControlDeck: View {
     @ObservedObject var scale: VisualScale
     let layout: DeckLayout
 
+    private var calibrationLink: some View {
+        let correction = [Adjustment.warmth, .tint].first { $0.read(m.edit) != 0 || m.edit.locks.contains($0.rawValue) }
+        return Button {
+            m.selectStage(.develop, filmCalibration: true)
+            if m.filmCalibrationOpen { scale.select(correction ?? .warmth, on: m) }
+        } label: {
+            HStack(spacing: 8) {
+                if correction != nil { Circle().fill(accent).frame(width: 5, height: 5) }
+                SmallCap("Advanced")
+                Text("Film Calibration").font(.system(size: layout.font * 0.94, weight: .medium))
+                Image(systemName: "chevron.right").font(.system(size: layout.font * 0.74, weight: .medium))
+            }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel("Advanced Film Calibration")
+            .accessibilityIdentifier("film-calibration")
+            .accessibilityValue(correction != nil ? "Adjusted" : "Default")
+            .help("Adjust Warmth and Tint for both Lightbox and Lab Scan")
+    }
+
     var parameters: some View {
         let axes = m.stageControls
         return HStack(spacing: 4) {
+            if m.filmCalibrationOpen {
+                Button { m.selectStage(.develop) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").font(.system(size: layout.font * 0.74, weight: .medium))
+                        Text("Film Exposure").font(.system(size: layout.font * 0.94, weight: .medium))
+                    }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Back to Film Exposure")
+                    .help("Return to Film Exposure and keep the calibration")
+                Spacer()
+            }
             ForEach(axes, id: \.self) { control in
                 if control != axes.first { Spacer(minLength: 4) }
                 Parameter(axis: control, m: m, scale: scale, size: layout.font)
             }
             if axes == [.film] {
                 Spacer()
-                Text("Light reaching the film")
-                    .font(.system(size: layout.font * 0.85)).foregroundStyle(silver)
-                Spacer()
-                Button { m.selectStage(.output) } label: {
-                    HStack(spacing: 5) {
-                        Text(NegativeOutputCode(rawValue: m.edit.scanOutputID)?.title ?? "Output")
-                        Image(systemName: "chevron.right").font(.caption)
-                    }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Change the output and lab balance")
+                if m.edit.material == "reversal" {
+                    calibrationLink
+                } else {
+                    Button { m.selectStage(.output) } label: {
+                        HStack(spacing: 8) {
+                            SmallCap("Output")
+                            Text(NegativeOutputCode(rawValue: m.edit.scanOutputID)?.title ?? "Output")
+                                .font(.system(size: layout.font * 0.94, weight: .medium))
+                            Image(systemName: "chevron.right").font(.system(size: layout.font * 0.74, weight: .medium))
+                        }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
+                    }.buttonStyle(.plain).help("Choose the output and adjust its balance")
+                }
             }
         }.lineLimit(1).padding(.horizontal, min(17, layout.width * 0.008))
     }
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
             VStack(alignment: .leading, spacing: max(8, layout.strip * 0.18)) {
-                FilmControl(m: m, layout: layout)
+                if m.editingStage == .output && m.edit.material == "negative" {
+                    OutputControl(m: m, layout: layout)
+                } else {
+                    FilmControl(m: m, layout: layout)
+                }
                 MagnificationBar(m: m, font: layout.font).padding(.leading, layout.width < 1120 ? 12 : 16)
             }
             .padding(.leading, layout.gap * 0.8).padding(.trailing, 10).frame(width: layout.stock)
@@ -437,8 +484,6 @@ struct Desktop: View {
             Button(m.editingStage.rawValue) { m.setMode("current") }
         } else if let saved = m.fileSaved {
             Button("Show export") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
-        } else if m.editingStage == .output && m.edit.material == "negative" && scale.key(m).axis == .paper {
-            Text(EditingStage.outputExposureHelp(m.edit.scanOutputID))
         }
     }
 
@@ -520,10 +565,6 @@ struct Desktop: View {
                     if m.tray && m.currentRoll != nil {
                         Filmstrip(m: m).frame(height: layout.deck)
                     } else {
-                        if m.editingStage == .output && m.edit.material == "negative" {
-                            NegativeOutputs(m: m, layout: layout)
-                            Hairline().padding(.horizontal, 24)
-                        }
                         ControlDeck(m: m, scale: scale, layout: layout)
                     }
                 }

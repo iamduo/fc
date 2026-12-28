@@ -51,8 +51,6 @@ import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.IosShare
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.ViewColumn
@@ -70,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -93,10 +92,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -148,9 +148,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     var selectedStage by remember { mutableStateOf(EditingStage.DEVELOP) }
     var compareOutputs by remember(frameId) { mutableStateOf(false) }
     val stage = if (stock.paper || stock.slide) selectedStage else EditingStage.DEVELOP
-    val availableControls = stock.axesFor(stage)
     // Keep the selected film and output controls independent of each other and of the recipe.
     val lastAxis = remember(frameId, stock.id) { mutableStateMapOf<EditingStage, Control>() }
+    val calibrating = stock.slide && stage == EditingStage.DEVELOP && lastAxis[stage] in calibrationAxes
+    val availableControls = stock.axesFor(stage, calibrating)
     val axis = lastAxis[stage]?.takeIf { it in availableControls }
         ?: availableControls.firstOrNull() ?: Control.EXPOSURE
     var auditionVal by remember(frameId, axis) { mutableStateOf<Double?>(null) }
@@ -241,6 +242,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             scanning = false
         }
         return
+    }
+
+    BackHandler(enabled = calibrating && !immersive && sheet == ActiveSheet.NONE && !showFilmstrip) {
+        lastAxis[stage] = Control.EXPOSURE
     }
 
     val tabs: @Composable () -> Unit = {
@@ -535,7 +540,71 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         }
     }
 
-    val controls: @Composable () -> Unit = {
+    val readout: @Composable () -> Unit = {
+        HairlineDivider()
+
+        // 5. Film stock and Lab Tech readout
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val selector = Modifier.weight(1.08f).fillMaxHeight()
+            if (stage == EditingStage.OUTPUT && stock.paper) {
+                OutputPicker(stock, edit, edit.stockName(catalog), selector,
+                    update = { next -> vm.updateEdit(frame) { next } }) {
+                    compareOutputs = true
+                    scanning = true
+                }
+            } else {
+                DeckSelector(edit.stockName(catalog), stockSpec, diverged, selector) {
+                    sheet = ActiveSheet.STOCK_FINISH
+                }
+            }
+
+            // Vertical hairline divider
+            Box(modifier = Modifier.width(0.5.dp).height(42.dp).background(FcColors.Rule))
+
+            // Right: Lab Tech status dot + live Manual / Lab / Total figures
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable { sheet = ActiveSheet.LAB_TECH }
+                    .padding(start = 10.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Lab Tech", fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(if (edit.assisted && stock.id != "neutral") FcColors.Marker else Color.Transparent)
+                            .border(1.dp, if (edit.assisted && stock.id != "neutral") Color.Transparent else FcColors.Silver, CircleShape),
+                    )
+                    if (!edit.assisted) {
+                        Text("Off", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                if (availableControls.isEmpty()) {
+                    Text("Film balance and locks", fontSize = 11.sp, color = FcColors.Silver)
+                } else {
+                    val labDelta = edit.contribution(axis, vm.activeDecision)
+                    val total = displayVal + labDelta
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        DeckFigure("Manual", axis.label(displayVal), false)
+                        DeckFigure("Lab", axis.label(labDelta), false)
+                        DeckFigure("Total", axis.label(total), true)
+                    }
+                }
+            }
+        }
+    }
+
+    val controls: @Composable (Boolean) -> Unit = { showReadout ->
         // Optional split detail loupe (hidden by default, matching Mac/iPad)
         if (!immersive && showSplitDetail && vm.activePreview != null) {
             val bmp = vm.activePreview!!
@@ -628,60 +697,32 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         }
                     }
                 }
-                if (!showFilmstrip && stage == EditingStage.OUTPUT) {
-                    OutputPicker(stock, edit, update = { next -> vm.updateEdit(frame) { next } }) {
-                        compareOutputs = true
-                        scanning = true
+                if (!showFilmstrip && stage == EditingStage.OUTPUT && stock.slide) {
+                    // Replace the header, proof strip, ruler and range track in place.
+                    key(frame.id) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            // Round each row independently, as Compose does for the five-up strip.
+                            val deckHeight = with(LocalDensity.current) {
+                                val widestTile = (constraints.maxWidth - 4 * ProofSpacing.roundToPx() + 4) / 5
+                                val stripHeight = (widestTile / ProofAspect).roundToInt()
+                                (AxisHeaderHeight.roundToPx() + stripHeight +
+                                    RulerHeight.roundToPx() + RangeHeight.roundToPx()).toDp()
+                            }
+                            val decision = edit.frozen ?: vm.activeDecision
+                            SlideProofs(edit, decision, inspectPoint, Modifier.height(deckHeight),
+                                render = { proof -> vm.engine.renderThumbnail(frame, proof, decision, maxEdge = 920) },
+                                update = { next -> vm.updateEdit(frame) { next } })
+                        }
                     }
                 }
                 if (!showFilmstrip && availableControls.isNotEmpty()) {
-                    // 1. Control axis headers (tap active axis for numeric precision entry!)
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        availableControls.forEach { c ->
-                            val active = axis == c
-                            val valNum = if (active) displayVal else edit.offset(c)
-                            val pinned = c in edit.pins
-                            Column(
-                                modifier = Modifier
-                                    .weight(if (c.ev) 1.48f else 1f)
-                                    .clickable {
-                                        if (active) showNumericDialog = true
-                                        else {
-                                            auditionVal = null
-                                            lastAxis[stage] = c
-                                        }
-                                    }
-                                    .padding(vertical = 5.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    stock.controlTitle(c, edit),
-                                    fontSize = 12.sp, lineHeight = 14.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (active) FcColors.Ink else FcColors.Silver,
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    if (c == Control.EXPOSURE && edit.autoExposure) {
-                                        Text("Auto", fontSize = 9.sp, color = FcColors.Marker)
-                                    }
-                                    if (pinned) {
-                                        Icon(Icons.Default.Lock, null, tint = if (active) FcColors.Marker else FcColors.SilverDim, modifier = Modifier.size(9.dp))
-                                    }
-                                    Text(
-                                        c.label(valNum, unit = active && c.ev),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (active) FcColors.Marker else FcColors.SilverDim,
-                                    )
-                                }
-                            }
-                        }
-                        if (stage == EditingStage.DEVELOP && stock.paper) {
-                            ScanTextButton("Film settings", modifier = Modifier.weight(1f).heightIn(min = 46.dp)) {
-                                sheet = ActiveSheet.FILM_SETTINGS
-                            }
-                        }
-                    }
+                    DevelopmentAxes(stock, edit, stage, axis, displayVal,
+                        choose = {
+                            auditionVal = null
+                            lastAxis[stage] = it
+                        },
+                        precise = { showNumericDialog = true },
+                        openOutput = { selectedStage = EditingStage.OUTPUT })
 
                     // 2. Five linked proof crops with sweep-to-audition gesture (matching Scale.swift)
                     val tiles = if (axis == vm.activeAxis && vm.stripBitmaps.map { it.first } == stops)
@@ -711,14 +752,14 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     onDragCancel = { auditionVal = null },
                                 )
                             },
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ProofSpacing),
                     ) {
                         tiles.forEach { (stopVal, bmp) ->
                             val isCurrent = abs(stopVal - displayVal) < 0.005
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1.18f)
+                                    .aspectRatio(ProofAspect)
                                     .background(FcColors.Panel)
                                     .proofBorder(isCurrent)
                                     .clickable {
@@ -763,94 +804,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 }
 
                 Spacer(Modifier.height(4.dp))
-                HairlineDivider()
-
-                // 5. Film stock and Lab Tech readout
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Left: Stock badge
-                    Row(
-                        modifier = Modifier
-                            .weight(1.08f)
-                            .fillMaxHeight()
-                            .clickable { sheet = ActiveSheet.STOCK_FINISH }
-                            .padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .height(40.dp)
-                                .background(if (diverged) FcColors.Marker else Color.White.copy(alpha = 0.55f), CircleShape),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    edit.stockName(catalog),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = (-0.4).sp,
-                                    color = FcColors.Ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Icon(Icons.Default.KeyboardArrowDown, null, tint = FcColors.Silver, modifier = Modifier.size(14.dp))
-                            }
-                            Text(
-                                stockSpec,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (diverged) FcColors.Marker else FcColors.SilverDim,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    // Vertical hairline divider
-                    Box(modifier = Modifier.width(0.5.dp).height(42.dp).background(FcColors.Rule))
-
-                    // Right: Lab Tech status dot + live Manual / Lab / Total figures
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable { sheet = ActiveSheet.LAB_TECH }
-                            .padding(start = 10.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Lab Tech", fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(if (edit.assisted && stock.id != "neutral") FcColors.Marker else Color.Transparent)
-                                    .border(1.dp, if (edit.assisted && stock.id != "neutral") Color.Transparent else FcColors.Silver, CircleShape),
-                            )
-                            if (!edit.assisted) {
-                                Text("Off", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        if (availableControls.isEmpty()) {
-                            Text("Film balance and locks", fontSize = 11.sp, color = FcColors.Silver)
-                        } else {
-                            val labDelta = edit.contribution(axis, vm.activeDecision)
-                            val total = displayVal + labDelta
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                DeckFigure("Manual", axis.label(displayVal), false)
-                                DeckFigure("Lab", axis.label(labDelta), false)
-                                DeckFigure("Total", axis.label(total), true)
-                            }
-                        }
-                    }
-                }
+                if (showReadout) readout()
             }
         }
     }
@@ -952,13 +906,28 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             if (immersive) {
                 photograph(Modifier.fillMaxSize())
             } else if (maxWidth > maxHeight && maxWidth >= 500.dp) {
-                val side = (maxWidth * .4f).coerceIn(308.dp, 424.dp)
+                // On short phones the readout would otherwise be below the fold, hiding
+                // both the stock and the only output picker. Keep it beneath the photo.
+                val splitDeck = maxHeight < 300.dp && maxWidth >= 560.dp
+                val roomy = maxHeight >= 380.dp
+                val side = (maxWidth * .4f).coerceIn(if (splitDeck) 280.dp else 308.dp, 424.dp)
                 Row(Modifier.fillMaxSize()) {
-                    photograph(Modifier.weight(1f).fillMaxHeight())
-                    Column(Modifier.width(side).fillMaxHeight()) {
+                    if (splitDeck) {
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            photograph(Modifier.weight(1f).fillMaxWidth())
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) { readout() }
+                        }
+                    } else photograph(Modifier.weight(1f).fillMaxHeight())
+                    if (roomy) {
+                        Column(Modifier.width(side).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center) {
+                            tabs()
+                            controls(true)
+                        }
+                    } else Column(Modifier.width(side).fillMaxHeight()) {
                         tabs()
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.Center) { controls() }
+                            verticalArrangement = Arrangement.Center) { controls(!splitDeck) }
                     }
                 }
             } else {
@@ -966,7 +935,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 Column(Modifier.fillMaxSize()) {
                     tabs()
                     photograph(Modifier.weight(1f).fillMaxWidth())
-                    Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls() }
+                    Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls(true) }
                 }
             }
         }

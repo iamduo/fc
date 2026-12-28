@@ -100,6 +100,9 @@ extension Studio {
         if editingStage == .output {
             return edit.material == "negative" ? [.paper, .warmth, .tint] : []
         }
+        if edit.material == "reversal" {
+            return filmCalibrationOpen ? [.warmth, .tint] : [.film]
+        }
         return edit.material == "negative" ? [.film] : [.film, .warmth, .tint]
     }
 }
@@ -143,7 +146,7 @@ struct ScaleRequest: Equatable {
     func key(_ m: Studio) -> ScaleRequest {
         let controls = m.stageControls
         let remembered = outputSelection?.document == m.document ? outputSelection?.axis : nil
-        let fallback = controls.contains(.paper) ? (remembered ?? .paper) : .film
+        let fallback = controls.contains(.paper) ? (remembered ?? .paper) : (controls.first ?? .film)
         let axis = controls.contains(selected) ? selected : fallback
         let value = axis.read(m.edit)
         let stored = centersDocument == m.document ? centers[axis] : nil
