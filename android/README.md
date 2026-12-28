@@ -33,14 +33,16 @@ cd android && ./gradlew testDebugUnitTest
 
 Run `./gradlew connectedDebugAndroidTest` from `android/` on a test emulator after preparing the materials. The Scan tests generate their own charts and exercise the editor, renderer, export and recipe replay.
 
-## Scan on Android
+<a id="scan-on-android"></a>
 
-1. Open a photograph in **Develop**, choose a color negative or slide and tap **Scan**. The illustrated **Guide** is in the header or the **⋯** menu. Rotate the phone for controls beside the photograph, or use **Hide controls** for a larger preview.
-2. For negatives, open **4 Outputs** to compare Endura, Crystal Archive, Kodak 2383 and Lab Scan M. Compare the same settings or each output’s saved finish. Tap a tile and return to **Adjusted**. For slides, compare **Lightbox** with the **Lab Scan** draft. Applying the draft selects Lab Scan.
-3. Choose a **Tone**, **Color** or **Detail** adjustment. Drag the bracket onto the area you want to judge. Sweep across the five crops, then lift to keep a value or slide away to cancel. Tap a number to type an exact value. In Color, **Sample neutral** lets you try a half or full correction on a gray area.
+## Editing on Android
+
+1. In **Develop**, choose a negative or slide. Set **Film Exposure** for the film response. For slides, adjust Warmth and Tint here too.
+2. Tap **Output**. For negatives, tap the output name to choose Endura, Crystal Archive, Kodak 2383 or Lab Scan M. Raising Print Exposure, Printer Exposure or Scan Balance darkens the selected output. Adjust Warmth and Tint here. Tap **4 Outputs** to compare the same settings or each output’s saved finish. Tap a tile and return to **Adjusted**. For slides, choose **Lightbox** or **Lab Scan**. Applying a finish selects Lab Scan.
+3. Open **Finish** for **Tone**, **Color** or **Detail**. Try **Tone → Digital Exposure** for a brighter file. Look for **Guide** in the header or **⋯**. Rotate the phone for controls beside the photograph, or use **Hide controls** for a larger preview. Drag the bracket onto the area you want to judge. Sweep across the five crops, then lift to keep a value or slide away to cancel. Tap a number to type an exact value. In Color, **Sample neutral** lets you try a half or full correction on a gray area.
 4. Use **Pin 2nd** to compare two areas, **1:1** to check fine detail and **Fit** to return. In **Inspect**, check the histogram and loupe. Use **⋯** for clipping and bypass. Inspection overlays stay out of exports.
 5. Use **Wipe** to compare with the original output. Save a **Proof** for this photo or a **Preset** for reuse. Find both in the header or **⋯**. Pin a proof to compare it beside the draft, stacked or with a wipe.
-6. **Apply** sends all the output changes back to Develop in one undo step. **Cancel** asks before discarding a changed draft. Export from Develop with a recipe to replay the active output on another platform.
+6. **Apply** saves all edits in the draft in one undo step. **Cancel** asks before discarding a changed draft. Export from the main editor with a recipe to replay the active output on another platform.
 
 ## RAW exposure
 
@@ -70,4 +72,4 @@ New RAW photographs start at the exposure recorded by the camera. In Develop, ta
   - Interactive Develop previews use the reference multi-threaded C++ CPU path (`pad_render`) with cached 1440 px `.fcr` working negatives (no Vulkan/Metal compute shader for offline Develop yet; OpenGL ES 3.0 is used for the live camera viewfinder).
   - Face detection for Lab Tech uses Android's offline `android.media.FaceDetector` rather than Apple Vision, so fresh automatic face-metered decisions may differ slightly from Mac/iPad.
   - TIFF import currently supports uncompressed 8-bit and 16-bit RGB/RGBA TIFFs.
-  - Develop Compare provides the Neutral and Lab Tech Off wipe. Scan has its own four-output grid for color negatives. Presets and proofs are local. Roll-wide proof sync, batch export and automatic preset defaults are not available in Android Scan.
+  - Develop Compare provides the Neutral and Lab Tech Off wipe. Finish has a four-output grid for color negatives. Presets and proofs are local. Roll-wide proof sync, batch export and automatic preset defaults are not available on Android.

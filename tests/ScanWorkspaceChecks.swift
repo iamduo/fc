@@ -48,9 +48,26 @@ import SwiftUI
         let scale = VisualScale()
         window.contentView = NSHostingView(rootView: Desktop(m: studio, scale: scale))
         try wait("Develop strip") { !scale.items.isEmpty }
+        precondition(studio.stageControls == [.film])
+        let priorUndo = studio.canUndo
         try capture("develop", size: standard)
+        try capture("compact-develop", size: minimum)
+        studio.selectStage(.output)
+        try wait("Output strip") { scale.rendered == scale.key(studio) && scale.rendered?.axis == .paper }
+        precondition(studio.stageControls == [.paper, .warmth, .tint])
+        precondition(studio.edit == original && studio.canUndo == priorUndo)
+        try capture("output", size: standard)
+        try capture("compact-output", size: minimum)
+        for (id, title) in [("lab_scan_m", "Scan Balance"), ("kodak_2383", "Printer Exposure"),
+                            ("crystal_archive", "Print Exposure"), ("endura", "Print Exposure")] {
+            studio.selectPrintOutput(id)
+            precondition(Adjustment.paper.title(for: studio.edit) == title)
+            precondition(studio.edit.manual == original.manual && studio.edit.scanOutputID == id)
+        }
+        try wait("return to initial output") { studio.settled && !studio.waiting }
+        precondition(studio.edit == original)
         window.contentView = nil
-        studio.openScan()
+        studio.selectStage(.finish)
         let s = ScanSession(studio: studio)
         precondition(studio.inScan && s.isNegative)
         studio.placeScale(CGPoint(x: 0.45, y: 0.535))
@@ -130,9 +147,52 @@ import SwiftUI
         precondition(studio.edit == proofEdit)
         let reopened = ScanSession(studio: studio)
         precondition(reopened.resolvedOutputDrafts["endura"]?.warmth == -0.06)
+        // Output picks move between the committed finishes without copying
+        // either correction to the other output, even when undone.
+        studio.selectPrintOutput("endura")
+        precondition(studio.edit.activeScan?.warmth == -0.06 && studio.edit.paper == nil)
+        studio.undo()
+        try wait("restore output") { studio.settled && !studio.waiting }
+        precondition(studio.edit == proofEdit)
         studio.undo()
         try wait("undo") { studio.settled && !studio.waiting }
         precondition(studio.edit == original)
-        print("Mac Scan workspace, native inspection, proofs, per-output draft and undo checks passed.")
+
+        // Comparing outputs must show the saved pictures, even when a new
+        // Finish draft normally opens with a personal default.
+        let preset = try studio.createFinishPreset(name: "New draft", from: ScanFinish(exposure: 0.25),
+                                                   groups: [.tone]).preset
+        studio.setPersonalDefaultPreset(id: preset.id)
+        precondition(ScanSession(studio: studio).draft.exposure == 0.25)
+        studio.openScan(compareOutputs: true)
+        let grid = ScanSession(studio: studio, initialGrid: studio.compareOutputsOnOpen)
+        precondition(grid.showOutputsGrid && grid.outputCompareMode == .saved)
+        precondition(grid.draft.isIdentity && !grid.isDirty && grid.activePreset == nil)
+        window.contentView = NSHostingView(rootView: ScanStudio(m: studio, titleInset: 87, session: grid))
+        try wait("compare outputs on entry", grid) { grid.outputImages.count == 4 && !grid.busy }
+        try capture("compare-outputs", size: standard)
+        grid.selectNegativeOutput("lab_scan_m", studio: studio)
+        precondition(grid.isDirty && studio.edit == original)
+        window.contentView = nil
+        grid.cancelTasks()
+        studio.cancelScanDraft()
+        precondition(!studio.inScan && studio.edit == original)
+        precondition(studio.editingStage == .output)
+        studio.edit.setStock("ektachrome100")
+        studio.changed()
+        try wait("slide") { studio.settled && !studio.waiting }
+        let slide = studio.edit
+        window.contentView = NSHostingView(rootView: Desktop(m: studio, scale: scale))
+        precondition(studio.stageControls.isEmpty && slide.effectiveSlideView == "lightbox")
+        tick(1)
+        try capture("slide-output", size: standard)
+        studio.applySlideView("lab_scan")
+        studio.selectStage(.develop)
+        try wait("slide controls") { studio.settled && !studio.waiting && scale.rendered == scale.key(studio) }
+        precondition(studio.stageControls == [.film, .warmth, .tint])
+        studio.undo()
+        try wait("undo slide view") { studio.settled && !studio.waiting }
+        precondition(studio.edit == slide)
+        print("Mac Finish workspace, output comparison, native inspection, proofs, per-output draft and undo checks passed.")
     }
 }

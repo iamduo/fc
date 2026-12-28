@@ -1378,7 +1378,7 @@ actor Darkroom {
             ok = pad_render_pregamut(process.pointer, src.data, Int32(src.w), Int32(src.h),
                                      controls, base.finish.seed, filter, rawPre.data)
         }
-        guard ok == 1 else { throw Failure("Could not analyze Scan output.") }
+        guard ok == 1 else { throw Failure("Could not analyze the finished image.") }
         try Task.checkCancellation()
         let pregamut: Raster
         if let geom = base.geometry?.canonical {
@@ -1464,12 +1464,12 @@ actor Darkroom {
         let activeParams = active?.params28()
         if let params = activeParams {
             guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), params, 1) == 1 else {
-                throw Failure("Could not evaluate Scan scopes.")
+                throw Failure("Could not evaluate Finish scopes.")
             }
         } else if evalEdit.parentStock.id != "neutral" {
             let identParams = ScanFinish.identity.params28()
             guard pad_scan_apply_linear(finalRaster.data, Int32(finalRaster.w), Int32(finalRaster.h), identParams, 1) == 1 else {
-                throw Failure("Could not evaluate Scan scopes.")
+                throw Failure("Could not evaluate Finish scopes.")
             }
         }
         try Task.checkCancellation()
@@ -1545,7 +1545,7 @@ actor Darkroom {
                                        &histR, &histG, &histB, &histL, &histIn,
                                        &wfLuma, &wfR, &wfG, &wfB, &vecGrid, &zoneCasts)
         }
-        guard scopesOk == 1 else { throw Failure("Could not compute Scan scopes.") }
+        guard scopesOk == 1 else { throw Failure("Could not compute Finish scopes.") }
 
         return ScanScopesData(
             inputLabel: "Output · sRGB",
@@ -1587,7 +1587,7 @@ actor Darkroom {
         switch status {
         case 0:
             let limited = out[6] > 0.5
-            let reason = limited ? "Cast exceeds safe scan correction limits; showing clamped correction." : ""
+            let reason = limited ? "The color cast exceeds correction limits. Showing the maximum correction." : ""
             return ScanNeutralSample(
                 ok: true,
                 reason: reason,
@@ -1622,7 +1622,7 @@ actor Darkroom {
         var withheldCode: Int32 = 0
         guard pad_scan_suggest_balance(pregamut.data, Int32(pregamut.w), Int32(pregamut.h),
                                        &out, &withheldCode) == 1 else {
-            throw Failure("Could not suggest scan balance.")
+            throw Failure("Could not suggest digital color balance.")
         }
         let withheld = withheldCode != 0
         let reason: String

@@ -48,21 +48,21 @@ struct VisualScale: View {
 
     var controls: some View {
         HStack(spacing: 0) {
-            ForEach(session.stock.controls) { c in
+            ForEach(session.stageControls) { c in
                 let active = c == session.axis
-                let stacked = layout.stripWidth < 520
+                let stacked = layout.stripWidth < 540 && session.stageControls.count > 1
                 let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
                 Button {
                     if active { precise = c } else { session.activate(c) }
                 } label: {
                     arrangement {
-                        Text(c.name)
+                        Text(session.title(for: c))
                             .foregroundStyle(active ? Color.white : .silver)
                         HStack(spacing: 3) {
                             if session.edit.pins.contains(c) {
                                 Image(systemName: "lock.fill").font(.caption2)
                             }
-                            Text(c.label(session.live.offset(c), unit: c == .exposure && layout.stripWidth > 620))
+                            Text(c.label(session.live.offset(c), unit: c.ev && (session.stageControls.count == 1 || layout.stripWidth > 620)))
                                 .monospacedDigit()
                             if c == .exposure && session.frame.raw {
                                 if session.edit.autoExposure == true {
@@ -81,6 +81,27 @@ struct VisualScale: View {
                 .accessibilityHint(active && c == .exposure && session.frame.raw
                     ? "Set the offset, RAW exposure or Auto exposure" : active ? "Enter a precise value" : "Select this scale")
                 .accessibilityAddTraits(active ? .isSelected : [])
+            }
+            if session.editingStage == .develop && session.stock.paper {
+                if layout.stripWidth >= 540 {
+                    Text("Light reaching the film")
+                        .font(.system(size: layout.type * 0.85))
+                        .foregroundStyle(Color.silver)
+                        .frame(maxWidth: .infinity)
+                }
+                Button { session.selectStage(.output) } label: {
+                    HStack(spacing: 6) {
+                        Text(NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output")
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .font(.system(size: layout.compact ? 13 : layout.type, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(Color.silver)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("current-output")
+                .accessibilityHint("Choose an output and change its balance")
             }
         }
     }
@@ -107,7 +128,7 @@ struct VisualScale: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier("proof-\(i)")
-                    .accessibilityLabel("\(session.axis.name) \(session.axis.label(stop, unit: true))")
+                    .accessibilityLabel("\(session.title(for: session.axis)) \(session.axis.label(stop, unit: true))")
                     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                     .accessibilityAction {
                         session.preview(stop)
@@ -142,9 +163,9 @@ struct VisualScale: View {
             height: layout.short ? 40 : 44,
             canDecrement: canDec,
             canIncrement: canInc,
-            decrementLabel: "Decrease " + axis.name,
-            incrementLabel: "Increase " + axis.name,
-            accessibilityLabel: axis.name + " ruler",
+            decrementLabel: "Decrease " + session.title(for: axis),
+            incrementLabel: "Increase " + session.title(for: axis),
+            accessibilityLabel: session.title(for: axis) + " ruler",
             accessibilityValue: axis.label(active, unit: true),
             accessibilityId: "ruler",
             label: { axis.shortLabel($0) },
@@ -201,7 +222,7 @@ private struct Precision: View {
         ToolPanel(width: 360) {
             VStack(spacing: 12) {
                 HStack {
-                    PanelHeading(title: axis.name, caption: axis.ev ? "Manual offset in EV" : "Manual offset")
+                    PanelHeading(title: session.title(for: axis), caption: axis.ev ? "Manual offset in EV" : "Manual offset")
                     Button("Apply") { apply() }
                         .font(.body.weight(.semibold)).foregroundStyle(Color.marker)
                         .frame(minWidth: 56, minHeight: 44)
@@ -246,8 +267,10 @@ private struct Precision: View {
                         Text("Step  0.01").monospacedDigit().foregroundStyle(Color.silver)
                     }
                 }.font(.system(size: 14))
-                if axis == .paper {
-                    Text("More exposure darkens the print.").font(.caption).foregroundStyle(Color.silver)
+                if axis == .exposure {
+                    Text("Adjust the light reaching the film before development.").font(.caption).foregroundStyle(Color.silver)
+                } else if axis == .paper {
+                    Text(EditingStage.outputExposureHelp(session.edit.scanOutputID)).font(.caption).foregroundStyle(Color.silver)
                 }
             }.padding(20)
         }

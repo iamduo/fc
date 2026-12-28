@@ -3,6 +3,7 @@ import SwiftUI
 struct Deck: View {
     @Environment(PhotoLibrary.self) private var library
     var showFrames: () -> Void
+    let compareOutputs: () -> Void
     @State private var grouping: GroupRequest?
     let session: Session
     let layout: Layout
@@ -15,9 +16,86 @@ struct Deck: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
+        VStack(spacing: 0) {
+            if session.editingStage == .output && session.stock.paper {
+                outputPicker.padding(.horizontal, layout.margin)
+            }
+            deck
+        }
+    }
+
+    // The selector edits the existing output field directly. Comparing four
+    // finishes opens a separate draft, so Cancel always returns to this edit.
+    private var outputPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(NegativeOutputCode.allCases) { code in
+                PanelOption(title: code.title, selected: session.edit.scanOutputID == code.rawValue) {
+                    session.chooseOutput(code)
+                }
+                .accessibilityIdentifier("output-" + code.rawValue)
+            }
+            Button(action: compareOutputs) {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.grid.2x2")
+                    if !layout.compact { Text("Compare 4") }
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.silver)
+                .frame(minWidth: 44, minHeight: 44)
+                .padding(.horizontal, layout.compact ? 0 : 16)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Compare 4 outputs")
+            .accessibilityIdentifier("output-compare")
+        }
+    }
+
+    @ViewBuilder private var center: some View {
+        if session.editingStage == .output && session.stock.slide {
+            HStack(spacing: 8) {
+                slideTile(lightbox: true)
+                slideTile(lightbox: false)
+            }
+            .frame(width: layout.stripWidth)
+            .padding(.vertical, 8)
+        } else {
+            VisualScale(session: session, layout: layout)
+        }
+    }
+
+    private func slideTile(lightbox: Bool) -> some View {
+        let title = lightbox ? "Lightbox" : "Lab Scan"
+        let selected = session.edit.lightbox == lightbox
+        let trial = session.slidePreview(lightbox: lightbox)
+        return Button { session.chooseSlideView(lightbox: lightbox) } label: {
+            VStack(spacing: 6) {
+                session.printView(edit: trial)
+                    .aspectRatio(session.aspect, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: max(72, layout.tileHeight + 12))
+                    .background(Color.surround)
+                    .clipped().allowsHitTesting(false)
+                Text(title).font(.system(size: 15, weight: selected ? .semibold : .regular))
+                Text(lightbox ? "Transparency on a D50 lamp" : "Clear film as white")
+                    .font(.caption).foregroundStyle(Color.silver)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(selected ? Color.white : .silver)
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
+            }
+        }
+        .accessibilityIdentifier(lightbox ? "output-lightbox" : "output-lab_scan")
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var deck: some View {
         if layout.stacked {
             VStack(spacing: 4) {
-                VisualScale(session: session, layout: layout)
+                center
                 Rectangle().fill(Color.rule).frame(height: 0.5)
                 HStack(spacing: 0) {
                     stock
@@ -49,7 +127,7 @@ struct Deck: View {
                 .padding(.leading, layout.margin).padding(.trailing, 8)
                 .frame(width: layout.stock, alignment: .leading)
                 divider
-                VisualScale(session: session, layout: layout).padding(.horizontal, layout.gutter)
+                center.padding(.horizontal, layout.gutter)
                 divider
                 readout.frame(width: layout.lab)
             }.padding(.top, layout.short ? 0 : 3)
@@ -66,7 +144,7 @@ struct Deck: View {
         let gate = session.edit.oneLight == true ? "  One-light" : ""
         let output = session.stock.slide ? "  " + session.edit.slideViewName
             : session.stock.outputBadge(session.edit.paper).map { "  " + $0 } ?? ""
-        let scanTag = session.edit.activeScan != nil ? "  Scan" : ""
+        let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
         if let roll = library.editorRoll {
             return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
         }
@@ -94,7 +172,7 @@ struct Deck: View {
                 .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
         }
         .accessibilityIdentifier("stocks")
-        .accessibilityHint("Opens film stock and finish")
+        .accessibilityHint("Opens film stock and settings")
         .popover(isPresented: $films) {
             FilmPanel(session: session, sideBySide: !layout.stacked && layout.width >= 960,
                       openLab: { editingStock = true })
@@ -165,23 +243,32 @@ struct Deck: View {
                 .accessibilityValue(session.edit.assisted ? "On" : "Off")
             }
             Button { lab = true } label: {
-                let axis = session.axis
-                let values = session.live
-                HStack(spacing: 4) {
-                    figure("Manual", values.offset(axis))
-                    Spacer(minLength: 2)
-                    figure("Lab", values.contribution(axis, session.stock))
-                    Spacer(minLength: 2)
-                    figure("Total", values.total(axis, session.stock), true)
-                }.frame(minHeight: 46).contentShape(Rectangle())
+                if session.stageControls.isEmpty {
+                    Text(session.edit.slideViewName)
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .foregroundStyle(Color.silver)
+                } else {
+                    figures
+                }
             }
         }
         .padding(.leading, layout.compact ? 12 : layout.gutter)
         .padding(.trailing, layout.stacked ? 0 : layout.gutter)
         .padding(.bottom, layout.stacked ? 0 : 18)
-        .popover(isPresented: $lab) {
-            LabPanel(session: session)
-        }
+        .popover(isPresented: $lab) { LabPanel(session: session) }
+    }
+
+    private var figures: some View {
+        let axis = session.axis
+        let values = session.live
+        return HStack(spacing: 4) {
+            figure("Manual", values.offset(axis))
+            Spacer(minLength: 2)
+            figure("Lab", values.contribution(axis, session.stock))
+            Spacer(minLength: 2)
+            figure("Total", values.total(axis, session.stock), true)
+        }.frame(minHeight: 46).contentShape(Rectangle())
     }
 
     func figure(_ title: String, _ n: Double, _ total: Bool = false) -> some View {
@@ -198,6 +285,7 @@ struct Deck: View {
 
 struct LabPanel: View {
     let session: Session
+    @Environment(\.dismiss) private var dismiss
 
     private var source: String {
         if session.edit.subject != nil { return "Selected area" }
@@ -275,13 +363,17 @@ struct LabPanel: View {
                 Color.clear.frame(width: 44, height: 24)
             }
             ForEach(session.stock.controls) { c in
-                let active = session.axis == c
+                let active = session.stageControls.contains(c) && session.axis == c
                 let locked = session.edit.pins.contains(c)
                 let reading = session.edit.assisted && session.stock.decision == nil
                 Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    Button { session.activate(c) } label: {
-                        Text(c.name).frame(minHeight: 44)
+                    Button {
+                        let stage = session.editingStage
+                        session.activate(c)
+                        if session.editingStage != stage { dismiss() }
+                    } label: {
+                        Text(session.title(for: c)).frame(minHeight: 44)
                     }.foregroundStyle(active ? Color.marker : .white)
                     Text(c.label(session.edit.offset(c)))
                     Text(reading && !locked ? "…" : c.label(session.edit.contribution(c, session.stock)))
@@ -292,7 +384,7 @@ struct LabPanel: View {
                             .foregroundStyle(locked ? Color.marker : .silver)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }.disabled(reading)
-                    .accessibilityLabel("\(locked ? "Unlock" : "Lock") \(c.name) total")
+                    .accessibilityLabel("\(locked ? "Unlock" : "Lock") \(session.title(for: c)) total")
                 }.font(.system(size: 15).monospacedDigit())
             }
         }.lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity)
@@ -307,8 +399,7 @@ private struct FilmPanel: View {
 
     private var hasActiveFinish: Bool {
         session.edit.finish != Finish() || session.edit.lens != nil || session.edit.oneLight == true
-            || session.stock.overridePaper(session.edit.paper) != nil || session.edit.stockGrain == true
-            || (session.stock.slide && !session.edit.lightbox)
+            || session.edit.stockGrain == true
     }
 
     var body: some View {
@@ -327,7 +418,7 @@ private struct FilmPanel: View {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         PanelOption(title: "Film stock", selected: !showFinish, navigation: true) { showFinish = false }
-                        PanelOption(title: "Film finish", selected: showFinish, navigation: true) { showFinish = true }
+                        PanelOption(title: "Film Settings", selected: showFinish, navigation: true) { showFinish = true }
                             .overlay(alignment: .topTrailing) {
                                 if hasActiveFinish && !showFinish {
                                     Circle().fill(Color.marker).frame(width: 6, height: 6)

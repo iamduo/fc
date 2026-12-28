@@ -157,7 +157,7 @@ struct ScanDeck: View {
     @State private var accessibleBypass = false
     @GestureState private var holdingBypass = false
 
-    init(session: Session, presetStore: PresetStore = .shared) {
+    init(session: Session, presetStore: PresetStore = .shared, compareOutputs: Bool = false) {
         self.session = session
         self.presetStore = presetStore
         let entry = session.edit
@@ -174,7 +174,8 @@ struct ScanDeck: View {
         let neg = base.material == "negative"
         let nativeOut = base.parentStock.defaultPaper ?? "endura"
         let startOut = base.scanOutputID
-        let isFreshUntouched = start.isIdentity && base.scans[base.scanStorageKey] == nil
+        // Compare 4 starts with the saved finishes, including an untouched output.
+        let isFreshUntouched = !compareOutputs && start.isIdentity && base.scans[base.scanStorageKey] == nil
         let resolvedInitial = isFreshUntouched
             ? presetStore.resolveInitialScan(forOutput: startOut, existing: nil)
             : (finish: start, appliedDefault: nil)
@@ -211,7 +212,12 @@ struct ScanDeck: View {
             centers[c] = c.alignCenter(c.resetValue, for: workingStart.value(for: c))
         }
         _stripCenters = State(initialValue: centers)
-        _display = State(initialValue: session.pinnedProof == nil ? .single(.adjusted) : .pinned)
+        if neg && compareOutputs {
+            _display = State(initialValue: .outputs)
+            _outputCompareMode = State(initialValue: .saved)
+        } else {
+            _display = State(initialValue: session.pinnedProof == nil ? .single(.adjusted) : .pinned)
+        }
         _primaryPoint = State(initialValue: session.point)
         _loupePoint = State(initialValue: session.point)
     }
@@ -1111,14 +1117,14 @@ struct ScanDeck: View {
                 }
         )
         return withTasks
-            .confirmationDialog("Unfinished Scan changes", isPresented: $showNavigationGuard, titleVisibility: .visible) {
+            .confirmationDialog("Unsaved Finish changes", isPresented: $showNavigationGuard, titleVisibility: .visible) {
             Button("Apply") { applyAndDismiss() }
             Button("Discard", role: .destructive) { dismiss() }
             Button("Stay", role: .cancel) {}
         } message: {
             Text(draftOutput != entryOutput
-                 ? "Apply the \(outputTitle) output and Scan adjustments, or discard your draft?"
-                 : "Apply these post-development Scan adjustments to \(outputTitle), or discard your draft?")
+                 ? "Apply the \(outputTitle) output and Finish adjustments, or discard your draft?"
+                 : "Apply these digital adjustments to \(outputTitle), or discard your draft?")
         }
         .popover(item: $precisionControl) { control in
             ScanPrecisionPopover(
@@ -1209,7 +1215,7 @@ struct ScanDeck: View {
     private var outputLabel: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("Scan").font(.system(size: 17, weight: .semibold))
+                Text("Finish").font(.system(size: 17, weight: .semibold))
                 Text(session.filmName).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.silver)
             }
             HStack(spacing: 5) {
@@ -1261,7 +1267,7 @@ struct ScanDeck: View {
                         .frame(width: 40, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("scan-undo")
-                .accessibilityLabel("Undo Scan change")
+                .accessibilityLabel("Undo Finish change")
                 .disabled(!canDraftUndo).opacity(canDraftUndo ? 1 : 0.42)
                 .keyboardShortcut("z")
 
@@ -1271,7 +1277,7 @@ struct ScanDeck: View {
                         .frame(width: 40, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("scan-redo")
-                .accessibilityLabel("Redo Scan change")
+                .accessibilityLabel("Redo Finish change")
                 .disabled(!canDraftRedo).opacity(canDraftRedo ? 1 : 0.42)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
 
@@ -1287,7 +1293,7 @@ struct ScanDeck: View {
                     .frame(minWidth: 40, minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Scan guide")
+                .accessibilityLabel("Finish guide")
                 .accessibilityIdentifier("scan-guide")
                 presetsButton(compact: compact)
                 proofsButton(compact: compact)
@@ -1379,7 +1385,7 @@ struct ScanDeck: View {
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("scan-bypass")
         .accessibilityLabel("Hold Bypass")
-        .accessibilityValue(bypassing ? "Bypassing Scan" : "Scan active")
+        .accessibilityValue(bypassing ? "Bypassing Finish" : "Finish active")
         .accessibilityHint("Hold to compare against the unadjusted output")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { accessibleBypass.toggle() }
@@ -1705,7 +1711,8 @@ struct ScanDeck: View {
         let isNative = nativeOutput == code.rawValue
         let status = outputTileFinishStatus(for: code)
         let ev = tile?.printEV ?? fallbackEV
-        let evText = String(format: "Paper %+.2f EV", abs(ev) < 0.005 ? 0.0 : ev)
+        let level = String(format: "%+.2f EV", abs(ev) < 0.005 ? 0.0 : ev)
+        let evText = EditingStage.outputExposureTitle(code.rawValue) + " " + level
 
         return Button {
             selectNegativeOutput(code)
@@ -1762,7 +1769,7 @@ struct ScanDeck: View {
 
                     Spacer(minLength: 4)
 
-                    Text(evText)
+                    Text(compact ? level : evText)
                         .font(.system(size: compact ? 9.5 : 10.5, design: .monospaced))
                         .foregroundStyle(Color.silver)
                         .lineLimit(1).minimumScaleFactor(0.75)
@@ -1895,7 +1902,7 @@ struct ScanDeck: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("scan-deck-toggle")
-                    .accessibilityLabel(collapsed ? "Expand Scan controls" : "Collapse Scan controls")
+                    .accessibilityLabel(collapsed ? "Expand Finish controls" : "Collapse Finish controls")
                 }
                 tabBar(compact: compact, equalWidth: true)
             }
@@ -1918,7 +1925,7 @@ struct ScanDeck: View {
                                 Button("Reset All") { resetAllScan() }
                                     .foregroundStyle(Color.marker)
                                     .accessibilityIdentifier("scan-reset")
-                                    .accessibilityLabel("Reset all Scan controls")
+                                    .accessibilityLabel("Reset all Finish controls")
                             }
                             .font(.system(size: 13, weight: .medium))
                             .frame(minHeight: 30)
@@ -3417,7 +3424,7 @@ struct ScanDeck: View {
             .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.6), lineWidth: 0.5))
 
-            Text("Manual scanner detail runs on developed scan output at native scale. Simulated film grain seed and emulsion development stay unchanged.")
+            Text("Check edges at 1:1. Sharpening and smoothing leave film development and the grain seed unchanged.")
                 .font(.system(size: 11))
                 .foregroundStyle(Color.silver.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
@@ -3820,7 +3827,7 @@ private struct ScanToneCurvePlot: View {
                      with: .color(.white))
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Scan tone curve")
+        .accessibilityLabel("Finish tone curve")
         .accessibilityValue(finish.hasToneCurve ? "Modified tone curve" : "Linear identity tone curve")
     }
 }
@@ -4428,7 +4435,7 @@ private struct ScanCanvas: View {
                                     wipeSplit = min(1, max(0, (g.location.x - visible.minX) / max(1, visible.width)))
                                 })
                                 .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("Scan comparison divider")
+                                .accessibilityLabel("Finish comparison divider")
                                 .accessibilityValue("\(Int(wipeSplit * 100)) percent")
                                 .accessibilityAdjustableAction { dir in
                                     wipeSplit = min(1, max(0, wipeSplit + (dir == .increment ? 0.05 : -0.05)))

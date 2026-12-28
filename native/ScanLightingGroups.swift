@@ -363,7 +363,7 @@ enum LightingGroupAnalyzer {
                 var status: LightingDecisionStatus = .apply
                 var reason = "Conservative balance from \(contributors.count) agreeing frame(s)"
                 if ex.contains(.unsupportedOutput) {
-                    status = .abstain; reason = "Output does not support Scan (or untouched Lightbox)"
+                    status = .abstain; reason = "Finish is unavailable for this output or untouched Lightbox"
                 } else if isExc {
                     status = .hold; reason = "Manually excluded from group balance"
                 } else if m.is_protected || m.is_virtual || m.is_individual_override {

@@ -822,7 +822,7 @@ struct BatchNamedProofChoice: Identifiable, Hashable {
         }
         if let paper = decodedEdit.paper, Catalog.shared.paperModels[paper] == nil {
             failItem(index, kind: .unavailableStockPack,
-                     message: "Output paper ‘\(paper)’ is unavailable in this installation.")
+                     message: "Output ‘\(paper)’ is unavailable in this installation.")
             return nil
         }
 
@@ -1521,7 +1521,7 @@ struct BatchExportSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Paired unadjusted + finished proof")
                             .font(.subheadline.weight(.medium))
-                        Text("For frames with active Scan, exports both -unadjusted (v1) and -finished (v2)")
+                        Text("For frames with Finish edits, export both -unadjusted (v1) and -finished (v2)")
                             .font(.caption).foregroundStyle(Color.silver)
                     }
                     Spacer()
@@ -1717,7 +1717,7 @@ struct BatchExportSheet: View {
                                 .background(Color.marker, in: RoundedRectangle(cornerRadius: 4))
                         }
                         if item.hasScan {
-                            Text("SCAN")
+                            Text("FINISH")
                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Color.marker)
                                 .padding(.horizontal, 5).padding(.vertical, 2)

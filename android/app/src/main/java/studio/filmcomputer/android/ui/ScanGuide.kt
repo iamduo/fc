@@ -30,11 +30,11 @@ import androidx.compose.ui.window.DialogProperties
 
 private val scanSteps = listOf(
     "Start in Develop" to
-        "Choose a color negative or slide film and tap Scan. Try a finish before applying it. Look for Guide, Presets and Proofs in the header or the three-dot menu.",
-    "Compare four outputs" to
-        "For a negative, tap 4 Outputs. Compare the same settings or each output’s saved finish. Choose a tile, then return to Adjusted. For slides, go straight to Tone.",
+        "Choose a color negative or slide. Set Film Exposure and open Film settings to adjust filters and grain. Then tap Output.",
+    "Choose an output" to
+        "Pick a paper, cinema print or direct scan. Higher Print Exposure makes the print darker. For slides, choose Lightbox or Lab Scan. Export now or tap Finish.",
     "Set the tone" to
-        "Sweep over the five crops to preview a change. Lift on a crop to keep it or slide away to cancel. Drag a slider for a broad change. Tap its value for precise entry.",
+        "Digital Exposure adjusts the rendered image. Sweep across the five crops. Lift on a crop to keep it or slide off to cancel. Tap a value for precise entry.",
     "Balance the color" to
         "In Color, tap Sample neutral and touch a gray area in the photograph. Try half the correction to keep some warmth in a sunset.",
     "Check fine detail" to
@@ -42,7 +42,7 @@ private val scanSteps = listOf(
     "Inspect the result" to
         "Use the loupe and histogram to judge texture and brightness. Turn on Clipping to locate lost shadow or highlight detail. Overlays stay out of the export.",
     "Save a proof and apply" to
-        "Drag the Wipe divider to compare the draft with the original output. To keep a version, open Proofs and tap Save proof. Tap Apply in Scan to return to Develop.",
+        "Drag the Wipe divider to compare the draft with the original output. Open Proofs in the header or ⋯ to save a version. Tap Apply, then export.",
 )
 
 @Composable
@@ -55,7 +55,7 @@ fun ScanGuide(onDismiss: () -> Unit) {
         ) {
             Column(Modifier.padding(horizontal = 18.dp)) {
                 Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-                    PanelHeading("Scan guide") {
+                    PanelHeading("Finish guide") {
                         TextButton(onClick = onDismiss, modifier = Modifier.testTag("scan-guide-done")) {
                             Text("Done")
                         }

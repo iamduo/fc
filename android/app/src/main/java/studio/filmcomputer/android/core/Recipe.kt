@@ -86,7 +86,7 @@ object RecipeCodec {
             if (scan.isIdentity) {
                 put("schema", SCHEMA)
             } else {
-                require(catalog.scanImplementation.isNotBlank()) { "Scan materials are unavailable." }
+                require(catalog.scanImplementation.isNotBlank()) { "Finish materials are unavailable." }
                 put("schema", ScanFinish.schemaV2)
                 put("scan", JSONObject().apply {
                     put("version", ScanFinish.scanVersion)
@@ -143,7 +143,7 @@ object RecipeCodec {
             inputVersion == catalog.inputVersion && index >= 0) {
             "The source meter or film revision differs from this recipe."
         }
-        require(schema != SCHEMA || root.isNull("scan")) { "Scan requires a filmcomputer.photo.2 recipe." }
+        require(schema != SCHEMA || root.isNull("scan")) { "Finish requires a filmcomputer.photo.2 recipe." }
         val stock = catalog.stocks[index]
         require(stock.paper == (material == "negative") && stock.slide == (material == "reversal") &&
             stock.instant == (material == "instant")) {
@@ -271,8 +271,8 @@ object RecipeCodec {
             "The source meter or film revision differs from this recipe."
         }
         if (schema == SCHEMA) return edit
-        require(edit.supportsScan(stock)) { "Scan is unavailable for this material or viewing mode." }
-        val block = requireNotNull(root.optJSONObject("scan")) { "Missing Scan finish in the recipe." }
+        require(edit.supportsScan(stock)) { "Finish is unavailable for this material or viewing mode." }
+        val block = requireNotNull(root.optJSONObject("scan")) { "Missing Finish settings in the recipe." }
         val finishScan = decodeScan(block, edit.scanOutputId(stock), catalog.scanImplementation)
         return edit.withScan(stock, finishScan)
     }
@@ -282,13 +282,13 @@ object RecipeCodec {
             (block.opt("version") as? Number)?.toDouble() == ScanFinish.scanVersion.toDouble() &&
             block.opt("output") == output && implementation.isNotBlank() &&
             block.opt("implementation_sha256") == implementation) {
-            "The Scan version, output or implementation differs from this recipe."
+            "The Finish version, output or implementation differs from this recipe."
         }
         val values = JSONObject()
         fun readGroup(key: String, controls: List<ScanControl>) {
             val section = block.optJSONObject(key)
             require(section != null && section.length() == controls.size && controls.all { section.has(it.id) }) {
-                "Invalid Scan $key controls."
+                "Invalid Finish $key controls."
             }
             controls.forEach { values.put(it.id, section.get(it.id)) }
         }

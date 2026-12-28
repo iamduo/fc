@@ -261,7 +261,7 @@ struct ScanScopesPanel: View {
                      with: .color(FilmIdentity.signal))
         }
         .overlay(alignment: .topLeading) {
-            Text("Scan adjustment curve · 18% pivot")
+            Text("Finish adjustment curve · 18% pivot")
                 .font(.system(size: 9)).foregroundStyle(Color.white.opacity(0.65)).padding(6)
         }
     }

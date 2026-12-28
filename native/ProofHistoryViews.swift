@@ -30,7 +30,7 @@ struct ProofsHistorySheet: View {
     private var proofHelp: String {
         guard scan != nil else { return "Named proofs save this frame’s edit and Lab Tech decision. You can undo a restore." }
         return outputReady
-            ? "Save the current Scan draft as a proof without applying it to the photograph."
+            ? "Save the current Finish draft as a proof without applying it to the photograph."
             : "Wait for the selected output preview before saving this draft as a proof."
     }
     private var otherFrames: [MacFrame] {
@@ -101,14 +101,14 @@ struct ProofsHistorySheet: View {
         .padding(20)
         .frame(width: 640, height: 500)
         .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
-        .alert("Restore and close Scan?", isPresented: Binding(
+        .alert("Restore and close Finish?", isPresented: Binding(
             get: { pendingRestore != nil },
             set: { if !$0 { pendingRestore = nil } }
         ), presenting: pendingRestore) { target in
-            Button("Restore and close Scan", role: .destructive) { restore(target) }
+            Button("Restore and close Finish", role: .destructive) { restore(target) }
             Button("Cancel", role: .cancel) {}
         } message: { target in
-            Text("Restoring “\(target.title)” discards the open Scan draft. Save the draft as a proof first if you want to keep it.")
+            Text("Restoring “\(target.title)” discards the open Finish draft. Save the draft as a proof first if you want to keep it.")
         }
     }
 
@@ -185,7 +185,7 @@ struct ProofsHistorySheet: View {
                                         .background(accent, in: Capsule())
                                 }
                                 if proof.hasScan {
-                                    Text("Scan v\(proof.schemaVersion)")
+                                    Text("Finish v\(proof.schemaVersion)")
                                         .font(.system(size: 10)).foregroundStyle(silver)
                                         .padding(.horizontal, 5).padding(.vertical, 1)
                                         .background(Color.white.opacity(0.08), in: Capsule())
@@ -455,7 +455,7 @@ struct ScanPresetsSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Finish Presets").font(.system(size: 16, weight: .semibold))
-                    Text("Reusable Scan values only · Distinct from My Stock (material), Named Proof (one frame), and Export Recipe.")
+                    Text("Reuse tone, color and detail adjustments across photographs. Save a named proof to keep an entire edit.")
                         .font(.system(size: 11)).foregroundStyle(silver)
                 }
                 Spacer()
@@ -544,7 +544,7 @@ struct ScanPresetsSheet: View {
             // Personal default banner (opt-in, visible, reversible)
             if let def = m.presetLibrary.personalDefault {
                 HStack {
-                    Text("Personal default for future fresh scans: \(def.name) (stock defaults unchanged)")
+                    Text("Personal default · \(def.name) · Applies when you start a new finish")
                         .font(.system(size: 11)).foregroundStyle(silver)
                     Spacer()
                     Button("Clear default") { m.setPersonalDefaultPreset(id: nil) }
@@ -570,7 +570,7 @@ struct ScanPresetsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
                     if filteredPresets.isEmpty {
-                        Text("No presets yet. Create one from selected fields of your current Scan finish below.")
+                        Text("No presets yet. Choose which adjustments to save from your current draft below.")
                             .font(.system(size: 12)).foregroundStyle(silver).padding(.vertical, 16)
                     }
                     ForEach(filteredPresets) { preset in
@@ -612,7 +612,7 @@ struct ScanPresetsSheet: View {
                             Menu("···") {
                                 Button("Export .fcpreset.json…") { m.exportFinishPresetPanel(preset) }
                                 Button("Rename") { renameText = preset.name; renamingID = preset.id }
-                                Button(isDefault ? "Clear personal default" : "Set as personal default (future scans)") {
+                                Button(isDefault ? "Clear personal default" : "Set as default for new finishes") {
                                     m.setPersonalDefaultPreset(id: isDefault ? nil : preset.id)
                                 }
                                 Divider()
@@ -632,9 +632,9 @@ struct ScanPresetsSheet: View {
 
             Divider()
 
-            // Create new preset from current Scan finish
+            // Create a preset from the current Finish draft.
             VStack(alignment: .leading, spacing: 8) {
-                Text("Save current Scan fields as Finish Preset").font(.system(size: 12, weight: .semibold))
+                Text("Save selected adjustments as a preset").font(.system(size: 12, weight: .semibold))
                 HStack(spacing: 8) {
                     TextField("Preset name", text: $createName).textFieldStyle(.roundedBorder)
                     TextField("Group", text: $createGroup).textFieldStyle(.roundedBorder).frame(width: 130)

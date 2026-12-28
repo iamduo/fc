@@ -40,6 +40,27 @@ class ScanMilestone4Tests(unittest.TestCase):
         cls.photo = load(cls.src)
         cls.room = Darkroom(cls.photo)
 
+    def test_develop_output_finish_exposure_directions(self):
+        # The three exposure labels refer to different stages of one image.
+        # Unclipped middle gray makes the post-output digital gain measurable.
+        photo = replace(self.photo, rgb=np.full_like(self.photo.rgb, 0.18))
+        room = Darkroom(photo)
+        for code in papers.CODES:
+            with self.subTest(output=code):
+                base = Settings('negative', False, finish=PLAIN,
+                                paper=None if code == 'endura' else code)
+
+                def render(**changes):
+                    return room.resolve(replace(base, **changes)).render(photo, accelerated=True)
+
+                original = render()
+                film = render(manual=Controls(film_ev=0.5))
+                output = render(manual=Controls(print_ev=0.5))
+                digital = render(scan=scan.ScanFinish(exposure=0.5))
+                self.assertTrue(np.all(film > original))
+                self.assertTrue(np.all(output < original))
+                np.testing.assert_allclose(digital, original * np.sqrt(2), rtol=3e-4, atol=3e-5)
+
     def test_four_negative_outputs_with_scan_parity_and_v2_replay(self):
         fin = scan.ScanFinish(
             exposure=0.20, midtones=16.0, contrast=14.0, highlights=-20.0,

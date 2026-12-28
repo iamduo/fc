@@ -9,8 +9,7 @@ struct FinishPanel: View {
 
     private var isDefault: Bool {
         value == Finish() && session.edit.lens == nil && session.edit.oneLight != true
-            && session.stock.overridePaper(session.edit.paper) == nil && session.edit.stockGrain != true
-            && (!session.stock.slide || session.edit.lightbox)
+            && session.edit.stockGrain != true
     }
 
     var body: some View {
@@ -24,8 +23,7 @@ struct FinishPanel: View {
     private var resetButton: some View {
         Button("Reset") {
             session.update {
-                $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.paper = nil; $0.stockGrain = nil
-                if $0.parentStock.slide { $0.slideView = "lightbox" }
+                $0.finish = Finish(); $0.lens = nil; $0.oneLight = nil; $0.stockGrain = nil
             }
         }
         .frame(minHeight: 44).foregroundStyle(Color.marker)
@@ -37,7 +35,7 @@ struct FinishPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             if showHeading {
                 HStack {
-                    PanelHeading(title: "Film finish", caption: session.filmName)
+                    PanelHeading(title: "Film Settings", caption: session.filmName)
                     if session.stock.id != "neutral" { resetButton }
                 }
             } else if session.stock.id != "neutral" && !isDefault {
@@ -79,35 +77,6 @@ struct FinishPanel: View {
                         .disabled(!session.frame.raw)
                     }
                     .opacity(session.frame.raw ? 1 : 0.45)
-                }
-                if session.stock.slide {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Slide view")
-                        SlideViewPicker(selection: Binding(get: { session.edit.effectiveSlideView }, set: { view in
-                            session.update { $0.slideView = view }
-                        }))
-                    }
-                } else if session.stock.paper {
-                    let activePaper = session.stock.effectivePaper(session.edit.paper)
-                    let defaultPaper = session.stock.defaultPaper ?? "endura"
-                    let options = [
-                        ("endura", "Endura"), ("crystal_archive", "Crystal Archive"),
-                        ("kodak_2383", "Kodak 2383"), ("lab_scan_m", "Lab Scan M"),
-                    ]
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Output")
-                        VStack(spacing: 0) {
-                            ForEach(0..<2) { row in
-                                HStack(spacing: 0) {
-                                    ForEach(options.dropFirst(row * 2).prefix(2), id: \.0) { code, title in
-                                        PanelOption(title: title, selected: activePaper == code) {
-                                            session.update { $0.paper = (code == defaultPaper) ? nil : code }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
                 GeometryReader { geo in
                     let port = Viewport(size: geo.size, aspect: session.aspect)

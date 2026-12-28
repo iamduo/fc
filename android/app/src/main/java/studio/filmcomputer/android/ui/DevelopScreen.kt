@@ -53,11 +53,14 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -69,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -105,7 +109,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 enum class ActiveSheet {
-    NONE, STOCK_FINISH, STOCK_LAB, LAB_TECH, TEST_STRIPS, CROP, EXPORT, FILTER_DATA
+    NONE, STOCK_FINISH, FILM_SETTINGS, STOCK_LAB, LAB_TECH, TEST_STRIPS, CROP, EXPORT, FILTER_DATA
 }
 
 @Composable
@@ -141,7 +145,20 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     var isPinching by remember { mutableStateOf(false) }
     var inspectPoint by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
     var showNumericDialog by remember { mutableStateOf(false) }
-    var auditionVal by remember(frameId, vm.activeAxis) { mutableStateOf<Double?>(null) }
+    var selectedStage by remember { mutableStateOf(EditingStage.DEVELOP) }
+    var compareOutputs by remember(frameId) { mutableStateOf(false) }
+    val stage = if (stock.paper || stock.slide) selectedStage else EditingStage.DEVELOP
+    val availableControls = stock.axesFor(stage)
+    // Keep the selected film and output controls independent of each other and of the recipe.
+    val lastAxis = remember(frameId, stock.id) { mutableStateMapOf<EditingStage, Control>() }
+    val axis = lastAxis[stage]?.takeIf { it in availableControls }
+        ?: availableControls.firstOrNull() ?: Control.EXPOSURE
+    var auditionVal by remember(frameId, axis) { mutableStateOf<Double?>(null) }
+
+    LaunchedEffect(frameId, stage, stock.id, axis) {
+        selectedStage = stage
+        vm.selectAxis(frame, edit, axis)
+    }
 
     BackHandler(enabled = immersive) {
         immersive = false
@@ -185,9 +202,6 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     }
 
     val picked = frame.id in vm.index.picks
-    val availableControls = stock.controls
-    if (vm.activeAxis !in availableControls) vm.activeAxis = Control.EXPOSURE
-    val axis = vm.activeAxis
     val currentVal = edit.offset(axis)
     val displayVal = auditionVal ?: currentVal
     val center = axis.alignCenter(vm.stripCenters[axis], currentVal)
@@ -219,7 +233,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 
     var scanning by remember(frameId) { mutableStateOf(false) }
     if (scanning) {
-        ScanWorkspace(vm, frame, stock, edit, inspectPoint) { apply, point ->
+        ScanWorkspace(vm, frame, stock, edit, inspectPoint, compareOutputs) { apply, point ->
             if (apply != null) {
                 inspectPoint = point
                 vm.updateEdit(frame) { apply }
@@ -227,6 +241,18 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             scanning = false
         }
         return
+    }
+
+    val tabs: @Composable () -> Unit = {
+        EditorStages(stage, stock, edit) { next ->
+            showFilmstrip = false
+            if (next == EditingStage.FINISH) {
+                compareOutputs = false
+                scanning = true
+            } else {
+                selectedStage = next
+            }
+        }
     }
 
     val photograph: @Composable (Modifier) -> Unit = { stage ->
@@ -601,7 +627,14 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             }
                         }
                     }
-                } else {
+                }
+                if (!showFilmstrip && stage == EditingStage.OUTPUT) {
+                    OutputPicker(stock, edit, update = { next -> vm.updateEdit(frame) { next } }) {
+                        compareOutputs = true
+                        scanning = true
+                    }
+                }
+                if (!showFilmstrip && availableControls.isNotEmpty()) {
                     // 1. Control axis headers (tap active axis for numeric precision entry!)
                     Row(modifier = Modifier.fillMaxWidth()) {
                         availableControls.forEach { c ->
@@ -610,21 +643,20 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             val pinned = c in edit.pins
                             Column(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(if (c.ev) 1.48f else 1f)
                                     .clickable {
                                         if (active) showNumericDialog = true
                                         else {
-                                            vm.activeAxis = c
                                             auditionVal = null
-                                            vm.scheduleStripRender(frame, edit)
+                                            lastAxis[stage] = c
                                         }
                                     }
                                     .padding(vertical = 5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Text(
-                                    c.displayName,
-                                    fontSize = 12.sp,
+                                    stock.controlTitle(c, edit),
+                                    fontSize = 12.sp, lineHeight = 14.sp,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (active) FcColors.Ink else FcColors.Silver,
                                 )
@@ -636,7 +668,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                         Icon(Icons.Default.Lock, null, tint = if (active) FcColors.Marker else FcColors.SilverDim, modifier = Modifier.size(9.dp))
                                     }
                                     Text(
-                                        c.label(valNum, unit = active && c == Control.EXPOSURE),
+                                        c.label(valNum, unit = active && c.ev),
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = if (active) FcColors.Marker else FcColors.SilverDim,
@@ -644,10 +676,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 }
                             }
                         }
+                        if (stage == EditingStage.DEVELOP && stock.paper) {
+                            ScanTextButton("Film settings", modifier = Modifier.weight(1f).heightIn(min = 46.dp)) {
+                                sheet = ActiveSheet.FILM_SETTINGS
+                            }
+                        }
                     }
 
                     // 2. Five linked proof crops with sweep-to-audition gesture (matching Scale.swift)
-                    val tiles = if (vm.stripBitmaps.size == 5) vm.stripBitmaps else stops.map { it to null }
+                    val tiles = if (axis == vm.activeAxis && vm.stripBitmaps.map { it.first } == stops)
+                        vm.stripBitmaps else stops.map { it to null }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -696,6 +734,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     // 3. Continuous scrollable Vernier tape ruler (Option A)
                     DarkroomRuler(
                         axis = axis,
+                        title = stock.controlTitle(axis, edit),
                         stops = stops,
                         value = displayVal,
                         onPreview = { v ->
@@ -773,20 +812,6 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         }
                     }
 
-                    if (stock.paper || stock.slide) {
-                        val modified = !edit.activeScan(stock).isIdentity
-                        Box(
-                            Modifier.padding(horizontal = 4.dp)
-                                .background(if (modified) FcColors.Marker else FcColors.PanelElevated, RoundedCornerShape(9.dp))
-                                .clickable { scanning = true }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("Scan", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                                color = if (modified) FcColors.Stage else FcColors.Marker)
-                        }
-                    }
-
                     // Vertical hairline divider
                     Box(modifier = Modifier.width(0.5.dp).height(42.dp).background(FcColors.Rule))
 
@@ -813,12 +838,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                        val labDelta = edit.contribution(axis, vm.activeDecision)
-                        val total = displayVal + labDelta
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            DeckFigure("Manual", axis.label(displayVal), false)
-                            DeckFigure("Lab", axis.label(labDelta), false)
-                            DeckFigure("Total", axis.label(total), true)
+                        if (availableControls.isEmpty()) {
+                            Text("Film balance and locks", fontSize = 11.sp, color = FcColors.Silver)
+                        } else {
+                            val labDelta = edit.contribution(axis, vm.activeDecision)
+                            val total = displayVal + labDelta
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                DeckFigure("Manual", axis.label(displayVal), false)
+                                DeckFigure("Lab", axis.label(labDelta), false)
+                                DeckFigure("Total", axis.label(total), true)
+                            }
                         }
                     }
                 }
@@ -835,6 +864,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     ) {
         // Minimal darkroom top bar
         if (!immersive) {
+            val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 398
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -871,17 +901,44 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 }, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Default.Compare, "Compare", tint = if (compareMode != 0) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = { sheet = ActiveSheet.TEST_STRIPS }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.ViewColumn, "Test strips", tint = FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { sheet = ActiveSheet.CROP }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Crop, "Crop", tint = if (edit.crop != null) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { vm.togglePick(frame.id) }, modifier = Modifier.size(34.dp)) {
-                    Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { vm.openCamera(fromEdit = edit) }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = FcColors.Marker, modifier = Modifier.size(18.dp))
+                if (compact) {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton({ expanded = true }, Modifier.size(34.dp)) {
+                            Icon(Icons.Default.MoreHoriz, "More tools", tint = FcColors.Silver)
+                        }
+                        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(text = { Text("Test strips") }, onClick = {
+                                expanded = false
+                                sheet = ActiveSheet.TEST_STRIPS
+                            })
+                            DropdownMenuItem(text = { Text("Crop") }, onClick = {
+                                expanded = false
+                                sheet = ActiveSheet.CROP
+                            })
+                            DropdownMenuItem(text = { Text(if (picked) "Remove pick" else "Pick") }, onClick = {
+                                expanded = false
+                                vm.togglePick(frame.id)
+                            })
+                            DropdownMenuItem(text = { Text("Shoot this stock") }, onClick = {
+                                expanded = false
+                                vm.openCamera(fromEdit = edit)
+                            })
+                        }
+                    }
+                } else {
+                    IconButton(onClick = { sheet = ActiveSheet.TEST_STRIPS }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.ViewColumn, "Test strips", tint = FcColors.Silver, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { sheet = ActiveSheet.CROP }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Crop, "Crop", tint = if (edit.crop != null) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { vm.togglePick(frame.id) }, modifier = Modifier.size(34.dp)) {
+                        Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { vm.openCamera(fromEdit = edit) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = FcColors.Marker, modifier = Modifier.size(18.dp))
+                    }
                 }
                 IconButton(onClick = { sheet = ActiveSheet.EXPORT }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.IosShare, "Export", tint = FcColors.Ink, modifier = Modifier.size(19.dp))
@@ -890,7 +947,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             HairlineDivider()
         }
 
-        // Keep the photograph and Scan entry reachable on a rotated phone.
+        // Keep the photograph and stage tabs reachable on a rotated phone.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (immersive) {
                 photograph(Modifier.fillMaxSize())
@@ -898,12 +955,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 val side = (maxWidth * .4f).coerceIn(308.dp, 424.dp)
                 Row(Modifier.fillMaxSize()) {
                     photograph(Modifier.weight(1f).fillMaxHeight())
-                    Column(Modifier.width(side).fillMaxHeight().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.Center) { controls() }
+                    Column(Modifier.width(side).fillMaxHeight()) {
+                        tabs()
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center) { controls() }
+                    }
                 }
             } else {
-                val limit = maxHeight * .70f
+                val limit = maxHeight * .63f
                 Column(Modifier.fillMaxSize()) {
+                    tabs()
                     photograph(Modifier.weight(1f).fillMaxWidth())
                     Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls() }
                 }
@@ -916,9 +977,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         AlertDialog(
             onDismissRequest = { showNumericDialog = false },
             containerColor = FcColors.Panel,
-            title = { Text(axis.displayName) },
+            title = { Text(stock.controlTitle(axis, edit)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    stock.controlHelp(axis, edit)?.let { Text(it, color = FcColors.Silver) }
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
@@ -953,7 +1015,8 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 
     when (sheet) {
         ActiveSheet.NONE -> {}
-        ActiveSheet.STOCK_FINISH -> StockAndFinishSheet(
+        ActiveSheet.STOCK_FINISH, ActiveSheet.FILM_SETTINGS -> StockAndFinishSheet(
+            showSettings = sheet == ActiveSheet.FILM_SETTINGS,
             vm = vm,
             edit = edit,
             frame = frame,
@@ -967,7 +1030,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             initialFilter = filterDataFocus,
             mounted = edit.lens,
             onMount = { l -> vm.updateEdit(frame) { it.withLens(l) } },
-            onDismiss = { sheet = ActiveSheet.STOCK_FINISH },
+            onDismiss = { sheet = ActiveSheet.FILM_SETTINGS },
         )
         ActiveSheet.STOCK_LAB -> StockLabSheet(
             vm = vm,

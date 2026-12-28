@@ -23,7 +23,7 @@ internal data class BalanceChoice(val title: String, val finish: ScanFinish)
 
 /** A Scan session never writes through to Develop until Apply. Keep inactive
  * sharpening and zone settings editable even when the finish still has no effect. */
-class ScanState(val entry: Edit, val stock: Stock) {
+class ScanState(val entry: Edit, val stock: Stock, compareOutputs: Boolean = false) {
     internal val inspectorTools = mutableMapOf<String, ScanInspectorTools>()
     private val start = if (stock.slide) entry.copy(slideView = "lab_scan") else entry
     private val past = mutableStateListOf<Edit>()
@@ -59,7 +59,10 @@ class ScanState(val entry: Edit, val stock: Stock) {
             maskZone = -1
             collapsed = false
         }
-    internal var mode by mutableStateOf(ScanMode.ADJUSTED)
+    // Output compares what each medium currently delivers. Finish starts with the
+    // active draft, then compares that same draft across media on request.
+    private val openingGrid = compareOutputs && stock.paper
+    internal var mode by mutableStateOf(if (openingGrid) ScanMode.OUTPUTS else ScanMode.ADJUSTED)
         private set
     internal var panel by mutableStateOf<ScanPanel?>(null)
     var numeric by mutableStateOf<ScanControl?>(null)
@@ -79,7 +82,7 @@ class ScanState(val entry: Edit, val stock: Stock) {
     var second by mutableStateOf<Offset?>(null)
     var placingSecond by mutableStateOf(false)
     var split by mutableFloatStateOf(.5f)
-    var savedFinishes by mutableStateOf(false)
+    var savedFinishes by mutableStateOf(openingGrid)
     var linkedDetail by mutableStateOf(false)
     internal var pinLayout by mutableStateOf(PinnedLayout.SIDE)
     var pinned by mutableStateOf<Edit?>(null)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scan on Mac · Film Computer</title>
+<title>Develop, Output and Finish on Mac · Film Computer</title>
 <style>
 :root { color-scheme: light; --ink:#22231f; --secondary:#60635d; --line:#d1d0c7; --paper:#f6f5ef; --signal:#ff825d; --rust:#993f22 }
 * { box-sizing:border-box }
@@ -106,7 +106,7 @@ dialog button { display:block; margin:0 0 8px auto; color:white; font-weight:600
         </svg>
         Film Computer
     </div>
-    <div class="eyebrow">Scan on Mac &nbsp; / &nbsp; Field guide</div>
+    <div class="eyebrow">Mac &nbsp; / &nbsp; Field guide</div>
 </header>
 <nav aria-label="Guide chapters" id="chapters"></nav>
 <article>
@@ -141,33 +141,44 @@ dialog button { display:block; margin:0 0 8px auto; color:white; font-weight:600
 // Rectangles are in the Mac workspace’s 1280 by 840 point coordinate system.
 const chapters = [
 {
-    label:'Open', file:'develop', title:'Start in Develop',
-    intro:'Scan finishes a developed image. This walkthrough follows one Portra 400 frame from the stock picker to export.',
-    alt:'Develop with Portra 400 selected below the lake scene. Scan is beside Develop in the top bar.',
+    label:'Develop', file:'develop', title:'Start in Develop',
+    intro:'Follow one Portra 400 frame from film exposure to the final image. Start by looking at the cabin in shadow and the bright sky above it.',
+    alt:'Portra 400 in Develop with Film Exposure below the photograph and Output and Finish in the top bar.',
     steps:[
-        ['Choose a film','Open a photograph. Click the stock name at the lower left and choose a color negative such as Portra 400, or choose a slide film.',18,685,176,80],
-        ['Open Scan','Click Scan beside Develop. You can try different finishes without changing the developed frame until you click Apply.',556,7,63,40],
-        ['Find Export','After you apply a finish, return here to export the image and its recipe together.',1158,8,104,38]
+        ['Choose a film','Open a photograph. Click the stock name at the lower left and choose a color negative such as Portra 400, or choose a slide film.',15,692,199,73],
+        ['Try Film Exposure','Compare the five previews. Raising Film Exposure gives the simulated film more light, changing how it records the shadows and highlights.',265,665,198,41],
+        ['Open Output','Click Output in the top bar to choose how to print, scan or view the developed film.',512,7,68,40]
     ],
-    cue:'Scan unavailable?',note:'Wait for the preview to finish loading. Neutral, Original 01 and Instant prints do not have a Scan stage. On a slide, Scan opens Lab Scan and keeps Lightbox available for comparison.'
+    cue:'Which exposure?',note:'Film Exposure changes how the film records light. Use Print Exposure to change the density of a print. If you like both and just want a brighter file, go straight to Digital Exposure in Finish.'
 },
 {
-    label:'Outputs', file:'outputs', title:'Compare four outputs',
-    intro:'Choose how to print or scan the same developed negative. For slide film, go straight to Tone.',
+    label:'Output', file:'output', title:'Choose an output',
+    intro:'Output controls what happens to the developed film. For this negative, start with an Endura print.',
+    alt:'Output with Endura selected in the row above the strip, Compare 4 beside the output choices, and Print Exposure, Warmth and Tint below.',
+    steps:[
+        ['Select a process','Choose from the row above the strip. Endura and Crystal Archive simulate paper prints. Kodak 2383 simulates motion picture print film. Lab Scan M converts the negative directly to a digital image.',256,618,716,41],
+        ['Set the lab controls','More Print Exposure darkens the paper. Try a lower value for a lighter print. Use Warmth and Tint to balance the color. Printer Exposure for 2383 and Scan Balance for Lab Scan M also darken the result as you raise them.',267,663,698,40],
+        ['Compare or export','Click Compare 4 to see the four outputs in a Finish draft. To keep the selected output as it is, use Export. You can also open Finish directly.',1074,618,129,40]
+    ],
+    cue:'Working with a slide?',note:'Choose Lightbox to view the transparency or Lab Scan for a digital rendering. Open Finish for tone and color adjustments. Applying a finish selects Lab Scan and keeps Lightbox unchanged.'
+},
+{
+    label:'4 Outputs', file:'outputs', title:'Compare four outputs',
+    intro:'The grid opens in Finish. You can compare different papers and a direct scan before committing to an output.',
     alt:'Four previews of one negative. Endura is selected and the alternatives are Crystal Archive, Kodak 2383 and Lab Scan M.',
     steps:[
-        ['Click 4 Outputs','The orange outline marks the current output. Click a tile to select it, or use the stock and output menu beside Scan.',200,59,80,38],
-        ['Compare like for like','Same settings previews one finish across all four. Saved finishes shows each output with its own edits. Switch on Linked detail to inspect the same crop.',12,112,264,35],
-        ['Return to Adjusted','Click Adjusted for the full frame. Switching outputs brings back the edits you made on that output.',8,59,82,38]
+        ['Find the selected output','In 4 Outputs, the orange outline marks the selected tile. Click a different tile to select it in the draft.',17,151,445,319],
+        ['Compare like for like','Choose Same settings to preview one finish on all four outputs. Saved finishes shows the edits for each output. Turn on Linked detail to inspect the same crop.',12,112,264,35],
+        ['Open the full frame','Click Adjusted to continue editing the selected output in Finish. Choose Apply to keep the selection or Cancel to leave the draft.',8,59,82,38]
     ],
     cue:'What stays fixed',note:'The four previews share the same film development, framing, Lab Tech decision and grain seed. Choosing a tile changes the active output. It does not copy your edits onto the other three.'
 },
 {
-    label:'Tone', file:'tone', title:'Set the brightness',
-    intro:'The example uses −0.50 EV to darken the bright sky. Use the cabin and the trees to judge how much shadow detail remains.',
-    alt:'Tone inspector showing Scan exposure at minus 0.50 EV, a marker on the cabin and five linked detail previews.',
+    label:'Tone', file:'tone', title:'Set the brightness in Finish',
+    intro:'Digital Exposure adjusts brightness after output. Positive values brighten the image. Here −0.50 EV darkens the sky while the film and lab settings stay fixed.',
+    alt:'Tone inspector showing Digital Exposure at minus 0.50 EV, a marker on the cabin and five linked detail previews.',
     steps:[
-        ['Choose a control','Click Scan exposure on the right. Drag its slider for a broad change, or click the number, enter a value and choose Set.',948,199,325,49],
+        ['Choose Digital Exposure','In Tone, drag the Digital Exposure slider for a broad change, or click the number, enter a value and choose Set.',948,216,325,49],
         ['Move the detail marker','Click or drag on the picture. The white rectangle marks the detail in all five previews. Second detail adds another movable crop.',377,377,95,55],
         ['Try the five previews','In Adjusted, hover over a crop to preview it. Click to keep that value in your draft. Drag the ruler underneath or use its arrows for finer steps.',12,696,912,137]
     ],
@@ -176,10 +187,10 @@ const chapters = [
 {
     label:'Color', file:'color', title:'Balance the color',
     intro:'Here the cabin and mountain are pinned as two details. A small move toward cool tones changes both crops at once.',
-    alt:'Color inspector with Sample neutral, Suggested, warmth and tint, plus a separate tonal color section.',
+    alt:'Color inspector with Sample neutral, Suggested, Digital Warmth and Digital Tint, plus a separate tonal color section.',
     steps:[
         ['Start with a neutral','In Color, click Sample neutral, then click something you know should be gray. Compare Current, Half and Full. Use Suggested if the frame has no reliable gray.',948,195,309,40],
-        ['Make a global correction','Adjust Scan warmth for cool to warm, Scan tint for green to magenta, and Saturation for intensity. Watch the same details across the five previews.',947,238,325,146],
+        ['Make a global correction','Adjust Digital Warmth for cool to warm, Digital Tint for green to magenta, and Saturation for intensity. Watch the same details across the five previews.',947,238,325,146],
         ['Refine one tonal range','Choose Shadows, Midtones or Highlights. Click Show mask to see the affected area. Hide it to judge color. Expand Range boundaries to adjust the transitions.',948,399,323,240]
     ],
     cue:'Keep a natural cast',note:'A sunset can be warm on purpose. If neutral sampling removes too much of the light, choose Half or leave the balance at Current.'
@@ -207,15 +218,15 @@ const chapters = [
     cue:'Preview only',note:'The surround, loupe, markers, masks and scopes are viewing aids. They stay out of your export. Scopes show the adjusted image even while you compare views.'
 },
 {
-    label:'Finish', file:'wipe', title:'Compare and apply',
-    intro:'Check the change across the whole picture. Apply keeps the draft as one undoable edit, then returns you to Develop.',
+    label:'Apply', file:'wipe', title:'Compare and apply',
+    intro:'Check the change across the whole picture. Apply saves the selected output and all draft finishes as one undoable edit.',
     alt:'A vertical wipe shows the original output at left and the adjusted version at right. Proofs, Cancel and Apply are in the top bar.',
     steps:[
-        ['Drag the Wipe divider','Original shows the selected output before Scan corrections. Adjusted shows the draft. In Wipe, drag across the image to compare them. Slide film also offers Lightbox.',454,147,28,443],
+        ['Drag the Wipe divider','Original shows the selected output before digital corrections. Adjusted shows the draft. In Wipe, drag across the image to compare them. Slide film also offers Lightbox.',454,147,28,443],
         ['Save a version if you like','Open Proofs, name the draft and click Save draft as proof. Pin it for comparison. To reuse settings on another frame, open Presets.',796,7,170,40],
-        ['Apply, then export','Click Apply to keep your edits for each output. In Develop, use Export for a file and recipe. Cancel lets you discard the draft. Saved proofs remain available.',1117,7,152,41]
+        ['Apply, then export','Click Apply to return to the editor. Use Export to save the image and recipe. Cancel lets you discard the draft. Saved proofs remain available.',1117,7,152,41]
     ],
-    cue:'Undo and reset',note:'Inside Scan, ⌘Z undoes a change on the selected output. Reset clears that output’s finish. After Apply, ⌘Z in Develop undoes the whole Scan edit.'
+    cue:'Undo and reset',note:'In Finish, ⌘Z undoes a change on the selected output. Reset clears that output’s finish. After Apply, ⌘Z in the editor undoes the whole Finish edit.'
 }
 ]
 const el = id => document.getElementById(id)

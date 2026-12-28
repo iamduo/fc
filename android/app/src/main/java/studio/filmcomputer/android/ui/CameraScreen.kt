@@ -857,7 +857,7 @@ fun CameraScreen(vm: AppViewModel) {
                     }
                 }
 
-                // Row 4: Contact thumbnail | Machined shutter release | Film finish
+                // Row 4: Contact thumbnail | Machined shutter release | Film settings
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -986,7 +986,7 @@ fun CameraScreen(vm: AppViewModel) {
                             .background(FcColors.Panel)
                             .border(0.8.dp, FcColors.RuleStrong, CircleShape),
                     ) {
-                        Icon(Icons.Default.Tune, "Film finish & filters", tint = FcColors.Ink, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Tune, "Film settings & filters", tint = FcColors.Ink, modifier = Modifier.size(20.dp))
                     }
                 }
             }

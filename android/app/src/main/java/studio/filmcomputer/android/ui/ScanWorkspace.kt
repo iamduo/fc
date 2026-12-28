@@ -26,9 +26,10 @@ import studio.filmcomputer.android.core.*
 @Composable
 internal fun ScanWorkspace(
     vm: AppViewModel, frame: Frame, stock: Stock, entry: Edit, point: Offset,
+    compareOutputs: Boolean,
     close: (Edit?, Offset) -> Unit,
 ) {
-    val state = remember(frame.id) { ScanState(entry, stock).apply {
+    val state = remember(frame.id) { ScanState(entry, stock, compareOutputs).apply {
         this.point = point
         previewBitmap = vm.activePreview
     } }
@@ -43,7 +44,7 @@ internal fun ScanWorkspace(
         ScanPanel.PROOFS, ScanPanel.PRESETS -> SavedScans(vm, frame, state)
         ScanPanel.DISCARD -> AlertDialog(
             onDismissRequest = { state.panel = null },
-            title = { Text("Discard Scan changes?") },
+            title = { Text("Discard Finish changes?") },
             text = { Text("This will discard your draft on every output. Saved proofs will stay available.") },
             confirmButton = { TextButton(onClick = { close(null, point) }) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { state.panel = null }) { Text("Keep editing") } },
@@ -106,7 +107,7 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxWidth().clickable(enabled = s.stock.paper) { output = true }
                 .padding(horizontal = 4.dp).testTag("scan-output-menu")) {
-                Text(if (width >= 420.dp) "Scan  ·  " + film else "Scan", fontSize = 15.sp,
+                Text(if (width >= 420.dp) "Finish  ·  " + film else "Finish", fontSize = 15.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                 Text(s.outputTitle + if (s.stock.paper) " ▾" else "", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp, color = if (s.dirty) FcColors.Marker else FcColors.Silver)
@@ -124,14 +125,14 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
             ScanTextButton("Proofs", s.pinned != null) { s.panel = ScanPanel.PROOFS }
         }
         IconButton(onClick = s::undo, enabled = s.canUndo, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Undo, "Undo Scan change", Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.Undo, "Undo Finish change", Modifier.size(18.dp))
         }
         IconButton(onClick = s::redo, enabled = s.canRedo, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Redo, "Redo Scan change", Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.Redo, "Redo Finish change", Modifier.size(18.dp))
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Default.MoreHoriz, "Scan tools", tint = if (s.clipping || s.bypass) FcColors.Marker else FcColors.Ink)
+                Icon(Icons.Default.MoreHoriz, "Finish tools", tint = if (s.clipping || s.bypass) FcColors.Marker else FcColors.Ink)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 @Composable fun option(title: String, action: () -> Unit) {
@@ -148,7 +149,7 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
                     s.ensureCanvas()
                     s.clipping = !s.clipping
                 }
-                option(if (s.bypass) "Enable Scan" else "Bypass Scan") {
+                option(if (s.bypass) "Enable Finish" else "Bypass Finish") {
                     s.actualPixels = false
                     s.bypass = !s.bypass
                 }
@@ -176,14 +177,14 @@ internal fun ScanTextButton(title: String, selected: Boolean = false, modifier: 
 // superseded request must never overwrite a newer preview or the Develop image.
 internal suspend fun <T> ScanState.render(block: suspend () -> T?): T? {
     return try { block() } catch (cancel: CancellationException) { throw cancel }
-    catch (failure: Exception) { message(failure.message ?: "Could not render Scan preview"); null }
+    catch (failure: Exception) { message(failure.message ?: "Could not render Finish preview"); null }
 }
 
 @Composable
 private fun ScanRendering(engine: DarkroomEngine, frame: Frame, state: ScanState) {
     LaunchedEffect(frame) {
         state.decision = state.render { engine.resolveDecision(frame, state.entry) }
-        if (state.decision == null) state.message("Unable to resolve the film settings. Reopen Scan to retry.")
+        if (state.decision == null) state.message("Unable to resolve the film settings. Reopen Finish to retry.")
     }
     LaunchedEffect(state.sampling, state.maskZone, state.loupe, state.actualPixels) {
         if (state.sampling || state.maskZone >= 0 || state.loupe || state.actualPixels) state.ensureCanvas()

@@ -11,12 +11,15 @@ struct Studio: View {
     @Environment(PhotoLibrary.self) private var library
     @State private var frames = false
     @State private var grouping: GroupRequest?
-    @State private var tools = false
     @State var mode = Mode.develop
     @State private var zoom = Zoom()
     @State private var immersive = false
     @State private var cropping = false
-    @State private var scanning = false
+    private enum FinishEntry: String, Identifiable {
+        case editor, comparison
+        var id: String { rawValue }
+    }
+    @State private var finishEntry: FinishEntry?
     @State private var showingProofs = false
     @State private var share = false
     @State private var showingBatchExport = false
@@ -50,6 +53,9 @@ struct Studio: View {
         )
         let withSheets = AnyView(
             content
+                .fullScreenCover(item: $finishEntry) { entry in
+                    ScanDeck(session: session, presetStore: library.presetStore, compareOutputs: entry == .comparison)
+                }
                 .sheet(item: $grouping) { GroupPanel(request: $0) }
                 .sheet(isPresented: $showingProofs) {
                     ProofsHistorySheet(
@@ -119,7 +125,8 @@ struct Studio: View {
             .padding(.vertical, immersive ? 0 : (layout.short ? 8 : 16))
             if !immersive {
                 Rectangle().fill(Color.rule).frame(height: 0.5).padding(.horizontal, layout.margin)
-                Deck(showFrames: { frames = true }, session: session, layout: layout,
+                Deck(showFrames: { frames = true }, compareOutputs: { finishEntry = .comparison },
+                     session: session, layout: layout,
                      zoom: $zoom, viewport: viewport)
                     .id(session.id)
                     .opacity(frames ? 0 : 1).allowsHitTesting(!frames).accessibilityHidden(frames)
@@ -138,96 +145,89 @@ struct Studio: View {
     }
 
     func bar(_ layout: Layout) -> some View {
-        VStack(spacing: 0) {
-            ZStack {
-                HStack(spacing: layout.compact ? 0 : 6) {
-                    Button { library.close() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "chevron.left")
-                            if layout.width > 750 {
-                                Text(library.sheet?.name ?? "Library").lineLimit(1).truncationMode(.tail)
-                                    .frame(maxWidth: layout.width > 1080 ? 154 : 112, alignment: .leading)
-                            }
-                        }.frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
-                    }.keyboardShortcut("o").accessibilityLabel("Photographs")
-                    if library.editorRoll != nil && !layout.compact {
-                        if layout.width > 1090 {
-                            modes(layout)
-                        } else {
-                            Button { tools = true } label: {
-                                HStack(spacing: 5) {
-                                    Text(mode.rawValue).font(.subheadline)
-                                    Image(systemName: "chevron.down").font(.caption)
-                                }.frame(minHeight: 44)
-                            }.popover(isPresented: $tools) {
-                                ToolPanel(width: 320) { modes(layout).padding(12) }
-                            }
+        let roll = library.editorRoll
+        let separate = layout.width < (roll == nil ? 850 : 1090)
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { library.close() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left")
+                        if layout.width > 940 || (separate && layout.width > 650) {
+                            Text(library.sheet?.name ?? "Library").lineLimit(1).truncationMode(.tail)
+                                .frame(maxWidth: layout.width > 1170 ? 134 : 88, alignment: .leading)
                         }
-                    } else if layout.width > 1010 {
-                        Text(session.frame.name).foregroundStyle(Color.silver).font(.subheadline)
-                            .lineLimit(1).frame(maxWidth: 180, alignment: .leading)
-                    }
-                    Spacer(minLength: 0)
-                    if layout.stacked && !layout.compact {
-                        if let roll = library.editorRoll { counter(roll) } else { modes(layout) }
-                        Spacer(minLength: 0)
-                    }
-                    HStack(spacing: 0) {
-                        symbol("arrow.uturn.backward", "Undo", enabled: session.canUndo) { session.undo() }
-                            .keyboardShortcut("z")
-                        symbol("arrow.uturn.forward", "Redo", enabled: session.canRedo) { session.redo() }
-                            .keyboardShortcut("z", modifiers: [.command, .shift])
-                        PickButton(session: session).keyboardShortcut("p", modifiers: [])
-                        if layout.width > 900 { Rectangle().fill(Color.rule).frame(width: 1, height: 21).padding(.horizontal, 7) }
-                        proofsButton(layout)
-                        scanButton(layout)
-                            .fullScreenCover(isPresented: $scanning) {
-                                ScanDeck(session: session, presetStore: library.presetStore)
-                            }
-                        if mode == .develop {
-                            symbol("arrow.up.left.and.arrow.down.right", "Hide tools") { immersive = true }
-                        }
-                        if layout.stacked && library.editorRoll == nil {
-                            symbol("plus.square.on.square", "Add to roll") { grouping = GroupRequest(photos: [session]) }
-                        }
-                        symbol("crop", "Crop") { cropping = true }
-                            .foregroundStyle((session.edit.crop == nil && session.edit.geometry == nil) ? .white : Color.marker)
-                            .fullScreenCover(isPresented: $cropping) {
-                                CropEditor(size: session.frame.size, current: session.edit.crop, currentGeometry: session.edit.geometry, load: {
-                                    try await Darkroom.shared.cropProof(session.frame, session.edit)
-                                }, apply: { crop, geom in session.update { $0.crop = crop; $0.geometry = geom } })
-                            }
-                            .onChange(of: session.edit.crop) { zoom = Zoom() }
-                            .onChange(of: session.edit.geometry) { zoom = Zoom() }
-                        symbol("square.and.arrow.up", "Export") { share = true }
-                            .popover(isPresented: $share) {
-                                ExportPanel(session: session) { repeatLast in
-                                    repeatLastBatchExport = repeatLast
-                                    share = false
-                                    DispatchQueue.main.async {
-                                        showingBatchExport = true
-                                    }
-                                }
-                            }
-                    }
+                    }.frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
+                }.keyboardShortcut("o").accessibilityLabel("Photographs")
+                Spacer(minLength: 4)
+                if !separate {
+                    if let roll { counter(roll); Spacer(minLength: 6) }
+                    stages(layout)
+                    Spacer(minLength: 6)
                 }
-                if let roll = library.editorRoll, !layout.stacked {
-                    counter(roll)
-                } else if !layout.stacked { modes(layout) }
+                if layout.width < 510 {
+                    ScrollView(.horizontal, showsIndicators: false) { actions(layout) }
+                        .defaultScrollAnchor(.trailing)
+                } else {
+                    actions(layout)
+                }
             }
-            .padding(.leading, layout.margin).padding(.trailing, max(8, layout.margin - 10))
-            .frame(maxHeight: .infinity)
-            if layout.compact {
-                if let roll = library.editorRoll {
-                    HStack {
+            .frame(height: layout.compact ? 50 : (layout.short ? 52 : 64))
+            if separate {
+                if let roll {
+                    if layout.width < 490 {
                         counter(roll)
-                        Button { tools = true } label: { Text(mode.rawValue); Image(systemName: "chevron.down") }
-                            .popover(isPresented: $tools) { ToolPanel(width: 310) { modes(layout).padding(8) } }
+                        stages(layout)
+                    } else {
+                        HStack { counter(roll); Spacer(); stages(layout) }
                     }
-                } else { modes(layout) }
+                } else { stages(layout) }
             }
         }
-        .frame(height: layout.bar)
+        .padding(.leading, layout.margin).padding(.trailing, max(8, layout.margin - 10))
+    }
+
+    private func actions(_ layout: Layout) -> some View {
+        HStack(spacing: 0) {
+            modeButton(.compare, icon: "rectangle.split.2x1")
+            modeButton(.strips, icon: "rectangle.split.3x1")
+            Rectangle().fill(Color.rule).frame(width: 1, height: 21).padding(.horizontal, 6)
+            symbol("arrow.uturn.backward", "Undo", enabled: session.canUndo) { session.undo() }
+                .keyboardShortcut("z")
+            symbol("arrow.uturn.forward", "Redo", enabled: session.canRedo) { session.redo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+            PickButton(session: session).keyboardShortcut("p", modifiers: [])
+            proofsButton(layout)
+            if mode == .develop {
+                symbol("arrow.up.left.and.arrow.down.right", "Hide tools") { immersive = true }
+            }
+            if layout.stacked && library.editorRoll == nil {
+                symbol("plus.square.on.square", "Add to roll") { grouping = GroupRequest(photos: [session]) }
+            }
+            symbol("crop", "Crop") { cropping = true }
+                .foregroundStyle((session.edit.crop == nil && session.edit.geometry == nil) ? .white : Color.marker)
+                .fullScreenCover(isPresented: $cropping) {
+                    CropEditor(size: session.frame.size, current: session.edit.crop, currentGeometry: session.edit.geometry, load: {
+                        try await Darkroom.shared.cropProof(session.frame, session.edit)
+                    }, apply: { crop, geom in session.update { $0.crop = crop; $0.geometry = geom } })
+                }
+                .onChange(of: session.edit.crop) { zoom = Zoom() }
+                .onChange(of: session.edit.geometry) { zoom = Zoom() }
+            symbol("square.and.arrow.up", "Export") { share = true }
+                .popover(isPresented: $share) {
+                    ExportPanel(session: session) { repeatLast in
+                        repeatLastBatchExport = repeatLast
+                        share = false
+                        DispatchQueue.main.async { showingBatchExport = true }
+                    }
+                }
+        }
+    }
+
+    private func modeButton(_ page: Mode, icon: String) -> some View {
+        symbol(icon, page.rawValue) { mode = mode == page ? .develop : page }
+            .foregroundStyle(mode == page ? Color.marker : Color.white)
+            .accessibilityAddTraits(mode == page ? .isSelected : [])
+            .help(page.rawValue)
     }
 
     @ViewBuilder func counter(_ roll: FilmRoll) -> some View {
@@ -257,20 +257,40 @@ struct Studio: View {
         if roll.frames.indices.contains(index), let target = library.byID[roll.frames[index]] { library.open(target) }
     }
 
-    func modes(_ layout: Layout) -> some View {
-        HStack(spacing: layout.width > 880 ? 22 : 4) {
-            ForEach(Mode.allCases) { page in
-                let selected = page == mode
-                Button { mode = page; tools = false } label: {
-                    Text(page.rawValue)
-                        .font(.system(size: layout.width > 940 ? 17 : 15, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.white : .silver)
-                        .padding(.horizontal, 6)
-                        .frame(height: 46).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if selected { NavigationRule().padding(.horizontal, 6) }
-                        }
-                }.accessibilityAddTraits(selected ? .isSelected : [])
+    private func stages(_ layout: Layout) -> some View {
+        HStack(spacing: layout.width > 1000 ? 16 : 5) {
+            ForEach(EditingStage.allCases, id: \.self) { stage in
+                let selected = mode == .develop && stage == session.editingStage
+                let enabled = stage == .develop || session.edit.canOpenScanWorkspace
+                let active = stage == .finish && session.edit.activeScan != nil
+                Button {
+                    frames = false
+                    if stage == .finish {
+                        finishEntry = .editor
+                    } else {
+                        session.selectStage(stage)
+                        mode = .develop
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(stage.rawValue)
+                            .font(.system(size: layout.width > 940 ? 17 : 15, weight: selected ? .semibold : .regular))
+                        if active { Circle().fill(Color.marker).frame(width: 6, height: 6) }
+                    }
+                    .lineLimit(1)
+                    .foregroundStyle(selected ? Color.white : .silver)
+                    .padding(.horizontal, layout.compact ? 6 : 10)
+                    .frame(height: 46).contentShape(Rectangle())
+                    .overlay(alignment: .bottom) {
+                        if selected { NavigationRule().padding(.horizontal, 6) }
+                    }
+                }
+                .accessibilityIdentifier(stage == .finish ? "open-scan" : "stage-" + stage.rawValue.lowercased())
+                .accessibilityLabel(active ? "Finish, active" : stage.rawValue)
+                .accessibilityHint(enabled ? "" : stage == .output ? "Choose a negative or slide film." : session.edit.scanDisabledReason)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.45)
             }
         }
     }
@@ -361,46 +381,5 @@ struct Studio: View {
         }
         .accessibilityIdentifier("open-proofs-history")
         .accessibilityLabel(pinned ? "Proofs and History, comparison pinned" : "Proofs and History")
-    }
-
-    func scanButton(_ layout: Layout) -> some View {
-        let enabled = session.edit.canOpenScanWorkspace
-        let active = session.edit.activeScan != nil
-        return Button { scanning = true } label: {
-            Group {
-                if layout.width > 820 {
-                    HStack(spacing: 6) {
-                        Image(systemName: "slider.horizontal.3").font(.system(size: 16, weight: .regular))
-                        Text("Scan").font(.system(size: 15, weight: active ? .semibold : .medium))
-                        if active {
-                            Circle().fill(Color.marker).frame(width: 6, height: 6)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 34)
-                    .background(active ? Color.marker.opacity(0.16) : Color.white.opacity(0.07),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(active ? Color.marker.opacity(0.55) : Color.rule, lineWidth: 0.75))
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 4)
-                } else {
-                    Image(systemName: "slider.horizontal.3").font(.system(size: 19, weight: .regular))
-                        .frame(width: 44, height: 44)
-                        .overlay(alignment: .topTrailing) {
-                            if active {
-                                Circle().fill(Color.marker).frame(width: 6, height: 6).offset(x: -9, y: 10)
-                            }
-                        }
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("open-scan")
-        .accessibilityLabel(active ? "Scan, active" : "Scan")
-        .accessibilityHint(enabled ? "Open post-development Scan workspace" : session.edit.scanDisabledReason)
-        .help(enabled ? "Open Scan workspace" : session.edit.scanDisabledReason)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.48)
     }
 }

@@ -3,6 +3,7 @@ package studio.filmcomputer.android
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,6 +15,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import studio.filmcomputer.android.core.*
+import studio.filmcomputer.android.ui.EditorStages
+import studio.filmcomputer.android.ui.EditingStage
+import studio.filmcomputer.android.ui.OutputPicker
 import studio.filmcomputer.android.ui.FilmComputerTheme
 import studio.filmcomputer.android.ui.ScanState
 import studio.filmcomputer.android.ui.ScanWorkspaceContent
@@ -23,6 +27,50 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class ScanWorkflowTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun stageNavigationKeepsControlsAndExistingEditsSeparate() = runBlocking {
+        val catalog = MaterialsManager(InstrumentationRegistry.getInstrumentation().targetContext).ensureReady()
+        val negative = catalog.stocks.first { it.paper }
+        val stock = mutableStateOf(negative)
+        val stage = mutableStateOf(EditingStage.DEVELOP)
+        val entry = Edit(manual = mapOf(Control.EXPOSURE to 0.25))
+            .withScan(negative, ScanFinish(exposure = -0.5))
+        val edit = mutableStateOf(entry)
+        var compare = false
+        ui.setContent {
+            FilmComputerTheme {
+                Column {
+                    EditorStages(stage.value, stock.value, edit.value) { stage.value = it }
+                    if (stage.value == EditingStage.OUTPUT) {
+                        OutputPicker(stock.value, edit.value, { edit.value = it }) { compare = true }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithTag("stage-develop").assertIsSelected()
+        ui.onNodeWithTag("stage-output").performClick().assertIsSelected()
+        ui.onNodeWithTag("output-picker").performClick()
+        ui.onNodeWithText("Lab Scan M").performClick()
+        ui.runOnIdle {
+            assertEquals("lab_scan_m", edit.value.paper)
+            assertEquals(entry.manual, edit.value.manual)
+            assertEquals(entry.scans, edit.value.scans)
+        }
+        ui.onNodeWithTag("compare-outputs").performClick()
+        ui.runOnIdle { assertTrue(compare) }
+        ui.onNodeWithTag("stage-finish").performClick().assertIsSelected()
+        ui.runOnIdle { stock.value = catalog.stocks.first { it.slide } }
+        ui.onNodeWithTag("stage-output").performClick()
+        ui.onNodeWithText("Lightbox").performClick().assertIsSelected()
+        ui.onNodeWithText("Lab Scan").performClick().assertIsSelected()
+        ui.runOnIdle {
+            stage.value = EditingStage.DEVELOP
+            stock.value = catalog.stocks.first { it.instant }
+        }
+        ui.onNodeWithTag("stage-output").assertIsNotEnabled()
+        ui.onNodeWithTag("stage-finish").assertIsNotEnabled()
+        Unit
+    }
 
     @Test fun editNegativeInScan() = runBlocking {
         // Exercise the production workspace without starting Library discovery.
@@ -58,10 +106,10 @@ class ScanWorkflowTest {
                 }
             }
             ui.waitUntil(30_000) { state.previewBitmap != null }
-            ui.onNodeWithContentDescription("Scan photograph").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Finish photograph").assertIsDisplayed()
             ui.onNodeWithTag("scan-ruler").assertIsDisplayed()
             if (ui.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty()) {
-                ui.onNodeWithContentDescription("Scan tools").performClick()
+                ui.onNodeWithContentDescription("Finish tools").performClick()
             }
             ui.onNodeWithText("Guide").performClick()
             ui.onNodeWithTag("scan-guide-done").assertIsDisplayed().performClick()
@@ -78,7 +126,7 @@ class ScanWorkflowTest {
 
             ui.onNodeWithText("Pin 2nd").performClick()
             ui.runOnIdle { assertNotNull(state.second) }
-            ui.onNodeWithContentDescription("Scan photograph").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Finish photograph").assertIsDisplayed()
             ui.onNodeWithTag("scan-ruler").assertIsDisplayed()
             ui.onNodeWithText("Clear 2nd").performClick()
             ui.onNodeWithText("1:1").performClick()
@@ -91,9 +139,9 @@ class ScanWorkflowTest {
             ui.onNodeWithTag("scan-compare-wipe").performScrollTo().performClick().assertIsSelected()
             ui.onNodeWithTag("scan-compare-original").performScrollTo().performClick().assertIsSelected()
             ui.onNodeWithTag("scan-compare-adjusted").performScrollTo().performClick()
-            ui.onNodeWithContentDescription("Scan exposure +0.50 EV").performClick()
+            ui.onNodeWithContentDescription("Digital Exposure +0.50 EV").performClick()
             ui.runOnIdle { assertEquals(0.5, state.committed.exposure, 1e-9) }
-            ui.onNodeWithContentDescription("Undo Scan change").performClick()
+            ui.onNodeWithContentDescription("Undo Finish change").performClick()
             ui.runOnIdle { assertEquals(0.0, state.committed.exposure, 1e-9) }
             ui.onNodeWithTag("scan-active-numeric").performClick()
             ui.onNodeWithTag("scan-numeric-value").performTextReplacement("0.25")

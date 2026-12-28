@@ -20,8 +20,13 @@ import studio.filmcomputer.android.core.ScanFinish
 import studio.filmcomputer.android.core.Stock
 import studio.filmcomputer.android.core.VirtualStock
 import studio.filmcomputer.android.core.sha256Hex
+import studio.filmcomputer.android.ui.EditingStage
+import studio.filmcomputer.android.ui.axesFor
+import studio.filmcomputer.android.ui.controlTitle
+import studio.filmcomputer.android.ui.selectOutput
 import studio.filmcomputer.android.ui.SavedScanArchive
 import studio.filmcomputer.android.ui.ScanState
+import studio.filmcomputer.android.ui.ScanMode
 
 class ScanRecipeTest {
     @get:Rule val folder = TemporaryFolder()
@@ -50,6 +55,40 @@ class ScanRecipeTest {
 
     private fun encode(edit: Edit) = JSONObject(RecipeCodec.encode(frame, edit, Decision(), catalog))
     private fun replay(json: JSONObject) = RecipeCodec.decodeAndReplay(json.toString(), frame, catalog)
+
+    @Test
+    fun stagesOnlyChangeWhereTheExistingAxesAreShown() {
+        for (stock in catalog.stocks) {
+            val axes = EditingStage.entries.flatMap { stock.axesFor(it) }
+            assertEquals(stock.controls, axes)
+            assertTrue(stock.axesFor(EditingStage.FINISH).isEmpty())
+        }
+        assertEquals(listOf(Control.EXPOSURE), negative.axesFor(EditingStage.DEVELOP))
+        assertEquals(listOf(Control.PAPER, Control.WARMTH, Control.TINT), negative.axesFor(EditingStage.OUTPUT))
+        assertEquals(listOf(Control.EXPOSURE, Control.WARMTH, Control.TINT), slide.axesFor(EditingStage.DEVELOP))
+        assertTrue(slide.axesFor(EditingStage.OUTPUT).isEmpty())
+        assertEquals("Print Exposure", negative.controlTitle(Control.PAPER, Edit()))
+        assertEquals("Printer Exposure", cinema.controlTitle(Control.PAPER, Edit()))
+        assertEquals("Scan Balance", negative.controlTitle(Control.PAPER, Edit(paper = "lab_scan_m")))
+    }
+
+    @Test
+    fun outputRoundTripPreservesDevelopAndFinishAndRespectsNativeDefaults() {
+        val manual = mapOf(Control.EXPOSURE to -0.75, Control.PAPER to 0.5,
+            Control.WARMTH to -0.12, Control.TINT to 0.03)
+        val entry = Edit(assisted = false, manual = manual).withScan(negative, print)
+        val before = encode(entry).toString()
+        val frozen = entry.copy(frozen = Decision())
+        assertEquals(frozen, frozen.selectOutput(negative, PrintPaper.ENDURA))
+        val selected = entry.selectOutput(negative, PrintPaper.LAB_SCAN_M)
+        assertEquals(manual, selected.manual)
+        assertEquals(ScanFinish.identity, selected.activeScan(negative))
+        val returned = selected.withScan(negative, scan).selectOutput(negative, PrintPaper.ENDURA)
+        assertEquals(null, returned.paper)
+        assertEquals(before, encode(returned).toString())
+        assertEquals(scan, returned.selectOutput(negative, PrintPaper.LAB_SCAN_M).activeScan(negative))
+        assertEquals(null, Edit(paper = "endura").selectOutput(cinema, PrintPaper.KODAK_2383).paper)
+    }
 
     @Test
     fun savedProofsAreScopedAndRestoreOnlyTheCurrentStocksOutputs() {
@@ -91,6 +130,23 @@ class ScanRecipeTest {
         assertEquals(null, row.proof)
         other.delete(row)
         assertTrue(saved.load().isEmpty())
+    }
+
+    @Test
+    fun outputGridStartsWithSavedFinishesAndFinishKeepsItsOwnComparisonDefault() {
+        val entry = Edit().withScan(negative, print)
+        val output = ScanState(entry, negative, compareOutputs = true)
+        assertEquals(ScanMode.OUTPUTS, output.mode)
+        assertTrue(output.savedFinishes)
+        assertEquals(entry, output.result())
+        val finish = ScanState(entry, negative)
+        assertEquals(ScanMode.ADJUSTED, finish.mode)
+        finish.select(ScanMode.OUTPUTS)
+        assertFalse(finish.savedFinishes)
+        assertEquals(entry, finish.result())
+        val noPapers = ScanState(Edit(index = 1), slide, compareOutputs = true)
+        assertEquals(ScanMode.ADJUSTED, noPapers.mode)
+        assertFalse(noPapers.savedFinishes)
     }
 
     @Test

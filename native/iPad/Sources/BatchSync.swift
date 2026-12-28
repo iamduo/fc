@@ -144,7 +144,7 @@ extension PhotoLibrary {
 
     func copyScanSettings(from session: Session, fields: [String]) {
         guard session.edit.supportsScan else {
-            issue = "Select a Scan-compatible photograph to copy Scan settings."
+            issue = "Choose a negative or slide to copy Finish settings."
             return
         }
         let chosen = Set(fields.filter { ScanFieldGroup.allFieldSet.contains($0) })
@@ -162,7 +162,7 @@ extension PhotoLibrary {
 
     func pinReferenceFinish(from session: Session) {
         guard session.edit.supportsScan else {
-            issue = "Only a Scan-compatible photograph can be pinned as a reference finish."
+            issue = "Choose a negative or slide to pin as the reference finish."
             return
         }
         pinnedReference = PinnedReferenceFinish(
@@ -496,7 +496,7 @@ extension PhotoLibrary {
 
     func batchDeltaSummary(for item: BatchFrameProposal, includeOutput: Bool) -> String {
         let diffs = batchFieldDiffs(for: item, includeOutput: includeOutput)
-        if diffs.isEmpty { return "No Scan changes" }
+        if diffs.isEmpty { return "No Finish changes" }
         if diffs.count <= 3 { return diffs.joined(separator: ", ") }
         return diffs.prefix(3).joined(separator: ", ") + " +\(diffs.count - 3) more"
     }
@@ -543,7 +543,7 @@ private struct ScanFieldSelectorView: View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    quickChip("All Scan") { selectedFields = ScanFieldGroup.allFieldSet }
+                    quickChip("All Finish") { selectedFields = ScanFieldGroup.allFieldSet }
                     quickChip("Changed (\(changedFields.count))", enabled: !changedFields.isEmpty) {
                         selectedFields = changedFields
                     }
@@ -688,7 +688,7 @@ struct BatchCopySheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.rule, lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Copy Scan settings").font(.system(size: 19, weight: .semibold))
+                    Text("Copy Finish settings").font(.system(size: 19, weight: .semibold))
                     Text("\(source.frame.name) · \(source.filmName) · \(source.edit.outputCaption)")
                         .font(.caption).foregroundStyle(Color.silver).lineLimit(1)
                 }
@@ -701,7 +701,7 @@ struct BatchCopySheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Choose Scan groups or individual values to store on the local clipboard. Source exposure, Lab Tech analysis, crop, seed, and locks are never copied.")
+                    Text("Choose Finish groups or individual values to store on the local clipboard. Source exposure, Lab Tech analysis, crop, seed, and locks are never copied.")
                         .font(.subheadline).foregroundStyle(Color.silver)
                     ScanFieldSelectorView(referenceFinish: sourceFinish, selectedFields: $selectedFields)
                 }
@@ -802,7 +802,7 @@ struct BatchSyncSettingsSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Replaces only checked Scan settings from the primary frame. Every target keeps its own film exposure, Lab Tech analysis, crop, seed, and locks.")
+                    Text("Replaces only checked Finish settings from the primary frame. Every target keeps its own film exposure, Lab Tech analysis, crop, seed, and locks.")
                         .font(.subheadline).foregroundStyle(Color.silver)
                     ScanFieldSelectorView(referenceFinish: primaryFinish, selectedFields: $selectedFields)
                 }
@@ -872,13 +872,13 @@ struct BatchAdjustSelectionSheet: View {
     }
 
     private let specs: [AdjustControlSpec] = [
-        .init(field: "exposure", title: "Scan EV", range: -1.50...1.50, step: 0.05),
+        .init(field: "exposure", title: "Digital Exposure", range: -1.50...1.50, step: 0.05),
         .init(field: "midtones", title: "Midtones", range: -50...50, step: 1),
         .init(field: "contrast", title: "Contrast", range: -50...50, step: 1),
         .init(field: "shadows", title: "Shadows", range: -50...50, step: 1),
         .init(field: "highlights", title: "Highlights", range: -50...50, step: 1),
-        .init(field: "warmth", title: "Scan Warmth", range: -0.30...0.30, step: 0.01),
-        .init(field: "tint", title: "Scan Tint", range: -0.25...0.25, step: 0.01),
+        .init(field: "warmth", title: "Digital Warmth", range: -0.30...0.30, step: 0.01),
+        .init(field: "tint", title: "Digital Tint", range: -0.25...0.25, step: 0.01),
         .init(field: "saturation", title: "Saturation", range: -50...50, step: 1),
     ]
 
@@ -919,7 +919,7 @@ struct BatchAdjustSelectionSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Adds a relative offset to each eligible frame’s starting Scan values. Any frame reaching a safe limit is clamped and highlighted in Preview before applying.")
+                    Text("Adds a relative offset to each eligible frame’s starting Finish values. Any frame reaching a safe limit is clamped and highlighted in Preview before applying.")
                         .font(.subheadline).foregroundStyle(Color.silver)
 
                     ForEach(specs) { spec in
@@ -1079,7 +1079,7 @@ struct BatchMatchReferenceSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         SectionCaption("Frozen finish summary")
                         if nonIdentityFields.isEmpty {
-                            Text("Identity (unadjusted Scan finish)")
+                            Text("Unadjusted output")
                                 .font(.subheadline).foregroundStyle(Color.silver)
                         } else {
                             Text(nonIdentityFields.joined(separator: "  ·  "))
@@ -1110,7 +1110,7 @@ struct BatchMatchReferenceSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.5))
                     }
 
-                    Text("Replaces compatible Scan settings from this frozen reference. Each target keeps its own film exposure, Lab Tech analysis, crop, grain seed, and locks. Slides and negatives are never switched across families.")
+                    Text("Replaces compatible Finish settings from this frozen reference. Each target keeps its own film exposure, Lab Tech analysis, crop, grain seed, and locks. Slides and negatives are never switched across families.")
                         .font(.caption).foregroundStyle(Color.silver)
                 }
                 .padding(20)
@@ -1412,7 +1412,7 @@ struct BatchPreviewSheet: View {
                         .background(protectedGroups.isEmpty ? Color.white.opacity(0.05) : Color.marker.opacity(0.14),
                                     in: RoundedRectangle(cornerRadius: 6))
                     }
-                    .accessibilityLabel("Protect Scan groups on \(item.title)")
+                    .accessibilityLabel("Protect Finish groups on \(item.title)")
                 }
             }
 
@@ -1512,7 +1512,7 @@ struct BatchProtectionSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Batch protection").font(.system(size: 19, weight: .semibold))
-                    Text("Protected frames and Scan groups are skipped by Paste, Sync, Adjust, and Match.")
+                    Text("Protected frames and Finish groups are skipped by Paste, Sync, Adjust, and Match.")
                         .font(.caption).foregroundStyle(Color.silver)
                 }
                 Spacer()

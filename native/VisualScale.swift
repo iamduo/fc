@@ -5,12 +5,18 @@ enum Adjustment: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .film: return "Exposure"
-        case .paper: return "Paper"
+        case .film: return "Film Exposure"
+        case .paper: return "Print Exposure"
         case .warmth: return "Warmth"
         case .tint: return "Tint"
         }
     }
+    func title(for edit: Edit) -> String {
+        if self == .paper { return EditingStage.outputExposureTitle(edit.scanOutputID) }
+        if self == .film && edit.material == "neutral" { return "Exposure" }
+        return title
+    }
+
     var bound: Double {
         switch self {
         case .film: return 3
@@ -89,6 +95,15 @@ enum Adjustment: String, CaseIterable {
     }
 }
 
+extension Studio {
+    var stageControls: [Adjustment] {
+        if editingStage == .output {
+            return edit.material == "negative" ? [.paper, .warmth, .tint] : []
+        }
+        return edit.material == "negative" ? [.film] : [.film, .warmth, .tint]
+    }
+}
+
 // A strip is valid for one edit. The inspection point is deliberately absent:
 // the five small working frames are cropped in the view, with no worker round trip.
 struct ScaleRequest: Equatable {
@@ -99,7 +114,16 @@ struct ScaleRequest: Equatable {
 }
 
 @MainActor final class VisualScale: ObservableObject {
-    @Published var selected: Adjustment = .film
+    @Published private(set) var selected: Adjustment = .film
+    private var outputSelection: (document: Int, axis: Adjustment)?
+
+    func select(_ control: Adjustment, on m: Studio) {
+        hover = nil
+        if m.stageControls.contains(.paper), control != .film {
+            outputSelection = (m.document, control)
+        }
+        selected = control
+    }
     @Published private(set) var items: [ProofItem] = []
     @Published private(set) var rendered: ScaleRequest?
     @Published private(set) var problem = ""
@@ -117,7 +141,10 @@ struct ScaleRequest: Equatable {
         hover = nil
     }
     func key(_ m: Studio) -> ScaleRequest {
-        let axis = selected.available(m.edit) ? selected : .film
+        let controls = m.stageControls
+        let remembered = outputSelection?.document == m.document ? outputSelection?.axis : nil
+        let fallback = controls.contains(.paper) ? (remembered ?? .paper) : .film
+        let axis = controls.contains(selected) ? selected : fallback
         let value = axis.read(m.edit)
         let stored = centersDocument == m.document ? centers[axis] : nil
         let center = axis.alignCenter(stored, for: value)
@@ -125,7 +152,7 @@ struct ScaleRequest: Equatable {
         return ScaleRequest(session: m.session, edit: m.edit, axis: axis, stops: stops)
     }
     func audition(_ m: Studio) -> ProofItem? {
-        guard let hover, rendered == key(m), m.mode == "current", !m.picking, !m.exporting,
+        guard !m.stageControls.isEmpty, let hover, rendered == key(m), m.mode == "current", !m.picking, !m.exporting,
               items.indices.contains(hover), items[hover].metadata["delta"] != 0 else { return nil }
         return items[hover]
     }
@@ -237,7 +264,7 @@ struct VisualStrip: View {
                         if inside && ready && !scrubbing { scale.hover = item.id }
                         else if scale.hover == item.id { scale.hover = nil }
                     }
-                    .accessibilityLabel(axis.title + " " + axis.number(item.metadata["value"] ?? 0, units: true))
+                    .accessibilityLabel(axis.title(for: m.edit) + " " + axis.number(item.metadata["value"] ?? 0, units: true))
                     .accessibilityAddTraits((item.metadata["value"].map { abs($0 - activeValue) < 0.005 } ?? false) ? .isSelected : [])
             }
         }
@@ -299,11 +326,11 @@ struct VisualStrip: View {
                     height: 40,
                     canDecrement: canDec,
                     canIncrement: canInc,
-                    decrementLabel: "Decrease " + axis.title,
-                    incrementLabel: "Increase " + axis.title,
-                    decrementHelp: "Decrease \(axis.title.lowercased()) by \(stepText)",
-                    incrementHelp: "Increase \(axis.title.lowercased()) by \(stepText)",
-                    accessibilityLabel: axis.title,
+                    decrementLabel: "Decrease " + axis.title(for: m.edit),
+                    incrementLabel: "Increase " + axis.title(for: m.edit),
+                    decrementHelp: "Decrease \(axis.title(for: m.edit).lowercased()) by \(stepText)",
+                    incrementHelp: "Increase \(axis.title(for: m.edit).lowercased()) by \(stepText)",
+                    accessibilityLabel: axis.title(for: m.edit),
                     accessibilityValue: axis.number(axis.read(m.edit), units: true),
                     label: { axis.shortNumber($0) },
                     onBegin: {
@@ -329,7 +356,7 @@ struct VisualStrip: View {
                         axis.set(axis.read(m.edit) + Double(dir) * 0.01, on: m)
                     }
                 )
-                .help("Drag or scroll to adjust \(axis.title.lowercased()) across the full range. Hold Shift while scrolling for finer steps.")
+                .help("Drag or scroll to adjust \(axis.title(for: m.edit).lowercased()) across the full range. Hold Shift while scrolling for finer steps.")
                 VernierRangeBar(
                     value: current,
                     domain: domain,

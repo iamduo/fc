@@ -346,7 +346,7 @@ enum ScanBatchEngine {
         requireMaterialMatch: String?
     ) -> String? {
         if !ScanSupport.canOpenScanWorkspace(material: target.material) {
-            return "\(target.stockName) does not support Scan"
+            return "\(target.stockName) does not support Finish"
         }
         if target.material == "reversal" && target.outputID == "lightbox" {
             return "Slide is on untouched Lightbox"

@@ -111,11 +111,12 @@ fun StockAndFinishSheet(
     onOpenStockLab: (() -> Unit)?,
     onOpenFilterData: (LensFilter) -> Unit,
     onDismiss: () -> Unit,
+    showSettings: Boolean = false,
 ) {
     val catalog = vm.catalog ?: return
     val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var tab by remember { mutableIntStateOf(0) } // 0 = Stock, 1 = Finish
+    var tab by remember { mutableIntStateOf(if (showSettings) 1 else 0) }
     val roll = frame?.let { vm.index.rollFor(it.id) }
     var applyScopeRoll by remember { mutableStateOf(false) }
     var showUnderReview by remember(stock.id) { mutableStateOf(stock.underReview) }
@@ -136,7 +137,7 @@ fun StockAndFinishSheet(
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 PanelOption("Film stock", tab == 0, Modifier.weight(1f), isTab = true) { tab = 0 }
-                PanelOption("Film finish", tab == 1, Modifier.weight(1f), isTab = true) { tab = 1 }
+                PanelOption("Film settings", tab == 1, Modifier.weight(1f), isTab = true) { tab = 1 }
             }
 
             if (tab == 0) {
@@ -298,7 +299,7 @@ fun StockAndFinishSheet(
                     }
                 }
             } else {
-                // Film finish tab
+                // Film settings tab
                 if (frame == null && isRaw) {
                     AutoExposureControl(edit.autoExposure) { on -> onUpdateEdit { it.withAutoExposure(on) } }
                     HairlineDivider()
@@ -307,14 +308,17 @@ fun StockAndFinishSheet(
                     Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = FcColors.Silver)
                 } else {
                     val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight &&
-                        stock.overridePaper(edit.paper, catalog) == null && !edit.stockGrain
+                        (frame != null || stock.overridePaper(edit.paper, catalog) == null) && !edit.stockGrain
                     PanelHeading(
-                        title = "Film finish",
+                        title = "Film settings",
                         caption = edit.stockName(catalog),
                         trailing = {
                             if (!isDefault) {
                                 TextButton(onClick = {
-                                    onUpdateEdit { it.copy(finish = Finish(), oneLight = false, paper = null, stockGrain = false).withLens(null) }
+                                    onUpdateEdit {
+                                        it.copy(finish = Finish(), oneLight = false, stockGrain = false,
+                                            paper = if (frame == null) null else it.paper).withLens(null)
+                                    }
                                 }) { Text("Reset", color = FcColors.Marker) }
                             }
                         },
@@ -344,30 +348,16 @@ fun StockAndFinishSheet(
                         }
                     }
 
-                    if (stock.slide && frame != null) {
-                        SectionCaption("Slide view")
-                        Row(Modifier.fillMaxWidth()) {
-                            PanelOption("Lightbox", edit.slideView == "lightbox", Modifier.weight(1f)) {
-                                onUpdateEdit { it.copy(slideView = "lightbox") }
-                            }
-                            PanelOption("Lab Scan", edit.slideView == "lab_scan", Modifier.weight(1f)) {
-                                onUpdateEdit { it.copy(slideView = "lab_scan") }
-                            }
-                        }
-                    }
-
-                    // Output paper (color negatives only)
-                    if (stock.paper) {
+                    // Camera still needs an output selector before capture.
+                    if (stock.paper && frame == null) {
                         val activePaper = stock.effectivePaper(edit.paper, catalog)
-                        val defaultPaper = stock.defaultPaper ?: "endura"
                         SectionCaption("Output")
                         Column(modifier = Modifier.fillMaxWidth()) {
                             PrintPaper.entries.chunked(2).forEach { row ->
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     row.forEach { p ->
                                         PanelOption(p.label, activePaper == p.code, Modifier.weight(1f)) {
-                                            val stored = if (p.code == defaultPaper) null else p.code
-                                            onUpdateEdit { it.copy(paper = stored, frozen = null) }
+                                            onUpdateEdit { it.selectOutput(stock, p) }
                                         }
                                     }
                                 }
@@ -732,7 +722,8 @@ fun LabTechSheet(
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel, sheetState = rememberModalBottomSheetState(true)) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             PanelHeading(
@@ -791,12 +782,14 @@ fun LabTechSheet(
                 Spacer(Modifier.width(36.dp))
             }
             stock.controls.forEach { c ->
+                if (c == Control.EXPOSURE) SectionCaption("Develop")
+                if (c == Control.PAPER) SectionCaption("Output")
                 val pinned = c in edit.pins
                 val m = edit.offset(c)
                 val d = edit.contribution(c, decision)
                 val t = m + d
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.displayName, fontSize = 13.sp, modifier = Modifier.weight(1.3f))
+                    Text(stock.controlTitle(c, edit), fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.weight(1.3f))
                     Text(c.label(m), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver, modifier = Modifier.weight(1f))
                     Text(c.label(d), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim, modifier = Modifier.weight(1f))
                     Text(c.label(t), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Marker, modifier = Modifier.weight(1f))
@@ -835,7 +828,7 @@ fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelHeading("Test strips", "Exposure variations")
+            PanelHeading("Test strips", "Film exposure variations")
             Row(modifier = Modifier.fillMaxWidth()) {
                 listOf(1.0 / 3.0 to "⅓ EV", 0.5 to "½ EV", 1.0 to "1 EV").forEach { (v, lbl) ->
                     PanelOption(lbl, abs(interval - v) < 0.01, Modifier.weight(1f)) { interval = v }

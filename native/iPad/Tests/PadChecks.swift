@@ -2898,6 +2898,86 @@ import XCTest
         XCTAssertEqual(ScanDeck.resolveFadeGlow(from: entry, onto: changed, fade: 0, glow: 0), expected)
     }
 
+    func testEditingStagesPreserveRecipeOutputAndUndo() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let session = Session(frame, savedData: nil)
+        let ids = frame.stocks.map(\.id)
+        let portra = try XCTUnwrap(ids.firstIndex(of: "negative"))
+        let e100 = try XCTUnwrap(ids.firstIndex(of: "ektachrome100"))
+        let instant = try XCTUnwrap(ids.firstIndex(of: "fp100c"))
+        let finish = ScanFinish(exposure: 0.25, midtones: 10)
+        session.update {
+            $0.selectStock(portra)
+            $0.assisted = false
+            $0.manual = [.exposure: 0.75, .paper: -0.4, .warmth: 0.08, .tint: -0.01]
+            $0.storeScan(finish)
+        }
+        let initial = session.edit
+        let before = try await cpu.develop(frame, initial)
+        XCTAssertEqual(session.stageControls, [.exposure])
+        session.preview(1.0)
+        session.selectStage(.output)
+        XCTAssertNil(session.audition)
+        XCTAssertEqual(session.stageControls, [.paper, .warmth, .tint])
+        XCTAssertEqual(session.current, -0.4)
+        XCTAssertEqual(session.title(for: session.axis), "Print Exposure")
+        session.activate(.warmth)
+        session.selectStage(.develop)
+        XCTAssertEqual(session.axis, .exposure)
+        XCTAssertEqual(session.current, 0.75)
+        session.selectStage(.output)
+        XCTAssertEqual(session.axis, .warmth)
+        session.chooseOutput(.endura)
+        XCTAssertEqual(session.edit, initial)
+        session.chooseOutput(.labScanM)
+        XCTAssertEqual(session.title(for: .paper), "Scan Balance")
+        XCTAssertEqual(session.edit.manual, initial.manual)
+        XCTAssertNil(session.edit.activeScan)
+        session.undo()
+        XCTAssertEqual(session.edit, initial)
+        session.chooseOutput(.kodak2383)
+        XCTAssertEqual(session.title(for: .paper), "Printer Exposure")
+        session.chooseOutput(.endura)
+        session.selectStage(.develop)
+        XCTAssertEqual(session.edit, initial)
+        let after = try await cpu.develop(frame, session.edit)
+        XCTAssertEqual(meanAbsDiff(before, after), 0)
+        let original = session.edit
+        session.selectStage(.output)
+        let urls = try await cpu.export(frame, session.edit, format: .tiff, sidecar: true)
+        let replay = try await cpu.readRecipe(urls[1], for: frame)
+        XCTAssertEqual(original.activeScan, replay.activeScan)
+        let replayImage = try await cpu.develop(frame, replay)
+        XCTAssertEqual(meanAbsDiff(before, replayImage), 0)
+
+        session.update { $0.selectStock(e100) }
+        session.chooseSlideView(lightbox: false)
+        session.applyScanDraft(finish)
+        session.selectStage(.output)
+        XCTAssertTrue(session.stageControls.isEmpty)
+        let lab = session.edit
+        let reference = session.slidePreview(lightbox: true)
+        XCTAssertNil(reference.activeScan)
+        XCTAssertEqual(session.edit, lab)
+        session.chooseSlideView(lightbox: true)
+        XCTAssertEqual(session.edit, reference)
+        XCTAssertEqual(session.slidePreview(lightbox: false).activeScan, finish)
+        session.chooseSlideView(lightbox: false)
+        XCTAssertEqual(session.edit.activeScan, finish)
+        session.activate(.warmth)
+        XCTAssertEqual(session.editingStage, .develop)
+        XCTAssertEqual(session.stageControls, [.exposure, .warmth, .tint])
+        session.selectStage(.output)
+        session.update { $0.selectStock(instant) }
+        XCTAssertEqual(session.editingStage, .develop)
+        session.selectStage(.output)
+        XCTAssertEqual(session.editingStage, .develop)
+        let neutral = try XCTUnwrap(ids.firstIndex(of: "neutral"))
+        session.update { $0.selectStock(neutral) }
+        XCTAssertEqual(session.title(for: .exposure), "Exposure")
+    }
+
     func testScanAppliesAllPaperDraftsInOneUndoStep() async throws {
         let frame = try await fixture()
         let session = Session(frame, savedData: nil)
@@ -5508,6 +5588,10 @@ import XCTest
         }
         renderView(Studio(session: session), size: portrait)
         renderView(Studio(session: session), size: landscape)
+        session.selectStage(.output)
+        renderView(Studio(session: session), size: portrait)
+        renderView(Studio(session: session), size: landscape)
+        session.selectStage(.develop)
         renderView(LibraryBrowser().environment(Intake()), size: portrait)
         renderView(LibraryBrowser().environment(Intake()), size: landscape)
         renderView(PadStockLab(session: session), size: landscape)

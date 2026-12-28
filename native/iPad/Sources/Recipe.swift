@@ -175,7 +175,7 @@ struct Recipe: Codable {
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         if schema == "filmcomputer.photo.1" && scan != nil {
-            throw Failure("Scan finish requires filmcomputer.photo.2.")
+            throw Failure("Finish adjustments require filmcomputer.photo.2.")
         }
         let invalid = Failure("The settings in this recipe are inconsistent or out of range.")
         if let variant = s.stock_variant {
@@ -237,16 +237,16 @@ struct Recipe: Codable {
                                gain: d.gain ?? 0, risk: d.risk ?? 0)
         if schema == ScanFinish.schemaV2 {
             guard edit.supportsScan else {
-                throw Failure("Scan finish is not supported for this material or viewing mode.")
+                throw Failure("Finish adjustments are not supported for this material or viewing mode.")
             }
             guard let scanObj = scan else {
-                throw Failure("Missing scan finish block in recipe.")
+                throw Failure("Missing Finish adjustments in recipe.")
             }
             let block = scanObj.mapValues(\.foundationValue)
             guard Set(block.keys) == Set(["version", "output", "implementation_sha256", "tone", "color", "detail"]),
                   let tone = block["tone"] as? [String: Any],
                   let color = block["color"] as? [String: Any] else {
-                throw Failure("The scan finish in this recipe is invalid.")
+                throw Failure("The Finish adjustments in this recipe are invalid.")
             }
             func rawNum(_ dict: [String: Any], _ key: String) -> Double? {
                 if let d = dict[key] as? Double, d.isFinite { return d }
@@ -259,11 +259,11 @@ struct Recipe: Codable {
                   wClip >= bClip + 5.0 - 1e-9,
                   whites >= blacks + 5.0 - 1e-9,
                   hiStart >= shEnd + 0.05 - 1e-9 else {
-                throw Failure("The scan finish ranges in this recipe are inverted or out of bounds.")
+                throw Failure("The Finish ranges in this recipe are inverted or out of bounds.")
             }
             guard let parsed = ScanFinish.parseRecipeBlock(block, expectedOutput: edit.scanOutputID,
                                                            expectedImplementation: Catalog.shared.scanImplementation) else {
-                throw Failure("The scan finish in this recipe is invalid or requires a different version.")
+                throw Failure("The Finish adjustments in this recipe are invalid or require a different version.")
             }
             edit.storeScan(parsed)
         }

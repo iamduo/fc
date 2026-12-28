@@ -187,7 +187,7 @@ struct MacLightingGroupsSheet: View {
             }
 
             HStack {
-                Text("Accepting stores resolved Scan warmth & tint per frame as one undoable step. Later group edits cannot alter accepted frames.")
+                Text("Apply saves Digital Warmth and Digital Tint for each frame in one undoable step. Later group edits leave accepted frames unchanged.")
                     .font(.system(size: 10)).foregroundStyle(silver)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

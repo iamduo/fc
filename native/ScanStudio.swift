@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Isolated draft session for the Mac Scan workspace.
+/// Isolated draft session for the Mac Finish workspace.
 /// Previews never mutate Studio.edit or committed undo history until Apply.
 @MainActor
 final class ScanSession: ObservableObject {
@@ -113,12 +113,15 @@ final class ScanSession: ObservableObject {
     private var outputsTask: Task<Void, Never>?
     private var loupeTask: Task<Void, Never>?
 
-    init(studio: Studio, initialDraft: ScanFinish? = nil) {
+    init(studio: Studio, initialDraft: ScanFinish? = nil, initialGrid: Bool = false) {
         let existing = studio.edit.scanForScanWorkspace()
         let outCode = studio.edit.material == "reversal" ? "lab_scan" : studio.edit.scanOutputID
+        let comparingOutputs = initialGrid && studio.edit.material == "negative"
         var startDraft = initialDraft ?? existing
         var appliedDefault: FinishPreset? = nil
-        if initialDraft == nil && existing.isIdentity,
+        // Output → Compare Outputs must open the saved render of each output.
+        // A personal default is offered only when entering Finish to edit.
+        if !comparingOutputs && initialDraft == nil && existing.isIdentity,
            let def = studio.presetLibrary.personalDefault,
            def.supportsOutput(outCode) {
             startDraft = def.apply(to: .identity, strength: 1.0)
@@ -136,6 +139,8 @@ final class ScanSession: ObservableObject {
         self.personalDefaultNotice = appliedDefault?.name
         self.isReversal = studio.edit.material == "reversal"
         self.isNegative = studio.edit.material == "negative"
+        self.showOutputsGrid = comparingOutputs
+        self.outputCompareMode = comparingOutputs ? .saved : .same
         self.stockDisplayName = studio.edit.stockName
         self.nativeOutputCode = studio.edit.defaultPaper ?? "endura"
         self.entryOutputCode = outCode
@@ -782,16 +787,16 @@ struct ScanStudio: View {
 
     init(m: Studio, titleInset: CGFloat, initialDraft: ScanFinish? = nil, initialSecondary: CGPoint? = nil,
          initialAdvanced: Bool = false, initialTab: ScanTab = .tone, initialScopes: Bool = false,
-         session: ScanSession? = nil) {
+         initialGrid: Bool = false, session: ScanSession? = nil) {
         self.m = m
         self.titleInset = titleInset
         self._s = StateObject(wrappedValue: session ?? Self.makeSession(
-            m, initialDraft, initialSecondary, initialAdvanced, initialTab, initialScopes))
+            m, initialDraft, initialSecondary, initialAdvanced, initialTab, initialScopes, initialGrid))
     }
 
     private static func makeSession(_ m: Studio, _ draft: ScanFinish?, _ secondary: CGPoint?,
-                                    _ advanced: Bool, _ tab: ScanTab, _ scopes: Bool) -> ScanSession {
-        let session = ScanSession(studio: m, initialDraft: draft)
+                                    _ advanced: Bool, _ tab: ScanTab, _ scopes: Bool, _ grid: Bool) -> ScanSession {
+        let session = ScanSession(studio: m, initialDraft: draft, initialGrid: grid)
         session.secondaryPoint = secondary
         session.showAdvancedTone = advanced
         session.tab = tab
@@ -825,6 +830,7 @@ struct ScanStudio: View {
         layout
             .onAppear {
                 if m.scalePoint == nil { m.placeScale(primaryPoint) }
+                if s.showOutputsGrid { s.refreshOutputsGrid(studio: m) }
                 s.loadInitial(studio: m)
                 if showsStrip { s.refreshStrip(studio: m) }
             }
@@ -868,7 +874,7 @@ struct ScanStudio: View {
             .onChange(of: s.showScopes) { _, on in if on { s.refreshMain(studio: m) } }
             .onChange(of: s.loupeActive) { _, on in if on { s.refreshLoupe(studio: m) } }
             .onChange(of: s.loupePoint) { _, _ in if s.loupeActive { s.refreshLoupe(studio: m) } }
-            .alert("Discard Scan changes?", isPresented: $confirmDiscard) {
+            .alert("Discard Finish changes?", isPresented: $confirmDiscard) {
                 Button("Keep editing", role: .cancel) {}
                 Button("Discard", role: .destructive) { cancelAndClose() }
             } message: {
@@ -945,14 +951,15 @@ struct ScanStudio: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Text("Scan").font(.system(size: 16, weight: .semibold))
+            Text(EditingStage.finish.rawValue).font(.system(size: 16, weight: .semibold))
+                .fixedSize().help("Adjust the digital image after film and output processing.")
             if s.isNegative {
                 Menu(s.outputLabel) {
                     ForEach(NegativeOutputCode.allCases) { output in
                         Button(output.title) { s.selectNegativeOutput(output.rawValue, studio: m) }
                     }
                 }.menuStyle(.borderlessButton).lineLimit(1).frame(maxWidth: 240, alignment: .leading)
-                    .help("Choose a negative output")
+                    .help("Each output keeps its own finish. Choose Apply to save changes.")
             } else {
                 Text(s.outputLabel).foregroundStyle(silver).lineLimit(1).truncationMode(.middle).help(s.outputLabel)
             }
@@ -963,9 +970,9 @@ struct ScanStudio: View {
                 Button {
                     let guide = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ScanGuide")
                         ?? root.appendingPathComponent("docs/ScanGuide/index.html")
-                    if !NSWorkspace.shared.open(guide) { s.error = "Could not open the Scan guide." }
+                    if !NSWorkspace.shared.open(guide) { s.error = "Could not open the Finish guide." }
                 } label: { Label("Guide", systemImage: "questionmark.circle") }
-                .help("Open the illustrated Scan guide")
+                .help("Open the illustrated Finish guide")
                 Button { s.showPresetsSheet = true } label: {
                     Label(s.isActivePresetModified ? "Presets •" : "Presets", systemImage: "slider.horizontal.3")
                 }
@@ -977,24 +984,26 @@ struct ScanStudio: View {
                 Rectangle().fill(hairline).frame(width: 1, height: 18)
                 HStack(spacing: 3) {
                     Button { s.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 28, height: 28) }
-                        .disabled(!s.canUndo).keyboardShortcut("z").help("Undo Scan edit (⌘Z)").accessibilityLabel("Undo Scan edit")
+                        .disabled(!s.canUndo).keyboardShortcut("z").help("Undo Finish edit (⌘Z)").accessibilityLabel("Undo Finish edit")
                     Button { s.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 28, height: 28) }
                         .disabled(!s.canRedo).keyboardShortcut("z", modifiers: [.command, .shift])
-                        .help("Redo Scan edit (⇧⌘Z)").accessibilityLabel("Redo Scan edit")
+                        .help("Redo Finish edit (⇧⌘Z)").accessibilityLabel("Redo Finish edit")
                 }
                 Button("Reset") { s.resetAll() }.disabled(s.draft == .identity && s.activePreset == nil)
-                    .help("Reset this output’s Scan adjustments")
+                    .help("Reset this output’s digital adjustments")
                 Rectangle().fill(hairline).frame(width: 1, height: 18)
                 Button("Cancel") {
                     if s.isDirty { confirmDiscard = true } else { cancelAndClose() }
                 }.keyboardShortcut(.cancelAction)
-                    .help("Discard the Scan draft and return to Develop")
+                    .help("Close Finish without applying this draft")
                 Button { applyAndClose() } label: {
                     Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
                         .frame(width: 74, height: 29).background(accent, in: RoundedRectangle(cornerRadius: 6))
                 }.keyboardShortcut(.defaultAction)
                     .disabled(!m.canCommitScan(outputPaper: s.draftOutputCode))
                     .opacity(m.canCommitScan(outputPaper: s.draftOutputCode) ? 1 : 0.45)
+                    .help(s.isReversal ? "Use Lab Scan and apply this finish. Lightbox stays unchanged."
+                        : "Apply the selected output and all draft finishes as one undoable edit.")
             }
             .foregroundStyle(silver).fixedSize()
         }
@@ -1055,7 +1064,7 @@ struct ScanStudio: View {
                         .help("Hold to see clipped pixels in the adjusted image")
                 }
                 holdButton("Bypass", icon: "eye", compact: compact, state: $s.bypassHeld)
-                    .help("Hold to show this output without Scan adjustments")
+                    .help("Hold to show this output without digital adjustments")
             }
         }
         .buttonStyle(.plain).padding(.horizontal, 12)
@@ -1105,7 +1114,7 @@ struct ScanStudio: View {
                     } else if canAudition, let i = s.hoveredStop, s.stripReady, s.stripItems.indices.contains(i) {
                         statusTag("Preview · \(s.activeControl.title)  \(s.activeControl.format(s.activeStops[i]))")
                     }
-                } else if s.error.isEmpty { ProgressView("Preparing Scan…") }
+                } else if s.error.isEmpty { ProgressView("Preparing Finish…") }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .onChange(of: px, initial: true) { _, next in
@@ -1366,7 +1375,9 @@ struct ScanStudio: View {
                             }
                             .frame(height: 23).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-                            .help("Show five previews for \(control.title)")
+                            .help(control == .exposure
+                                ? "Adjust brightness after output. Positive EV brightens the digital image."
+                                : "Show five previews for \(control.title)")
                         Button {
                             selectControl(control)
                             s.resetControl(control)
@@ -1407,6 +1418,10 @@ struct ScanStudio: View {
         let valid = value.map { $0.isFinite && (control.low...control.high).contains($0) } ?? false
         return VStack(alignment: .leading, spacing: 10) {
             Text(control.title).font(.headline)
+            if control == .exposure {
+                Text("Positive EV brightens the digital image. Film exposure and lab settings stay fixed.")
+                    .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+            }
             TextField("Value", text: $numericText).textFieldStyle(.roundedBorder)
             Text("\(control.format(control.low)) to \(control.format(control.high))")
                 .foregroundStyle(valid ? silver : accent)
@@ -1450,7 +1465,13 @@ struct ScanStudio: View {
             amount("Strength", s.profileStrength * 100) { s.setProfileStrength($0 / 100) }
         }
         divider
-        groupTitle("Light", reset: s.draft.hasToneChanges ? .tone : nil)
+        VStack(alignment: .leading, spacing: 4) {
+            groupTitle("Light", reset: s.draft.hasToneChanges ? .tone : nil)
+            Text(s.isReversal
+                 ? "Adjust the Lab Scan. Lightbox stays unchanged."
+                 : "Adjust brightness after printing or scanning.")
+                .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+        }
         controls(ScanControl.tonePrimaryControls)
         divider
         DisclosureGroup(isExpanded: $s.showAdvancedTone) {
@@ -1679,8 +1700,8 @@ struct ScanStudio: View {
                 }
             }
             Text(s.outputCompareMode == .same
-                 ? "All four previews use the active finish. Select an output to edit its own finish."
-                 : "Each preview uses its own finish, including this draft. Choose Adjusted to return.")
+                 ? "The same finish is previewed on all four outputs. Select a tile to edit its own finish."
+                 : "Each output shows its own finish. Select a tile and choose Apply to keep it or Adjusted to edit it.")
                 .foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16).background(graphite)
@@ -1706,10 +1727,11 @@ struct ScanStudio: View {
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
                     Text(output.title).fontWeight(.medium)
                     if output.rawValue == s.nativeOutputCode { Text("Native").font(.caption).foregroundStyle(silver) }
-                    if edited { Image(systemName: "slider.horizontal.3").foregroundStyle(accent).help("Has Scan edits") }
+                    if edited { Image(systemName: "slider.horizontal.3").foregroundStyle(accent).help("Has Finish edits") }
                     Spacer(minLength: 1)
                     if s.outputMeta.indices.contains(index), let ev = s.outputMeta[index]["print_ev"] as? Double {
                         Text(String(format: "%+.2f EV", ev)).monospacedDigit().foregroundStyle(silver)
+                            .help("\(EditingStage.outputExposureTitle(output.rawValue)) · \(EditingStage.outputExposureHelp(output.rawValue))")
                     }
                 }.lineLimit(1).padding(.horizontal, 10)
             }

@@ -119,6 +119,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var stripBitmaps by mutableStateOf<List<Pair<Double, Bitmap?>>>(emptyList())
         private set
     var activeAxis by mutableStateOf(Control.EXPOSURE)
+        private set
+
+    fun selectAxis(frame: Frame, edit: Edit, axis: Control) {
+        if (activeAxis == axis) return
+        activeAxis = axis
+        // A film stop cannot be reused as a print or color correction while the new strip renders.
+        stripBitmaps = emptyList()
+        scheduleStripRender(frame, edit)
+    }
+
     val stripCenters = mutableStateMapOf<Control, Double>()
     var isRendering by mutableStateOf(false)
         private set
@@ -475,7 +485,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val bmp = engine.renderThumbnail(frame, trial, decision, maxEdge = 240)
                 stop to bmp
             }
-            if ((route as? Route.Develop)?.frameId == frame.id) {
+            if ((route as? Route.Develop)?.frameId == frame.id && activeAxis == axis) {
                 stripBitmaps = results
                 scheduleNeighborPrefetch(frame.id, activeScope)
             }

@@ -665,20 +665,20 @@ private func parseFlatScan(_ dict: Object) throws -> ScanFinish {
     var out = ScanFinish()
     for (k, v) in dict {
         guard let control = ScanControl(rawValue: k) else {
-            throw Problem("Unknown scan control ‘\(k)’.")
+            throw Problem("Unknown Finish control ‘\(k)’.")
         }
         guard let val = jsonNumber(v) else {
-            throw Problem("Invalid scan value for ‘\(k)’.")
+            throw Problem("Invalid Finish value for ‘\(k)’.")
         }
         guard val >= control.low - 1e-9 && val <= control.high + 1e-9 else {
-            throw Problem("Scan control ‘\(k)’ is out of range.")
+            throw Problem("Finish control ‘\(k)’ is out of range.")
         }
         out.set(val, for: control)
     }
     guard out.white_clip >= out.black_clip + 5.0 - 1e-9,
           out.whites >= out.blacks + 5.0 - 1e-9,
           out.highlight_start >= out.shadow_end + 0.05 - 1e-9 else {
-        throw Problem("Scan ranges are inverted or out of bounds.")
+        throw Problem("Finish ranges are inverted or out of bounds.")
     }
     return out
 }
@@ -1173,7 +1173,7 @@ private struct MacRecipe {
             throw Problem("Unsupported recipe version.")
         }
         if schema == "filmcomputer.photo.1" && dict["scan"] != nil {
-            throw Problem("Scan finish requires filmcomputer.photo.2.")
+            throw Problem("Finish adjustments require filmcomputer.photo.2.")
         }
         guard let savedSettings = dict["settings"] as? Object,
               let source = dict["source_sha256"] as? String,
@@ -1195,17 +1195,17 @@ private struct MacRecipe {
         ])
         if schema == ScanFinish.schemaV2 {
             guard ScanSupport.supported(material: cfg.material, slideView: cfg.slide_view) else {
-                throw Problem("Scan finish is not supported for this material or viewing mode.")
+                throw Problem("Finish adjustments are not supported for this material or viewing mode.")
             }
             guard let block = dict["scan"] as? Object else {
-                throw Problem("Missing scan finish block in recipe.")
+                throw Problem("Missing Finish adjustments in recipe.")
             }
             guard let parsedScan = ScanFinish.parseRecipeBlock(
                 block,
                 expectedOutput: cfg.scanOutput,
                 expectedImplementation: MacCatalog.shared.scanImplementation
             ) else {
-                throw Problem("The scan finish in this recipe is invalid or requires a different version.")
+                throw Problem("The Finish adjustments in this recipe are invalid or require a different version.")
             }
             cfg.scan = parsedScan
         }
@@ -2060,7 +2060,7 @@ final class NativeMacEngine: @unchecked Sendable {
                 controls, cfg.finish.seed, filter, rawPre.data
             )
         }
-        guard ok == 1 else { throw Problem("Could not analyze Scan output.") }
+        guard ok == 1 else { throw Problem("Could not analyze the finished image.") }
         let pregamut: MacRaster
         if !uncropped, let geom = cfg.geometry?.canonical {
             let rect = Framing(cfg.crop).pixels(CGSize(width: rawPre.w, height: rawPre.h), geometry: geom)
@@ -2115,12 +2115,12 @@ final class NativeMacEngine: @unchecked Sendable {
             copy.data.update(from: pregamut.data, count: pregamut.count * 3)
             if let params = activeParams {
                 guard pad_scan_apply_linear(copy.data, Int32(copy.w), Int32(copy.h), params, 1) == 1 else {
-                    throw Problem("Could not evaluate Scan scopes.")
+                    throw Problem("Could not evaluate Finish scopes.")
                 }
             } else if !isNeutral {
                 let ident = ScanFinish.identity.params28()
                 guard pad_scan_apply_linear(copy.data, Int32(copy.w), Int32(copy.h), ident, 1) == 1 else {
-                    throw Problem("Could not evaluate Scan scopes.")
+                    throw Problem("Could not evaluate Finish scopes.")
                 }
             }
             finalRaster = copy
@@ -2179,7 +2179,7 @@ final class NativeMacEngine: @unchecked Sendable {
             &histR, &histG, &histB, &histL, &histIn,
             &wfLuma, &wfR, &wfG, &wfB, &vecGrid, &zoneCasts
         )
-        guard ok == 1 else { throw Problem("Could not compute Scan scopes.") }
+        guard ok == 1 else { throw Problem("Could not compute Finish scopes.") }
         let scopesDict: Object = [
             "input_label": "Output · sRGB",
             "scope_label": cropped ? "Crop" : "Frame",
@@ -2588,7 +2588,7 @@ final class NativeMacEngine: @unchecked Sendable {
             guard cfg.material == "negative",
                   MacCatalog.shared.paperModels[scanPaper] != nil,
                   ["current", "detail", "scan_scale", "scan_sample_neutral", "scan_suggest_balance"].contains(mode) else {
-                throw Problem("Invalid Scan preview output.")
+                throw Problem("Invalid Finish preview.")
             }
             cfg.paper = cfg.stock.overridePaper(scanPaper)
             recipe.settings = cfg
@@ -2834,7 +2834,7 @@ final class NativeMacEngine: @unchecked Sendable {
                 sampleDict = [
                     "ok": true,
                     "limited": limited,
-                    "reason": limited ? "Cast exceeds safe scan correction limits; showing clamped correction." : "",
+                    "reason": limited ? "The color cast exceeds correction limits. Showing the maximum correction." : "",
                     "box": box,
                     "requested": ["warmth": Double(out[0]), "tint": Double(out[1])],
                     "full": ["warmth": Double(out[2]), "tint": Double(out[3])],
@@ -2861,7 +2861,7 @@ final class NativeMacEngine: @unchecked Sendable {
             var out = [Float](repeating: 0, count: 6)
             var withheldCode: Int32 = 0
             guard pad_scan_suggest_balance(pre.data, Int32(pre.w), Int32(pre.h), &out, &withheldCode) == 1 else {
-                throw Problem("Could not suggest scan balance.")
+                throw Problem("Could not suggest digital color balance.")
             }
             let withheld = withheldCode != 0
             let reason: String
@@ -2903,10 +2903,10 @@ final class NativeMacEngine: @unchecked Sendable {
         case "scan_scale":
             guard let axisName = request["axis"] as? String,
                   let control = ScanControl(rawValue: axisName) else {
-                throw Problem("Unknown scan control.")
+                throw Problem("Unknown Finish control.")
             }
             guard let stopsRaw = request["stops"] as? [NSNumber], !stopsRaw.isEmpty else {
-                throw Problem("Missing scan scale stops.")
+                throw Problem("Missing Finish scale stops.")
             }
             let stops = stopsRaw.map(\.doubleValue)
             let baseScan = cfg.scan ?? .identity

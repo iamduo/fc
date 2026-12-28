@@ -265,6 +265,7 @@ private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float) {
 @Composable
 fun DarkroomRuler(
     axis: Control,
+    title: String,
     stops: List<Double>,
     value: Double,
     onPreview: (Double) -> Unit,
@@ -302,7 +303,7 @@ fun DarkroomRuler(
         ) {
             Icon(
                 Icons.Default.ChevronLeft,
-                contentDescription = "Decrease ${axis.displayName}",
+                contentDescription = "Decrease $title",
                 tint = if (canDec) FcColors.Silver else FcColors.Silver.copy(alpha = 0.24f),
                 modifier = Modifier.size(18.dp),
             )
@@ -461,7 +462,7 @@ fun DarkroomRuler(
         ) {
             Icon(
                 Icons.Default.ChevronRight,
-                contentDescription = "Increase ${axis.displayName}",
+                contentDescription = "Increase $title",
                 tint = if (canInc) FcColors.Silver else FcColors.Silver.copy(alpha = 0.24f),
                 modifier = Modifier.size(18.dp),
             )

@@ -77,7 +77,7 @@ enum ScanFieldGroup: String, CaseIterable, Identifiable, Codable {
 
     static func label(for field: String) -> String {
         switch field {
-        case "exposure": return "Scan EV"
+        case "exposure": return "Digital EV"
         case "midtones": return "Midtones"
         case "contrast": return "Contrast"
         case "shadows": return "Shadows"
@@ -202,13 +202,13 @@ enum FinishPresetError: LocalizedError, Equatable {
         case .unsupportedSchema(let s):
             return "Unsupported finish preset version ‘\(s)’. Your working edit was left unchanged."
         case .unsupportedScanVersion(let v):
-            return "Unsupported Scan finish version \(v). Your working edit was left unchanged."
+            return "Unsupported Finish version \(v). Your working edit was left unchanged."
         case .forbiddenSourceData(let keys):
             return "Preset contains source-bound fields (\(keys.joined(separator: ", "))) and cannot be imported."
         case .missingOrInvalidName:
             return "Finish preset requires a non-empty name."
         case .emptyFields:
-            return "Finish preset must include at least one Scan field."
+            return "Choose at least one adjustment for the Finish preset."
         case .unknownField(let f):
             return "Finish preset contains unknown field ‘\(f)’."
         case .missingFieldValue(let f):

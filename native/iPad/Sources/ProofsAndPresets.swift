@@ -215,7 +215,7 @@ enum ProofCoding {
             return .unavailable(reason: "Film stock ‘\(parentStock.name)’ (\(parentStock.id)) is unavailable in this installation.")
         }
         if let paper = decoded.paper, Catalog.shared.paperModels[paper] == nil {
-            return .unavailable(reason: "Output paper ‘\(paper)’ is unavailable in this installation.")
+            return .unavailable(reason: "Output ‘\(paper)’ is unavailable in this installation.")
         }
         if let virtual = decoded.virtual {
             if !virtual.valid(for: parentStock) {
@@ -482,7 +482,7 @@ struct SavedItemsGlossaryCard: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     itemRow("My Stock", "Virtual film material (emulsion & dye curves) from Stock Lab.")
-                    itemRow("Finish preset", "Reusable Scan tone, color, or detail look — portable, no source photo, crop, or seed.")
+                    itemRow("Finish preset", "Reuse tone, color or detail settings without copying the source photo, crop or grain seed.")
                     itemRow("Named proof", "Frozen edit snapshot of this photograph at a point in history.")
                     itemRow("Export recipe", "Self-contained .film.json sidecar to reproduce an exported print exactly.")
                 }
@@ -1067,7 +1067,7 @@ struct ProofsHistorySheet: View {
                     }
 
                     if draftEdit != nil {
-                        Text("Saving a proof captures your current Scan view with frozen Lab Tech totals without modifying earlier proofs.")
+                        Text("Saving a proof captures your current Finish view with frozen Lab Tech totals without modifying earlier proofs.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Color.silver)
                     }
@@ -1205,7 +1205,7 @@ struct ProofsHistorySheet: View {
                                 Text(proof.name)
                                     .font(.system(size: 15, weight: .semibold))
                                 if proof.hasScan {
-                                    tag("Scan", accent: true)
+                                    tag("Finish", accent: true)
                                 }
                                 if isPinned {
                                     tag("Pinned", accent: true)
@@ -1312,7 +1312,7 @@ struct ProofsHistorySheet: View {
             emptyState(
                 icon: "clock.arrow.circlepath",
                 title: "No committed history yet",
-                message: "Committed Develop and Scan edits are saved here automatically across restarts. Continuous drags collapse into a single step."
+                message: "Committed Develop, Output and Finish edits are saved here automatically across restarts. Continuous drags collapse into a single step."
             )
         } else {
             Text("Viewing or pinning a history step never alters your working edit or active export.")
@@ -1329,7 +1329,7 @@ struct ProofsHistorySheet: View {
                             Text(entry.label)
                                 .font(.system(size: 14, weight: .semibold))
                                 .lineLimit(1)
-                            if entry.hasScan { tag("Scan", accent: true) }
+                            if entry.hasScan { tag("Finish", accent: true) }
                             if isPinned { tag("Pinned", accent: true) }
                             if !avail.isAvailable { tag("Unavailable", accent: false, warning: true) }
                         }
@@ -1665,7 +1665,7 @@ struct FinishPresetsSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Personal default: \(def.name)")
                     .font(.system(size: 13, weight: .semibold))
-                Text("Opt-in · future fresh untouched scans only. Stock defaults and existing edits stay unchanged.")
+                Text("Applies only when starting a new finish. Stock defaults and existing edits stay unchanged.")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.silver)
             }
@@ -1687,7 +1687,7 @@ struct FinishPresetsSheet: View {
     private func activePresetBanner(_ active: FinishPreset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("Active in Scan: \(active.name)")
+                Text("Active in Finish · \(active.name)")
                     .font(.system(size: 13.5, weight: .semibold))
                 if activePresetModified {
                     Text("Modified")
@@ -1787,7 +1787,7 @@ struct FinishPresetsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionCaption("Finish Presets (\(filteredPresets.count))")
             if filteredPresets.isEmpty {
-                Text("No finish presets saved yet. Create one from your current Scan finish or import a portable .fcpreset.json file.")
+                Text("No finish presets saved yet. Create one from your current finish or import a portable .fcpreset.json file.")
                     .font(.subheadline)
                     .foregroundStyle(Color.silver)
                     .padding(.vertical, 12)
@@ -1828,7 +1828,7 @@ struct FinishPresetsSheet: View {
         }.map(\.title)
 
         return VStack(alignment: .leading, spacing: 10) {
-            SectionCaption("Create from current Scan finish")
+            SectionCaption("Create from current finish")
 
             HStack(spacing: 8) {
                 TextField("Preset name", text: $newName)
@@ -2140,7 +2140,7 @@ struct FinishPresetsSheet: View {
             }
 
             Menu {
-                Button(isDefault ? "Clear Personal Default" : "Set as Personal Default (Future Fresh Scans)",
+                Button(isDefault ? "Clear Personal Default" : "Set as Personal Default for New Finishes",
                        systemImage: isDefault ? "star.slash" : "star") {
                     presetStore.setPersonalDefault(id: isDefault ? nil : preset.id)
                 }

@@ -352,11 +352,11 @@ struct MacBatchCopySyncSheet: View {
     var body: some View {
         let primaryName = m.library.frames[primaryID]?.url.lastPathComponent ?? "Primary"
         VStack(alignment: .leading, spacing: 14) {
-            Text(mode == .paste ? "Copy Scan Settings" : "Sync Selected Settings")
+            Text(mode == .paste ? "Copy Finish Settings" : "Sync Selected Settings")
                 .font(.system(size: 16, weight: .semibold))
             Text(mode == .paste
-                 ? "Copy chosen Scan fields from \(primaryName) to your local clipboard. Source-bound analysis, crop, locks, and seed are never copied."
-                 : "Replace only chosen Scan values on \(targetIDs.filter { $0 != primaryID }.count) selected frames from \(primaryName). Each frame keeps its own Lab Tech analysis, film exposure, and crop.")
+                 ? "Copy selected Finish settings from \(primaryName) to your local clipboard. Each frame keeps its own analysis, crop, locks and grain seed."
+                 : "Copy selected Finish settings from \(primaryName) to \(targetIDs.filter { $0 != primaryID }.count) other frames. Each frame keeps its own Lab Tech analysis, film exposure and crop.")
                 .font(.system(size: 11)).foregroundStyle(silver)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -435,10 +435,10 @@ struct MacBatchAdjustSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Adjust Selection (Relative)").font(.system(size: 16, weight: .semibold))
-            Text("Add a relative change to each selected frame’s starting Scan values. Clamped limits are highlighted before apply.")
+            Text("Adjust each frame relative to its current finish. Preview highlights adjustments that reach a limit.")
                 .font(.system(size: 11)).foregroundStyle(silver)
 
-            nudgeRow("Scan EV", value: $exposureDelta, range: -1.5...1.5, step: 0.05, fmt: "%+.2f EV")
+            nudgeRow(ScanControl.exposure.shortTitle, value: $exposureDelta, range: -1.5...1.5, step: 0.05, fmt: "%+.2f EV")
             nudgeRow("Midtones", value: $midtonesDelta, range: -40...40, step: 2, fmt: "%+.0f")
             nudgeRow("Contrast", value: $contrastDelta, range: -40...40, step: 2, fmt: "%+.0f")
             nudgeRow("Warmth", value: $warmthDelta, range: -0.30...0.30, step: 0.01, fmt: "%+.2f")

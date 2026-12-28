@@ -6,8 +6,8 @@ enum Control: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .exposure: "Exposure"
-        case .paper: "Paper"
+        case .exposure: "Film Exposure"
+        case .paper: "Print Exposure"
         case .warmth: "Warmth"
         case .tint: "Tint"
         }
@@ -601,6 +601,51 @@ extension Edit {
     private var dragRecordedUndo = false
     private var dragRecordedHistory = false
     var axis: Control = .exposure
+    // These are presentation choices only. Visiting a stage never changes the
+    // selected output, meters the frame again, or creates a history entry.
+    private(set) var editingStage: EditingStage = .develop
+    private var lastOutputControl: Control = .paper
+    var stageControls: [Control] {
+        if editingStage == .output {
+            return stock.paper ? [.paper, .warmth, .tint] : []
+        }
+        // On transparencies, warmth and tint change the film's response.
+        return stock.paper ? [.exposure] : stock.controls
+    }
+    func title(for control: Control) -> String {
+        if control == .exposure && stock.id == "neutral" { return "Exposure" }
+        return control == .paper ? EditingStage.outputExposureTitle(edit.scanOutputID) : control.name
+    }
+    func selectStage(_ stage: EditingStage) {
+        // Finish owns an independent, cancelable draft presented by Studio.
+        guard stage != .finish, stage != .output || edit.canOpenScanWorkspace else { return }
+        audition = nil
+        editingStage = stage
+        if !stageControls.contains(axis) {
+            axis = stage == .output && stock.paper ? lastOutputControl : .exposure
+        }
+    }
+    func chooseOutput(_ code: NegativeOutputCode) {
+        guard stock.paper, code.rawValue != edit.scanOutputID else { return }
+        let primary = stock.defaultPaper ?? "endura"
+        update(historyLabel: "Output · \(code.title)") {
+            $0.paper = code.rawValue == primary ? nil : code.rawValue
+        }
+    }
+    func slidePreview(lightbox: Bool) -> Edit {
+        var trial = edit
+        guard trial.parentStock.slide, trial.lightbox != lightbox else { return trial }
+        trial.preserveScanIfSupported()
+        trial.slideView = lightbox ? "lightbox" : "lab_scan"
+        trial.restoreScanForCurrentOutput()
+        return trial
+    }
+    func chooseSlideView(lightbox: Bool) {
+        guard stock.slide, edit.lightbox != lightbox else { return }
+        update(historyLabel: lightbox ? "Output · Lightbox" : "Output · Lab Scan") {
+            $0.slideView = lightbox ? "lightbox" : "lab_scan"
+        }
+    }
     var point: CGPoint
     var detailVisible: Bool?
     var pendingLabTechReEvaluation = false
@@ -652,7 +697,7 @@ extension Edit {
 
     func commitFinish() {
         guard let finishPreview else { return }
-        update(historyLabel: "Film finish", coalesceKey: "develop:finish") { $0.finish = finishPreview }
+        update(historyLabel: "Film settings", coalesceKey: "develop:finish") { $0.finish = finishPreview }
     }
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !future.isEmpty }
@@ -720,7 +765,7 @@ extension Edit {
         }
         alignScales()
         saveEdit()
-        if !stock.controls.contains(axis) { axis = .exposure }
+        selectStage(edit.canOpenScanWorkspace ? editingStage : .develop)
     }
     func update(replay: Bool = false, preserveFrozen: Bool = false, manageScan: Bool = true,
                 historyLabel: String? = nil, coalesceKey: String? = nil,
@@ -762,7 +807,7 @@ extension Edit {
 
     private func inferHistoryLabel(changedStock: Bool, edit: Edit) -> String {
         if changedStock { return "Stock · \(edit.stockName)" }
-        if edit.activeScan != nil { return "Scan · \(edit.stockName) (\(edit.outputCaption))" }
+        if editingStage == .output { return "Output · \(edit.stockName) (\(edit.outputCaption))" }
         return "Develop · \(edit.stockName)"
     }
 
@@ -1053,8 +1098,8 @@ extension Edit {
         let outputChanged = edit.parentStock.paper && outputPaper != nil && outputPaper != prevOutput
         let targetOutputLabel = outputPaper.map(ScanOutputLabels.title(for:)) ?? edit.outputCaption
         let label = outputChanged
-            ? "Scan · \(edit.stockName) (\(targetOutputLabel))"
-            : (finish.isIdentity ? "Scan · Reset (\(targetOutputLabel))" : "Scan · \(edit.stockName) (\(targetOutputLabel))")
+            ? "Finish · \(edit.stockName) (\(targetOutputLabel))"
+            : (finish.isIdentity ? "Finish · Reset (\(targetOutputLabel))" : "Finish · \(edit.stockName) (\(targetOutputLabel))")
         update(preserveFrozen: true, manageScan: false, historyLabel: label, coalesceKey: nil) { copy in
             if copy.parentStock.slide {
                 copy.preserveScanIfSupported()
@@ -1083,6 +1128,12 @@ extension Edit {
     func activate(_ newAxis: Control) {
         guard stock.controls.contains(newAxis) else { return }
         audition = nil
+        if stock.paper && newAxis != .exposure {
+            editingStage = .output
+            lastOutputControl = newAxis
+        } else {
+            editingStage = .develop
+        }
         axis = newAxis
     }
     func resetRAWExposure() {
@@ -1106,7 +1157,7 @@ extension Edit {
             return
         }
         if recenter { stripCenters[axis] = axis.center(around: value) }
-        update(historyLabel: "\(axis.name) \(axis.shortLabel(value, unit: axis.ev))",
+        update(historyLabel: "\(title(for: axis)) \(axis.shortLabel(value, unit: axis.ev))",
                coalesceKey: "develop:\(axis.rawValue)") { $0.manual[axis] = value }
     }
     func nudge(_ amount: Double) {
@@ -1148,7 +1199,6 @@ struct Layout {
     var compact: Bool { width < 655 }
     var short: Bool { size.height < 620 }
     var margin: CGFloat { compact ? 14 : 24 }
-    var bar: CGFloat { compact ? 100 : (short ? 52 : 64) }
     var stock: CGFloat { min(244, width * 0.183) }
     var lab: CGFloat { min(296, width * 0.224) }
     var gutter: CGFloat { max(14, min(28, (width - 720) / 22)) }

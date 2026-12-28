@@ -6,11 +6,11 @@ struct ScanGuide: View {
 
     private let steps: [(title: String, text: String)] = [
         ("Start in Develop",
-         "Choose a negative or slide film and tap Scan. In landscape, look on the right for controls. In portrait, tap the chevron below the photo to hide or show them."),
-        ("Compare four outputs",
-         "For a negative, tap 4 Outputs. Compare the same settings or each output’s saved finish. Tap a tile, then Adjusted to return. For slides, go straight to Tone."),
+         "Choose a color negative or slide. Film Exposure changes the light reaching the film. In Output, choose a print, a scan or the slide’s Lightbox view."),
+        ("Choose an output",
+         "On negatives, higher Print Exposure, Printer Exposure or Scan Balance values darken the result. Try Compare 4, then tap a tile and Adjusted. Export directly from Output, or open Finish for digital corrections."),
         ("Set the tone",
-         "Sweep across the five crops to preview a change. Lift on a crop to keep it or slide away before lifting to cancel. Drag the ruler or a slider, or tap the active value for precise entry."),
+         "In Finish, Digital Exposure brightens the output without changing the film or print. Sweep over the crops and lift to keep a value. Drag the ruler for fine steps or tap the number to type it."),
         ("Balance the color",
          "In Color, tap Sample Neutral and touch a gray area in the photo. Compare Current, Half and Full. Try Half to keep some warmth in a sunset."),
         ("Check fine detail",
@@ -18,7 +18,7 @@ struct ScanGuide: View {
         ("Inspect the result",
          "In Inspect, enable the loupe and drag it across the photo. Hold Clipping to locate lost shadow or highlight detail. The loupe and overlays stay out of your export."),
         ("Save a proof and apply",
-         "Drag the Wipe divider to compare your draft with the original output. To keep a version, open Proofs, name it and tap Save Proof. Tap Apply in Scan to return to Develop with one undoable edit.")
+         "Drag the Wipe divider to compare your draft with the original output. To keep a version, open Proofs, name it and tap Save Proof. Tap Apply to keep your changes as one undoable edit.")
     ]
 
     var body: some View {
@@ -58,7 +58,7 @@ struct ScanGuide: View {
                 }
             }
             .background(Color.surround)
-            .navigationTitle("Scan guide")
+            .navigationTitle("Finish guide")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

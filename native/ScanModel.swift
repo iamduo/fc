@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Post-development Scan finish parameters shared identically between Mac and iPad.
+/// Digital finish parameters shared identically between Mac and iPad.
 /// All defaults correspond to exact identity (zero change, legacy rendering path).
 struct ScanFinish: Codable, Equatable, Hashable {
     // Tone
@@ -336,7 +336,7 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .exposure: return "Scan exposure"
+        case .exposure: return "Digital Exposure"
         case .midtones: return "Midtones"
         case .contrast: return "Contrast"
         case .shadows: return "Shadows"
@@ -347,8 +347,8 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
         case .whites: return "Whites"
         case .shadowRolloff: return "Shadow roll-off"
         case .highlightRolloff: return "Highlight roll-off"
-        case .warmth: return "Scan warmth"
-        case .tint: return "Scan tint"
+        case .warmth: return "Digital Warmth"
+        case .tint: return "Digital Tint"
         case .saturation: return "Saturation"
         case .shadowsWarmth: return "Shadow warmth"
         case .shadowsTint: return "Shadow tint"
@@ -369,7 +369,7 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
 
     var shortTitle: String {
         switch self {
-        case .exposure: return "Scan EV"
+        case .exposure: return "Digital EV"
         case .midtones: return "Midtones"
         case .contrast: return "Contrast"
         case .shadows: return "Shadows"
@@ -568,6 +568,30 @@ enum ScanControl: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Navigation is independent of the recipe. The existing print_ev and scan
+/// fields retain their units, signs and positions in the rendering pipeline.
+enum EditingStage: String, CaseIterable {
+    case develop = "Develop"
+    case output = "Output"
+    case finish = "Finish"
+
+    static func outputExposureTitle(_ outputID: String) -> String {
+        switch NegativeOutputCode(rawValue: outputID) {
+        case .labScanM: return "Scan Balance"
+        case .kodak2383: return "Printer Exposure"
+        default: return "Print Exposure"
+        }
+    }
+
+    static func outputExposureHelp(_ outputID: String) -> String {
+        switch NegativeOutputCode(rawValue: outputID) {
+        case .labScanM: return "Adjust the negative before conversion. Higher values darken the positive."
+        case .kodak2383: return "More printer light makes the projection print darker."
+        default: return "More light on the paper makes the print darker."
+        }
+    }
+}
+
 enum ScanSupport {
     static func supported(material: String, slideView: String) -> Bool {
         if material == "negative" { return true }
@@ -581,9 +605,9 @@ enum ScanSupport {
 
     static func disabledReason(material: String) -> String {
         switch material {
-        case "neutral": return "Scan is unavailable on Neutral."
-        case "original": return "Scan is unavailable on Original 01."
-        case "instant": return "Scan is unavailable on Instant prints."
+        case "neutral": return "Choose a negative or slide to use Finish."
+        case "original": return "Finish is unavailable on Original 01."
+        case "instant": return "Finish is unavailable on instant prints."
         default: return ""
         }
     }

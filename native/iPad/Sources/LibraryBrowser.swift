@@ -492,7 +492,7 @@ struct LibraryBrowser: View {
                 HStack(spacing: 5) {
                     Image(systemName: library.contactBypassHeld ? "eye.slash.fill" : "eye.slash")
                         .font(.system(size: 12))
-                    Text(library.contactBypassHeld ? "Bypassing Scan" : "Hold Bypass")
+                    Text(library.contactBypassHeld ? "Bypassing Finish" : "Hold Bypass")
                         .font(.system(size: 12.5, weight: .semibold))
                 }
                 .foregroundStyle(library.contactBypassHeld ? .black : .white)
@@ -513,7 +513,7 @@ struct LibraryBrowser: View {
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Hold Bypass")
-                .accessibilityValue(library.contactBypassHeld ? "Bypassing Scan" : "Off")
+                .accessibilityValue(library.contactBypassHeld ? "Bypassing Finish" : "Off")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { library.contactBypassHeld.toggle() }
                 .accessibilityIdentifier("contact-hold-bypass")
@@ -618,7 +618,7 @@ struct LibraryBrowser: View {
         Divider()
         Button("Set as primary frame") { library.setPrimary(s.id) }
         if s.edit.supportsScan {
-            Button("Copy Scan settings…") { copySource = s }
+            Button("Copy Finish settings…") { copySource = s }
             let isPinned = library.pinnedReference?.frameID == s.id
             Button(isPinned ? "Unpin reference finish" : "Pin as reference finish") {
                 if isPinned { library.unpinReferenceFinish() }
@@ -626,7 +626,7 @@ struct LibraryBrowser: View {
             }
         }
         if library.clipboard != nil {
-            Button("Paste Scan settings…") {
+            Button("Paste Finish settings…") {
                 let ids = [s.id]
                 if let prop = library.proposePaste(to: ids) {
                     batchReview = BatchReviewSession(proposal: prop) {
@@ -869,7 +869,7 @@ struct LibraryBrowser: View {
                 Button {
                     copySource = primary
                 } label: {
-                    Label("Copy Scan settings from primary…", systemImage: "doc.on.doc")
+                    Label("Copy Finish settings from primary…", systemImage: "doc.on.doc")
                 }
             }
             if let clip = library.clipboard {
@@ -1003,7 +1003,7 @@ struct FrameLabel: View {
                 Text(Control.exposure.label(session.edit.offset(.exposure), unit: true))
             }
             if session.edit.activeScan != nil {
-                Text(bypassed ? "Bypass" : "Scan")
+                Text(bypassed ? "Bypass" : "Finish")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(bypassed ? Color.silver : Color.marker)
             }

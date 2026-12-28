@@ -41,11 +41,9 @@ struct FilmControl: View {
         let family = ["negative": "Negative", "reversal": "Reversal", "instant": "Instant", "original": "Positive"][m.edit.material] ?? ""
         return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + review + lens + gate + output
     }
-    private var isFinishDefault: Bool {
+    private var isFilmDefault: Bool {
         m.edit.finish == Edit.Finish() && m.edit.lens == nil && m.edit.one_light != true
-            && (m.edit.paper == nil || m.edit.paper == m.edit.defaultPaper)
             && m.edit.stock_grain != true
-            && (m.edit.material != "reversal" || m.edit.effectiveSlideView == "lightbox")
     }
     func effect(_ property: WritableKeyPath<Edit.Finish, Double>) -> Binding<Double> {
         Binding(get: { m.edit.finish[keyPath: property] }, set: {
@@ -226,22 +224,18 @@ struct FilmControl: View {
     var options: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Film finish").font(.headline)
+                Text("Film settings").font(.headline)
                 Spacer()
                 Button("Reset") {
-                    let prevKey = m.edit.scanStorageKey
                     m.edit.finish = Edit.Finish()
                     m.edit.lens = nil
                     m.edit.one_light = nil
-                    m.edit.paper = nil
-                    if m.edit.material == "reversal" { m.edit.slide_view = "lightbox" }
                     m.edit.stock_grain = nil
-                    m.edit.switchScanOutput(from: prevKey)
                     m.changed()
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(isFinishDefault ? silver.opacity(0.4) : accent)
-                .disabled(isFinishDefault)
+                .foregroundStyle(isFilmDefault ? silver.opacity(0.4) : accent)
+                .disabled(isFilmDefault)
             }
             if m.edit.material != "neutral" {
                 SpectralFilters(
@@ -271,26 +265,6 @@ struct FilmControl: View {
                     Text("One-light").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(height: 26).disabled(!m.isRaw)
                     .help("Balanced uses camera white balance and lab print timing. One-light feeds raw scene light straight to the film with no balance correction (RAW only).")
-                if m.edit.material == "negative" {
-                    Text("Output")
-                    Picker("Output", selection: Binding(get: { m.edit.effectivePaper ?? "endura" }, set: {
-                        let prevKey = m.edit.scanStorageKey
-                        m.edit.paper = ($0 == m.edit.defaultPaper) ? nil : $0
-                        m.edit.switchScanOutput(from: prevKey)
-                        m.changed()
-                    })) {
-                        ForEach(outputOptions, id: \.0) { code, title in
-                            Text(title).tag(code)
-                        }
-                    }.labelsHidden().pickerStyle(.segmented).frame(height: 26)
-                        .help("Output stage for color negatives: Portra Endura, Fujifilm Crystal Archive Type II, Kodak 2383 theatrical print, or ISO 5-3 Status M lab scan.")
-                } else if m.edit.material == "reversal" {
-                    HStack {
-                        Text("Slide view")
-                        Spacer()
-                        SlideViewPicker(selection: m.slideViewSelection).frame(width: 230)
-                    }
-                }
                 if let photo = m.filterProof {
                     LinkedCrop(image: photo, point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5))
                         .frame(height: 82)
@@ -386,7 +360,7 @@ struct FilmControl: View {
                         .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).help("Choose film stock, format, filter and finish")
+        }.buttonStyle(.plain).help("Choose film stock, format, filters and film settings")
             .popover(isPresented: $show, arrowEdge: .top) {
                 HStack(alignment: .top, spacing: 0) {
                     contact.padding(20)
@@ -400,6 +374,7 @@ struct FilmControl: View {
 
 struct LabReadout: View {
     @ObservedObject var m: Studio
+    @ObservedObject var scale: VisualScale
     let axis: Adjustment
     let layout: DeckLayout
     @ViewState private var showing = false
@@ -474,8 +449,17 @@ struct LabReadout: View {
                     let locked = m.edit.locks.contains(control.rawValue)
                     Hairline().gridCellUnsizedAxes(.horizontal)
                     GridRow {
-                        Text(control.title)
-                            .foregroundStyle(control == axis ? accent : .white)
+                        let target: EditingStage = m.edit.material == "negative" && control != .film ? .output : .develop
+                        Button {
+                            showing = false
+                            m.selectStage(target)
+                            scale.select(control, on: m)
+                        } label: {
+                            Text(control.title(for: m.edit))
+                                .foregroundStyle(control == axis && m.stageControls.contains(control) ? accent : .white)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Adjust in \(target.rawValue)")
                         Text(control.number(manual))
                         Text(pending && !locked ? "—" : control.number(total - manual)).foregroundStyle(silver)
                         Text(pending && !locked ? "—" : control.number(total)).fontWeight(.semibold)
@@ -484,12 +468,12 @@ struct LabReadout: View {
                                 .foregroundStyle(locked ? accent : silver)
                                 .frame(width: 24, height: 24).contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(m.waiting && !m.refining)
-                            .help("\(locked ? "Unlock" : "Lock") \(control.title.lowercased()) total across films")
+                            .help("\(locked ? "Unlock" : "Lock") \(control.title(for: m.edit).lowercased()) total across films")
                     }.font(.system(size: 13).monospacedDigit())
                 }
             }
             Text("Lock a total to keep it when changing film.").font(.caption).foregroundStyle(silver)
-        }.padding(20).frame(width: 380).background(FilmIdentity.panel).preferredColorScheme(.dark)
+        }.padding(20).frame(width: 420).background(FilmIdentity.panel).preferredColorScheme(.dark)
     }
     func column(_ title: String, _ value: String, emphasis: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -526,7 +510,7 @@ struct LabReadout: View {
                     Spacer(minLength: 3)
                     column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help("\(axis.title) · \(state). Open Lab Tech for details.")
+            }.buttonStyle(.plain).help("\(axis.title(for: m.edit)) · \(state). Open Lab Tech for details.")
         }
         .popover(isPresented: $showing, arrowEdge: .top) { details }
     }
@@ -579,7 +563,7 @@ struct Parameter: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(axis.title).font(.headline)
+                    Text(axis.title(for: m.edit)).font(.headline)
                     Text(axis.unit.isEmpty ? "Manual offset" : "Manual offset in EV")
                         .font(.caption).foregroundStyle(silver)
                 }
@@ -642,7 +626,11 @@ struct Parameter: View {
                 }.buttonStyle(.plain).foregroundStyle(silver)
             }
             if axis == .paper {
-                Text("More exposure darkens the print.").font(.caption).foregroundStyle(silver)
+                Text(EditingStage.outputExposureHelp(m.edit.scanOutputID))
+                    .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+            } else if axis == .film && m.edit.material != "neutral" {
+                Text("Adjust the light reaching the film before development.")
+                    .font(.caption).foregroundStyle(silver)
             }
         }
         .frame(width: 340).padding(18)
@@ -657,17 +645,17 @@ struct Parameter: View {
     var body: some View {
         Button {
             if selected { precise = true }
-            else { scale.selected = axis }
+            else { scale.select(axis, on: m) }
         } label: {
             HStack(spacing: size * 0.55) {
-                Text(axis.title).font(.system(size: size, weight: selected ? .semibold : .regular))
+                Text(axis.title(for: m.edit)).font(.system(size: size, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .white : silver)
                 HStack(spacing: 3) {
                     if axis == .film && m.isRaw && m.edit.autoExposure {
                         Text("Auto").font(.system(size: size * 0.78, weight: .medium)).foregroundStyle(accent)
                     }
                     if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
-                    Text(axis.number(value, units: axis == .film)).monospacedDigit()
+                    Text(axis.number(value, units: true)).monospacedDigit()
                         .font(.system(size: size, weight: selected ? .semibold : .regular))
                     if axis == .film && m.isRaw && !m.edit.autoExposure && selected {
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
@@ -678,11 +666,11 @@ struct Parameter: View {
         }
         .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.80)
         .popover(isPresented: $precise, arrowEdge: .top) { editor }
-        .accessibilityLabel(axis == .film && m.isRaw ? "Exposure offset and Auto exposure" : axis.title)
+        .accessibilityLabel(axis == .film && m.isRaw ? "Film Exposure offset and Auto exposure" : axis.title(for: m.edit))
         .accessibilityValue(axis.number(value, units: true))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(selected
               ? (axis == .film && m.isRaw ? "Click to enter a value, set RAW exposure, or toggle Auto" : "Click to enter a precise value, zero, or lock total")
-              : "Select \(axis.title.lowercased()) scale")
+              : "Select \(axis.title(for: m.edit).lowercased()) scale")
     }
 }

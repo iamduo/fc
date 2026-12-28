@@ -243,7 +243,7 @@ struct Gallery: View {
         if ids.count == 1, let id = ids.first {
             Button("Set as primary") { m.primaryFrameID = id }
             Button("Pin as reference finish") { m.pinReferenceFinish(from: id) }
-            Button("Copy Scan settings…") { m.primaryFrameID = id; copySyncSheetMode = .paste }
+            Button("Copy Finish settings…") { m.primaryFrameID = id; copySyncSheetMode = .paste }
             let isProt = m.protectionPolicy.isFrameProtected(id)
             Button(isProt ? "Unprotect frame" : "Protect frame") { m.toggleFrameProtection(id) }
             Menu("Protect group") {
@@ -387,7 +387,7 @@ struct Gallery: View {
                             .onChanged { _ in if !m.contactBypassHeld { m.contactBypassHeld = true } }
                             .onEnded { _ in m.contactBypassHeld = false }
                     )
-                    .help("Press and hold to compare neighboring frames without Scan adjustments")
+                    .help("Press and hold to compare neighboring frames without Finish adjustments")
             }
             if let lastUndo = m.batchUndoStack.last {
                 Button { _ = m.undoLastBatch() } label: {
@@ -451,7 +451,7 @@ struct Gallery: View {
                             Text("Primary: \(pf.url.lastPathComponent)").font(.system(size: 11)).foregroundStyle(silver).lineLimit(1)
                             Button("Develop primary") { m.develop(primary) }.font(.system(size: 11))
                         }
-                        Menu("Batch Scan") {
+                        Menu("Batch Finish") {
                             if let p = activePrimaryID {
                                 Button("Copy settings from primary…") { copySyncSheetMode = .paste }
                                 Button("Pin primary as reference") { m.pinReferenceFinish(from: p) }

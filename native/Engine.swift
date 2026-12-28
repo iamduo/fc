@@ -678,7 +678,37 @@ struct Inspection {
     var canUndo: Bool { !past.isEmpty && !exporting && !inStockLab && !browsing }
     var canRedo: Bool { !future.isEmpty && !exporting && !inStockLab && !browsing }
     @Published var inStockLab = false
+    // Stage selection is view state. Merely visiting Output must never
+    // rewrite a recipe, re-meter the frame, or add an undo step.
+    @Published private var workingStage: EditingStage = .develop
+    private(set) var compareOutputsOnOpen = false
     @Published var inScan = false
+    var supportsOutput: Bool { ScanSupport.canOpenScanWorkspace(material: edit.material) }
+    var editingStage: EditingStage {
+        if inScan { return .finish }
+        return supportsOutput ? workingStage : .develop
+    }
+
+    func selectStage(_ stage: EditingStage) {
+        guard hasImage, !inStockLab, !inScan, !exporting, stage == .develop || supportsOutput else { return }
+        groupDrag(false)
+        if stage == .finish {
+            openScan()
+            return
+        }
+        tray = false
+        workingStage = stage
+        if mode != "current" && !(mode == "detail" && detailOrigin == "current") { setMode("current") }
+    }
+
+    func selectPrintOutput(_ code: String) {
+        guard !inScan, !exporting, edit.material == "negative",
+              NegativeOutputCode(rawValue: code) != nil, code != edit.effectivePaper else { return }
+        let previous = edit.scanStorageKey
+        edit.paper = code == edit.defaultPaper ? nil : code
+        edit.switchScanOutput(from: previous)
+        changed()
+    }
     @Published private(set) var myStocks = VirtualStock.library(.standard)
     @Published private(set) var session = 0
     @Published private(set) var document = 0
@@ -727,8 +757,7 @@ struct Inspection {
 
     private func inferHistoryLabel(changedStock: Bool) -> String {
         if changedStock { return "Stock · \(edit.stockName)" }
-        if edit.activeScan != nil { return "Scan · \(edit.stockName) (\(edit.outputCaption))" }
-        return "Develop · \(edit.stockName)"
+        return "\(editingStage.rawValue) · \(edit.stockName) (\(edit.outputCaption))"
     }
 
     var currentFrameKey: String? { source?.path }
@@ -1116,8 +1145,9 @@ struct Inspection {
         return active.frozen
     }
 
-    func openScan() {
-        guard hasImage, ScanSupport.canOpenScanWorkspace(material: edit.material) else { return }
+    func openScan(compareOutputs: Bool = false) {
+        guard hasImage, supportsOutput, !inScan, !inStockLab, !exporting else { return }
+        compareOutputsOnOpen = compareOutputs && edit.material == "negative"
         scanDecisions.removeAll()
         inScan = true
     }
@@ -1150,7 +1180,7 @@ struct Inspection {
         groupDrag(false)
         edit = revised
         // Preserve proofed Lab Tech totals on commit (fresh Lab Tech evaluation is offered separately).
-        let label = draft.isIdentity ? "Clear Scan · \(revised.outputCaption)" : "Scan · \(revised.outputCaption)"
+        let label = "Finish · \(revised.outputCaption)"
         if revised != active.edit { remember(frozen: decision, label: label) }
         scanDecisions.removeAll()
         inScan = false
@@ -1218,7 +1248,7 @@ struct Inspection {
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         if inScan, let decisions = reply["scan_decisions"] as? [String: Object] { scanDecisions = decisions }
-        guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Scan preview.") }
+        guard let img = try proofImages(frames, reply: reply).first else { throw Problem("Missing Finish preview.") }
         return (img, ScanClippingStats.parse(reply["clipping"] as? Object), ScanScopesData.parse(reply["scopes"] as? Object))
     }
 
@@ -1264,7 +1294,7 @@ struct Inspection {
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let rows = reply["scale"] as? [[String: Double]], rows.count == 5, frames.count == 5 else {
-            throw Problem("Incomplete Scan scale.")
+            throw Problem("Incomplete Finish scale.")
         }
         return try proofImages(frames, reply: reply).enumerated().map { idx, image in
             ProofItem(id: idx, image: image, metadata: rows[idx])
@@ -1287,7 +1317,7 @@ struct Inspection {
         if let frozen = active.frozen { request["frozen"] = frozen }
         let (reply, frames) = try await requestFrames(request)
         guard let tile = try proofImages(frames, reply: reply, interpolate: false).first else {
-            throw Problem("Missing 1:1 Scan detail.")
+            throw Problem("Missing 1:1 Finish detail.")
         }
         return tile
     }

@@ -19,7 +19,7 @@ enum class ScanControl(
     internal val read: (ScanFinish) -> Double,
     val shortTitle: String = title,
 ) {
-    EXPOSURE("Scan exposure", -3.0, 3.0, 0.01, 0.50, 0.0, ScanFinish::exposure, "Scan EV"),
+    EXPOSURE("Digital Exposure", -3.0, 3.0, 0.01, 0.50, 0.0, ScanFinish::exposure, "Digital EV"),
     MIDTONES("Midtones", -100.0, 100.0, 1.0, 20.0, 0.0, ScanFinish::midtones),
     CONTRAST("Contrast", -100.0, 100.0, 1.0, 20.0, 0.0, ScanFinish::contrast),
     SHADOWS("Shadows", -100.0, 100.0, 1.0, 20.0, 0.0, ScanFinish::shadows),
@@ -30,8 +30,8 @@ enum class ScanControl(
     WHITES("Whites", 80.0, 100.0, 0.5, 2.5, 100.0, ScanFinish::whites),
     SHADOW_ROLLOFF("Shadow roll-off", 0.0, 100.0, 1.0, 15.0, 0.0, ScanFinish::shadowRolloff, "Sh. roll"),
     HIGHLIGHT_ROLLOFF("Highlight roll-off", 0.0, 100.0, 1.0, 15.0, 0.0, ScanFinish::highlightRolloff, "Hi. roll"),
-    WARMTH("Scan warmth", -0.60, 0.60, 0.01, 0.10, 0.0, ScanFinish::warmth, "Warmth"),
-    TINT("Scan tint", -0.45, 0.45, 0.01, 0.05, 0.0, ScanFinish::tint, "Tint"),
+    WARMTH("Digital Warmth", -0.60, 0.60, 0.01, 0.10, 0.0, ScanFinish::warmth, "Warmth"),
+    TINT("Digital Tint", -0.45, 0.45, 0.01, 0.05, 0.0, ScanFinish::tint, "Tint"),
     SATURATION("Saturation", 0.0, 200.0, 1.0, 20.0, 100.0, ScanFinish::saturation),
     SHADOWS_WARMTH("Shadow warmth", -0.60, 0.60, 0.01, 0.10, 0.0, ScanFinish::shadowsWarmth, "Sh. warmth"),
     SHADOWS_TINT("Shadow tint", -0.45, 0.45, 0.01, 0.05, 0.0, ScanFinish::shadowsTint, "Sh. tint"),
@@ -255,18 +255,18 @@ data class ScanFinish(
             val controls = ScanControl.entries
             val present = controls.filter { json.has(it.id) }
             require(json.length() == present.size && (!requireAll || present.size == controls.size)) {
-                "Unexpected or missing Scan controls."
+                "Unexpected or missing Finish controls."
             }
             val result = present.fold(identity) { out, c ->
                 val v = (json.opt(c.id) as? Number)?.toDouble()
                 require(v != null && v.isFinite() && v >= c.low - 1e-9 && v <= c.high + 1e-9) {
-                    "Invalid Scan value for ${c.id}."
+                    "Invalid Finish value for ${c.id}."
                 }
                 out.replacing(c, v)
             }
             require(result.highlightStart >= result.shadowEnd + 0.05 - 1e-9 &&
                 result.whiteClip >= result.blackClip + 5.0 - 1e-9 && result.whites >= result.blacks + 5.0 - 1e-9) {
-                "The Scan ranges overlap."
+                "The Finish ranges overlap."
             }
             return result
         }

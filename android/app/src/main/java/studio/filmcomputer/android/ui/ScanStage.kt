@@ -312,7 +312,7 @@ private fun ScanPhoto(
         if (main == null || (wipe && comparison == null)) {
             CircularProgressIndicator(Modifier.size(23.dp), strokeWidth = 2.dp)
         }
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Scan photograph" }
+        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Finish photograph" }
             .pointerInput(wipe, actual, w, h) {
                 detectTapGestures(
                     onDoubleTap = { p ->

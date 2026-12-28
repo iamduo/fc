@@ -61,16 +61,25 @@ import SwiftUI
         try settle("develop", capture: true)
         precondition(scale.items.compactMap { $0.metadata["value"] } == [-1, -0.5, 0, 0.5, 1])
         let active = studio.edit
-        scale.selected = .paper
+        studio.selectStage(.output)
         RunLoop.main.run(until: Date().addingTimeInterval(0.06))
-        scale.selected = .film
+        studio.selectStage(.develop)
         try settle("quick return")
         precondition(scale.items.count == 5 && scale.rendered?.axis == .film)
+        studio.selectStage(.output)
+        try settle("Output")
         for axis in [Adjustment.tint, .warmth, .paper] {
-            scale.selected = axis
+            scale.select(axis, on: studio)
             try settle(axis.title)
             precondition(scale.items.count == 5 && studio.edit == active)
+            studio.selectStage(.develop)
+            try settle("Develop")
+            precondition(scale.rendered?.axis == .film)
+            studio.selectStage(.output)
+            try settle("Restore output control")
+            precondition(scale.rendered?.axis == axis && studio.edit == active)
         }
+        studio.selectStage(.develop)
         window.setContentSize(NSSize(width: 1000, height: 680))
         studio.edit.slide_stock = "ektachrome100"
         studio.select("reversal")
@@ -159,10 +168,12 @@ import SwiftUI
         scale.adopt(4, on: studio)
         precondition(scale.key(studio).stops == [1, 1.5, 2, 2.5, 3])
         // Check Tint narrow fine window inside its wider full range.
-        scale.selected = .tint
+        studio.selectStage(.output)
+        try settle("Output tint")
+        scale.select(.tint, on: studio)
         try settle("tint", capture: true)
         precondition(scale.items.compactMap { $0.metadata["value"] } == [-0.1, -0.05, 0, 0.05, 0.1])
-        scale.selected = .film
+        studio.selectStage(.develop)
         let catalog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: catalog) }
         let library = Studio(libraryURL: catalog)

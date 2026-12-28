@@ -29,6 +29,77 @@ import XCTest
         first.tap()
     }
 
+    func testEditingStages() throws {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+        func button(_ id: String) -> XCUIElement {
+            let item = app.buttons[id]
+            if !item.exists || !item.isHittable {
+                XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            }
+            return item
+        }
+        XCTAssertTrue(button("film_ev").label.contains("Film Exposure"))
+        XCTAssertFalse(app.buttons["warmth"].exists)
+        XCTAssertFalse(app.buttons["print_ev"].exists)
+        XCTAssertTrue(button("stage-develop").isSelected)
+        XCTAssertTrue(button("open-scan").label.contains("Finish"))
+        XCTAssertTrue(button("proof-2").isSelected)
+        capture("Develop landscape")
+        button("current-output").tap()
+        XCTAssertTrue(button("stage-output").isSelected)
+        XCTAssertTrue(button("print_ev").label.contains("Print Exposure"))
+        XCTAssertFalse(app.buttons["film_ev"].exists)
+        XCTAssertTrue(button("warmth").isEnabled)
+        XCTAssertTrue(button("tint").isEnabled)
+        XCTAssertTrue(button("Export").isEnabled)
+        XCTAssertFalse(app.buttons["Undo"].isEnabled)
+        capture("Output landscape")
+        button("output-kodak_2383").tap()
+        XCTAssertTrue(button("print_ev").label.contains("Printer Exposure"))
+        button("output-lab_scan_m").tap()
+        XCTAssertTrue(button("print_ev").label.contains("Scan Balance"))
+        button("proof-3").tap()
+        XCTAssertTrue(button("print_ev").label.contains("0.50"))
+        button("Undo").tap()
+        XCTAssertTrue(button("print_ev").label.contains("0.00"))
+        button("output-endura").tap()
+        button("output-compare").tap()
+        XCTAssertTrue(button("scan-compare-outputs").isSelected)
+        XCTAssertTrue(button("scan-outputs-compare-saved").isSelected)
+        XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 22))
+        capture("Output comparison")
+        button("scan-output-tile-crystal_archive").tap()
+        button("scan-cancel").tap()
+        button("Discard").tap()
+        XCTAssertTrue(button("output-endura").isSelected)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(button("output-endura").isSelected)
+        XCTAssertTrue(button("Export").isEnabled)
+        capture("Output portrait")
+        button("stage-develop").tap()
+        XCTAssertTrue(button("film_ev").label.contains("0.00"))
+        button("stocks").tap()
+        button("ektachrome100").tap()
+        XCTAssertTrue(button("warmth").isEnabled)
+        button("stage-output").tap()
+        XCTAssertTrue(button("output-lightbox").isSelected)
+        button("output-lab_scan").tap()
+        XCTAssertTrue(button("output-lab_scan").isSelected)
+        XCTAssertFalse(app.buttons["print_ev"].exists)
+        XCTAssertTrue(button("Export").isEnabled)
+        capture("Output slide")
+        button("open-scan").tap()
+        XCTAssertTrue(button("scan-control-exposure").label.contains("Digital Exposure"))
+        button("scan-cancel").tap()
+        XCTAssertTrue(button("output-lab_scan").isSelected)
+        button("Undo").tap()
+        XCTAssertTrue(button("output-lightbox").isSelected)
+    }
+
     func testScanLayouts() throws {
         let prior = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = prior }
@@ -144,7 +215,7 @@ import XCTest
         XCTAssertTrue(exposure.label.contains("+0.01"), exposure.label)
         button("scan-apply").tap()
         let reopen = button("open-scan")
-        XCTAssertEqual(reopen.label, "Scan, active")
+        XCTAssertEqual(reopen.label, "Finish, active")
         reopen.tap()
         XCTAssertTrue(button("scan-control-exposure").label.contains("+0.01"))
         button("scan-cancel").tap()
@@ -157,7 +228,7 @@ import XCTest
         app.buttons["stocks"].tap()
         app.buttons["ektachrome100"].tap()
         app.buttons["stocks"].tap()
-        if app.buttons["Film finish"].exists { app.buttons["Film finish"].tap() }
+        if app.buttons["Film Settings"].exists { app.buttons["Film Settings"].tap() }
         let amber = app.buttons["filter-85B"]
         XCTAssertTrue(amber.waitForExistence(timeout: 5))
         capture("Bare lens")
@@ -177,7 +248,9 @@ import XCTest
         app.buttons["remove-filter"].tap()
         XCTAssertFalse(blue.isSelected)
         XCTAssertTrue(app.staticTexts["Bare lens"].exists)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        // The settings popover occupies the left side in portrait.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)).tap()
+        XCTAssertTrue(app.buttons["Undo"].wait(for: \.isHittable, toEqual: true, timeout: 3))
         app.buttons["Undo"].tap()
         XCTAssertTrue(app.buttons["stocks"].label.contains("80A"))
         app.buttons["Undo"].tap()
@@ -229,7 +302,7 @@ import XCTest
         try openExample()
         XCTAssertTrue(app.buttons["Add to roll"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["frame-counter"].exists)
-        app.buttons["Increase Exposure"].tap()
+        app.buttons["Increase Film Exposure"].tap()
         app.buttons["Pick frame"].tap()
         app.buttons["Photographs"].tap()
         try XCTSkipUnless(singles.count >= 2, "Supply two examples")
@@ -369,6 +442,7 @@ import XCTest
         XCTAssertTrue(far.waitForExistence(timeout: 6))
         XCTAssertTrue(ruler.waitForExistence(timeout: 6))
         for (axis, fineEdge, limit) in [("film_ev","1.00","3.00"), ("print_ev","1.00","2.00"), ("warmth","0.20","0.60"), ("tint","0.10","0.45")] {
+            if axis == "print_ev" { app.buttons["stage-output"].tap() }
             if !app.buttons[axis].isSelected { app.buttons[axis].tap() }
             XCTAssertTrue(far.label.contains("+" + fineEdge))
             XCTAssertTrue(app.buttons["proof-0"].label.contains("-" + fineEdge))
@@ -419,7 +493,7 @@ import XCTest
         camera.tap()
         XCTAssertTrue(camera.isSelected)
         app.buttons["Apply"].tap()
-        app.buttons["Increase Exposure"].tap()
+        app.buttons["Increase Film Exposure"].tap()
         XCTAssertTrue(exposure.label.contains("0.50"))
         exposure.tap()
         linear.tap()
@@ -462,7 +536,7 @@ import XCTest
         app.buttons["Apply"].tap()
         XCTAssertTrue(app.buttons["film_ev"].label.contains("0.01"))
         app.buttons["stocks"].tap()
-        if app.buttons["Film finish"].exists { app.buttons["Film finish"].tap() }
+        if app.buttons["Film Settings"].exists { app.buttons["Film Settings"].tap() }
         XCTAssertTrue(app.staticTexts["Diffusion"].waitForExistence(timeout: 3))
         let grain = app.descendants(matching: .any)["finish-Grain"]
         let low = grain.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
@@ -520,7 +594,7 @@ import XCTest
         capture("Scrub")
         undo.tap()
         XCTAssertTrue(brighter.isSelected)
-        app.buttons["Increase Exposure"].tap()
+        app.buttons["Increase Film Exposure"].tap()
         // Reaching +1.00 reveals +1.50 at proof-4 while keeping +1.00 selected at proof-3.
         XCTAssertTrue(exposure.label.contains("1.00"))
         XCTAssertTrue(app.buttons["proof-3"].isSelected)
@@ -534,12 +608,13 @@ import XCTest
         undo.tap()
         dark.press(forDuration: 0.25, thenDragTo: photo)
         XCTAssertFalse(undo.isEnabled)
+        app.buttons["stage-output"].tap()
         app.buttons["warmth"].tap()
         XCTAssertTrue(app.buttons["warmth"].isSelected)
         app.buttons["proof-3"].tap()
         XCTAssertTrue(app.buttons["warmth"].label.contains("0.10"))
         app.buttons["lab"].tap()
-        let lock = app.buttons["Lock Exposure total"]
+        let lock = app.buttons["Lock Film Exposure total"]
         XCTAssertTrue(lock.waitForExistence(timeout: 2))
         app.buttons["Lab Tech off"].tap()
         XCTAssertFalse(app.buttons["intent-portrait"].exists)
@@ -552,13 +627,14 @@ import XCTest
         app.buttons["intent-auto"].tap()
         capture("Readings")
         lock.tap()
-        XCTAssertTrue(app.buttons["Unlock Exposure total"].exists)
+        XCTAssertTrue(app.buttons["Unlock Film Exposure total"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).tap()
-        app.buttons["film_ev"].tap()
+        app.buttons["stage-develop"].tap()
         app.buttons["film_ev"].tap()
         XCTAssertTrue(app.buttons["Unlock total"].isEnabled)
         app.buttons["Apply"].tap()
-        app.buttons["warmth"].tap()
+        app.buttons["stage-output"].tap()
+        XCTAssertTrue(app.buttons["warmth"].isSelected)
         app.buttons["stocks"].tap()
         let slide = app.buttons["ektachrome100"]
         XCTAssertTrue(slide.waitForExistence(timeout: 2))
