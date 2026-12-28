@@ -201,31 +201,38 @@ def main():
             if partial_highlight.supports_stock(key):
                 hm = partial_highlight.model(model, True)
                 stocks_list_entry["highlightModel"] = hm
+                stocks_list_entry["highlightFast"] = partial_highlight.model(fast_id, True)
                 stocks_list_entry["highlightRevision"] = stock_revision(key, hm)
             if key != "neutral":
                 if catalog.is_custom(key):
                     stocks_list_entry.update(
                         axes=stock_lab.axes(key),
                         baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
-                        areaModel=model, areaRevision=stock_revision(key, model),
+                        areaModel=model, areaFast=fast_id, areaRevision=stock_revision(key, model),
                         grainScale=1.,
                     )
                 else:
                     area = grain_sampling.fingerprint(key)
+                    area_fast = grain_sampling.fingerprint(key, accelerated=True)
                     grain = grain_v2.fingerprint(key)
+                    grain_fast = grain_v2.fingerprint(key, accelerated=True)
                     stocks_list_entry.update(
                         axes=stock_lab.axes(key),
                         baseline=stock_lab.profile(stock_lab.VirtualStock.draft(key, {})),
-                        areaModel=area, areaRevision=stock_revision(key, area),
-                        grainModel=grain, grainRevision=stock_revision(key, grain),
+                        areaModel=area, areaFast=area_fast, areaRevision=stock_revision(key, area),
+                        grainModel=grain, grainFast=grain_fast, grainRevision=stock_revision(key, grain),
                         grainScale=grain_v2.SCALE.get(key, 1.),
                     )
             stock_variants = variants.available(include_replay=True, stock=key)
             if stock_variants:
-                stocks_list_entry["variants"] = stock_variants
+                enriched = []
                 for item in stock_variants:
                     path, _ = variants.resolve(item["id"])
                     shutil.copyfile(path, folder / path.name)
+                    row = dict(item)
+                    row["fastModel"] = variants.accelerated_hash(item["id"])
+                    enriched.append(row)
+                stocks_list_entry["variants"] = enriched
             stocks_out.append(stocks_list_entry)
             pack(folder / (code + ".fcp"), key)
             print(name, stocks_out[-1]["revision"], flush=True)

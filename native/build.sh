@@ -3,19 +3,30 @@ set -eu
 cd "$(dirname "$0")/.."
 app="Film Computer.app/Contents"
 mkdir -p .work/swift "$app/MacOS" "$app/Resources"
-bash native/build-faces.sh
+bash native/build-mac-core.sh
 swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" \
-    native/Brand.swift native/FilmModel.swift native/ExportMetadata.swift native/ScanModel.swift native/ScanScopes.swift native/ScanPresets.swift native/ScanHistory.swift native/ScanBatch.swift native/ScanLightingGroups.swift native/ScanBatchExport.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift native/Engine.swift native/MacBatch.swift native/MacLightingGroups.swift native/MacBatchExport.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift native/ProofHistoryViews.swift native/ScanStudio.swift native/Workspace.swift \
-    native/StockLab.swift native/StockFigures.swift -o .work/FilmComputer
+    -import-objc-header native/iPad/Core/Bridge.h \
+    native/Brand.swift native/FilmModel.swift native/ExportMetadata.swift native/ScanModel.swift native/ScanScopes.swift native/ScanPresets.swift native/ScanHistory.swift native/ScanBatch.swift native/ScanLightingGroups.swift native/ScanBatchExport.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift native/MacNativeEngine.swift native/Engine.swift native/MacBatch.swift native/MacLightingGroups.swift native/MacBatchExport.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift native/ProofHistoryViews.swift native/ScanStudio.swift native/Workspace.swift \
+    native/StockLab.swift native/StockFigures.swift \
+    .work/mac/libFilmComputerCore.a .work/mac/libLibRaw.a \
+    -lc++ -lz \
+    -framework Metal -framework Accelerate -framework Vision -framework CoreML -framework ImageIO -framework CoreGraphics \
+    -o .work/FilmComputer
 # Swap the executable without truncating a mapped copy in an open session.
 cp .work/FilmComputer "$app/MacOS/FilmComputer.new"
 mv "$app/MacOS/FilmComputer.new" "$app/MacOS/FilmComputer"
 cp native/Info.plist "$app/Info.plist"
+cp .work/mac/default.metallib "$app/Resources/default.metallib"
+# Bundle packed film stock profiles (.fcp), variants (.fcv), catalog.json, and LibRaw notices.
+rm -rf "$app/Resources/Materials"
+mkdir -p "$app/Resources/Materials"
+cp .work/ipad/Materials/catalog.json .work/ipad/Materials/*.fcp "$app/Resources/Materials/"
+for f in .work/ipad/Materials/*.fcv .work/ipad/Materials/LibRaw-*.txt; do
+    if [[ -f "$f" ]]; then cp "$f" "$app/Resources/Materials/"; fi
+done
 mkdir -p "$app/Resources/ScanGuide"
 cp docs/ScanGuide/index.html docs/ScanGuide/*.jpg "$app/Resources/ScanGuide/"
-bash native/prepare-variants.sh
-cp .work/StockVariants.json "$app/Resources/StockVariants.json"
-# A linked checkout or /Applications install may not sit next to the repo or lab.
+# Optional dev references only (unused at runtime unless FC_PYTHON_WORKER=1).
 printf '%s' "$PWD" > "$app/Resources/Root.txt"
 printf '%s' "${FC_LAB:-}" > "$app/Resources/Lab.txt"
 bash native/build-icon.sh --mac "$app/Resources/Icon.icns"

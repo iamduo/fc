@@ -103,14 +103,9 @@ private struct CommandBar: View {
                 }
                 Hairline(vertical: true).frame(height: 20).padding(.horizontal, 4)
                 Menu {
-                    Button("JPEG and recipe…") { m.save(accelerated: m.edit.virtual == nil, jpeg: true) }
-                    if m.edit.virtual == nil {
-                        Button("Fast PNG and recipe…") { m.save(accelerated: true) }
-                        Button("Fast TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
-                    }
-                    Divider()
-                    Button("Reference PNG and recipe…") { m.save() }
-                    Button("Reference TIFF and recipe…") { m.save(tiff: true) }
+                    Button("JPEG and recipe…") { m.save(accelerated: true, jpeg: true) }
+                    Button("16-bit PNG and recipe…") { m.save(accelerated: true) }
+                    Button("16-bit TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
                     Divider()
                     Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
                     Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
@@ -278,16 +273,6 @@ struct Desktop: View {
         } else if m.waiting {
             VStack(spacing: 14) {
                 ProgressView("Preparing photograph…")
-                if showLabHint {
-                    Text("If macOS asks for access to Documents, allow it to load the local film lab.")
-                        .foregroundStyle(silver)
-                }
-            }.task(id: m.session) {
-                showLabHint = false
-                if labDirectory.pathComponents.contains("Documents") {
-                    try? await Task.sleep(for: .seconds(8))
-                    if !Task.isCancelled { showLabHint = true }
-                }
             }
         } else {
             VStack(spacing: 16) {
@@ -442,9 +427,9 @@ struct Desktop: View {
                     Button("Open photograph…") { studio.open() }.keyboardShortcut("o")
                         .disabled(studio.exporting || drafting)
                     Button("Load recipe…") { studio.loadRecipe() }.disabled(!studio.hasImage || studio.waiting || drafting)
-                    Button("Export JPEG and recipe…") { studio.save(accelerated: studio.edit.virtual == nil, jpeg: true) }
+                    Button("Export JPEG and recipe…") { studio.save(accelerated: true, jpeg: true) }
                         .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || drafting)
-                    Button("Export reference PNG and recipe…") { studio.save() }.keyboardShortcut("e")
+                    Button("Export 16-bit PNG and recipe…") { studio.save(accelerated: true) }.keyboardShortcut("e")
                         .disabled(!studio.hasImage || studio.waiting || !studio.error.isEmpty || drafting)
                 }
                 CommandGroup(after: .toolbar) {

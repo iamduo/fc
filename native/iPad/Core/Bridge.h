@@ -22,6 +22,8 @@ void *pad_scene_create(const float *rgb, int w, int h, const double *boxes, int 
 void pad_scene_close(void *scene);
 int pad_meter_scene(void *stock, const void *scene, const char *intent, int locks,
                     const double *manual, int limited, double *result, char *reason, int capacity);
+int pad_meter_scene_ext(void *stock, const void *scene, const char *intent, int locks,
+                        const double *manual, int limited, double *result11, char *reason, int capacity);
 double pad_preview_gain(void *stock, double gate, int source, int display);
 // controls = film EV, print EV, warmth, tint, grain, halation, diffusion, gate mm,
 // area-grain multiplier (zero preserves the original point-sampled kernel)

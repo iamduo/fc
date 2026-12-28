@@ -1,9 +1,11 @@
 #import <Metal/Metal.h>
+#import <Foundation/Foundation.h>
 #include "Material.hpp"
 #include "Preview.h"
 #include "../../../filmcomputer/ScanKernel.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -27,6 +29,26 @@ struct Kernels {
 
     Kernels() {
         id<MTLLibrary> library = [device newDefaultLibrary];
+        if (!library) {
+            NSMutableArray<NSString *> *candidates = [NSMutableArray array];
+            if (const char *envPath = std::getenv("FC_METALLIB"); envPath && *envPath) {
+                [candidates addObject:[NSString stringWithUTF8String:envPath]];
+            }
+            if (NSString *res = [[NSBundle mainBundle] pathForResource:@"default" ofType:@"metallib"]) {
+                [candidates addObject:res];
+            }
+            if (NSString *execDir = [[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent]) {
+                [candidates addObject:[execDir stringByAppendingPathComponent:@"default.metallib"]];
+                [candidates addObject:[execDir stringByAppendingPathComponent:@"mac/default.metallib"]];
+            }
+            [candidates addObject:@".work/mac/default.metallib"];
+            for (NSString *path in candidates) {
+                if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+                    library = [device newLibraryWithURL:[NSURL fileURLWithPath:path] error:nil];
+                    if (library) break;
+                }
+            }
+        }
         auto build = [&](NSString *name) -> Pipeline {
             id<MTLFunction> function = [library newFunctionWithName:name];
             return function ? [device newComputePipelineStateWithFunction:function error:nil] : nil;

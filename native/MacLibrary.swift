@@ -1,9 +1,13 @@
 import SwiftUI
 
 let allStockVariants: [StockVariant] = {
-    guard let url = Bundle.main.url(forResource: "StockVariants", withExtension: "json"),
-          let data = try? Data(contentsOf: url) else { return [] }
-    return (try? JSONDecoder().decode([StockVariant].self, from: data)) ?? []
+    if let url = Bundle.main.url(forResource: "StockVariants", withExtension: "json"),
+       let data = try? Data(contentsOf: url),
+       let decoded = try? JSONDecoder().decode([StockVariant].self, from: data),
+       !decoded.isEmpty {
+        return decoded
+    }
+    return MacCatalog.allVariants
 }()
 
 func stockVariants(for stockID: String) -> [StockVariant] {

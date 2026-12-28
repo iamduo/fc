@@ -250,6 +250,7 @@ struct Decision {
     string reason;
     Knobs x{};
     double gain=0,risk=0;
+    double highlightL=-1.0,minSubjectL=100.0;
 };
 
 static Decision recommend(Plan plan) {
@@ -333,12 +334,18 @@ static Decision recommend(Plan plan) {
         for (int i=0;i<plan.regions.size();i++) if (plan.regions[i].sign>0 && best.levels[i]<start.levels[i])
             reason="Leave more room for texture in the highlights.";
     }
-    return {1,reason,best.x,gain,risk};
+    double highlightL=-1.0,minSubjectL=100.0;
+    for (size_t i=0;i<plan.regions.size() && i<best.levels.size();i++) {
+        if (plan.regions[i].sign==0) minSubjectL=min(minSubjectL,best.levels[i]);
+        else if (plan.regions[i].sign>0) highlightL=best.levels[i];
+    }
+    return {1,reason,best.x,gain,risk,highlightL,minSubjectL};
 }
 } // namespace pad
 
 static int meterScene(void *ptr, const pad::Scene &scene, const char *intent, int locks,
-                      const double *manual, int limited, double *result, char *reason, int capacity) {
+                      const double *manual, int limited, double *result, char *reason, int capacity,
+                      bool extended = false) {
     pad::Plan plan(scene, *static_cast<pad::Material*>(ptr), intent, locks, manual);
     auto d = pad::recommend(plan);
     pad::Knobs limits{.33, .2, .07, .06};
@@ -346,6 +353,23 @@ static int meterScene(void *ptr, const pad::Scene &scene, const char *intent, in
         d = {2, "The rendered source has limited highlight latitude.", {}, d.gain, d.risk};
     std::copy(d.x.begin(), d.x.end(), result);
     result[4] = d.gain; result[5] = d.risk; result[6] = scene.source; result[7] = d.status;
+    if (extended) {
+        result[8] = d.highlightL;
+        result[9] = d.minSubjectL;
+        pad::Series mids;
+        for (const auto &mask : scene.masks) {
+            float m = 0.0f;
+            for (float v : mask) if (v > m) m = v;
+            if (m <= 0.0f) continue;
+            float thresh = 0.4f * m;
+            pad::Series vals;
+            for (int i = 0; i < scene.n; i++) {
+                if (mask[i] > thresh) vals.push_back(scene.ev[i]);
+            }
+            if (!vals.empty()) mids.push_back(pad::percentile(std::move(vals), 0.5));
+        }
+        result[10] = mids.empty() ? 0.0 : pad::percentile(std::move(mids), 0.5);
+    }
     std::snprintf(reason, capacity, "%s", d.reason.c_str());
     return 1;
 }
@@ -362,7 +386,15 @@ extern "C" int pad_meter_scene(void *ptr, const void *scene, const char *intent,
                                const double *manual, int limited, double *result, char *reason, int capacity) {
     try {
         return meterScene(ptr, *static_cast<const pad::Scene*>(scene), intent, locks, manual,
-                          limited, result, reason, capacity);
+                          limited, result, reason, capacity, false);
+    } catch (...) { return 0; }
+}
+
+extern "C" int pad_meter_scene_ext(void *ptr, const void *scene, const char *intent, int locks,
+                                   const double *manual, int limited, double *result11, char *reason, int capacity) {
+    try {
+        return meterScene(ptr, *static_cast<const pad::Scene*>(scene), intent, locks, manual,
+                          limited, result11, reason, capacity, true);
     } catch (...) { return 0; }
 }
 

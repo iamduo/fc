@@ -93,6 +93,7 @@ struct VirtualStock: Codable, Hashable {
 // versions still use the original grain and viewing fields on the wire.
 struct StockVariant: Decodable, Identifiable {
     let id, name, model: String
+    var fastModel: String?
     var stock: String?
     var supersedes: String?
     var kind: String?

@@ -266,11 +266,11 @@ struct Edit: Codable, Equatable {
     }
 }
 
-func surface(_ data:Data,_ dimensions:[Int],interpolate:Bool=true) -> CGImage? {
+func surface(_ data:Data,_ dimensions:[Int],interpolate:Bool=true,srgb:Bool=false) -> CGImage? {
     guard dimensions.count==2,dimensions[0]>0, dimensions[1]>0,
           dimensions[0]<=4096,dimensions[1]<=4096,data.count==dimensions[0]*dimensions[1]*8,
           let provider=CGDataProvider(data:data as CFData),
-          let space=CGColorSpace(name:CGColorSpace.linearSRGB) else {return nil}
+          let space=CGColorSpace(name:srgb ? CGColorSpace.sRGB : CGColorSpace.linearSRGB) else {return nil}
     let format=CGBitmapInfo.byteOrder16Little.union(CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue))
     return CGImage(width:dimensions[0],height:dimensions[1],bitsPerComponent:16,bitsPerPixel:64,
                    bytesPerRow:8*dimensions[0],space:space,bitmapInfo:format,provider:provider,decode:nil,
@@ -361,18 +361,25 @@ func offerTestStrips(_ edit:Edit, _ reply:Object) -> Bool {
 }
 
 /// Serial requests keep the renderer, spectral tables and scene evidence alive.
+/// Runs natively in-process on C++17 / Metal / LibRaw by default; set FC_PYTHON_WORKER=1
+/// only to compare against the offline Python reference subprocess.
 final class PipeEngine: @unchecked Sendable {
+    private let usePythonSubprocess = ProcessInfo.processInfo.environment["FC_PYTHON_WORKER"] == "1"
+    private lazy var native = NativeMacEngine()
     private var child:Process?
     private var writer: FileHandle?
     private var reader: FileHandle?
     private var pending=Data()
-    var isRunning: Bool { child?.isRunning == true }
+    var isRunning: Bool { usePythonSubprocess ? (child?.isRunning == true) : true }
     deinit {
         try? writer?.close()
         try? reader?.close()
         if child?.isRunning == true { child?.terminate() }
     }
     func call(_ payload:Object) throws -> (Object,[Data]) {
+        if !usePythonSubprocess {
+            return try native.call(payload)
+        }
         if child?.isRunning != true {
             // Let macOS address the initial file access request to the editor.
             // An interpreter waiting on Documents cannot report a startup error.
@@ -424,8 +431,9 @@ struct ProofItem: Identifiable {
 
 func proofImages(_ frames: [Data], reply: Object, interpolate: Bool = true) throws -> [NSImage] {
     let sizes = reply["surface_sizes"] as? [[Int]] ?? []
+    let isSRGB = reply["surface_srgb"] as? Bool == true
     return try frames.enumerated().map { i, data in
-        if i < sizes.count, let pixels = surface(data, sizes[i], interpolate: interpolate) {
+        if i < sizes.count, let pixels = surface(data, sizes[i], interpolate: interpolate, srgb: isSRGB) {
             return NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
         }
         guard let image = NSImage(data: data) else { throw Problem("Could not display the developed photo.") }
@@ -1465,8 +1473,9 @@ struct Inspection {
                                "linear_surface": true, "uncropped": true, "edge": 1440]
         request["frozen"] = active.frozen
         let (reply, frames) = try await requestFrames(request)
+        let isSRGB = reply["surface_srgb"] as? Bool == true
         guard let data = frames.first, let sizes = reply["surface_sizes"] as? [[Int]],
-              let size = sizes.first, let image = surface(data, size) else { throw Problem("Missing crop proof.") }
+              let size = sizes.first, let image = surface(data, size, srgb: isSRGB) else { throw Problem("Missing crop proof.") }
         return (image, Framing.camera(reply["camera_metadata"] as? [Int] ?? []))
     }
 
@@ -1931,7 +1940,7 @@ struct Inspection {
                 let backends = reply["preview_backends"] as? [String] ?? ["reference"]
                 let label = backends.map { ["cpu":"CPU", "metal":"Metal", "reference":"Reference"][$0] ?? $0 }
                     .joined(separator: " + ")
-                self.info = String(format: "%@ · %.0f ms worker time", label, (reply["seconds"] as? Double ?? 0)*1000)
+                self.info = String(format: "%@ · %.0f ms", label, (reply["seconds"] as? Double ?? 0)*1000)
             }
         }catch {self.error=error.localizedDescription}
     }
