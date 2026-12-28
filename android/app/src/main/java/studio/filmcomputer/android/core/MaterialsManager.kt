@@ -130,6 +130,8 @@ class MaterialsManager(private val context: Context) {
             paperModels = paperModels,
             inputVersion = root.getString("inputVersion"),
             transform = root.getString("transform"),
+            slideViewModel = root.getString("slideViewModel"),
+            scanImplementation = root.getString("scan_implementation"),
         )
     }
 
@@ -185,6 +187,8 @@ class MaterialsManager(private val context: Context) {
             grainModel = o.optNullableString("grainModel"),
             grainRevision = o.optNullableString("grainRevision"),
             grainScale = if (o.has("grainScale") && !o.isNull("grainScale")) o.getDouble("grainScale") else null,
+            lightboxMatrix = o.optJSONObject("lightbox")?.getJSONArray("matrix")?.let(::parseDoubles),
+            lightboxRevision = o.optJSONObject("lightbox")?.getString("revision"),
         )
     }
 

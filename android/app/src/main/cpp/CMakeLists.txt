@@ -24,6 +24,7 @@ target_compile_options(libraw_static PRIVATE -w -O3 -fno-math-errno)
 add_library(filmcomputer_jni SHARED
     "${FC_CORE_DIR}/Input.cpp"
     "${FC_CORE_DIR}/Render.cpp"
+    "${FC_CORE_DIR}/Scan.cpp"
     "${FC_CORE_DIR}/Lab.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/fc_image_io.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/fc_jni.cpp"

@@ -1,0 +1,168 @@
+package studio.filmcomputer.android.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+private val scanSteps = listOf(
+    "Start in Develop" to
+        "Choose a color negative or slide film and tap Scan. Try a finish before applying it. Look for Guide, Presets and Proofs in the header or the three-dot menu.",
+    "Compare four outputs" to
+        "For a negative, tap 4 Outputs. Compare the same settings or each output’s saved finish. Choose a tile, then return to Adjusted. For slides, go straight to Tone.",
+    "Set the tone" to
+        "Sweep over the five crops to preview a change. Lift on a crop to keep it or slide away to cancel. Drag a slider for a broad change. Tap its value for precise entry.",
+    "Balance the color" to
+        "In Color, tap Sample neutral and touch a gray area in the photograph. Try half the correction to keep some warmth in a sunset.",
+    "Check fine detail" to
+        "In Detail, tap 1:1 to check sharpening on an edge. Use Pin 2nd to compare grain in a smooth area. Tap Fit to see the whole frame.",
+    "Inspect the result" to
+        "Use the loupe and histogram to judge texture and brightness. Turn on Clipping to locate lost shadow or highlight detail. Overlays stay out of the export.",
+    "Save a proof and apply" to
+        "Drag the Wipe divider to compare the draft with the original output. To keep a version, open Proofs and tap Save proof. Tap Apply in Scan to return to Develop.",
+)
+
+@Composable
+fun ScanGuide(onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.padding(12.dp).widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight(0.92f),
+            shape = RoundedCornerShape(18.dp),
+            color = FcColors.Panel,
+        ) {
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                    PanelHeading("Scan guide") {
+                        TextButton(onClick = onDismiss, modifier = Modifier.testTag("scan-guide-done")) {
+                            Text("Done")
+                        }
+                    }
+                }
+                HairlineDivider()
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    scanSteps.forEachIndexed { index, (title, body) ->
+                        if (index > 0) HairlineDivider()
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            ScanDiagram(index, Modifier.fillMaxWidth(0.24f).aspectRatio(1.3f))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+                                ) {
+                                    Text("0" + (index + 1), color = FcColors.Marker, style = MaterialTheme.typography.labelMedium)
+                                    Text(title, style = MaterialTheme.typography.titleMedium)
+                                }
+                                Text(body, style = MaterialTheme.typography.bodyMedium, color = FcColors.Silver, lineHeight = 20.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanDiagram(index: Int, modifier: Modifier) {
+    Canvas(modifier.background(FcColors.Stage, RoundedCornerShape(8.dp)).padding(6.dp)) {
+        val w = size.width
+        val h = size.height
+        fun landscape(x: Float, y: Float, width: Float, height: Float, sky: Color) {
+            val brush = Brush.verticalGradient(listOf(sky, FcColors.CurveAmber), y, y + height)
+            drawRect(brush, Offset(x, y), Size(width, height))
+            drawCircle(Color.White, width.coerceAtMost(height) * 0.09f, Offset(x + width * 0.73f, y + height * 0.3f))
+            val ridge = Path().apply {
+                moveTo(x, y + height * 0.7f)
+                lineTo(x + width * 0.34f, y + height * 0.18f)
+                lineTo(x + width * 0.7f, y + height * 0.76f)
+                lineTo(x + width, y + height * 0.55f)
+                lineTo(x + width, y + height)
+                lineTo(x, y + height)
+                close()
+            }
+            drawPath(ridge, Color(0xFF344355))
+        }
+        val line = 1.5.dp.toPx()
+        when (index) {
+            0 -> {
+                landscape(0f, 0f, w * 0.64f, h, FcColors.CurveBlue)
+                repeat(3) { row ->
+                    val y = h * (row + 1) / 4
+                    drawLine(FcColors.Silver, Offset(w * 0.72f, y), Offset(w, y), line)
+                    drawCircle(FcColors.Marker, w * 0.043f, Offset(w * (if (row == 1) 0.8f else 0.92f), y))
+                }
+            }
+            1 -> {
+                val skies = listOf(FcColors.CurveBlue, Color(0xFF559FA0), Color(0xFFA685C8), FcColors.Silver)
+                skies.forEachIndexed { i, sky ->
+                    landscape(w * 0.53f * (i % 2), h * 0.54f * (i / 2), w * 0.47f, h * 0.46f, sky)
+                }
+                drawRect(FcColors.Marker, size = Size(w * 0.47f, h * 0.46f), style = Stroke(line))
+            }
+            2 -> repeat(5) { i ->
+                val x = i * w * 0.205f
+                landscape(x, h * 0.13f, w * 0.18f, h * 0.74f, FcColors.CurveBlue)
+                val tint = if (i > 2) Color.White else Color.Black
+                drawRect(tint.copy(alpha = kotlin.math.abs(i - 2) * 0.2f), Offset(x, h * 0.13f), Size(w * 0.18f, h * 0.74f))
+                if (i == 2) drawLine(FcColors.Marker, Offset(x, h), Offset(x + w * 0.18f, h), line)
+            }
+            3 -> {
+                val bands = listOf(
+                    listOf(FcColors.CurveBlue, FcColors.CurveAmber),
+                    listOf(FcColors.CurveGreen, Color(0xFFD78ED6)),
+                )
+                bands.forEachIndexed { i, colors ->
+                    val y = h * (if (i == 0) 0.33f else 0.67f)
+                    drawLine(Brush.horizontalGradient(colors), Offset(w * 0.08f, y), Offset(w * 0.92f, y), h * 0.12f, StrokeCap.Round)
+                    drawCircle(Color.White, h * 0.105f, Offset(w * (if (i == 0) 0.38f else 0.62f), y))
+                }
+            }
+            4 -> {
+                landscape(0f, 0f, w, h, FcColors.CurveBlue)
+                drawCircle(FcColors.Marker, h * 0.22f, Offset(w * 0.34f, h * 0.31f), style = Stroke(line))
+                drawLine(FcColors.Marker, Offset(w * 0.45f, h * 0.48f), Offset(w * 0.67f, h * 0.79f), line * 2, StrokeCap.Round)
+            }
+            5 -> {
+                val levels = listOf(2, 3, 5, 9, 6, 4, 5, 7, 8, 6, 4, 2, 1)
+                val step = w / levels.size
+                levels.forEachIndexed { i, level ->
+                    val color = if (i == 0 || i == levels.lastIndex) FcColors.Marker else FcColors.Silver
+                    drawLine(color, Offset(i * step + step / 2, h), Offset(i * step + step / 2, h * (1 - level / 10f)), step * 0.7f)
+                }
+            }
+            else -> {
+                landscape(0f, 0f, w, h, FcColors.CurveBlue)
+                drawRect(Color.Black.copy(alpha = 0.36f), size = Size(w / 2, h))
+                drawLine(Color.White, Offset(w / 2, 0f), Offset(w / 2, h), line)
+                drawCircle(FcColors.Marker, h * 0.105f)
+            }
+        }
+    }
+}

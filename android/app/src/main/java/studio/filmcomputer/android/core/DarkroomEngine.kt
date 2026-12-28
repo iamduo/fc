@@ -17,7 +17,10 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import androidx.heifwriter.HeifWriter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,6 +43,37 @@ data class WorkingNegative(
     val nativeHeight: Int,
     val anchor: Double,
     val sceneWB: DoubleArray?,
+)
+
+data class ScanPreview(val bitmap: Bitmap, val clipping: FloatArray, val scopes: ScanScopes?)
+
+/** Shared core scopes are row-major with row zero at the bottom of the chart. */
+class ScanScopes internal constructor(data: FloatArray) {
+    private var offset = 0
+    private fun FloatArray.read(count: Int): FloatArray =
+        copyOfRange(offset, offset + count).also { offset += count }
+
+    val histR = data.read(64)
+    val histG = data.read(64)
+    val histB = data.read(64)
+    val histLuma = data.read(64)
+    val histInput = data.read(64)
+    val waveLuma = data.read(64 * 32)
+    val waveR = data.read(64 * 32)
+    val waveG = data.read(64 * 32)
+    val waveB = data.read(64 * 32)
+    val vectorscope = data.read(40 * 40)
+    val zoneCasts = data.read(6)
+}
+
+data class ScanNeutralSample(
+    val ok: Boolean, val reason: String, val fullWarmth: Double, val fullTint: Double,
+    val halfWarmth: Double, val halfTint: Double, val limited: Boolean,
+)
+
+data class ScanBalanceSuggestion(
+    val withheld: Boolean, val reason: String, val neutralWarmth: Double, val neutralTint: Double,
+    val warmerWarmth: Double, val coolerWarmth: Double, val baseTint: Double, val confidence: Double,
 )
 
 data class ExportResult(
@@ -239,6 +273,24 @@ class DarkroomEngine(
         return ptr
     }
 
+    // The slide projection is mutable on a cached stock. Limit the change to
+    // this render so metering and the next Lab Scan always see the base model.
+    private fun <T> withSlideView(stock: Stock, edit: Edit, ptr: Long, block: (Long) -> T): T {
+        if (!stock.slide || edit.slideView != "lightbox") return block(ptr)
+        val matrix = checkNotNull(stock.lightboxMatrix?.takeIf { it.size == 9 }) {
+            "Missing lightbox calibration."
+        }
+        NativeEngine.nativeSlideView(ptr, FloatArray(9) { matrix[it].toFloat() })
+        return try {
+            block(ptr)
+        } finally {
+            NativeEngine.nativeSlideView(ptr, null)
+        }
+    }
+
+    private fun Edit.scanParams(stock: Stock): FloatArray? =
+        activeScan(stock).takeUnless { it.isIdentity }?.params()
+
     private fun <T> withStockLocked(
         stock: Stock,
         edit: Edit,
@@ -254,7 +306,7 @@ class DarkroomEngine(
             val draftPtr = NativeEngine.nativeCreateDraftFrom(basePtr, file.absolutePath, virtual.controlsArray, profile)
             if (draftPtr != 0L) {
                 return try {
-                    block(draftPtr)
+                    withSlideView(stock, edit, draftPtr, block)
                 } finally {
                     NativeEngine.nativeCloseStock(draftPtr)
                 }
@@ -270,7 +322,7 @@ class DarkroomEngine(
                 }
             }
         }
-        return block(basePtr)
+        return withSlideView(stock, edit, basePtr, block)
     }
 
     suspend fun extractShaderLuts(edit: Edit): ShaderLuts? = withContext(Dispatchers.Default) {
@@ -695,7 +747,7 @@ class DarkroomEngine(
             val scenePtr = NativeEngine.nativeCreateScene(raster.handle, if (boxes.isEmpty()) null else boxes, count)
             if (scenePtr == 0L) return@withLock Decision(reason = "Could not analyze scene.")
             try {
-                withStockLocked(stock, edit, sceneWB) { stockPtr ->
+                withStockLocked(stock, edit.copy(slideView = "lab_scan"), sceneWB) { stockPtr ->
                     val reason = NativeEngine.nativeMeterScene(
                         stockPtr, scenePtr, edit.intent.wire, locks, manual, limited, outResult
                     )
@@ -775,25 +827,26 @@ class DarkroomEngine(
     ): Bitmap? = withContext(Dispatchers.Default) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
         val wn = getWorking(frame, edit)
-        if (wn.raster.isClosed) return@withContext null
-
         val sourceEdge = max(wn.nativeWidth, wn.nativeHeight)
-        val useRaster = if (maxEdge < max(wn.raster.width, wn.raster.height)) {
+        val useRaster = synchronized(wn.raster) {
+            if (wn.raster.isClosed) return@withContext null
             downscaleIfNeeded(wn.raster, maxEdge)
-        } else wn.raster
+        }
 
         try {
             val crop = if (applyCrop) Framing.pixels(edit.crop, useRaster.width, useRaster.height)
             else PixelRect(0, 0, useRaster.width, useRaster.height)
             val outBmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
             val ok = engineMutex.withLock {
-                if (useRaster.isClosed) false
-                else withStockLocked(stock, edit, wn.sceneWB) { stockPtr ->
-                    val (controls, filter) = buildControls(stock, stockPtr, edit, decision, useRaster.width, useRaster.height, sourceEdge)
-                    NativeEngine.nativeRenderToBitmap(
-                        stockPtr, useRaster.handle, controls, edit.finish.seed.toInt(), filter,
-                        crop.x, crop.y, crop.w, crop.h, outBmp,
-                    )
+                synchronized(useRaster) {
+                    if (useRaster.isClosed) false
+                    else withStockLocked(stock, edit, wn.sceneWB) { stockPtr ->
+                        val (controls, filter) = buildControls(stock, stockPtr, edit, decision, useRaster.width, useRaster.height, sourceEdge)
+                        NativeEngine.nativeRenderToBitmap(
+                            stockPtr, useRaster.handle, controls, edit.finish.seed.toInt(), filter,
+                            crop.x, crop.y, crop.w, crop.h, outBmp, edit.scanParams(stock),
+                        )
+                    }
                 }
             }
             if (ok) outBmp else { outBmp.recycle(); null }
@@ -802,14 +855,230 @@ class DarkroomEngine(
         }
     }
 
+    // Development is substantially more expensive than adjusting the Scan
+    // finish. Keep one full preview and one strip-sized surface. Neither crop
+    // nor a change to any paper's Scan controls alters the developed pixels.
+    private data class ScanSource(
+        val input: NativeRaster, val edge: Int, val base: Edit, val decision: Decision?,
+    )
+    private val scanPlanes = LinkedHashMap<ScanSource, NativeRaster>(2, 0.75f, true)
+
+    private suspend fun <T> withPreparedScan(
+        frame: Frame, edit: Edit, decision: Decision?, maxEdge: Int,
+        block: (NativeRaster, PixelRect, ScanFinish) -> T?,
+    ): T? = withContext(Dispatchers.Default) {
+        val stock = catalog.stocks.getOrNull(edit.index) ?: return@withContext null
+        if (!stock.paper && !stock.slide) return@withContext null
+        val wn = getWorking(frame, edit)
+        val edge = maxEdge.coerceIn(1, workingMaxEdge)
+        val key = ScanSource(wn.raster, edge, edit.copy(crop = null, scans = emptyMap()), decision)
+        engineMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            val plane = scanPlanes[key] ?: run {
+                // The source can be evicted from the working cache during
+                // background contact-sheet generation. Pin it while reading.
+                val prepared = synchronized(wn.raster) {
+                    if (wn.raster.isClosed) return@withLock null
+                    val src = downscaleIfNeeded(wn.raster, edge)
+                    try {
+                        withStockLocked(stock, edit, wn.sceneWB) { ptr ->
+                            val (controls, filter) = buildControls(
+                                stock, ptr, edit, decision, src.width, src.height, max(wn.nativeWidth, wn.nativeHeight),
+                            )
+                            val handle = NativeEngine.nativePrepareScan(ptr, src.handle, controls, edit.finish.seed.toInt(), filter)
+                            if (handle == 0L) null else NativeRaster(handle, src.width, src.height)
+                        }
+                    } finally {
+                        if (src !== wn.raster) src.close()
+                    }
+                } ?: return@withLock null
+                if (scanPlanes.size >= 2) scanPlanes.remove(scanPlanes.keys.first())?.close()
+                scanPlanes[key] = prepared
+                prepared
+            }
+            currentCoroutineContext().ensureActive()
+            block(plane, Framing.pixels(edit.crop, plane.width, plane.height), edit.activeScan(stock))
+        }
+    }
+
+    private fun finishScan(
+        plane: NativeRaster, crop: PixelRect, finish: ScanFinish, clipping: Boolean = false, maskZone: Int = -1,
+        stats: FloatArray? = null, scopes: FloatArray? = null,
+    ): Bitmap? {
+        val bitmap = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+        val ok = NativeEngine.nativeFinishScan(
+            plane.handle, finish.params(), crop.x, crop.y, crop.w, crop.h, bitmap, clipping, maskZone, stats, scopes,
+        )
+        if (ok) return bitmap
+        bitmap.recycle()
+        return null
+    }
+
+    suspend fun renderScanPreview(
+        frame: Frame, edit: Edit, decision: Decision?, maxEdge: Int = 960, clipping: Boolean = false,
+        maskZone: Int = -1, includeScopes: Boolean = false,
+    ): ScanPreview? = withPreparedScan(frame, edit, decision, maxEdge) { plane, crop, finish ->
+        val stats = FloatArray(10)
+        val scopes = if (includeScopes) FloatArray(5 * 64 + 4 * 64 * 32 + 40 * 40 + 6) else null
+        val bitmap = finishScan(plane, crop, finish, clipping, maskZone, stats, scopes) ?: return@withPreparedScan null
+        ScanPreview(bitmap, stats, scopes?.let(::ScanScopes))
+    }
+
+    suspend fun sampleScanNeutral(
+        frame: Frame, edit: Edit, decision: Decision?, x: Float, y: Float,
+    ): ScanNeutralSample? = withPreparedScan(frame, edit, decision, 1200) { plane, crop, _ ->
+        val out = FloatArray(11)
+        val status = NativeEngine.nativeScanBalance(plane.handle, crop.x, crop.y, crop.w, crop.h, false, x, y, out)
+        val reason = when (status) {
+            0 -> ""
+            1 -> "Choose a larger area."
+            2 -> "This patch contains invalid values."
+            3 -> "Choose a brighter neutral patch."
+            4 -> "Choose a patch without clipped highlights."
+            else -> return@withPreparedScan null
+        }
+        ScanNeutralSample(status == 0, reason, out[2].toDouble(), out[3].toDouble(), out[4].toDouble(),
+            out[5].toDouble(), out[6] != 0f)
+    }
+
+    suspend fun suggestScanBalance(
+        frame: Frame, edit: Edit, decision: Decision?,
+    ): ScanBalanceSuggestion? = withPreparedScan(frame, edit, decision, 1200) { plane, crop, _ ->
+        val out = FloatArray(11)
+        val status = NativeEngine.nativeScanBalance(plane.handle, crop.x, crop.y, crop.w, crop.h, true, 0f, 0f, out)
+        val reason = when (status) {
+            0 -> ""
+            1 -> "Too few neutral areas for a reliable suggestion."
+            2 -> "Mixed lighting makes a single correction unreliable."
+            3 -> "Strong colored light makes a neutral correction unreliable."
+            else -> return@withPreparedScan null
+        }
+        ScanBalanceSuggestion(status != 0, reason, out[0].toDouble(), out[1].toDouble(), out[2].toDouble(),
+            out[3].toDouble(), out[4].toDouble(), out[5].toDouble())
+    }
+
+    private val detailMutex = Mutex()
+    private data class DetailRegion(val source: NativeRaster, val bounds: PixelRect, val raster: NativeRaster)
+    private var detailRegion: DetailRegion? = null
+
+    suspend fun clearScanCache() {
+        detailMutex.withLock {
+            detailRegion?.raster?.close()
+            detailRegion = null
+            engineMutex.withLock {
+                scanPlanes.values.forEach { it.close() }
+                scanPlanes.clear()
+            }
+        }
+    }
+
+    private fun readScanRegion(frame: Frame, edit: Edit, wn: WorkingNegative, region: PixelRect): NativeRaster? =
+        withSourceFile(frame) { file ->
+            val handle = if (frame.isRaw(catalog)) {
+                val meta = DoubleArray(6)
+                val raw = NativeEngine.nativeDecodeRawRegion(
+                    file.absolutePath, if (needsDaylightGate(frame, edit)) 1 else 0,
+                    region.x, region.y, region.w, region.h, 0L, wn.anchor, meta, DoubleArray(3),
+                )
+                if (raw == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
+                raw
+            } else if (frame.extension == "tif" || frame.extension == "tiff") {
+                decodeNativeImage(frame, file).use { full ->
+                    if (full.width != wn.nativeWidth || full.height != wn.nativeHeight) return@withSourceFile null
+                    NativeEngine.nativeCropRaster(full.handle, region.x, region.y, region.w, region.h)
+                }
+            } else {
+                // Convert just the padded view to float RGB, not the whole JPEG.
+                val full = decodeOrientedBitmap(file, maxEdge = 0) ?: return@withSourceFile null
+                try {
+                    if (full.width != wn.nativeWidth || full.height != wn.nativeHeight) return@withSourceFile null
+                    val tile = Bitmap.createBitmap(full, region.x, region.y, region.w, region.h)
+                    try {
+                        NativeEngine.nativeCreateRasterFromBitmap(tile)
+                    } finally {
+                        if (tile !== full) tile.recycle()
+                    }
+                } finally {
+                    full.recycle()
+                }
+            }
+            if (handle == 0L) null else NativeRaster(handle, region.w, region.h)
+        }
+
+    /** Center is normalized within the current crop. One bitmap pixel is one source pixel. */
+    suspend fun renderScanDetail(
+        frame: Frame, edit: Edit, decision: Decision?, x: Float, y: Float, width: Int, height: Int,
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (!x.isFinite() || !y.isFinite() || width <= 0 || height <= 0) return@withContext null
+        val stock = catalog.stocks.getOrNull(edit.index) ?: return@withContext null
+        val wn = getWorking(frame, edit)
+        val fw = wn.nativeWidth
+        val fh = wn.nativeHeight
+        val crop = Framing.pixels(edit.crop, fw, fh)
+        val w = min(width, crop.w)
+        val h = min(height, crop.h)
+        val left = crop.x + (x.coerceIn(0f, 1f) * crop.w - w * 0.5).roundToInt().coerceIn(0, crop.w - w)
+        val top = crop.y + (y.coerceIn(0f, 1f) * crop.h - h * 0.5).roundToInt().coerceIn(0, crop.h - h)
+        val params = edit.scanParams(stock)
+        val (controls, filter, margin) = engineMutex.withLock {
+            val ptr = getOrLoadBaseStockLocked(stock, edit.paper, edit.oneLight)
+            val (values, index) = buildControls(stock, ptr, edit, decision, fw, fh, max(fw, fh))
+            Triple(values, index, NativeEngine.nativeScanMargin(ptr, values, params, fw, fh))
+        }
+        if (margin < 0) return@withContext null
+        val ox = max(0, left - margin)
+        val oy = max(0, top - margin)
+        val region = PixelRect(ox, oy, min(fw, left + w + margin) - ox, min(fh, top + h + margin) - oy)
+        detailMutex.withLock {
+            val cached = detailRegion
+            val tile = if (cached != null && cached.source === wn.raster && cached.bounds == region) {
+                cached.raster
+            } else {
+                cached?.raster?.close()
+                detailRegion = null
+                val decoded = readScanRegion(frame, edit, wn, region) ?: return@withLock null
+                detailRegion = DetailRegion(wn.raster, region, decoded)
+                decoded
+            }
+            currentCoroutineContext().ensureActive()
+            engineMutex.withLock {
+                withStockLocked(stock, edit, wn.sceneWB) { ptr ->
+                    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val ok = NativeEngine.nativeScanTile(
+                        ptr, tile.handle, controls, edit.finish.seed.toInt(), filter,
+                        params, ox, oy, fw, fh, left - ox, top - oy, bitmap,
+                    )
+                    if (ok) bitmap else { bitmap.recycle(); null }
+                }
+            }
+        }
+    }
+
     // Fast tile rendering for 5-up strip, stock contact sheet, or Stock Lab
     suspend fun renderThumbnail(frame: Frame, edit: Edit, decision: Decision? = null, maxEdge: Int = 420): Bitmap? {
-        return runCatching { renderPreview(frame, edit, decision, maxEdge = maxEdge, applyCrop = true) }.getOrNull()
+        return try {
+            val stock = catalog.stocks.getOrNull(edit.index)
+            if (stock != null && !edit.activeScan(stock).isIdentity) {
+                withPreparedScan(frame, edit, decision, maxEdge) { plane, crop, finish ->
+                    finishScan(plane, crop, finish)
+                }
+            } else renderPreview(frame, edit, decision, maxEdge = maxEdge, applyCrop = true)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
     }
 
     suspend fun getOrCreateContactThumb(frame: Frame, edit: Edit): Bitmap? = withContext(Dispatchers.IO) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        val key = sha256Hex("${frame.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|${edit.rawAnchor}").take(20)
+        val scan = edit.activeScan(stock)
+        val outputKey = when {
+            stock.slide && edit.slideView == "lightbox" -> "|lightbox|${catalog.slideViewModel}"
+            !scan.isIdentity -> "|${edit.scanStorageKey(stock)}|$scan|${catalog.scanImplementation}"
+            else -> ""
+        }
+        val key = sha256Hex("${frame.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|${edit.rawAnchor}$outputKey").take(20)
         val f = File(thumbCacheDir, "$key.jpg")
         if (f.exists()) {
             BitmapFactory.decodeFile(f.absolutePath)?.let { return@withContext it }
@@ -862,10 +1131,12 @@ class DarkroomEngine(
                     if (draftPtr == 0L) false
                     else try {
                         val (controls, filter) = buildControls(stock, draftPtr, baseEdit.copy(virtual = draft), decision, small.width, small.height, max(wn.nativeWidth, wn.nativeHeight))
-                        NativeEngine.nativeRenderToBitmap(
-                            draftPtr, small.handle, controls, baseEdit.finish.seed.toInt(), filter,
-                            crop.x, crop.y, crop.w, crop.h, bmp,
-                        )
+                        withSlideView(stock, baseEdit, draftPtr) {
+                            NativeEngine.nativeRenderToBitmap(
+                                it, small.handle, controls, baseEdit.finish.seed.toInt(), filter,
+                                crop.x, crop.y, crop.w, crop.h, bmp, baseEdit.scanParams(stock),
+                            )
+                        }
                     } finally {
                         NativeEngine.nativeCloseStock(draftPtr)
                     }
@@ -921,6 +1192,24 @@ class DarkroomEngine(
         }
     }
 
+    private fun decodeNativeImage(frame: Frame, sourceFile: File): NativeRaster {
+        if (frame.extension == "tif" || frame.extension == "tiff") {
+            val dims = IntArray(2)
+            val handle = NativeEngine.nativeDecodeTiff(sourceFile.absolutePath, dims)
+            if (handle == 0L) throw IllegalStateException("Unsupported TIFF.")
+            return NativeRaster(handle, dims[0], dims[1])
+        }
+        val bmp = decodeOrientedBitmap(sourceFile, maxEdge = 0)
+            ?: throw IllegalStateException("Could not decode image.")
+        try {
+            val handle = NativeEngine.nativeCreateRasterFromBitmap(bmp)
+            if (handle == 0L) throw IllegalStateException("Could not prepare raster.")
+            return NativeRaster(handle, bmp.width, bmp.height)
+        } finally {
+            bmp.recycle()
+        }
+    }
+
     suspend fun export(
         frame: Frame,
         edit: Edit,
@@ -948,22 +1237,7 @@ class DarkroomEngine(
                 if (wb.all { it.isFinite() }) sceneWB = wb
                 NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
             }
-            frame.extension == "tif" || frame.extension == "tiff" -> {
-                val dims = IntArray(2)
-                val handle = NativeEngine.nativeDecodeTiff(sourceFile.absolutePath, dims)
-                if (handle == 0L) throw IllegalStateException("Unsupported TIFF.")
-                NativeRaster(handle, dims[0], dims[1])
-            }
-            else -> {
-                val bmp = decodeOrientedBitmap(sourceFile, maxEdge = 0)
-                    ?: throw IllegalStateException("Could not decode image.")
-                val h = NativeEngine.nativeCreateRasterFromBitmap(bmp)
-                val w = bmp.width
-                val ht = bmp.height
-                bmp.recycle()
-                if (h == 0L) throw IllegalStateException("Could not prepare raster.")
-                NativeRaster(h, w, ht)
-            }
+            else -> decodeNativeImage(frame, sourceFile)
         }
 
         nativeRaster = if (preStagedSourceFile != null && preStagedSourceFile.exists()) {
@@ -992,7 +1266,7 @@ class DarkroomEngine(
                         NativeEngine.nativeExport16Bit(
                             outFile.absolutePath, format == ExportFormat.TIFF,
                             stockPtr, nativeRaster.handle, controls, edit.finish.seed.toInt(), filter,
-                            crop.x, crop.y, crop.w, crop.h,
+                            crop.x, crop.y, crop.w, crop.h, edit.scanParams(stock),
                         )
                     }
                 }
@@ -1008,7 +1282,7 @@ class DarkroomEngine(
                             )
                             NativeEngine.nativeRenderToBitmap(
                                 stockPtr, nativeRaster.handle, controls, edit.finish.seed.toInt(), filter,
-                                crop.x, crop.y, crop.w, crop.h, bmp,
+                                crop.x, crop.y, crop.w, crop.h, bmp, edit.scanParams(stock),
                             )
                         }
                     }
@@ -1132,7 +1406,7 @@ class DarkroomEngine(
                         )
                         NativeEngine.nativeRenderToBitmap(
                             stockPtr, nativeRaster.handle, controls, finalEdit.finish.seed.toInt(), filter,
-                            crop.x, crop.y, crop.w, crop.h, bmp,
+                            crop.x, crop.y, crop.w, crop.h, bmp, finalEdit.scanParams(stock),
                         )
                     }
                 }

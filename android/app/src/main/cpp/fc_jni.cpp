@@ -6,6 +6,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -73,9 +74,93 @@ struct WorkingHeader {
 
 constexpr uint64_t WORKING_MAGIC = 0x4643574E30303032ULL;
 
+// Native Scan order and size match ScanParams in the shared ScanKernel.
+using ScanParams = std::array<float, 28>;
+bool readScan(JNIEnv *env, jfloatArray values, ScanParams &params) {
+    if (!values || env->GetArrayLength(values) != params.size()) return false;
+    env->GetFloatArrayRegion(values, 0, params.size(), params.data());
+    return std::all_of(params.begin(), params.end(), [](float v) { return std::isfinite(v); });
+}
+
+bool develop(JNIEnv *env, jlong stock, NativeRaster *src, const double *controls, int seed,
+             int filter, jfloatArray values, float *linear) {
+    void *ptr = reinterpret_cast<void *>(stock);
+    if (!values) return pad_render(ptr, src->data, src->w, src->h, controls, uint32_t(seed), filter, linear);
+    ScanParams params;
+    return readScan(env, values, params) && pad_render_scan(
+        ptr, src->data, src->w, src->h, controls, uint32_t(seed), filter, params.data(), linear);
+}
+
+bool validCrop(const NativeRaster *src, int x, int y, int w, int h) {
+    return src && x >= 0 && y >= 0 && w > 0 && h > 0 && x <= src->w - w && y <= src->h - h;
+}
+
+const float *cropView(const float *rgb, const NativeRaster *src, int x, int y, int w, int h,
+                      std::vector<float> &storage) {
+    if (w == src->w) return rgb + size_t(y) * w * 3;
+    storage = cropLinear(rgb, src->w, src->h, x, y, w, h);
+    return storage.data();
+}
+
+// Final render buffers are disposable. Pack their crop in place to avoid a
+// second full-size linear allocation while exporting a large original.
+void compactCrop(float *rgb, int &w, int &h, int x, int y, int cw, int ch) {
+    if (cw <= 0 || ch <= 0) return;
+    x = std::clamp(x, 0, w - 1);
+    y = std::clamp(y, 0, h - 1);
+    cw = std::min(cw, w - x);
+    ch = std::min(ch, h - y);
+    if (x || y || cw != w) {
+        for (int row = 0; row < ch; ++row) {
+            std::memmove(rgb + size_t(row) * cw * 3, rgb + (size_t(row + y) * w + x) * 3,
+                         size_t(cw) * 3 * sizeof(float));
+        }
+    }
+    w = cw;
+    h = ch;
+}
+
+// Overlays operate on display copies. No scope or mask affects the working
+// raster, exported print, or a subsequent neutral sample.
+bool scanBitmap(JNIEnv *env, jobject bitmap, const float *linear, int w, int h,
+                const float *params = nullptr, bool clipping = false, int zone = -1) {
+    AndroidBitmapInfo info{};
+    if (!bitmap || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || int(info.width) != w || int(info.height) != h) return false;
+    std::vector<uint16_t> rgba;
+    if (clipping || (params && zone >= 0 && zone <= 2)) {
+        rgba.resize(size_t(w) * h * 4);
+        pad_encode(linear, w * h, rgba.data());
+        if (clipping) pad_scan_clipping_overlay(rgba.data(), w * h);
+        else pad_scan_tonal_mask(rgba.data(), w * h, params[20], params[21], params[22], zone + 1);
+    }
+    void *pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return false;
+    auto *dest = static_cast<uint8_t *>(pixels);
+    if (rgba.empty()) {
+        fc_io::encodeLinearToRgba8(linear, w, h, dest, int(info.stride));
+    } else {
+        for (int row = 0; row < h; ++row) {
+            const auto *from = rgba.data() + size_t(row) * w * 4;
+            auto *to = dest + size_t(row) * info.stride;
+            for (int i = 0; i < w * 4; ++i) to[i] = uint8_t((from[i] + 128) / 257);
+        }
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return true;
+}
+
 } // namespace
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_studio_filmcomputer_android_core_NativeEngine_##name
+
+JNI_FN(void, nativeSlideView)(JNIEnv *env, jobject, jlong stockPtr, jfloatArray matrix) {
+    if (!stockPtr) return;
+    float view[9];
+    if (matrix && env->GetArrayLength(matrix) == 9) env->GetFloatArrayRegion(matrix, 0, 9, view);
+    else matrix = nullptr;
+    pad_slide_view(reinterpret_cast<void *>(stockPtr), matrix ? view : nullptr);
+}
 
 JNI_FN(jlong, nativeLoadStock)(JNIEnv *env, jobject, jstring path, jstring paper, jint oneLight) {
     auto p = jstr(env, path);
@@ -252,7 +337,7 @@ JNI_FN(jint, nativeRasterHeight)(JNIEnv *, jobject, jlong handle) {
 JNI_FN(jboolean, nativeRenderToBitmap)(JNIEnv *env, jobject, jlong stockPtr, jlong rasterHandle,
                                        jdoubleArray controlsArr, jint seed, jint filter,
                                        jint cropX, jint cropY, jint cropW, jint cropH,
-                                       jobject outBitmap) {
+                                       jobject outBitmap, jfloatArray scan) {
     if (!stockPtr || !rasterHandle || !controlsArr || !outBitmap) return JNI_FALSE;
     if (env->GetArrayLength(controlsArr) < 9) return JNI_FALSE;
     auto *src = reinterpret_cast<NativeRaster *>(rasterHandle);
@@ -270,40 +355,25 @@ JNI_FN(jboolean, nativeRenderToBitmap)(JNIEnv *env, jobject, jlong stockPtr, jlo
         return JNI_FALSE;
     }
 
-    int ok = pad_render(reinterpret_cast<void *>(stockPtr), src->data, src->w, src->h,
-                        controls, uint32_t(seed), filter, linear.data());
+    bool ok = develop(env, stockPtr, src, controls, seed, filter, scan, linear.data());
     if (!ok) return JNI_FALSE;
 
-    void *pixels = nullptr;
-    if (AndroidBitmap_lockPixels(env, outBitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
-
-    const float *finalPtr = linear.data();
     int fw = src->w, fh = src->h;
-    std::vector<float> cropped;
-    if (cropW > 0 && cropH > 0 && (cropX != 0 || cropY != 0 || cropW != src->w || cropH != src->h)) {
-        cropped = cropLinear(linear.data(), src->w, src->h, cropX, cropY, cropW, cropH);
-        finalPtr = cropped.data();
-        fw = std::clamp(int(cropW), 1, src->w - std::clamp(int(cropX), 0, src->w - 1));
-        fh = std::clamp(int(cropH), 1, src->h - std::clamp(int(cropY), 0, src->h - 1));
-    }
-
+    compactCrop(linear.data(), fw, fh, cropX, cropY, cropW, cropH);
     if (int(info.width) == fw && int(info.height) == fh) {
-        fc_io::encodeLinearToRgba8(finalPtr, fw, fh, static_cast<uint8_t *>(pixels), int(info.stride));
-    } else {
-        std::vector<float> scaled(size_t(info.width) * info.height * 3);
-        pad_scale(finalPtr, fw, fh, scaled.data(), int(info.width), int(info.height));
-        fc_io::encodeLinearToRgba8(scaled.data(), int(info.width), int(info.height),
-                                   static_cast<uint8_t *>(pixels), int(info.stride));
+        return scanBitmap(env, outBitmap, linear.data(), fw, fh);
     }
-
-    AndroidBitmap_unlockPixels(env, outBitmap);
-    return JNI_TRUE;
+    try {
+        std::vector<float> scaled(size_t(info.width) * info.height * 3);
+        pad_scale(linear.data(), fw, fh, scaled.data(), int(info.width), int(info.height));
+        return scanBitmap(env, outBitmap, scaled.data(), info.width, info.height);
+    } catch (...) { return JNI_FALSE; }
 }
 
 JNI_FN(jstring, nativeExport16Bit)(JNIEnv *env, jobject, jstring outPath, jboolean isTiff,
                                    jlong stockPtr, jlong rasterHandle, jdoubleArray controlsArr,
                                    jint seed, jint filter,
-                                   jint cropX, jint cropY, jint cropW, jint cropH) {
+                                   jint cropX, jint cropY, jint cropW, jint cropH, jfloatArray scan) {
     if (!stockPtr || !rasterHandle || !controlsArr || env->GetArrayLength(controlsArr) < 9) {
         return env->NewStringUTF("Invalid export arguments.");
     }
@@ -319,28 +389,126 @@ JNI_FN(jstring, nativeExport16Bit)(JNIEnv *env, jobject, jstring outPath, jboole
         return env->NewStringUTF("Not enough memory to develop at full resolution.");
     }
 
-    int ok = pad_render(reinterpret_cast<void *>(stockPtr), src->data, src->w, src->h,
-                        controls, uint32_t(seed), filter, linear.data());
+    bool ok = develop(env, stockPtr, src, controls, seed, filter, scan, linear.data());
     if (!ok) return env->NewStringUTF("The print could not be developed.");
 
-    const float *finalPtr = linear.data();
     int fw = src->w, fh = src->h;
-    std::vector<float> cropped;
-    if (cropW > 0 && cropH > 0 && (cropX != 0 || cropY != 0 || cropW != src->w || cropH != src->h)) {
-        int cx = std::clamp(int(cropX), 0, src->w - 1);
-        int cy = std::clamp(int(cropY), 0, src->h - 1);
-        fw = std::clamp(int(cropW), 1, src->w - cx);
-        fh = std::clamp(int(cropH), 1, src->h - cy);
-        cropped = cropLinear(linear.data(), src->w, src->h, cx, cy, fw, fh);
-        finalPtr = cropped.data();
-        std::vector<float>().swap(linear);
+    compactCrop(linear.data(), fw, fh, cropX, cropY, cropW, cropH);
+    try {
+        std::string err;
+        bool written = isTiff
+            ? fc_io::writeTiff16(path.c_str(), linear.data(), fw, fh, err)
+            : fc_io::writePng16(path.c_str(), linear.data(), fw, fh, err);
+        return written ? nullptr : env->NewStringUTF(err.c_str());
+    } catch (...) {
+        return env->NewStringUTF("Not enough memory to encode the print.");
     }
+}
 
-    std::string err;
-    bool written = isTiff
-        ? fc_io::writeTiff16(path.c_str(), finalPtr, fw, fh, err)
-        : fc_io::writePng16(path.c_str(), finalPtr, fw, fh, err);
-    return written ? nullptr : env->NewStringUTF(err.c_str());
+JNI_FN(jlong, nativePrepareScan)(JNIEnv *env, jobject, jlong stockPtr, jlong handle,
+                                jdoubleArray controlsArr, jint seed, jint filter) {
+    if (!stockPtr || !handle || !controlsArr || env->GetArrayLength(controlsArr) != 9) return 0;
+    auto *src = reinterpret_cast<NativeRaster *>(handle);
+    double controls[9];
+    env->GetDoubleArrayRegion(controlsArr, 0, 9, controls);
+    try {
+        std::unique_ptr<float[]> pre(new float[size_t(src->w) * src->h * 3]);
+        if (!pad_render_pregamut(reinterpret_cast<void *>(stockPtr), src->data, src->w, src->h,
+                                 controls, uint32_t(seed), filter, pre.get())) return 0;
+        return reinterpret_cast<jlong>(new NativeRaster(pre.release(), src->w, src->h));
+    } catch (...) { return 0; }
+}
+
+JNI_FN(jboolean, nativeFinishScan)(JNIEnv *env, jobject, jlong handle, jfloatArray scan,
+                                   jint x, jint y, jint w, jint h, jobject bitmap, jboolean clipping,
+                                   jint zone, jfloatArray stats, jfloatArray scopes) {
+    auto *src = reinterpret_cast<NativeRaster *>(handle);
+    ScanParams params;
+    if (!validCrop(src, x, y, w, h) || !readScan(env, scan, params)) return JNI_FALSE;
+    try {
+        // Spatial filters use the complete image, including neighbors just
+        // outside the crop. Scope measurements use only the visible region.
+        std::vector<float> linear(src->data, src->data + size_t(src->w) * src->h * 3);
+        if (!pad_scan_apply_linear(linear.data(), src->w, src->h, params.data(), 1)) return JNI_FALSE;
+        int fw = src->w, fh = src->h;
+        compactCrop(linear.data(), fw, fh, x, y, w, h);
+        const float *post = linear.data();
+        std::vector<float> preCrop;
+        const float *pre = (stats || scopes) ? cropView(src->data, src, x, y, w, h, preCrop) : nullptr;
+        if (stats) {
+            float values[10];
+            if (env->GetArrayLength(stats) != 10 ||
+                !pad_scan_clipping_stats(pre, w * h, params.data(), values)) return JNI_FALSE;
+            env->SetFloatArrayRegion(stats, 0, 10, values);
+        }
+        if (scopes) {
+            constexpr int hist = 64, wave = 64 * 32, vec = 40 * 40;
+            constexpr int count = 5 * hist + 4 * wave + vec + 6;
+            if (env->GetArrayLength(scopes) != count) return JNI_FALSE;
+            std::vector<float> values(count);
+            float *a = values.data(), *b = a + 5 * hist, *c = b + 4 * wave;
+            if (!pad_scan_scopes(post, pre, w, h, params.data(),
+                                 a, a + hist, a + 2 * hist, a + 3 * hist, a + 4 * hist,
+                                 b, b + wave, b + 2 * wave, b + 3 * wave, c, c + vec)) return JNI_FALSE;
+            env->SetFloatArrayRegion(scopes, 0, count, values.data());
+        }
+        return scanBitmap(env, bitmap, post, w, h, params.data(), clipping, zone);
+    } catch (...) { return JNI_FALSE; }
+}
+
+JNI_FN(jint, nativeScanBalance)(JNIEnv *env, jobject, jlong handle, jint x, jint y, jint w, jint h,
+                               jboolean suggest, jfloat sampleX, jfloat sampleY, jfloatArray result) {
+    auto *src = reinterpret_cast<NativeRaster *>(handle);
+    if (!validCrop(src, x, y, w, h) || !result || env->GetArrayLength(result) != 11 ||
+        !std::isfinite(sampleX) || !std::isfinite(sampleY)) return -1;
+    try {
+        std::vector<float> cropped;
+        const float *pre = cropView(src->data, src, x, y, w, h, cropped);
+        int status = -1;
+        float values[11]{};
+        int ok = suggest ? pad_scan_suggest_balance(pre, w, h, values, &status)
+                         : pad_scan_sample_neutral(pre, w, h, sampleX, sampleY, 0.025f, values, &status);
+        if (!ok) return -1;
+        env->SetFloatArrayRegion(result, 0, 11, values);
+        return status;
+    } catch (...) { return -1; }
+}
+
+JNI_FN(jint, nativeScanMargin)(JNIEnv *env, jobject, jlong stockPtr, jdoubleArray controlsArr,
+                              jfloatArray scan, jint fullW, jint fullH) {
+    ScanParams params;
+    if (!stockPtr || !controlsArr || env->GetArrayLength(controlsArr) != 9 ||
+        (scan && !readScan(env, scan, params))) return -1;
+    double controls[9];
+    env->GetDoubleArrayRegion(controlsArr, 0, 9, controls);
+    // Reserve max chroma (6), grain (4), and sharpening (3 x 4 px)
+    // together so a radius drag can reuse the same decoded RAW region.
+    return pad_scan_optical_margin(reinterpret_cast<void *>(stockPtr), fullW, fullH, controls)
+        + std::max(22, pad_scan_detail_margin(scan ? params.data() : nullptr));
+}
+
+JNI_FN(jboolean, nativeScanTile)(JNIEnv *env, jobject, jlong stockPtr, jlong handle, jdoubleArray controlsArr,
+                                jint seed, jint filter, jfloatArray scan, jint originX, jint originY,
+                                jint fullW, jint fullH, jint cropX, jint cropY, jobject bitmap) {
+    auto *src = reinterpret_cast<NativeRaster *>(handle);
+    ScanParams params;
+    AndroidBitmapInfo info{};
+    if (!stockPtr || !src || !controlsArr || env->GetArrayLength(controlsArr) != 9 ||
+        (scan && !readScan(env, scan, params)) || originX < 0 || originY < 0 ||
+        originX + src->w > fullW || originY + src->h > fullH ||
+        !bitmap || AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        !validCrop(src, cropX, cropY, info.width, info.height)) return JNI_FALSE;
+    double controls[9];
+    env->GetDoubleArrayRegion(controlsArr, 0, 9, controls);
+    try {
+        std::vector<float> linear(size_t(src->w) * src->h * 3);
+        if (!pad_render_scan_tile(reinterpret_cast<void *>(stockPtr), src->data, src->w, src->h,
+                                  originX, originY, fullW, fullH, controls, uint32_t(seed), filter,
+                                  scan ? params.data() : nullptr, linear.data())) return JNI_FALSE;
+        int fw = src->w, fh = src->h;
+        compactCrop(linear.data(), fw, fh, cropX, cropY, info.width, info.height);
+        return scanBitmap(env, bitmap, linear.data(), fw, fh);
+    } catch (...) { return JNI_FALSE; }
 }
 
 JNI_FN(jbyteArray, nativeEncodeFaceInput)(JNIEnv *env, jobject, jlong rasterHandle) {

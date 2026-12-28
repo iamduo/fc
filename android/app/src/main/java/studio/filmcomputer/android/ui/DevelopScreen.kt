@@ -16,6 +16,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -213,70 +217,19 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(if (immersive) Color.Black else FcColors.Surround)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
-        // Minimal darkroom top bar
-        if (!immersive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { vm.route = Route.Library }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Library", tint = FcColors.Silver, modifier = Modifier.size(20.dp))
-                }
-
-                // Frame counter pill -> swaps deck to filmstrip
-                Text(
-                    text = String.format(Locale.US, "%02d / %02d", posInScope + 1, validScopeIds.size.coerceAtLeast(1)),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (showFilmstrip) FcColors.Marker else FcColors.Silver,
-                    modifier = Modifier
-                        .clickable { showFilmstrip = !showFilmstrip }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-
-                Spacer(Modifier.weight(1f))
-
-                IconButton(onClick = { vm.undo(frame) }, enabled = vm.canUndo(frame.id), modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (vm.canUndo(frame.id)) FcColors.Silver else FcColors.Silver.copy(0.22f), modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { vm.redo(frame) }, enabled = vm.canRedo(frame.id), modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = if (vm.canRedo(frame.id)) FcColors.Silver else FcColors.Silver.copy(0.22f), modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = {
-                    compareMode = (compareMode + 1) % 3
-                    if (compareMode != 0) transform = StageTransform()
-                }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Compare, "Compare", tint = if (compareMode != 0) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { sheet = ActiveSheet.TEST_STRIPS }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.ViewColumn, "Test strips", tint = FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { sheet = ActiveSheet.CROP }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Crop, "Crop", tint = if (edit.crop != null) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { vm.togglePick(frame.id) }, modifier = Modifier.size(34.dp)) {
-                    Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { vm.openCamera(fromEdit = edit) }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = FcColors.Marker, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = { sheet = ActiveSheet.EXPORT }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.IosShare, "Export", tint = FcColors.Ink, modifier = Modifier.size(19.dp))
-                }
+    var scanning by remember(frameId) { mutableStateOf(false) }
+    if (scanning) {
+        ScanWorkspace(vm, frame, stock, edit, inspectPoint) { apply, point ->
+            if (apply != null) {
+                inspectPoint = point
+                vm.updateEdit(frame) { apply }
             }
-            HairlineDivider()
+            scanning = false
         }
+        return
+    }
 
+    val photograph: @Composable (Modifier) -> Unit = { stage ->
         // Light Table photograph stage with horizontal photo swiping
         val canSwipe = PhotoStageGeometry.canSwipePages(
             pageCount = validScopeIds.size,
@@ -285,9 +238,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
             isPinching = isPinching,
         )
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+            modifier = stage
                 .background(if (immersive) Color.Black else FcColors.Surround)
                 .clipToBounds(),
         ) {
@@ -556,7 +507,9 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                 }
             }
         }
+    }
 
+    val controls: @Composable () -> Unit = {
         // Optional split detail loupe (hidden by default, matching Mac/iPad)
         if (!immersive && showSplitDetail && vm.activePreview != null) {
             val bmp = vm.activePreview!!
@@ -820,6 +773,20 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         }
                     }
 
+                    if (stock.paper || stock.slide) {
+                        val modified = !edit.activeScan(stock).isIdentity
+                        Box(
+                            Modifier.padding(horizontal = 4.dp)
+                                .background(if (modified) FcColors.Marker else FcColors.PanelElevated, RoundedCornerShape(9.dp))
+                                .clickable { scanning = true }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("Scan", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (modified) FcColors.Stage else FcColors.Marker)
+                        }
+                    }
+
                     // Vertical hairline divider
                     Box(modifier = Modifier.width(0.5.dp).height(42.dp).background(FcColors.Rule))
 
@@ -833,7 +800,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Lab Tech", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
+                            Text("Lab Tech", fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
                             Box(
                                 modifier = Modifier
                                     .size(9.dp)
@@ -854,6 +821,91 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                             DeckFigure("Total", axis.label(total), true)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (immersive) Color.Black else FcColors.Surround)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        // Minimal darkroom top bar
+        if (!immersive) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { vm.route = Route.Library }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Library", tint = FcColors.Silver, modifier = Modifier.size(20.dp))
+                }
+
+                // Frame counter pill -> swaps deck to filmstrip
+                Text(
+                    text = String.format(Locale.US, "%02d / %02d", posInScope + 1, validScopeIds.size.coerceAtLeast(1)),
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (showFilmstrip) FcColors.Marker else FcColors.Silver,
+                    modifier = Modifier
+                        .clickable { showFilmstrip = !showFilmstrip }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+
+                Spacer(Modifier.weight(1f))
+
+                IconButton(onClick = { vm.undo(frame) }, enabled = vm.canUndo(frame.id), modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (vm.canUndo(frame.id)) FcColors.Silver else FcColors.Silver.copy(0.22f), modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { vm.redo(frame) }, enabled = vm.canRedo(frame.id), modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = if (vm.canRedo(frame.id)) FcColors.Silver else FcColors.Silver.copy(0.22f), modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = {
+                    compareMode = (compareMode + 1) % 3
+                    if (compareMode != 0) transform = StageTransform()
+                }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Compare, "Compare", tint = if (compareMode != 0) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { sheet = ActiveSheet.TEST_STRIPS }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.ViewColumn, "Test strips", tint = FcColors.Silver, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { sheet = ActiveSheet.CROP }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.Crop, "Crop", tint = if (edit.crop != null) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { vm.togglePick(frame.id) }, modifier = Modifier.size(34.dp)) {
+                    Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { vm.openCamera(fromEdit = edit) }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = FcColors.Marker, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { sheet = ActiveSheet.EXPORT }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.IosShare, "Export", tint = FcColors.Ink, modifier = Modifier.size(19.dp))
+                }
+            }
+            HairlineDivider()
+        }
+
+        // Keep the photograph and Scan entry reachable on a rotated phone.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (immersive) {
+                photograph(Modifier.fillMaxSize())
+            } else if (maxWidth > maxHeight && maxWidth >= 500.dp) {
+                val side = (maxWidth * .4f).coerceIn(308.dp, 424.dp)
+                Row(Modifier.fillMaxSize()) {
+                    photograph(Modifier.weight(1f).fillMaxHeight())
+                    Column(Modifier.width(side).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center) { controls() }
+                }
+            } else {
+                val limit = maxHeight * .70f
+                Column(Modifier.fillMaxSize()) {
+                    photograph(Modifier.weight(1f).fillMaxWidth())
+                    Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) { controls() }
                 }
             }
         }
@@ -958,9 +1010,10 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 @Composable
 private fun DeckFigure(label: String, value: String, emphasized: Boolean) {
     Column {
-        Text(label, fontSize = 9.sp, color = FcColors.SilverDim)
+        Text(label, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, color = FcColors.SilverDim)
         Text(
             value,
+            lineHeight = 14.sp, maxLines = 1,
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,

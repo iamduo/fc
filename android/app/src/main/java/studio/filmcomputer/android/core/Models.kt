@@ -313,6 +313,8 @@ data class Stock(
     val grainModel: String?,
     val grainRevision: String?,
     val grainScale: Double?,
+    val lightboxMatrix: List<Double>? = null,
+    val lightboxRevision: String? = null,
 ) {
     val parent: String get() = if (id == "ektachrome100") "reversal" else id
     val paper: Boolean get() = family == "Negative"
@@ -396,6 +398,8 @@ data class Catalog(
     val paperModels: Map<String, String>,
     val inputVersion: String,
     val transform: String,
+    val slideViewModel: String = "",
+    val scanImplementation: String = "",
 ) {
     fun stockById(id: String): Stock? = stocks.firstOrNull { it.id == id }
     fun indexOfStock(id: String): Int = stocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
@@ -579,7 +583,41 @@ data class Edit(
     val assisted: Boolean = true,
     val manual: Map<Control, Double> = emptyMap(),
     val pins: Set<Control> = emptySet(),
+    val slideView: String = "lab_scan",
+    val scans: Map<String, ScanFinish> = emptyMap(),
 ) {
+    fun supportsScan(stock: Stock): Boolean = stock.paper || (stock.slide && slideView == "lab_scan")
+
+    fun scanOutputId(stock: Stock): String = when {
+        stock.paper -> PrintPaper.fromCode(paper)?.code ?: stock.defaultPaper ?: "endura"
+        stock.slide -> slideView
+        stock.instant -> "instant"
+        else -> stock.id
+    }
+
+    fun scanStockKey(stock: Stock): String {
+        virtual?.let { return "virtual:${it.fingerprint}" }
+        val grain = when {
+            stockGrain -> "stock"
+            areaGrain -> "area"
+            else -> "point"
+        }
+        return "${stock.id}:$grain"
+    }
+
+    // The selected output is derived from the current edit. Switching stock or paper
+    // therefore never needs to overwrite the previous output's finish.
+    fun scanStorageKey(stock: Stock): String = "${scanStockKey(stock)}::${scanOutputId(stock)}"
+
+    fun activeScan(stock: Stock): ScanFinish =
+        if (supportsScan(stock)) scans[scanStorageKey(stock)] ?: ScanFinish.identity else ScanFinish.identity
+
+    fun withScan(stock: Stock, finish: ScanFinish): Edit {
+        if (!supportsScan(stock)) return this
+        val key = scanStorageKey(stock)
+        return copy(scans = if (finish.isIdentity) scans - key else scans + (key to finish))
+    }
+
     // A null anchor requests the RAW meter. Zero is a fixed, uncorrected exposure.
     val rawAnchor: Double? get() = if (autoExposure) recipeAnchor else 0.0
 
@@ -647,12 +685,16 @@ data class Edit(
             val pm = catalog.paperModels[activePaper]
             if (pm != null) digest = sha256Hex(digest + pm + activePaper)
         }
+        if (stock.slide && slideView == "lightbox") {
+            digest = sha256Hex(digest + catalog.slideViewModel + "lightbox")
+        }
         return digest
     }
 
     fun revision(stock: Stock, catalog: Catalog, sceneWB: DoubleArray? = null): String {
         val v = virtual
         if (v != null) return "${v.revision}-virtual-${model(stock, catalog, sceneWB).take(12)}"
+        if (stock.slide && slideView == "lightbox") stock.lightboxRevision?.let { return it }
         if (useStockGrain) return stock.grainRevision ?: stock.revision
         return if (areaGrain) stock.areaRevision ?: stock.revision else stock.revision
     }

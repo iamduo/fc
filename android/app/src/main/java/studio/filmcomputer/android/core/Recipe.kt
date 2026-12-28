@@ -17,6 +17,7 @@ object RecipeCodec {
         sceneWB: DoubleArray? = null,
     ): String {
         val stock = catalog.stocks[edit.index]
+        val scan = edit.activeScan(stock)
         val manualObj = JSONObject()
         val suggestedObj = JSONObject()
         val resolvedObj = JSONObject()
@@ -51,6 +52,7 @@ object RecipeCodec {
             if (edit.oneLight) put("one_light", true)
             stock.overridePaper(edit.paper, catalog)?.let { put("paper", it) }
             put("slide_stock", if (stock.slide) stock.id else "ektachrome100")
+            if (stock.slide && edit.slideView == "lightbox") put("slide_view", "lightbox")
             put("stock_grain", edit.stockGrain)
             edit.subject?.let { put("subject", JSONArray(it)) }
             edit.virtual?.let { put("virtual", encodeVirtualStock(it)) }
@@ -73,7 +75,20 @@ object RecipeCodec {
             if (sceneWB != null && sceneWB.size == 3 && sceneWB.all { it.isFinite() }) {
                 put("scene_wb", JSONArray(sceneWB.toList()))
             }
-            put("schema", SCHEMA)
+            if (scan.isIdentity) {
+                put("schema", SCHEMA)
+            } else {
+                require(catalog.scanImplementation.isNotBlank()) { "Scan materials are unavailable." }
+                put("schema", ScanFinish.schemaV2)
+                put("scan", JSONObject().apply {
+                    put("version", ScanFinish.scanVersion)
+                    put("output", edit.scanOutputId(stock))
+                    put("implementation_sha256", catalog.scanImplementation)
+                    put("tone", scan.toJson(ScanControl.toneFields))
+                    put("color", scan.toJson(ScanControl.colorFields))
+                    put("detail", scan.toJson(ScanControl.detailFields))
+                })
+            }
             put("settings", settingsObj)
             put("source_sha256", frame.id)
             put("stock_revision", edit.revision(stock, catalog, sceneWB))
@@ -116,9 +131,11 @@ object RecipeCodec {
         }
 
         val index = catalog.stocks.indexOfFirst { it.id == stockId }
-        require(schema == SCHEMA && inputVersion == catalog.inputVersion && index >= 0) {
+        require((schema == SCHEMA || schema == ScanFinish.schemaV2) &&
+            inputVersion == catalog.inputVersion && index >= 0) {
             "The source meter or film revision differs from this recipe."
         }
+        require(schema != SCHEMA || root.isNull("scan")) { "Scan requires a filmcomputer.photo.2 recipe." }
         val stock = catalog.stocks[index]
         require(stock.paper == (material == "negative") && stock.slide == (material == "reversal") &&
             stock.instant == (material == "instant")) {
@@ -158,6 +175,10 @@ object RecipeCodec {
         }
         val paper = if (!s.has("paper") || s.isNull("paper")) null else s.getString("paper")
         require(paper == null || catalog.paperModels.containsKey(paper)) { "Unknown print paper." }
+        val slideView = if (s.isNull("slide_view")) "lab_scan" else s.getString("slide_view")
+        require(slideView == "lab_scan" || (slideView == "lightbox" && stock.slide)) {
+            "Invalid slide view."
+        }
 
         val stockGrain = s.optBoolean("stock_grain", false)
         val areaGrain = if (s.has("area_grain") && !s.isNull("area_grain")) s.getBoolean("area_grain")
@@ -214,6 +235,7 @@ object RecipeCodec {
             autoExposure = autoExposure,
             recipeAnchor = anchorEv.takeIf { autoExposure },
             paper = stock.overridePaper(paper, catalog),
+            slideView = slideView,
             stockGrain = stockGrain,
             virtual = virtual,
             frozen = frozen,
@@ -228,7 +250,32 @@ object RecipeCodec {
         require(expectedModel == root.optString("renderer_sha256") && expectedRev == root.optString("stock_revision")) {
             "The source meter or film revision differs from this recipe."
         }
-        return edit
+        if (schema == SCHEMA) return edit
+        require(edit.supportsScan(stock)) { "Scan is unavailable for this material or viewing mode." }
+        val block = requireNotNull(root.optJSONObject("scan")) { "Missing Scan finish in the recipe." }
+        val finishScan = decodeScan(block, edit.scanOutputId(stock), catalog.scanImplementation)
+        return edit.withScan(stock, finishScan)
+    }
+
+    private fun decodeScan(block: JSONObject, output: String, implementation: String): ScanFinish {
+        require(block.length() == 6 &&
+            (block.opt("version") as? Number)?.toDouble() == ScanFinish.scanVersion.toDouble() &&
+            block.opt("output") == output && implementation.isNotBlank() &&
+            block.opt("implementation_sha256") == implementation) {
+            "The Scan version, output or implementation differs from this recipe."
+        }
+        val values = JSONObject()
+        fun readGroup(key: String, controls: List<ScanControl>) {
+            val section = block.optJSONObject(key)
+            require(section != null && section.length() == controls.size && controls.all { section.has(it.id) }) {
+                "Invalid Scan $key controls."
+            }
+            controls.forEach { values.put(it.id, section.get(it.id)) }
+        }
+        readGroup("tone", ScanControl.toneFields)
+        readGroup("color", ScanControl.colorFields)
+        readGroup("detail", ScanControl.detailFields)
+        return ScanFinish.fromJson(values)
     }
 
     fun encodeVirtualStock(v: VirtualStock): JSONObject = JSONObject().apply {

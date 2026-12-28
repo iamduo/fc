@@ -344,6 +344,18 @@ fun StockAndFinishSheet(
                         }
                     }
 
+                    if (stock.slide && frame != null) {
+                        SectionCaption("Slide view")
+                        Row(Modifier.fillMaxWidth()) {
+                            PanelOption("Lightbox", edit.slideView == "lightbox", Modifier.weight(1f)) {
+                                onUpdateEdit { it.copy(slideView = "lightbox") }
+                            }
+                            PanelOption("Lab Scan", edit.slideView == "lab_scan", Modifier.weight(1f)) {
+                                onUpdateEdit { it.copy(slideView = "lab_scan") }
+                            }
+                        }
+                    }
+
                     // Output paper (color negatives only)
                     if (stock.paper) {
                         val activePaper = stock.effectivePaper(edit.paper, catalog)

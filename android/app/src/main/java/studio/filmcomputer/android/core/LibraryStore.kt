@@ -8,8 +8,10 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.UUID
 
-class LibraryStore(context: Context) {
-    val rootDir: File = File(context.filesDir, "Library").apply { mkdirs() }
+class LibraryStore internal constructor(filesDir: File) {
+    constructor(context: Context) : this(context.filesDir)
+
+    val rootDir: File = File(filesDir, "Library").apply { mkdirs() }
     val rollsDir: File = File(rootDir, "Frames").apply { mkdirs() }
     val editsDir: File = File(rootDir, "Edits").apply { mkdirs() }
     private val indexFile: File = File(rootDir, "index.json")
@@ -109,6 +111,15 @@ class LibraryStore(context: Context) {
         o.optJSONArray("pins")?.let { a ->
             for (i in 0 until a.length()) Control.fromId(a.getString(i))?.let { pins += it }
         }
+        // A damaged finish in one paper must not discard the rest of the saved edit.
+        val scans = buildMap {
+            o.optJSONObject("scans")?.let { saved ->
+                saved.keys().forEach { key ->
+                    val finish = runCatching { ScanFinish.fromJson(saved.getJSONObject(key)) }.getOrNull()
+                    if (finish != null && !finish.isIdentity) put(key, finish)
+                }
+            }
+        }
         val frozen = o.optJSONObject("frozen")?.let { d ->
             val dm = mutableMapOf<String, Double>()
             d.optJSONObject("delta")?.let { delta -> delta.keys().forEach { k -> dm[k] = delta.getDouble(k) } }
@@ -134,6 +145,8 @@ class LibraryStore(context: Context) {
             autoExposure = o.optBoolean("autoExposure", legacyAutoExposure),
             recipeAnchor = o.optDouble("recipeAnchor").takeIf { it in -8.0..8.0 },
             paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
+            slideView = if (o.optString("slideView") == "lightbox") "lightbox" else "lab_scan",
+            scans = scans,
             stockGrain = o.optBoolean("stockGrain", false),
             virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
             frozen = frozen,
@@ -164,6 +177,12 @@ class LibraryStore(context: Context) {
         put("autoExposure", edit.autoExposure)
         edit.recipeAnchor?.let { put("recipeAnchor", it) }
         edit.paper?.let { put("paper", it) }
+        if (edit.slideView == "lightbox") put("slideView", edit.slideView)
+        if (edit.scans.isNotEmpty()) {
+            put("scans", JSONObject().apply {
+                edit.scans.forEach { (key, finish) -> put(key, finish.toJson()) }
+            })
+        }
         put("stockGrain", edit.stockGrain)
         edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }
         edit.frozen?.let { d ->

@@ -7,7 +7,7 @@ A standalone, isolated native Android 10+ (API 29+) darkroom and spectral RAW ca
 All Android project files live inside `android/`. Build outputs, Gradle caches, `local.properties`, and copied `.fcp` calibration tables under `android/app/src/main/assets/Materials/` are ignored by `android/.gitignore`.
 
 The native C++ engine (`android/app/src/main/cpp/CMakeLists.txt`) compiles directly against the repository's single source of truth without duplicating rendering code:
-- `native/iPad/Core/{Input,Render,Lab}.cpp` (and `Material.hpp`, `Scene.hpp`, `Draft.hpp`, `Bridge.h`)
+- `native/iPad/Core/{Input,Render,Lab,Scan}.cpp` (and `Material.hpp`, `Scene.hpp`, `Draft.hpp`, `Bridge.h`)
 - `filmcomputer/fast_kernel.cpp`
 - `.work/ipad/LibRaw-0.22.2` (shared archive, SHA-256 verified)
 - `.work/ipad/Materials/*.fcp` and `catalog.json` (packed by `native/iPad/prepare.py`, hardlinked into `android/app/src/main/assets/Materials/` at build time)
@@ -31,6 +31,17 @@ Unit tests:
 cd android && ./gradlew testDebugUnitTest
 ```
 
+Run `./gradlew connectedDebugAndroidTest` from `android/` on a test emulator after preparing the materials. The Scan tests generate their own charts and exercise the editor, renderer, export and recipe replay.
+
+## Scan on Android
+
+1. Open a photograph in **Develop**, choose a color negative or slide and tap **Scan**. The illustrated **Guide** is in the header or the **⋯** menu. Rotate the phone for controls beside the photograph, or use **Hide controls** for a larger preview.
+2. For negatives, open **4 Outputs** to compare Endura, Crystal Archive, Kodak 2383 and Lab Scan M. Compare the same settings or each output’s saved finish. Tap a tile and return to **Adjusted**. For slides, compare **Lightbox** with the **Lab Scan** draft. Applying the draft selects Lab Scan.
+3. Choose a **Tone**, **Color** or **Detail** adjustment. Drag the bracket onto the area you want to judge. Sweep across the five crops, then lift to keep a value or slide away to cancel. Tap a number to type an exact value. In Color, **Sample neutral** lets you try a half or full correction on a gray area.
+4. Use **Pin 2nd** to compare two areas, **1:1** to check fine detail and **Fit** to return. In **Inspect**, check the histogram and loupe. Use **⋯** for clipping and bypass. Inspection overlays stay out of exports.
+5. Use **Wipe** to compare with the original output. Save a **Proof** for this photo or a **Preset** for reuse. Find both in the header or **⋯**. Pin a proof to compare it beside the draft, stacked or with a wipe.
+6. **Apply** sends all the output changes back to Develop in one undo step. **Cancel** asks before discarding a changed draft. Export from Develop with a recipe to replay the active output on another platform.
+
 ## RAW exposure
 
 New RAW photographs start at the exposure recorded by the camera. In Develop, tap the active **Exposure** value to turn on **Auto exposure** for a RAW photograph. In Camera, find the same option under **Film finish** for future RAW captures. The camera EV dial already affects the DNG, so the app leaves the manual Exposure adjustment at zero by default. **Lab Tech** is a separate switch and starts off for new RAW imports. Earlier edits keep automatic metering and recipes replay their recorded exposure.
@@ -53,10 +64,10 @@ New RAW photographs start at the exposure recorded by the camera. In Develop, ta
 
 ## Parity & Known Differences vs Mac / iPad
 
-- **Shared**: All 8 film stocks, spectral calibration tables (`.fcp`), `fast_kernel.cpp` CPU pipeline, `Lab.cpp` metering solver, 7 spectral lens filters (`81A`, `81B`, `81C`, `85B`, `82A`, `82B`, `80A`) + interactive Filter Data Sheet + spring bayonet mount & optical-glass reveal wipe, CineStill 800T `Balanced` / `One-light`, color negative output (`Endura`, `Crystal Archive`, `Lab Scan M`), Stock Lab + virtual stock SHA-256 fingerprints, Lab Tech intents/locks/spot-meter, Test strips, Compare wipe, Crop editor, Library/Rolls/Picks, `.film.json` (`filmcomputer.photo.1`) recipe export & replay, 16-bit PNG & TIFF export (via C++ `zlib` and baseline uncompressed TIFF writer).
+- **Shared**: Film stock catalog, spectral calibration tables (`.fcp`), `fast_kernel.cpp` CPU pipeline, `Lab.cpp` metering solver, 7 spectral lens filters (`81A`, `81B`, `81C`, `85B`, `82A`, `82B`, `80A`) + interactive Filter Data Sheet + spring bayonet mount & optical-glass reveal wipe, CineStill 800T `Balanced` / `One-light`, color negative output (`Endura`, `Crystal Archive`, `Kodak 2383`, `Lab Scan M`), Stock Lab + virtual stock SHA-256 fingerprints, Lab Tech intents/locks/spot-meter, Test strips, Compare wipe, Crop editor, Library/Rolls/Picks, `.film.json` (`filmcomputer.photo.1` and `filmcomputer.photo.2`) recipe export & replay, 16-bit PNG & TIFF export (via C++ `zlib` and baseline uncompressed TIFF writer).
 - **Android-specific**: Spectral Camera2 mode with live OpenGL ES 3.0 viewfinder and HEIC export.
 - **Current differences**:
   - Interactive Develop previews use the reference multi-threaded C++ CPU path (`pad_render`) with cached 1440 px `.fcr` working negatives (no Vulkan/Metal compute shader for offline Develop yet; OpenGL ES 3.0 is used for the live camera viewfinder).
   - Face detection for Lab Tech uses Android's offline `android.media.FaceDetector` rather than Apple Vision, so fresh automatic face-metered decisions may differ slightly from Mac/iPad.
   - TIFF import currently supports uncompressed 8-bit and 16-bit RGB/RGBA TIFFs.
-  - Compare mode provides the draggable Neutral and Lab Tech Off wipe (4-up grid can be added in a follow-up).
+  - Develop Compare provides the Neutral and Lab Tech Off wipe. Scan has its own four-output grid for color negatives. Presets and proofs are local. Roll-wide proof sync, batch export and automatic preset defaults are not available in Android Scan.

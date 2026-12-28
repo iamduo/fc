@@ -340,6 +340,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!keepDisplayed) previews.remove(frameId)
     }
 
+    fun onScanClosed() {
+        viewModelScope.launch { engine.clearScanCache() }
+    }
+
     fun onDevelopClosed() {
         renderJob?.cancel()
         stripJob?.cancel()
@@ -390,7 +394,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openCamera(fromEdit: Edit? = null) {
         if (route is Route.Develop) onDevelopClosed()
         if (fromEdit != null) {
-            val clean = fromEdit.copy(crop = null, manual = emptyMap(), pins = emptySet(), frozen = null, subject = null, recipeAnchor = null)
+            // Shoot this stock carries the film setup, not the photograph's Scan drafts.
+            val clean = fromEdit.copy(
+                crop = null, manual = emptyMap(), pins = emptySet(), frozen = null,
+                subject = null, recipeAnchor = null, scans = emptyMap(), slideView = "lab_scan",
+            )
             cameraEdit = clean
             persistCameraEdit(clean)
             refreshCameraShaderLuts()

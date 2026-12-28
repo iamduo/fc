@@ -33,6 +33,7 @@ class NativeRaster(val handle: Long, val width: Int, val height: Int) : Closeabl
 
     val isClosed: Boolean get() = closed
 
+    @Synchronized
     override fun close() {
         if (!closed && handle != 0L) {
             closed = true
@@ -56,6 +57,7 @@ object NativeEngine {
         outProfile: DoubleArray,
     ): Long
     external fun nativeCloseStock(ptr: Long)
+    external fun nativeSlideView(stockPtr: Long, matrix: FloatArray?)
 
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
     // Pass 0 for as shot, NaN to meter, or the saved EV for recipe replay.
@@ -102,6 +104,7 @@ object NativeEngine {
         cropW: Int,
         cropH: Int,
         outBitmap: Bitmap,
+        scan: FloatArray? = null,
     ): Boolean
 
     external fun nativeExport16Bit(
@@ -116,7 +119,33 @@ object NativeEngine {
         cropY: Int,
         cropW: Int,
         cropH: Int,
+        scan: FloatArray? = null,
     ): String?
+
+    // Immutable developed, pre-gamut linear RGB. Managed as a NativeRaster.
+    external fun nativePrepareScan(
+        stockPtr: Long, rasterHandle: Long, controls: DoubleArray, seed: Int, filter: Int,
+    ): Long
+
+    external fun nativeFinishScan(
+        rasterHandle: Long, params: FloatArray, x: Int, y: Int, width: Int, height: Int,
+        bitmap: Bitmap, clipping: Boolean, maskZone: Int, stats: FloatArray?, scopes: FloatArray?,
+    ): Boolean
+
+    external fun nativeScanBalance(
+        rasterHandle: Long, x: Int, y: Int, width: Int, height: Int,
+        suggest: Boolean, sampleX: Float, sampleY: Float, result: FloatArray,
+    ): Int
+
+    external fun nativeScanMargin(
+        stockPtr: Long, controls: DoubleArray, params: FloatArray?, fullW: Int, fullH: Int,
+    ): Int
+
+    external fun nativeScanTile(
+        stockPtr: Long, rasterHandle: Long, controls: DoubleArray, seed: Int, filter: Int,
+        params: FloatArray?, originX: Int, originY: Int, fullW: Int, fullH: Int,
+        cropX: Int, cropY: Int, bitmap: Bitmap,
+    ): Boolean
 
     external fun nativeEncodeFaceInput(rasterHandle: Long): ByteArray?
     external fun nativeCreateScene(rasterHandle: Long, boxes: DoubleArray?, count: Int): Long
