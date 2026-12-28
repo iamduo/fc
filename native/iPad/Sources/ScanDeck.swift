@@ -1234,9 +1234,11 @@ struct ScanDeck: View {
         HStack(spacing: compact ? 6 : 10) {
             Button { requestCancel() } label: {
                 Text("Cancel")
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(Color.silver)
-                    .frame(minWidth: 54, minHeight: 44)
+                    .font(.system(size: 15, weight: .semibold))
+                    .padding(.horizontal, compact ? 8 : 14)
+                    .frame(height: 38)
+                    .machineKey()
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityIdentifier("scan-cancel")
@@ -1301,10 +1303,9 @@ struct ScanDeck: View {
                 Button { applyAndDismiss() } label: {
                     Text("Apply")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.black)
                         .padding(.horizontal, compact ? 12 : 16)
-                        .frame(height: 36)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
+                        .frame(height: 38)
+                        .machineKey(primary: true)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }

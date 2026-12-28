@@ -94,6 +94,37 @@ struct Studio: View {
     @ViewBuilder private func modeContent(_ layout: Layout) -> some View {
         switch mode {
         case .develop:
+            let arrangement = layout.console
+                ? AnyLayout(HStackLayout(spacing: layout.caseInset))
+                : AnyLayout(VStackLayout(spacing: layout.short ? 6 : 12))
+            arrangement {
+                viewfinder(layout)
+                if !immersive {
+                    Deck(showFrames: { frames = true }, compareOutputs: { finishEntry = .comparison },
+                         session: session, layout: layout, zoom: $zoom, viewport: viewport)
+                        .id(session.id)
+                        .frame(width: layout.console ? layout.consoleWidth : nil)
+                        .opacity(frames ? 0 : 1).allowsHitTesting(!frames).accessibilityHidden(frames)
+                        .overlay {
+                            if frames, let roll = library.editorRoll {
+                                FrameTray(roll: roll, session: session) { frames = false }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(Instrument.screen, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                }
+            }
+            .padding(immersive ? 0 : layout.caseInset)
+            .background(immersive ? Color.surround : Instrument.caseColor)
+        case .compare:
+            Wipe(session: session, layout: layout)
+        case .strips:
+            Strips(session: session, layout: layout, mode: $mode)
+        }
+    }
+
+    private func viewfinder(_ layout: Layout) -> some View {
+        VStack(spacing: 0) {
             Group {
                 if let pinned = session.pinnedProof {
                     PinnedCompareView(
@@ -121,40 +152,40 @@ struct Studio: View {
                     viewport = size
                 }
             })
-            .padding(.horizontal, immersive ? 0 : layout.margin)
-            .padding(.vertical, immersive ? 0 : (layout.short ? 8 : 16))
-            if !immersive {
-                Rectangle().fill(Color.rule).frame(height: 0.5).padding(.horizontal, layout.margin)
-                Deck(showFrames: { frames = true }, compareOutputs: { finishEntry = .comparison },
-                     session: session, layout: layout,
-                     zoom: $zoom, viewport: viewport)
-                    .id(session.id)
-                    .opacity(frames ? 0 : 1).allowsHitTesting(!frames).accessibilityHidden(frames)
-                    .overlay {
-                        if frames, let roll = library.editorRoll {
-                            FrameTray(roll: roll, session: session) { frames = false }
-                        }
-                    }
-                    .padding(.bottom, layout.short ? 10 : 20)
+            if layout.console && !immersive && session.pinnedProof == nil {
+                HStack(spacing: 9) {
+                    Circle().fill(Instrument.orange).frame(width: 6, height: 6)
+                    Text(session.frame.name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text("\(Int(session.printSize.width)) × \(Int(session.printSize.height))")
+                }
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(Color.silver)
+                .padding(.top, 12)
             }
-        case .compare:
-            Wipe(session: session, layout: layout)
-        case .strips:
-            Strips(session: session, layout: layout, mode: $mode)
+        }
+        .padding(immersive ? 0 : layout.panelInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Instrument.screen, in: RoundedRectangle(cornerRadius: immersive ? 0 : 12))
+        .overlay {
+            if !immersive {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(.black.opacity(0.85), lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
     func bar(_ layout: Layout) -> some View {
         let roll = library.editorRoll
-        let separate = layout.width < (roll == nil ? 850 : 1090)
-        // Center the stages when there is room for all nine trailing actions.
-        let centered = !layout.stacked && layout.width >= 1160
+        let separate = layout.width < (roll == nil ? 850 : 990)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button { library.close() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
-                        if layout.width > 940 || (separate && layout.width > 650) {
+                        if roll == nil && (layout.width >= 990 || (separate && layout.width > 710)) {
+                            InstrumentName()
+                        } else if layout.width >= 1100 || (separate && layout.width > 650) {
                             Text(library.sheet?.name ?? "Library").lineLimit(1).truncationMode(.tail)
                                 .frame(maxWidth: layout.width > 1170 ? 134 : 88, alignment: .leading)
                         }
@@ -163,10 +194,8 @@ struct Studio: View {
                 Spacer(minLength: 4)
                 if !separate {
                     if let roll { counter(roll); Spacer(minLength: 6) }
-                    if !centered {
-                        stages(layout)
-                        Spacer(minLength: 6)
-                    }
+                    stages(layout)
+                    Spacer(minLength: 6)
                 }
                 if layout.width < 510 {
                     ScrollView(.horizontal, showsIndicators: false) { actions(layout) }
@@ -176,7 +205,6 @@ struct Studio: View {
                 }
             }
             .frame(height: layout.compact ? 50 : (layout.short ? 52 : 64))
-            .overlay { if centered { stages(layout) } }
             if separate {
                 if let roll {
                     if layout.width < 490 {
@@ -188,7 +216,10 @@ struct Studio: View {
                 } else { stages(layout) }
             }
         }
-        .padding(.leading, layout.margin).padding(.trailing, max(8, layout.margin - 10))
+        .padding(.horizontal, layout.caseInset)
+        .padding(.bottom, separate ? 8 : 0)
+        .foregroundStyle(Instrument.ink)
+        .background(Instrument.caseColor)
     }
 
     private func actions(_ layout: Layout) -> some View {
@@ -200,16 +231,15 @@ struct Studio: View {
                 .keyboardShortcut("z")
             symbol("arrow.uturn.forward", "Redo", enabled: session.canRedo) { session.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-            PickButton(session: session).keyboardShortcut("p", modifiers: [])
+            PickButton(session: session, onCase: true).keyboardShortcut("p", modifiers: [])
             proofsButton
             if mode == .develop {
                 symbol("arrow.up.left.and.arrow.down.right", "Hide tools") { immersive = true }
             }
-            if layout.stacked && library.editorRoll == nil {
+            if !layout.console && library.editorRoll == nil {
                 symbol("plus.square.on.square", "Add to roll") { grouping = GroupRequest(photos: [session]) }
             }
-            symbol("crop", "Crop") { cropping = true }
-                .foregroundStyle((session.edit.crop == nil && session.edit.geometry == nil) ? .white : Color.marker)
+            symbol("crop", "Crop", active: session.edit.crop != nil || session.edit.geometry != nil) { cropping = true }
                 .fullScreenCover(isPresented: $cropping) {
                     CropEditor(size: session.frame.size, current: session.edit.crop, currentGeometry: session.edit.geometry, load: {
                         try await Darkroom.shared.cropProof(session.frame, session.edit)
@@ -217,7 +247,7 @@ struct Studio: View {
                 }
                 .onChange(of: session.edit.crop) { zoom = Zoom() }
                 .onChange(of: session.edit.geometry) { zoom = Zoom() }
-            symbol("square.and.arrow.up", "Export") { share = true }
+            symbol("square.and.arrow.up", "Export", primary: true) { share = true }
                 .popover(isPresented: $share) {
                     ExportPanel(session: session) { repeatLast in
                         repeatLastBatchExport = repeatLast
@@ -229,8 +259,7 @@ struct Studio: View {
     }
 
     private func modeButton(_ page: Mode, icon: String) -> some View {
-        symbol(icon, page.rawValue) { mode = mode == page ? .develop : page }
-            .foregroundStyle(mode == page ? Color.marker : Color.white)
+        symbol(icon, page.rawValue, active: mode == page) { mode = mode == page ? .develop : page }
             .accessibilityAddTraits(mode == page ? .isSelected : [])
             .help(page.rawValue)
     }
@@ -246,10 +275,10 @@ struct Studio: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text(String(format: "%02d", n + 1)).bold()
-                        Text(String(format: "/ %02d", roll.frames.count)).foregroundStyle(Color.silver)
+                        Text(String(format: "/ %02d", roll.frames.count)).foregroundStyle(Instrument.dim)
                         Image(systemName: "chevron.down").font(.caption)
                     }.font(.system(size: 16, design: .monospaced)).frame(minWidth: 102, minHeight: 44)
-                        .foregroundStyle(frames ? Color.marker : .white).contentShape(Rectangle())
+                        .foregroundStyle(frames ? Instrument.blue : Instrument.ink).contentShape(Rectangle())
                 }.accessibilityIdentifier("frame-counter")
                     .keyboardShortcut(.space, modifiers: [])
                 symbol("chevron.right", "Next frame", enabled: n + 1 < roll.frames.count) { move(roll, to: n + 1) }
@@ -263,7 +292,7 @@ struct Studio: View {
     }
 
     private func stages(_ layout: Layout) -> some View {
-        HStack(spacing: layout.width > 1000 ? 16 : 5) {
+        HStack(spacing: 6) {
             ForEach(EditingStage.allCases, id: \.self) { stage in
                 let selected = mode == .develop && stage == session.editingStage
                 let enabled = stage == .develop || session.edit.canOpenScanWorkspace
@@ -279,16 +308,13 @@ struct Studio: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(stage.rawValue)
-                            .font(.system(size: layout.width > 940 ? 17 : 15, weight: selected ? .semibold : .regular))
+                            .font(.system(size: layout.width > 940 ? 15 : 14, weight: .semibold))
                         if active { Circle().fill(Color.marker).frame(width: 6, height: 6) }
                     }
                     .lineLimit(1)
-                    .foregroundStyle(selected ? Color.white : .silver)
-                    .padding(.horizontal, layout.compact ? 6 : 10)
-                    .frame(height: 46).contentShape(Rectangle())
-                    .overlay(alignment: .bottom) {
-                        if selected { NavigationRule().padding(.horizontal, 6) }
-                    }
+                    .frame(width: layout.compact ? 76 : 88, height: 38)
+                    .machineKey(active: selected)
+                    .frame(height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier(stage == .finish ? "open-scan" : "stage-" + stage.rawValue.lowercased())
                 .accessibilityLabel(active ? "Finish, active" : stage.rawValue)
@@ -300,10 +326,18 @@ struct Studio: View {
         }
     }
 
-    func symbol(_ name: String, _ label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+    func symbol(_ name: String, _ label: String, enabled: Bool = true, primary: Bool = false, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.system(size: 19, weight: .regular))
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            Group {
+                if immersive {
+                    Image(systemName: name)
+                } else {
+                    Image(systemName: name).frame(width: 38, height: 38)
+                        .machineKey(active: active, primary: primary)
+                }
+            }
+            .font(.system(size: 18, weight: .medium))
+            .frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel(label).disabled(!enabled).opacity(enabled ? 1 : 0.48)
     }
 
@@ -342,7 +376,7 @@ struct Studio: View {
         }
         .padding(.horizontal, layout.margin)
         .padding(.vertical, 6)
-        .background(Color.marker.opacity(0.11))
+        .background(Instrument.screen)
     }
 
     private var proofsButton: some View {
@@ -351,7 +385,8 @@ struct Studio: View {
         return Button { showingProofs = true } label: {
             Image(systemName: pinned ? "pin.fill" : "clock.arrow.circlepath")
                 .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(pinned ? Color.marker : .white)
+                .frame(width: 38, height: 38)
+                .machineKey(active: pinned)
                 .frame(width: 44, height: 44)
                 .overlay(alignment: .topTrailing) {
                     if pinned || count > 0 {

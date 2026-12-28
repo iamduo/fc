@@ -1204,16 +1204,17 @@ struct Layout {
     var width: CGFloat { size.width }
     var stacked: Bool { width < 990 || size.height > width }
     var compact: Bool { width < 655 }
+    var console: Bool { !stacked && size.height >= 650 }
+    var consoleWidth: CGFloat { min(408, max(342, width * 0.306)) }
+    var panelInset: CGFloat { short ? 6 : 12 }
+    var caseInset: CGFloat { compact ? 10 : (short ? 8 : 16) }
     var short: Bool { size.height < 620 }
     var margin: CGFloat { compact ? 14 : 24 }
-    var stock: CGFloat { min(244, width * 0.183) }
-    var lab: CGFloat { min(296, width * 0.224) }
-    var gutter: CGFloat { max(14, min(28, (width - 720) / 22)) }
     var stripWidth: CGFloat {
-        stacked ? width - 2 * margin : width - stock - lab - 2 * gutter - 2
+        (console ? consoleWidth : width - 2 * caseInset) - 2 * panelInset
     }
     var tileWidth: CGFloat { (stripWidth - 12) / 5 }
-    var tileHeight: CGFloat { min(short ? 50 : 94, max(48, tileWidth * 0.59)) }
+    var tileHeight: CGFloat { console ? min(96, max(56, size.height * 0.092)) : min(short ? 50 : 94, max(48, tileWidth * 0.59)) }
     var tileAspect: CGFloat { tileWidth / tileHeight }
     var scaleTitleHeight: CGFloat { stripWidth < 540 ? 54 : 46 }
     var tapeHeight: CGFloat { short ? 40 : 44 }
@@ -1221,5 +1222,5 @@ struct Layout {
     var slideProofSize: CGSize {
         CGSize(width: (stripWidth - 3) / 2, height: tileHeight + tapeHeight + 15)
     }
-    var type: CGFloat { min(18, max(14, width / 72)) }
+    var type: CGFloat { console ? 14 : min(18, max(14, width / 72)) }
 }

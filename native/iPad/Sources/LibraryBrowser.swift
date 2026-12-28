@@ -55,7 +55,10 @@ struct LibraryBrowser: View {
             let hasContextBar = !home && !items.isEmpty
             let height = geo.size.height - (layout.compact ? 206 : 150) - (hasContextBar ? 50 : 0)
             VStack(spacing: 0) {
-                AnyView(header(layout)).padding(.horizontal, margin)
+                AnyView(header(layout))
+                    .padding(.horizontal, margin)
+                    .foregroundStyle(Instrument.ink)
+                    .background(Instrument.caseColor)
                 Hairline()
                 if hasContextBar {
                     AnyView(contactSheetBar(layout)).padding(.horizontal, margin)
@@ -192,18 +195,41 @@ struct LibraryBrowser: View {
     }
 
     private var emptyLibrary: some View {
-        VStack(spacing: 18) {
-            Text("Photographs").font(.title2.weight(.semibold))
-            Text("Open a photograph or select several to start a roll.")
-                .foregroundStyle(Color.silver).multilineTextAlignment(.center)
+        VStack(spacing: 14) {
+            HStack {
+                Text("01   /   INPUT")
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Instrument.dim)
+                Spacer()
+                InstrumentVent()
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    StockIcon().padding(7).background(Instrument.caseColor, in: RoundedRectangle(cornerRadius: 6))
+                    Spacer()
+                    Text("00")
+                        .font(.system(size: 52, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Instrument.orange)
+                }
+                Text("Photographs")
+                    .font(.system(size: 34, weight: .semibold)).tracking(-1.2)
+                Text("Open a photograph or select several to start a roll.")
+                    .foregroundStyle(Color.silver)
+            }
+            .padding(24)
+            .background(Instrument.screen, in: RoundedRectangle(cornerRadius: 10))
             ImportSources()
-        }.frame(maxWidth: 380).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: 422)
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Instrument.caseColor)
     }
 
     private func done() { selecting = false; library.selectedIDs.removeAll() }
     private func header(_ layout: Layout) -> some View {
         @Bindable var intake = intake
-        let twoRowTabs = layout.compact || (library.sheet != nil && layout.width < 920)
+        let twoRowTabs = layout.width < (library.sessions.isEmpty ? 746 : 1080)
         return VStack(spacing: 0) {
             ZStack {
                 HStack(spacing: layout.stacked ? 8 : 14) {
@@ -220,7 +246,7 @@ struct LibraryBrowser: View {
                                 Text(roll.name).font(.system(size: layout.stacked ? 18 : 20, weight: .semibold))
                                     .lineLimit(1)
                                 Image(systemName: "pencil").font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(Color.silver.opacity(0.75))
+                                    .foregroundStyle(Instrument.dim)
                             }
                             .frame(maxWidth: twoRowTabs ? 260 : 265, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
@@ -229,10 +255,10 @@ struct LibraryBrowser: View {
                             ToolPanel(width: 348) { RenameRollPanel(roll: roll) }
                         }
                     } else {
-                        let showName = layout.width > 950 || layout.compact && layout.width > 420
-                        FilmMark().accessibilityHidden(showName)
-                        if showName {
-                            Text("Film Computer").font(.system(size: 21, weight: .semibold)).tracking(-0.65)
+                        if layout.width > 450 {
+                            InstrumentName()
+                        } else {
+                            Text("FC–1").font(.system(size: 22, weight: .bold)).tracking(-0.9)
                         }
                     }
                     Spacer(minLength: 0)
@@ -243,7 +269,7 @@ struct LibraryBrowser: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "square.and.arrow.up.on.square")
-                                    .foregroundStyle(Color.marker)
+                                    .foregroundStyle(Instrument.ink)
                                 if !layout.compact {
                                     Text("Batch Export…")
                                 }
@@ -258,7 +284,7 @@ struct LibraryBrowser: View {
                                 if home { library.tab = .all }
                                 selecting = true
                             }
-                        }.frame(minHeight: 44).foregroundStyle(selecting ? Color.marker : .white)
+                        }.frame(minHeight: 44).foregroundStyle(selecting ? Instrument.blue : Instrument.ink)
                         if !selecting { Hairline(vertical: true).frame(height: 22) }
                     }
                     if !selecting {
@@ -269,21 +295,25 @@ struct LibraryBrowser: View {
                             intake.showChoices = true
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "plus").foregroundStyle(Color.marker)
+                                Image(systemName: "plus").foregroundStyle(Instrument.ink)
                                 Text(library.sheet == nil ? "Import" : "Add")
-                            }.frame(minHeight: 44)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 38)
+                            .machineKey(primary: true)
+                            .frame(minHeight: 44)
                         }
                         .popover(isPresented: $intake.showChoices) { ImportOptions() }
                     }
                 }.font(.system(size: 16, weight: .medium))
                 if !twoRowTabs { tabs }
             }.frame(height: twoRowTabs ? 54 : 67)
-            if twoRowTabs { tabs }
+            if twoRowTabs { tabs.padding(.bottom, 8) }
         }
     }
 
     private var tabs: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             if library.sheet != nil {
                 tab("All frames", rows.count, selected: !filtered) { library.onlyPicks = false }
                 tab("Picks", rows.filter { library.index.picks.contains($0.id) }.count,
@@ -299,12 +329,12 @@ struct LibraryBrowser: View {
     private func tab(_ label: String, _ count: Int? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
         Button { done(); action() } label: {
             HStack(spacing: 6) {
-                Text(label).font(.system(size: 16, weight: selected ? .semibold : .regular))
-                if let count { Text(padded(count)).font(.caption.monospaced()).foregroundStyle(Color.silver) }
+                Text(label).font(.system(size: 15, weight: .semibold))
+                if let count { Text(padded(count)).font(.caption.monospaced()).opacity(0.8) }
             }
-            .foregroundStyle(selected ? .white : Color.silver)
-            .padding(.horizontal, 8).frame(height: 48).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if selected { NavigationRule() } }
+            .padding(.horizontal, 12).frame(height: 38)
+            .machineKey(active: selected)
+            .frame(height: 44).contentShape(Rectangle())
         }.accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1015,12 +1045,20 @@ struct PickButton: View {
     @Environment(PhotoLibrary.self) private var library
     let session: Session
     var small = false
+    var onCase = false
 
     var body: some View {
         let picked = library.index.picks.contains(session.id)
         Button { library.toggle(session) } label: {
-            Image(systemName: picked ? "flag.fill" : "flag")
-                .foregroundStyle(picked ? Color.marker : small ? .silver : .white)
+            Group {
+                if onCase {
+                    Image(systemName: picked ? "flag.fill" : "flag")
+                        .frame(width: 38, height: 38).machineKey(active: picked)
+                } else {
+                    Image(systemName: picked ? "flag.fill" : "flag")
+                        .foregroundStyle(picked ? Color.marker : small ? .silver : .white)
+                }
+            }
                 .font(.system(size: small ? 14 : 18))
                 .frame(width: 44, height: small ? 32 : 44, alignment: small ? .trailing : .center)
                 .contentShape(Rectangle())

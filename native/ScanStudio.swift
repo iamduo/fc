@@ -951,7 +951,11 @@ struct ScanStudio: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Text(EditingStage.finish.rawValue).font(.system(size: 16, weight: .semibold))
+            HStack(spacing: 8) {
+                Text("3").font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .frame(width: 15, height: 15).background(Instrument.orange, in: RoundedRectangle(cornerRadius: 3))
+                Text(EditingStage.finish.rawValue.lowercased()).font(.system(size: 16, weight: .semibold))
+            }
                 .fixedSize().help("Adjust the digital image after film and output processing.")
             if s.isNegative {
                 Menu(s.outputLabel) {
@@ -992,13 +996,15 @@ struct ScanStudio: View {
                 Button("Reset") { s.resetAll() }.disabled(s.draft == .identity && s.activePreset == nil)
                     .help("Reset this output’s digital adjustments")
                 Rectangle().fill(hairline).frame(width: 1, height: 18)
-                Button("Cancel") {
+                Button {
                     if s.isDirty { confirmDiscard = true } else { cancelAndClose() }
+                } label: {
+                    Text("Cancel").frame(width: 68, height: 31).machineKey()
                 }.keyboardShortcut(.cancelAction)
                     .help("Close Finish without applying this draft")
                 Button { applyAndClose() } label: {
                     Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
-                        .frame(width: 74, height: 29).background(accent, in: RoundedRectangle(cornerRadius: 6))
+                        .frame(width: 74, height: 31).machineKey(primary: true)
                 }.keyboardShortcut(.defaultAction)
                     .disabled(!m.canCommitScan(outputPaper: s.draftOutputCode))
                     .opacity(m.canCommitScan(outputPaper: s.draftOutputCode) ? 1 : 0.45)

@@ -617,10 +617,16 @@ struct FrameTray: View {
     let session: Session
     let close: () -> Void
 
+    @ViewBuilder private func trayStack<Content: View>(vertical: Bool, @ViewBuilder content: () -> Content) -> some View {
+        if vertical { LazyVStack(spacing: 12, content: content) }
+        else { LazyHStack(spacing: 7, content: content) }
+    }
+
     var body: some View {
         GeometryReader { geo in
             let margin: CGFloat = geo.size.width < 600 ? 14 : 24
-            let h = max(48, min(132, geo.size.height - 83))
+            let vertical = geo.size.height > geo.size.width
+            let h = vertical ? (geo.size.width - 2 * margin) * 0.60 : max(48, min(132, geo.size.height - 83))
             VStack(spacing: 0) {
                 HStack {
                     Button { library.browse(roll) } label: {
@@ -634,8 +640,8 @@ struct FrameTray: View {
                     }.foregroundStyle(Color.marker)
                 }.padding(.horizontal, margin)
                 ScrollViewReader { reader in
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 7) {
+                    ScrollView(vertical ? .vertical : .horizontal) {
+                        trayStack(vertical: vertical) {
                             ForEach(Array(roll.frames.enumerated()), id: \.element) { i, id in
                                 if let s = library.byID[id] {
                                     Button {
@@ -654,7 +660,7 @@ struct FrameTray: View {
                                                     Image(systemName: "flag.fill").font(.caption).foregroundStyle(Color.marker)
                                                 }
                                             }
-                                        }.frame(width: max(104, h * 1.5)).contentShape(Rectangle())
+                                        }.frame(width: vertical ? geo.size.width - 2 * margin : max(104, h * 1.5)).contentShape(Rectangle())
                                     }
                                     .accessibilityLabel("Frame \(i + 1)")
                                     .accessibilityAddTraits(id == session.id ? .isSelected : [])

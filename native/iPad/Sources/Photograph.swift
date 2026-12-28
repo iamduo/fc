@@ -516,22 +516,33 @@ private struct DetailView: View {
                     .accessibilityValue(String(format: "%.2f", power))
                     .accessibilityHint("Drag to move the linked crops. Pinch or double-tap to magnify.")
             }
+            // The instrument panel leaves less horizontal room for a split view.
+            // Keep every preset and its full touch target when the magnifier is narrow.
             ViewThatFits(in: .horizontal) {
-                controls([2, 3, 5, 8, 12, 16, 32])
-                controls([2, 3, 5, 8, 16, 32])
-                controls([2, 5, 8, 16, 32])
-                controls([2, 8, 16, 32])
-            }
+                HStack(spacing: 0) {
+                    readout
+                    Spacer(minLength: 8)
+                    stops
+                    Rectangle().fill(Color.rule).frame(width: 1, height: 17).padding(.horizontal, 6)
+                    close
+                }
+                VStack(spacing: 0) {
+                    HStack { readout; Spacer(); close }
+                    ScrollView(.horizontal) { stops }.frame(height: 44)
+                }
+            }.font(.system(size: 15, weight: .medium))
         }
     }
 
-    func controls(_ stops: [Int]) -> some View {
+    private var readout: some View {
+        Text(String(format: "%.1f×", level))
+            .font(.system(size: 14, design: .monospaced)).foregroundStyle(Color.silver)
+            .fixedSize()
+    }
+
+    private var stops: some View {
         HStack(spacing: 0) {
-            Text(String(format: "%.1f×", level))
-                .font(.system(size: 14, design: .monospaced)).foregroundStyle(Color.silver)
-                .fixedSize()
-            Spacer(minLength: 8)
-            ForEach(stops, id: \.self) { stop in
+            ForEach([2, 3, 5, 8, 12, 16, 32], id: \.self) { stop in
                 let selected = abs(level - CGFloat(stop)) < 0.05
                 Button { power = CGFloat(stop) } label: {
                     Text("\(stop)×").foregroundStyle(selected ? Color.marker : .silver)
@@ -540,11 +551,13 @@ private struct DetailView: View {
                 .accessibilityIdentifier("detail-\(stop)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            Rectangle().fill(Color.rule).frame(width: 1, height: 17).padding(.horizontal, 6)
-            Button { session.detailVisible = false } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Hide detail")
-        }.font(.system(size: 15, weight: .medium))
+        }
+    }
+
+    private var close: some View {
+        Button { session.detailVisible = false } label: {
+            Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("Hide detail")
     }
 }
 

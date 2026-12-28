@@ -10,7 +10,7 @@ actor ContactPrinter {
     private let engine = PipeEngine()
     private let cache = NSCache<NSString, NSImage>()
     private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("FilmComputer/ContactSheet-v1")
+        .appendingPathComponent(MacLibrary.appFolder + "/ContactSheet-v1")
 
     init() { cache.totalCostLimit = 128 * 1024 * 1024 }
 
@@ -193,6 +193,61 @@ private struct MacRollCover: View {
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+private struct InputBay: View {
+    @ObservedObject var m: Studio
+    let inset: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                InstrumentName()
+                Spacer()
+                InstrumentVent()
+            }
+            .padding(.leading, inset).padding(.trailing, 24).frame(height: 70)
+            Spacer()
+            VStack(spacing: 14) {
+                HStack(spacing: 9) {
+                    Rectangle().fill(Instrument.blue).frame(width: 9, height: 9)
+                    Text("01   /   INPUT").font(.system(size: 12, weight: .medium, design: .monospaced))
+                    Rectangle().fill(Instrument.ink.opacity(0.28)).frame(height: 1)
+                }
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack {
+                        StockIcon().padding(7).background(Instrument.caseColor, in: RoundedRectangle(cornerRadius: 6))
+                        Spacer()
+                        Text("00").font(.system(size: 52, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Instrument.orange)
+                    }
+                    Text("Photographs").font(.system(size: 34, weight: .semibold)).tracking(-1.2)
+                    Text("Drop one photograph to develop it, or several to start a roll.")
+                        .font(.system(size: 14)).foregroundStyle(silver)
+                }
+                .foregroundStyle(.white)
+                .padding(24)
+                .background(Instrument.screen, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(m.over ? Instrument.orange : .black, lineWidth: 2))
+                HStack(spacing: 8) {
+                    Button { m.sample() } label: {
+                        Label("Sample", systemImage: "photo")
+                            .frame(width: 132, height: 48).machineKey()
+                    }
+                    Button { m.open() } label: {
+                        Label("Choose photographs…", systemImage: "folder")
+                            .frame(maxWidth: .infinity).frame(height: 48).machineKey(primary: true)
+                    }
+                }.font(.system(size: 15, weight: .medium))
+                if !m.libraryIssue.isEmpty { Text(m.libraryIssue) }
+            }
+            .frame(width: 446)
+            Spacer()
+        }
+        .padding(.bottom, 70)
+        .foregroundStyle(Instrument.ink)
+        .background(Instrument.caseColor)
     }
 }
 
@@ -422,82 +477,77 @@ struct Gallery: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Hairline()
-            HStack(spacing: 22) {
-                if roll == nil { tabButton(0, "Library") }
-                tabButton(1, "All frames")
-                tabButton(2, "Picks")
-                Spacer()
-                if !frames.isEmpty {
-                    let ids = selectedOrderedIDs
-                    let targetIDs = ids.isEmpty ? (activePrimaryID.map { [$0] } ?? []) : ids
-                    let eligible = m.eligibleBatchTargets(in: targetIDs)
-                    HStack(spacing: 10) {
-                        if let ref = m.pinnedReference {
-                            HStack(spacing: 4) {
-                                Text("Ref: \(ref.title)").font(.system(size: 11)).foregroundStyle(accent).lineLimit(1)
-                                Button { m.unpinReferenceFinish() } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.system(size: 10)).foregroundStyle(silver)
+            if m.library.order.isEmpty {
+                InputBay(m: m, inset: inset)
+            } else {
+                toolbar
+                Hairline()
+                HStack(spacing: 22) {
+                    if roll == nil { tabButton(0, "Library") }
+                    tabButton(1, "All frames")
+                    tabButton(2, "Picks")
+                    Spacer()
+                    if !frames.isEmpty {
+                        let ids = selectedOrderedIDs
+                        let targetIDs = ids.isEmpty ? (activePrimaryID.map { [$0] } ?? []) : ids
+                        let eligible = m.eligibleBatchTargets(in: targetIDs)
+                        HStack(spacing: 10) {
+                            if let ref = m.pinnedReference {
+                                HStack(spacing: 4) {
+                                    Text("Ref: \(ref.title)").font(.system(size: 11)).foregroundStyle(accent).lineLimit(1)
+                                    Button { m.unpinReferenceFinish() } label: {
+                                        Image(systemName: "xmark.circle.fill").font(.system(size: 10)).foregroundStyle(silver)
+                                    }
+                                }
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(accent.opacity(0.14), in: Capsule())
+                            }
+                            if selecting {
+                                Button("Select all") { m.contactSelection = Set(frames) }
+                                Text("\(ids.count) selected · \(eligible) eligible").font(.system(size: 11)).foregroundStyle(silver)
+                            } else if let primary = activePrimaryID, let pf = m.library.frames[primary] {
+                                Text("Primary: \(pf.url.lastPathComponent)").font(.system(size: 11)).foregroundStyle(silver).lineLimit(1)
+                                Button("Develop primary") { m.develop(primary) }.font(.system(size: 11))
+                            }
+                            Menu("Batch Finish") {
+                                if let p = activePrimaryID {
+                                    Button("Copy settings from primary…") { copySyncSheetMode = .paste }
+                                    Button("Pin primary as reference") { m.pinReferenceFinish(from: p) }
+                                }
+                                if m.scanClipboard != nil {
+                                    Button("Paste clipboard to \(targetIDs.count) frame(s)…") {
+                                        openPreview { m.proposePaste(to: targetIDs) }
+                                    }
+                                }
+                                if let p = activePrimaryID, targetIDs.filter({ $0 != p }).count > 0 {
+                                    Button("Sync selected settings from primary…") { copySyncSheetMode = .syncSelected }
+                                }
+                                Button("Adjust selection (relative)…") { showAdjustSheet = true }
+                                    .disabled(targetIDs.isEmpty)
+                                Button("Lighting groups (opt-in)…") { showLightingGroupsSheet = true }
+                                    .disabled(frames.isEmpty)
+                                if m.pinnedReference != nil {
+                                    Divider()
+                                    Button("Match reference finish…") {
+                                        matchIncludeOutput = false
+                                        openPreview { m.proposeMatchReference(to: targetIDs, includeOutput: false) }
+                                    }
+                                    Button("Match reference + output choice…") {
+                                        matchIncludeOutput = true
+                                        openPreview { m.proposeMatchReference(to: targetIDs, includeOutput: true) }
+                                    }
                                 }
                             }
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(accent.opacity(0.14), in: Capsule())
-                        }
-                        if selecting {
-                            Button("Select all") { m.contactSelection = Set(frames) }
-                            Text("\(ids.count) selected · \(eligible) eligible").font(.system(size: 11)).foregroundStyle(silver)
-                        } else if let primary = activePrimaryID, let pf = m.library.frames[primary] {
-                            Text("Primary: \(pf.url.lastPathComponent)").font(.system(size: 11)).foregroundStyle(silver).lineLimit(1)
-                            Button("Develop primary") { m.develop(primary) }.font(.system(size: 11))
-                        }
-                        Menu("Batch Finish") {
-                            if let p = activePrimaryID {
-                                Button("Copy settings from primary…") { copySyncSheetMode = .paste }
-                                Button("Pin primary as reference") { m.pinReferenceFinish(from: p) }
+                            .menuStyle(.borderedButton).fixedSize()
+                            if selecting {
+                                Group { actions(ids) }.disabled(ids.isEmpty).fixedSize()
                             }
-                            if m.scanClipboard != nil {
-                                Button("Paste clipboard to \(targetIDs.count) frame(s)…") {
-                                    openPreview { m.proposePaste(to: targetIDs) }
-                                }
-                            }
-                            if let p = activePrimaryID, targetIDs.filter({ $0 != p }).count > 0 {
-                                Button("Sync selected settings from primary…") { copySyncSheetMode = .syncSelected }
-                            }
-                            Button("Adjust selection (relative)…") { showAdjustSheet = true }
-                                .disabled(targetIDs.isEmpty)
-                            Button("Lighting groups (opt-in)…") { showLightingGroupsSheet = true }
-                                .disabled(frames.isEmpty)
-                            if m.pinnedReference != nil {
-                                Divider()
-                                Button("Match reference finish…") {
-                                    matchIncludeOutput = false
-                                    openPreview { m.proposeMatchReference(to: targetIDs, includeOutput: false) }
-                                }
-                                Button("Match reference + output choice…") {
-                                    matchIncludeOutput = true
-                                    openPreview { m.proposeMatchReference(to: targetIDs, includeOutput: true) }
-                                }
-                            }
-                        }
-                        .menuStyle(.borderedButton).fixedSize()
-                        if selecting {
-                            Group { actions(ids) }.disabled(ids.isEmpty).fixedSize()
                         }
                     }
+                }.frame(height: 52).padding(.horizontal, 28)
+                if !m.libraryIssue.isEmpty {
+                    Text(m.libraryIssue).foregroundStyle(accent).padding()
                 }
-            }.frame(height: 52).padding(.horizontal, 28)
-            if !m.libraryIssue.isEmpty {
-                Text(m.libraryIssue).foregroundStyle(accent).padding()
-            }
-            if m.library.order.isEmpty {
-                Spacer()
-                Image(systemName: "rectangle.stack").font(.system(size: 38, weight: .light)).foregroundStyle(silver)
-                Text("Photographs").font(.largeTitle.weight(.medium)).padding(.top, 14)
-                Text("Drop one photograph to develop it, or several to start a roll.").foregroundStyle(silver).padding(8)
-                Button("Choose photographs…") { m.open() }.buttonStyle(.bordered).controlSize(.large).padding()
-                Spacer()
-            } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if tab == 0 && roll == nil && !index.rolls.isEmpty {
@@ -768,7 +818,7 @@ struct FrameNavigation: View {
                     Button { m.advance(-1) } label: { Image(systemName: "chevron.left") }
                         .keyboardShortcut(.leftArrow, modifiers: .option).disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
                     Button { m.tray.toggle() } label: {
-                        Text("\(i + 1) / \(roll.frames.count)").monospacedDigit().foregroundStyle(m.tray ? accent : .white)
+                        Text("\(i + 1) / \(roll.frames.count)").monospacedDigit().foregroundStyle(m.tray ? accent : Instrument.ink)
                     }.help("Filmstrip")
                     Button { m.advance(1) } label: { Image(systemName: "chevron.right") }
                         .keyboardShortcut(.rightArrow, modifiers: .option).disabled(i == roll.frames.count - 1).opacity(i == roll.frames.count - 1 ? 0.35 : 1)
@@ -781,7 +831,7 @@ struct FrameNavigation: View {
                 }
                 Button { m.pickFrames([id]) } label: {
                     let picked = m.library.index.picks.contains(id)
-                    Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : .white)
+                    Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : Instrument.ink)
                 }.help("Toggle pick").keyboardShortcut("f")
             }
         }

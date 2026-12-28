@@ -170,11 +170,11 @@ struct ImportSources: View {
     }
     private func importAction(_ title: String, symbol: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(Color.marker)
+            Image(systemName: symbol)
             Text(title)
         }.font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity).frame(height: 48)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .machineKey(primary: title == "Photos")
             .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 }

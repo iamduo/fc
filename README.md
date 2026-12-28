@@ -1,5 +1,13 @@
 # Film Computer
 
+**FC–1 · Teenage Engineering design study**
+
+Drag the orange dial up or right to increase exposure. Drag down or left to decrease it. Select the LCD to enter a precise value. Try the same controls on print exposure, warmth or tint in Output. Select a test strip preview to apply its value.
+
+[![FC–1 on Mac showing Portra 400 and the film exposure dial](docs/FC-1/mac.jpg)](docs/FC-1/mac.jpg)
+
+[iPad landscape](docs/FC-1/ipad.jpg) · [iPad portrait](docs/FC-1/output.jpg) · [Platform notes](#mac-and-ipad-parity)
+
 **Source checkout** · See [Installation boundary](#installation-boundary) for the external Python environment and film profiles. Build the macOS app with `bash native/build.sh`. Links to the app, rendered photographs, study results and PDF refer to locally generated files.
 
 **Start with the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. This guide covers the working build.
@@ -23,6 +31,10 @@
 Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer for iPad](native/iPad/README.md). Both start in Photographs. On Mac, choose **Sample** to open the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drop photographs on the window to work with your own files.
 
 ## Mac and iPad parity
+
+**FC–1 prototype.** The Mac and landscape iPad interfaces share a rotary dial and segmented readout. Portrait and narrow iPad windows put the touch ruler and linked test strip below the image. Finish keeps its dark surround. Existing rendering, output choices, adjustment ranges and recipe fields are unchanged. The prototype uses its own Mac library, proof history, presets and contact sheet cache, and a separate iPad application container.
+
+Checked the native Mac build and iPad simulator using the [coast example](experiments/light-path/coast.webp). The paired iPad rejected the signed Release build because the free developer profile had reached its installed app limit. Physical launch, touch and display checks remain unverified.
 
 **[Develop, Output and Finish · illustrated walkthrough](docs/ScanGuide/README.md)** follows one photograph on Mac, iPad and Android. Use **Develop** for the film, **Output** to choose a print, direct scan or slide view, and **Finish** for optional digital edits. You can export directly from Develop or Output. Opening a stage leaves the recipe and rendering alone.
 

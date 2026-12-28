@@ -79,7 +79,7 @@ struct VisualScale: View {
 
     private func axisButton(_ c: Control, single: Bool) -> some View {
         let active = c == session.axis
-        let stacked = layout.stripWidth < 540 && !single
+        let stacked = layout.stripWidth < 540
         let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
         return Button {
             if active { precise = c } else { session.activate(c) }
@@ -92,7 +92,7 @@ struct VisualScale: View {
                         Image(systemName: "lock.fill").font(.caption2)
                     }
                     Text(c.label(session.live.offset(c), unit: c.ev && (single || layout.stripWidth > 620)))
-                        .monospacedDigit()
+                        .fontDesign(.monospaced)
                     if c == .exposure && session.frame.raw {
                         if session.edit.autoExposure == true {
                             Text("Auto").font(.caption2.weight(.medium))
@@ -121,7 +121,7 @@ struct VisualScale: View {
                 Text("Advanced Film Calibration")
                 Image(systemName: "chevron.right").font(.caption)
             }
-            .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
+            .font(.system(size: layout.stripWidth < 540 ? 13 : 15, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(Color.silver)
             .frame(minHeight: 44)
@@ -139,7 +139,7 @@ struct VisualScale: View {
                 Text(NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output")
                 Image(systemName: "chevron.right").font(.caption)
             }
-            .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
+            .font(.system(size: layout.stripWidth < 540 ? 13 : 15, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(Color.silver)
             .frame(minHeight: 44)
@@ -242,7 +242,7 @@ struct VisualScale: View {
     }
 }
 
-private struct Precision: View {
+struct Precision: View {
     let session: Session
     let axis: Control
     @Environment(\.dismiss) private var dismiss

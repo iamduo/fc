@@ -29,6 +29,30 @@ import XCTest
         first.tap()
     }
 
+    func testAdjustmentDial() throws {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+        let film = app.buttons["film_ev"]
+        XCTAssertTrue(film.waitForExistence(timeout: 8))
+        let dial = app.descendants(matching: .any)["Film Exposure dial"]
+        try XCTSkipUnless(app.frame.width >= 990 && app.frame.height >= 650, "Requires the landscape console")
+        XCTAssertTrue(dial.waitForExistence(timeout: 4))
+        let start = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -48)))
+        XCTAssertFalse(film.label.contains("0.00"))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(film.label.contains("0.00"))
+        if app.buttons["Increase by one step"].isHittable {
+            app.buttons["Increase by one step"].tap()
+            XCTAssertTrue(film.label.contains("0.50"))
+            app.buttons["Zero adjustment"].tap()
+            XCTAssertTrue(film.label.contains("0.00"))
+        }
+    }
+
     func testEditingStages() throws {
         let prior = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = prior }

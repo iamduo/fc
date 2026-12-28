@@ -12,6 +12,7 @@ struct Deck: View {
     @State private var films = false
     @State private var editingStock = false
     @State private var lab = false
+    @State private var precise: Control?
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -56,49 +57,185 @@ struct Deck: View {
     }
 
     var body: some View {
-        if layout.stacked {
-            VStack(spacing: 4) {
-                center
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-                HStack(spacing: 0) {
-                    stock
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if !layout.compact { inspection.padding(.trailing, 20) }
-                    divider.frame(height: 52)
-                    readout.frame(width: layout.compact ? layout.width * 0.48 : min(425, layout.width * 0.5))
-                }
-                .frame(height: layout.compact ? 84 : 82)
-            }.padding(.horizontal, layout.margin)
-        } else {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: layout.short ? 4 : 9) {
-                    stock
+        if layout.console {
+            VStack(spacing: 0) {
+                section("01", session.editingStage == .output && session.stock.paper ? "output" : "film stock", Instrument.blue)
+                stock
+                Spacer(minLength: 5)
+                section("02", session.stageControls.isEmpty ? "view" : "adjustment", Instrument.orange)
+                encoder
+                Spacer(minLength: 5)
+                section("03", "test strip", Instrument.ink)
+                proofDisplay
+                Spacer(minLength: 5)
+                section("04", "metering", Color(red: 0.22, green: 0.53, blue: 0.34))
+                consoleMeter
+                Spacer(minLength: 5)
+                HStack(spacing: 6) {
                     inspection
-                    if !layout.short {
-                        Button {
-                            if library.editorRoll != nil { showFrames() }
-                            else { grouping = GroupRequest(photos: [session]) }
-                        } label: {
-                            Label(library.editorRoll == nil ? "Add to roll" : "Frames",
-                                  systemImage: library.editorRoll == nil ? "plus.square.on.square" : "film")
-                                .font(.system(size: 15)).foregroundStyle(Color.silver)
-                                .frame(minHeight: 38).contentShape(Rectangle())
-                        }
-                        .sheet(item: $grouping) { GroupPanel(request: $0) }
-                    }
+                    Spacer(minLength: 0)
+                    rollButton
                 }
-                .padding(.leading, layout.margin).padding(.trailing, 8)
-                .frame(width: layout.stock, alignment: .leading)
-                divider
-                center.padding(.horizontal, layout.gutter)
-                divider
-                readout.frame(width: layout.lab)
-            }.padding(.top, layout.short ? 0 : 3)
+            }
+            .frame(maxHeight: .infinity)
+        } else {
+            VStack(spacing: layout.short ? 6 : 10) {
+                proofDisplay
+                HStack(spacing: layout.compact ? 6 : 12) {
+                    stock
+                    if layout.width >= 750 { inspection }
+                    readout.frame(width: layout.compact ? layout.width * 0.46 : min(408, layout.width * 0.43))
+                }
+            }
         }
     }
 
-    var divider: some View {
-        Rectangle().fill(Color.rule).frame(width: 1, height: layout.stacked ? 52 : min(156, layout.tileHeight + 76))
+    private var proofDisplay: some View {
+        center
+            .padding(.horizontal, layout.panelInset)
+            .padding(.bottom, layout.short ? 2 : 8)
+            .background(Instrument.screen, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.black.opacity(0.75), lineWidth: 1) }
+    }
+
+    private var rollButton: some View {
+        Button {
+            if library.editorRoll != nil { showFrames() }
+            else { grouping = GroupRequest(photos: [session]) }
+        } label: {
+            Label(library.editorRoll == nil ? "Add to roll" : "Frames",
+                  systemImage: library.editorRoll == nil ? "plus.square.on.square" : "film")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 118, height: 40)
+                .machineKey()
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .sheet(item: $grouping) { GroupPanel(request: $0) }
+    }
+
+    @ViewBuilder private func section(_ index: String, _ name: String, _ color: Color) -> some View {
+        if layout.size.height >= 746 && !session.pendingLabTechReEvaluation {
+            HStack(spacing: 7) {
+                Rectangle().fill(color).frame(width: 9, height: 9)
+                Text(index).font(.system(size: 11, weight: .semibold, design: .monospaced))
+                Text(name).font(.system(size: 13, weight: .semibold)).tracking(-0.25)
+                Rectangle().fill(Instrument.ink.opacity(0.3)).frame(height: 1)
+            }
+            .foregroundStyle(Instrument.ink)
+            .frame(height: 15).padding(.bottom, 7)
+        }
+    }
+
+    private var encoder: some View {
+        let axis = session.axis
+        let value = session.audition ?? session.current
+        let diameter = min(layout.consoleWidth * 0.45, max(84, layout.size.height * 0.4 - 177))
+        return HStack(spacing: 12) {
+            if session.stageControls.isEmpty {
+                Text(session.edit.slideViewName).font(.system(size: 26, weight: .semibold))
+                Spacer()
+                InstrumentVent()
+            } else {
+                InstrumentDial(value: value, range: axis.domain(at: session.current), diameter: diameter,
+                               onBegin: { session.preview(nil) },
+                               onValue: { session.preview($0) },
+                               onEnd: {
+                    guard let v = session.audition else { return }
+                    let stops = session.choices
+                    session.apply(recenter: v < stops[0] || v > stops[4])
+                })
+                .accessibilityLabel(session.title(for: axis) + " dial")
+                .accessibilityValue(axis.label(value, unit: true))
+                VStack(spacing: 5) {
+                    Button { precise = axis } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 5) {
+                                Text(session.title(for: axis).uppercased()).tracking(0.5)
+                                if session.edit.pins.contains(axis) { Image(systemName: "lock.fill") }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.down")
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            HStack(alignment: .bottom, spacing: 6) {
+                                SegmentReadout(value: value, height: diameter < 138 ? 35 : 44)
+                                Spacer(minLength: 0)
+                                if axis.ev { Text("EV").font(.system(size: 16, weight: .medium, design: .monospaced)) }
+                            }
+                        }
+                        .padding(11)
+                        .background(Instrument.meter, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Instrument.ink.opacity(0.6)) }
+                    }
+                    .accessibilityLabel("Set " + session.title(for: axis))
+                    .accessibilityValue(axis.label(value, unit: true))
+                    .popover(item: $precise) { axis in Precision(session: session, axis: axis) }
+                    if diameter >= 124 {
+                        HStack(spacing: 6) {
+                            ForEach([-1, 0, 1], id: \.self) { step in
+                                Button {
+                                    session.nudge(step == 0 ? -session.current : Double(step) * axis.step)
+                                } label: {
+                                    Group {
+                                        if step == 0 { Text("zero") }
+                                        else { Image(systemName: step < 0 ? "minus" : "plus") }
+                                    }
+                                    .font(.system(size: 14, weight: .medium))
+                                    .frame(maxWidth: .infinity).frame(height: 36)
+                                    .machineKey().frame(height: 44).contentShape(Rectangle())
+                                }
+                                .accessibilityLabel(step == 0 ? "Zero adjustment" : step < 0 ? "Decrease by one step" : "Increase by one step")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Instrument.ink)
+        .frame(height: diameter)
+    }
+
+    private var consoleMeter: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Button { lab = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "scope")
+                        Text("Lab Tech").fontWeight(.medium)
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                    .padding(.horizontal, 12).frame(height: 38).machineKey()
+                    .frame(height: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("lab")
+                .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                Button { session.update { $0.assisted.toggle() } } label: {
+                    HStack(spacing: 7) {
+                        Circle().fill(session.edit.assisted ? Color(red: 0.54, green: 0.91, blue: 0.33) : Instrument.dim)
+                            .frame(width: 7, height: 7)
+                        Text(session.edit.assisted ? "on" : "off")
+                    }
+                    .frame(width: 72, height: 38).machineKey(active: session.edit.assisted)
+                    .frame(height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Toggle Lab Tech")
+                .accessibilityValue(session.edit.assisted ? "On" : "Off")
+            }
+            Button { lab = true } label: {
+                Group {
+                    if session.stageControls.isEmpty {
+                        Label("Film metering", systemImage: "scope").frame(maxWidth: .infinity)
+                    } else { figures }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: layout.size.height > 810 ? 58 : 50)
+                .background(Instrument.meter, in: RoundedRectangle(cornerRadius: 4))
+                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Instrument.ink.opacity(0.48)) }
+            }
+        }
+        .foregroundStyle(Instrument.ink)
+        .popover(isPresented: $lab) { LabPanel(session: session) }
     }
 
     private var stockDetail: String {
@@ -117,20 +254,22 @@ struct Deck: View {
     private func stockLabel(title: String, detail: String) -> some View {
         HStack(spacing: 11) {
             let diverged = library.editorRoll.map { !$0.follows(session) } == true
-            StockRule(diverged: diverged).frame(height: layout.compact ? 43 : 54)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    Text(title)
-                        .font(.system(size: layout.compact ? 17 : max(20, layout.type * 1.35), weight: .semibold))
-                        .tracking(-0.55)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
-                }
+            if !layout.compact { StockIcon().accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: layout.compact ? 16 : 21, weight: .semibold))
+                    .tracking(-0.55)
                 Text(detail)
-                    .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
-                    .foregroundStyle(diverged ? Color.marker : Color.silver)
+                    .font(.system(size: layout.compact ? 10 : 11, design: .monospaced))
+                    .foregroundStyle(diverged ? Instrument.blue : Instrument.dim)
             }
-        }.lineLimit(1).minimumScaleFactor(0.68)
-            .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+        }
+        .lineLimit(1).minimumScaleFactor(0.68)
+        .padding(.horizontal, layout.compact ? 8 : 14)
+        .frame(height: layout.console ? 64 : 60)
+        .machineKey().contentShape(Rectangle())
     }
 
     @ViewBuilder private var stock: some View {
@@ -180,50 +319,54 @@ struct Deck: View {
     var inspection: some View {
         let port = Viewport(size: viewport, aspect: session.aspect)
         let space = port.split(session.detailVisible)
-        return HStack(spacing: 4) {
+        return HStack(spacing: 6) {
             Button {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
             } label: {
-                Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                Text("Fit").frame(width: 44, height: 40)
+                    .machineKey(active: zoom.factor == 1 && !zoom.showingPixels)
+                    .frame(height: 44).contentShape(Rectangle())
             }
             .keyboardShortcut("0")
-            .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
             Button {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) {
                     zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
                 }
             } label: {
-                Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                Text("1:1").frame(width: 44, height: 40)
+                    .machineKey(active: zoom.showingPixels)
+                    .frame(height: 44).contentShape(Rectangle())
             }
             .keyboardShortcut("1")
-            .foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
+            .accessibilityLabel("Actual proof pixels")
             if port.split(true) != .none {
                 Button { session.detailVisible = space == .none } label: {
                     Image(systemName: "rectangle.split.2x1")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .frame(width: 44, height: 40).machineKey(active: space != .none)
+                        .frame(height: 44).contentShape(Rectangle())
                 }
-                .foregroundStyle(space == .none ? Color.silver : .marker)
                 .accessibilityLabel("Detail")
                 .accessibilityAddTraits(space == .none ? [] : .isSelected)
             }
-            if zoom.factor > 1 && !layout.stacked && layout.stock > 220 {
+            if zoom.factor > 1 && layout.console {
                 Text(String(format: "%.1f×", zoom.factor))
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
+                    .font(.caption.monospacedDigit()).foregroundStyle(Instrument.dim)
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
         }.font(.system(size: 15, weight: .medium))
     }
 
     var readout: some View {
-        let inline = layout.stacked && !layout.compact
-        let arrangement = inline ? AnyLayout(HStackLayout(spacing: 26)) : AnyLayout(VStackLayout(alignment: .leading, spacing: layout.compact ? 0 : 8))
+        let inline = !layout.console && !layout.compact
+        let arrangement = inline ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
         return arrangement {
             HStack(spacing: 4) {
                 Button { lab = true } label: {
-                    HStack(spacing: 8) {
-                        Text("Lab Tech").font(.system(size: layout.compact ? 14 : max(16, layout.type * 1.1), weight: .semibold))
-                        if !session.edit.assisted { Text("Off").font(.caption).foregroundStyle(Color.silver) }
+                    HStack(spacing: 6) {
+                        Text("Lab Tech").font(.system(size: inline || layout.compact ? 14 : 16, weight: .semibold))
+                        if !session.edit.assisted && !inline { Text("Off").font(.caption).foregroundStyle(Color.silver) }
                     }
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("lab")
@@ -234,7 +377,7 @@ struct Deck: View {
                     Circle().fill(session.edit.assisted ? Color.marker : .clear)
                         .overlay(Circle().strokeBorder(session.edit.assisted ? Color.clear : .silver, lineWidth: 1.5))
                         .frame(width: 12, height: 12)
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Toggle Lab Tech")
                 .accessibilityValue(session.edit.assisted ? "On" : "Off")
@@ -243,9 +386,11 @@ struct Deck: View {
                 Button { lab = true } label: { figures }
             }
         }
-        .padding(.leading, layout.compact ? 12 : layout.gutter)
-        .padding(.trailing, layout.stacked ? 0 : layout.gutter)
-        .padding(.bottom, layout.stacked ? 0 : 18)
+        .padding(.horizontal, layout.compact ? 8 : 12)
+        .padding(.top, inline ? 8 : 0)
+        .padding(.bottom, layout.compact ? 4 : 8)
+        .frame(maxWidth: .infinity, minHeight: inline ? 62 : (layout.compact ? 94 : 98), alignment: .leading)
+        .background(Instrument.screen, in: RoundedRectangle(cornerRadius: 10))
         .popover(isPresented: $lab) { LabPanel(session: session) }
     }
 
@@ -263,13 +408,15 @@ struct Deck: View {
 
     func figure(_ title: String, _ n: Double, _ total: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: layout.compact ? 3 : 5) {
-            Text(title).font(.system(size: layout.compact ? 11 : max(12, layout.type * 0.84))).foregroundStyle(Color.silver)
-            Hairline()
+            Text(title.uppercased()).font(.system(size: layout.compact ? 10 : 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(layout.console ? Instrument.dim : Color.silver)
+            if !layout.console { Hairline() }
             Text(session.axis.label(n, unit: total && !layout.compact))
                 .font(.system(size: layout.compact ? 12 : max(14, layout.type * 0.99),
                               weight: total ? .semibold : .regular, design: .monospaced))
+                .foregroundStyle(layout.console ? Instrument.ink : total ? Instrument.orange : Color.white)
                 .lineLimit(1).minimumScaleFactor(0.78)
-        }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -16,6 +16,15 @@ struct DeckLayout {
     var strip: CGFloat { min(94, max(54, min(height * 0.086, middle / 9.7))) }
     var aspect: CGFloat { (middle - 8) / (5 * strip) }
     var deck: CGFloat { strip + 68 + font * 2.4 }
+
+    var console: CGFloat { min(436, max(342, width * 0.287)) }
+    var proofs: CGFloat { console - 24 }
+    var cropHeight: CGFloat { min(82, max(48, height * 0.082)) }
+    var cropAspect: CGFloat { (proofs - 8) / (5 * cropHeight) }
+    var compact: Bool { height < 824 }
+    var rim: CGFloat { width < 1150 ? 16 : 24 }
+    var encoder: CGFloat { min(console * 0.41, height * 0.184) }
+
 }
 
 /// The stock and output selectors occupy the same place in the control deck.
@@ -27,17 +36,22 @@ struct DeckLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            StockRule(diverged: diverged).frame(height: layout.font * 3.1)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 7) {
-                    Text(name).font(.system(size: layout.font * 1.38, weight: .semibold)).tracking(-0.45)
-                        .lineLimit(1).minimumScaleFactor(0.70)
-                    Image(systemName: "chevron.down").font(.system(size: layout.font * 0.72))
+            StockIcon()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: min(25, layout.font * 1.48), weight: .semibold))
+                    .tracking(-0.8).lineLimit(1).minimumScaleFactor(0.65)
+                HStack(spacing: 5) {
+                    if diverged { Circle().fill(Instrument.orange).frame(width: 6, height: 6) }
+                    Text(subtitle).font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Instrument.dim).lineLimit(2).minimumScaleFactor(0.82)
                 }
-                Text(subtitle).font(.system(size: layout.font * 0.84, design: .monospaced))
-                    .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+        }
+        .padding(.horizontal, 13)
+        .frame(maxWidth: .infinity).frame(height: layout.compact ? 64 : 82)
+        .machineKey()
     }
 }
 
@@ -489,49 +503,62 @@ struct LabReadout: View {
         }.padding(20).frame(width: 420).background(FilmIdentity.panel).preferredColorScheme(.dark)
     }
     func column(_ title: String, _ value: String, emphasis: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: layout.font * 0.85)).foregroundStyle(silver)
-            Hairline()
-            Text(value).font(.system(size: layout.font * 0.96, weight: emphasis ? .semibold : .regular, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.82)
-        }.fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(Instrument.dim)
+            Text(value).font(.system(size: min(18, layout.font + 1), weight: emphasis ? .semibold : .regular, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
     var body: some View {
         let manual = axis.read(m.edit)
         let total = m.values[axis.rawValue] ?? manual
         let pending = (m.waiting && !m.refining) || !m.hasImage || !m.error.isEmpty
-        VStack(alignment: .leading, spacing: layout.font * 0.8) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: layout.compact ? 9 : 15) {
+            HStack(spacing: 8) {
                 Button { showing.toggle() } label: {
-                    Text("Lab Tech").font(.system(size: layout.font * 1.08, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Image(systemName: "scope")
+                        Text("Lab Tech").fontWeight(.medium)
+                        Spacer()
+                        Text(state).font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Instrument.dim).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption)
+                    }.padding(.horizontal, 12).frame(height: 38).machineKey()
                 }.buttonStyle(.plain).help("Decision, intent, subject and locks")
+                if m.shadowTradeoff {
+                    Button { m.setMode("strips") } label: {
+                        Image(systemName: "exclamationmark.triangle").frame(width: 38, height: 38)
+                            .machineKey(primary: true)
+                    }.buttonStyle(.plain).accessibilityLabel("Test strips").help("Shadow warning · Compare test strips")
+                }
                 Button { assist.wrappedValue.toggle() } label: {
-                    Circle().fill(m.edit.assist ? accent : Color.clear)
-                        .overlay(Circle().strokeBorder(m.edit.assist ? .clear : silver, lineWidth: 1.5))
-                        .frame(width: 12, height: 12).frame(width: 22, height: 24).contentShape(Rectangle())
+                    HStack(spacing: 7) {
+                        Circle().fill(m.edit.assist ? Color(red: 0.54, green: 0.91, blue: 0.33) : Instrument.dim)
+                            .frame(width: 7, height: 7)
+                        Text(m.edit.assist ? "on" : "off")
+                    }.frame(width: 64, height: 38).machineKey(active: m.edit.assist)
                 }.buttonStyle(.plain).accessibilityLabel("Toggle Lab Tech").accessibilityValue(state)
                     .help("Turn Lab Tech \(m.edit.assist ? "off" : "on")")
-                if m.shadowTradeoff {
-                    Button("Test strips") { m.setMode("strips") }.buttonStyle(.plain).foregroundStyle(accent)
-                } else if !m.edit.assist { Text("Off").font(.callout).foregroundStyle(silver) }
             }
-            if m.stageControls.isEmpty {
-                Button { showing.toggle() } label: {
-                    Label("Film metering", systemImage: "scope")
-                        .font(.system(size: layout.font * 0.88)).foregroundStyle(silver)
-                }.buttonStyle(.plain).help("Both views use the same film exposure and calibration.")
-            } else {
-                Button { showing.toggle() } label: {
-                    HStack(spacing: 4) {
-                        column("Manual", axis.number(manual))
-                        Spacer(minLength: 3)
-                        column("Lab", pending ? "—" : axis.number(total - manual))
-                        Spacer(minLength: 3)
-                        column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).help("\(axis.title(for: m.edit)) · \(state). Open Lab Tech for details.")
-            }
+            Button { showing.toggle() } label: {
+                Group {
+                    if m.stageControls.isEmpty {
+                        Label("Film metering", systemImage: "scope").frame(maxWidth: .infinity)
+                    } else {
+                        HStack(spacing: 8) {
+                            column("Manual", axis.number(manual))
+                            column("Lab", pending ? "—" : axis.number(total - manual))
+                            column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14).frame(height: layout.compact ? 51 : 63)
+                .background(Instrument.meter, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Instrument.ink.opacity(0.48), lineWidth: 1))
+            }.buttonStyle(.plain).help("Open Lab Tech for metering, suggestions and locks.")
         }
+        .foregroundStyle(Instrument.ink)
         .popover(isPresented: $showing, arrowEdge: .top) { details }
     }
 }
@@ -541,6 +568,7 @@ struct Parameter: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
     let size: Double
+    var lcd = false
     @ViewState private var precise = false
     @ViewState private var entry = ""
     @ViewState private var entered = false
@@ -670,22 +698,32 @@ struct Parameter: View {
             if selected { precise = true }
             else { scale.select(axis, on: m) }
         } label: {
-            HStack(spacing: size * 0.55) {
-                Text(axis.title(for: m.edit)).font(.system(size: size, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .white : silver)
-                HStack(spacing: 3) {
-                    if axis == .film && m.isRaw && m.edit.autoExposure {
-                        Text("Auto").font(.system(size: size * 0.78, weight: .medium)).foregroundStyle(accent)
+            if lcd {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(axis.title(for: m.edit).uppercased()).tracking(0.5)
+                        if locked { Image(systemName: "lock.fill") }
+                        if axis == .film && m.isRaw && m.edit.autoExposure { Text("AUTO") }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                    }.font(.system(size: 11, weight: .medium, design: .monospaced))
+                    HStack(alignment: .bottom, spacing: 6) {
+                        SegmentReadout(value: scale.audition(m)?.metadata["value"] ?? value, height: size)
+                        Spacer(minLength: 0)
+                        Text(axis.unit).font(.system(size: 16, weight: .medium, design: .monospaced))
                     }
-                    if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
-                    Text(axis.number(value, units: true)).monospacedDigit()
-                        .font(.system(size: size, weight: selected ? .semibold : .regular))
-                    if axis == .film && m.isRaw && !m.edit.autoExposure && selected {
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
-                    }
-                }.foregroundStyle(selected ? accent : silver)
+                }
+                .padding(13)
+                .foregroundStyle(Instrument.ink)
+                .background(Instrument.meter, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Instrument.ink.opacity(0.62), lineWidth: 1))
+            } else {
+                HStack(spacing: 4) {
+                    if locked { Image(systemName: "lock.fill").font(.caption) }
+                    Text(axis.title(for: m.edit)).font(.system(size: 13, weight: .medium))
+                }
+                .frame(maxWidth: .infinity).frame(height: 33).machineKey(active: selected)
             }
-            .frame(height: 30).contentShape(Rectangle())
         }
         .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.80)
         .popover(isPresented: $precise, arrowEdge: .top) { editor }

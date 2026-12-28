@@ -5,15 +5,197 @@ import AppKit
 import UIKit
 #endif
 
+// FC–1 chassis. Keep the photographic surround neutral regardless of the case finish.
+enum Instrument {
+    static let caseColor = Color(red: 0.846, green: 0.848, blue: 0.837)
+    static let ink = Color(red: 0.105, green: 0.108, blue: 0.113)
+    static let dim = Color(white: 0.327)
+    static let orange = Color(red: 1, green: 0.328, blue: 0.035)
+    static let screen = Color(white: 0.085)
+    static let blue = Color(red: 0.04, green: 0.355, blue: 0.87)
+    static let meter = Color(red: 0.77, green: 0.8, blue: 0.74)
+}
+
+struct InstrumentName: View {
+    var body: some View {
+        HStack(spacing: 9) {
+            Text("FC–1").font(.system(size: 26, weight: .bold)).tracking(-1.2)
+            Text("film computer").font(.system(size: 16, weight: .semibold)).tracking(-0.65)
+        }
+        .lineLimit(1).fixedSize().foregroundStyle(Instrument.ink)
+        .frame(width: 175, height: 32)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct InstrumentVent: View {
+    var body: some View {
+        Canvas { ctx, _ in
+            for y in 0..<4 {
+                for x in 0..<12 {
+                    let hole = CGRect(x: CGFloat(x * 7 + 1), y: CGFloat(y * 7 + 1), width: 4, height: 4)
+                    ctx.fill(Path(ellipseIn: hole.offsetBy(dx: 0, dy: 1)), with: .color(.white.opacity(0.8)))
+                    ctx.fill(Path(ellipseIn: hole), with: .color(Instrument.ink))
+                }
+            }
+        }.frame(width: 84, height: 28).accessibilityHidden(true)
+    }
+}
+
+struct StockIcon: View {
+    var body: some View {
+        Canvas { ctx, _ in
+            let body = Path(roundedRect: CGRect(x: 3, y: 5, width: 24, height: 31), cornerRadius: 2)
+            ctx.fill(body, with: .color(Instrument.ink))
+            ctx.fill(Path(CGRect(x: 9, y: 1, width: 11, height: 5)), with: .color(Instrument.ink))
+            ctx.fill(Path(CGRect(x: 3, y: 11, width: 24, height: 17)), with: .color(Instrument.orange))
+            ctx.fill(Path(CGRect(x: 29, y: 10, width: 9, height: 21)), with: .color(Instrument.ink))
+            for y in [12, 27] {
+                ctx.fill(Path(CGRect(x: 32, y: y, width: 3, height: 2)), with: .color(Instrument.caseColor))
+            }
+            for x in [6,10,14,18] {
+                ctx.fill(Path(CGRect(x: x, y: 16, width: 2, height: 7)), with: .color(Instrument.ink))
+            }
+        }.frame(width: 40, height: 40).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    // The dark foot of each cap sits below its face. Keep its touch area rectangular.
+    func machineKey(active: Bool = false, primary: Bool = false) -> some View {
+        let surface = primary ? Instrument.orange : active ? Instrument.ink : Color(white: 0.91)
+        let foot = primary ? Color(red: 0.63, green: 0.22, blue: 0.04) : active ? Color.black : Color(white: 0.57)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return foregroundStyle(active && !primary ? .white : Instrument.ink)
+            .background(shape.fill(surface)
+                .overlay(shape.strokeBorder(.white.opacity(active ? 0.15 : 0.46), lineWidth: 1))
+                .background(shape.fill(foot).offset(y: 2))
+                .shadow(color: .black.opacity(0.21), radius: 1, y: 1))
+            .contentShape(Rectangle())
+    }
+}
+
+// Seven segments in clockwise order starting with the top bar, then the crossbar.
+struct SegmentReadout: View {
+    let value: Double
+    let height: CGFloat
+    private static let masks = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111]
+
+    var body: some View {
+        let label = String(format: "%.2f", abs(value))
+        let digits = label.compactMap(\.wholeNumberValue)
+        let actualHeight = height
+        Canvas { ctx, size in
+            let pitch = min(size.height / 100, size.width / CGFloat(46 + digits.count * 65))
+            ctx.translateBy(x: 0, y: (size.height - pitch * 100) / 2)
+            ctx.scaleBy(x: pitch, y: pitch)
+            let ink = Instrument.ink
+            if abs(value) >= 0.005 {
+                ctx.fill(Path(CGRect(x: 2, y: 46, width: 30, height: 8)), with: .color(ink))
+                if value > 0 { ctx.fill(Path(CGRect(x: 13, y: 35, width: 8, height: 30)), with: .color(ink)) }
+            }
+            ctx.translateBy(x: 40, y: 0)
+            for (i, n) in digits.enumerated() {
+                if i == digits.count - 2 {
+                    ctx.fill(Path(CGRect(x: -4, y: 90, width: 10, height: 10)), with: .color(ink))
+                    ctx.translateBy(x: 9, y: 0)
+                }
+                let segments = [(7,0,40,9),(45,6,9,40),(45,54,9,40),(7,91,40,9),
+                                (0,54,9,40),(0,6,9,40),(7,45,40,10)]
+                for (j, rect) in segments.enumerated() {
+                    let (x,y,w,h) = rect
+                    let area = CGRect(x: x, y: y, width: w, height: h)
+                    let lit = Self.masks[n] & (1 << j) != 0
+                    ctx.fill(Path(roundedRect: area, cornerRadius: 1.6), with: .color(ink.opacity(lit ? 1 : 0.06)))
+                }
+                ctx.translateBy(x: 65, y: 0)
+            }
+        }
+        .frame(width: actualHeight * 2.45, height: actualHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(format: "%.2f", value))
+    }
+}
+
+struct InstrumentDial: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let diameter: CGFloat
+    let onBegin: () -> Void
+    let onValue: (Double) -> Void
+    let onEnd: () -> Void
+    @SwiftUI.State private var start: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var span: Double { max(0.01, range.upperBound - range.lowerBound) }
+    private var rotation: Double { 270 * ((value - range.lowerBound) / span - 0.5) }
+    private func adjust(_ raw: Double) {
+        let next = min(range.upperBound, max(range.lowerBound, (raw * 100).rounded() / 100))
+        if next != value && (next == 0 || next == range.lowerBound || next == range.upperBound) {
+            FilmIdentity.detentHaptic(reduceMotion: reduceMotion)
+        }
+        onValue(next)
+    }
+
+    private var bezel: some View {
+        Canvas { ctx, size in
+            let r = size.width / 2
+            ctx.translateBy(x: r, y: r)
+            ctx.rotate(by: .degrees(-135))
+            for i in 0...48 {
+                let major = i % 8 == 0
+                let w: CGFloat = major ? 2.2 : 1
+                ctx.fill(Path(CGRect(x: -w / 2, y: -r, width: w, height: r * (major ? 0.14 : 0.063))),
+                         with: .color(Instrument.ink.opacity(major ? 1 : 0.65)))
+                ctx.rotate(by: .degrees(270 / 48))
+            }
+        }
+    }
+    var body: some View {
+        ZStack {
+            bezel
+            Circle().fill(Instrument.ink.opacity(0.86)).padding(diameter * 0.112)
+            Circle().fill(LinearGradient(colors: [Color(red: 1, green: 0.44, blue: 0.1), Instrument.orange],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(Circle().strokeBorder(.white.opacity(0.34), lineWidth: 1))
+                .overlay {
+                    Capsule().fill(Instrument.ink).frame(width: max(3, diameter * 0.034), height: diameter * 0.21)
+                        .offset(y: -diameter * 0.237).rotationEffect(.degrees(rotation))
+                }
+                .padding(diameter * 0.137)
+                .background(Circle().fill(Color(red: 0.75, green: 0.19, blue: 0.01))
+                    .padding(diameter * 0.13).offset(y: diameter * 0.024))
+                .offset(y: -diameter * 0.022)
+                .shadow(color: .black.opacity(0.26), radius: 2, y: 3)
+        }
+        .frame(width: diameter, height: diameter).contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 1).onChanged { event in
+            if start == nil { start = value; onBegin() }
+            let delta = (event.translation.width - event.translation.height) / max(220, 2 * diameter)
+            adjust((start ?? value) + span * delta)
+        }.onEnded { _ in
+            start = nil
+            onEnd()
+        })
+        .onDisappear { if start != nil { start = nil; onEnd() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Adjustment dial")
+        .accessibilityValue(String(format: "%.2f", value))
+        .accessibilityAdjustableAction { direction in
+            onBegin()
+            adjust(value + (direction == .increment ? 0.01 : -0.01))
+            onEnd()
+        }
+    }
+}
+
 enum FilmIdentity {
-    // Original artwork from Through the Emulsion, in a 30 × 26 box.
     private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
     private static func ink(_ hex: Int) -> CGColor {
         let components = [16, 8, 0].map { CGFloat(hex >> $0 & 255) / 255 }
         return CGColor(colorSpace: rgb, components: components + [1])!
     }
 
-    private static let coral = ink(0xff815d)
+    private static let coral = ink(0xff661f)
     static let signal = Color(cgColor: coral)
     static let signalCG = coral
     static let surround = Color(white: 0.062)
@@ -21,30 +203,23 @@ enum FilmIdentity {
     static let silver = Color(white: 0.76)
     static let rule = Color.white.opacity(0.21)
 
-    private static let rays: [(CGFloat, CGFloat, CGFloat, CGColor)] = [
-        (1, 14, 2, ink(0x9e89ff)),
-        (7, 18, 5, ink(0x5ebdff)),
-        (13, 21, 10, ink(0x74e7bf)),
-        (19, 24, 15, ink(0xffcf7a)),
-        (25, 27, 20, coral)
-    ]
-
-    // Both app icons and in-app marks use the same top-left origin.
     static func drawMark(in context: CGContext, rect: CGRect, monochrome: Bool = false) {
-        let scale = min(rect.width / 30, rect.height / 26)
+        let scale = min(rect.width, rect.height) / 26
         context.saveGState()
         defer { context.restoreGState() }
-        context.translateBy(x: rect.midX - 14 * scale, y: rect.midY - 13 * scale)
+        context.translateBy(x: rect.midX, y: rect.midY)
         context.scaleBy(x: scale, y: scale)
-        context.setLineCap(.round)
-        context.setLineWidth(2.7)
-        let printInk = monochrome ? ink(0x1a1a1a) : nil
-        for (base, x, y, color) in rays {
-            context.setStrokeColor(printInk ?? color)
-            context.move(to: CGPoint(x: base, y: 24))
-            context.addLine(to: CGPoint(x: x, y: y))
-            context.strokePath()
+        let printInk = ink(monochrome ? 0x171717 : 0xf2f2ef)
+        context.setFillColor(printInk)
+        for _ in 0..<8 {
+            context.fill(CGRect(x: -0.6, y: -13, width: 1.2, height: 2.3))
+            context.rotate(by: .pi / 4)
         }
+        context.setFillColor(monochrome ? printInk : ink(0xff5408))
+        context.fillEllipse(in: CGRect(x: -9.3, y: -9.3, width: 18.6, height: 18.6))
+        context.setFillColor(ink(monochrome ? 0xf0f0f0 : 0x151515))
+        context.rotate(by: .pi / 4)
+        context.fill(CGRect(x: -0.8, y: -9.5, width: 1.6, height: 6.6))
     }
 
     // Optically centered index needle: symmetric chevron cap feeding a hairline
