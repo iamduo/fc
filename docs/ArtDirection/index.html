@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Film Computer — Art Direction Studies: Nothing FC (1) & Teenage Engineering OP–FC</title>
+<style>
+  :root {
+    --bg: #08090b;
+    --card: #111216;
+    --elev: #181a20;
+    --ink: #f2f2ef;
+    --muted: #8b8f99;
+    --border: rgba(255,255,255,0.11);
+    --nothing-red: #d71921;
+    --te-orange: #f25422;
+    --te-blue: #3e9ad6;
+    --te-green: #6ab76b;
+    --te-bone: #ebe9e3;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Inter, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1360px; margin: 0 auto; padding: 48px 28px 96px; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 24px; padding-bottom: 32px; border-bottom: 1px solid var(--border);
+  }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+    margin-bottom: 10px;
+  }
+  h1 { font-size: clamp(28px, 4vw, 44px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+  .subtitle { color: var(--muted); max-width: 680px; margin-top: 12px; font-size: 15px; }
+  .icon-pair { display: flex; gap: 16px; align-items: center; }
+  .icon-chip {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 10px 16px 10px 10px;
+  }
+  .icon-chip img { width: 52px; height: 52px; border-radius: 12px; display: block; }
+  .icon-chip strong { display: block; font-size: 13px; letter-spacing: -0.01em; }
+  .icon-chip span { display: block; font-family: ui-monospace, "SF Mono", monospace; font-size: 10.5px; color: var(--muted); }
+
+  /* Interactive Split Curtain Section */
+  .section-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 16px; margin: 44px 0 18px;
+  }
+  .section-head h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tab {
+    background: var(--card); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 999px; padding: 7px 14px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  .tab:hover { color: var(--ink); border-color: rgba(255,255,255,0.28); }
+  .tab.active { background: var(--ink); color: #08090b; border-color: var(--ink); font-weight: 600; }
+
+  .curtain-shell {
+    position: relative; width: 100%; aspect-ratio: 1400 / 940;
+    background: #000; border-radius: 18px; overflow: hidden;
+    border: 1px solid var(--border); box-shadow: 0 28px 70px rgba(0,0,0,0.65);
+    user-select: none; cursor: ew-resize;
+  }
+  .curtain-shell.spec-ratio { aspect-ratio: 1060 / 645; }
+  .curtain-layer { position: absolute; inset: 0; }
+  .curtain-layer img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+  .curtain-top { clip-path: inset(0 50% 0 0); }
+  .curtain-divider {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+    background: rgba(255,255,255,0.92); transform: translateX(-1px); pointer-events: none;
+    box-shadow: 0 0 18px rgba(0,0,0,0.8);
+  }
+  .curtain-handle {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 42px; height: 42px; border-radius: 50%; background: #fff; color: #08090b;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.55); pointer-events: none;
+  }
+  .badge-corner {
+    position: absolute; top: 14px; padding: 6px 12px; border-radius: 999px;
+    font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; letter-spacing: 0.08em;
+    background: rgba(8,9,11,0.82); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.16);
+    pointer-events: none; display: flex; align-items: center; gap: 7px;
+  }
+  .badge-left { left: 14px; }
+  .badge-right { right: 14px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .curtain-caption {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    margin-top: 12px; font-size: 13px; color: var(--muted);
+  }
+
+  /* Side-by-Side Gallery Grid */
+  .pair-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin-top: 18px;
+  }
+  @media (max-width: 960px) { .pair-grid { grid-template-columns: 1fr; } }
+  .study-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 18px; overflow: hidden;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .study-card:hover { border-color: rgba(255,255,255,0.28); transform: translateY(-2px); }
+  .study-card img { width: 100%; display: block; cursor: zoom-in; background: #000; }
+  .study-meta { padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .study-meta strong { font-size: 14px; font-weight: 600; }
+  .study-meta span { font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; color: var(--muted); }
+
+  /* Architecture Matrix */
+  table {
+    width: 100%; border-collapse: collapse; margin-top: 16px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+    font-size: 13.5px;
+  }
+  th, td { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th {
+    font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--muted); background: var(--elev);
+  }
+  tr:last-child td { border-bottom: none; }
+  .swatch-row { display: inline-flex; gap: 5px; vertical-align: middle; margin-right: 6px; }
+  .sw { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); display: inline-block; }
+  code {
+    font-family: ui-monospace, "SF Mono", monospace; font-size: 12px;
+    background: rgba(255,255,255,0.07); padding: 2px 6px; border-radius: 5px;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.92); backdrop-filter: blur(12px);
+    display: none; align-items: center; justify-content: center; flex-direction: column;
+    z-index: 100; padding: 28px; cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 96vw; max-height: 88vh; border-radius: 12px; box-shadow: 0 24px 80px rgba(0,0,0,0.8); }
+  .lightbox p { margin-top: 14px; font-family: ui-monospace, "SF Mono", monospace; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Film Computer // Art Direction Worktree (prototype/art-direction)</div>
+      <h1>Two Industrial Visions for Film Computer</h1>
+      <p class="subtitle">
+        Two complete, launchable native macOS darkrooms running in-process on the real Film Computer C++17 / Metal / LibRaw core and all 39 film emulsions—reimagining the darkroom through <strong>Nothing</strong> (London transparent monochrome + Ndot + Glyph telemetry) and <strong>Teenage Engineering</strong> (Stockholm CNC aluminum + 4 color-coded encoders + Black OLED vector instrument).
+      </p>
+    </div>
+    <div class="icon-pair">
+      <div class="icon-chip">
+        <img src="renders/icon-nothing.png" alt="Film Computer (1) Icon" />
+        <div>
+          <strong>Film Computer (1)</strong>
+          <span>NOTHING EDITION · .APP</span>
+        </div>
+      </div>
+      <div class="icon-chip">
+        <img src="renders/icon-te.png" alt="Film Computer OP-FC Icon" />
+        <div>
+          <strong>Film Computer OP–FC</strong>
+          <span>TEENAGE ENG. · .APP</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Interactive Curtain Compare -->
+  <div class="section-head">
+    <h2>Interactive Split Comparison</h2>
+    <div class="tabs" id="compareTabs">
+      <button class="tab active" data-pair="develop">Develop · Primary</button>
+      <button class="tab" data-pair="alt">Alternate Surface</button>
+      <button class="tab" data-pair="output">Output Stage</button>
+      <button class="tab" data-pair="finish">Finish &amp; Live Scopes</button>
+      <button class="tab" data-pair="stocks">39-Stock Picker</button>
+      <button class="tab" data-pair="spec">Design System Spec</button>
+    </div>
+  </div>
+
+  <div class="curtain-shell" id="curtain">
+    <div class="curtain-layer">
+      <img id="rightImg" src="renders/te-develop-field.jpg" alt="Teenage Engineering OP-FC" />
+    </div>
+    <div class="curtain-layer curtain-top" id="topLayer">
+      <img id="leftImg" src="renders/nothing-develop-obsidian.jpg" alt="Nothing FC (1)" />
+    </div>
+    <div class="curtain-divider" id="divider"></div>
+    <div class="curtain-handle" id="handle">⇄</div>
+    <div class="badge-corner badge-left"><span class="dot" style="background:var(--nothing-red)"></span><span id="leftLabel">NOTHING FC (1) · OBSIDIAN</span></div>
+    <div class="badge-corner badge-right"><span class="dot" style="background:var(--te-orange)"></span><span id="rightLabel">TEENAGE ENGINEERING OP–FC · FIELD</span></div>
+  </div>
+  <div class="curtain-caption">
+    <span id="pairDesc">Drag anywhere across the frame to compare Nothing FC (1) against Teenage Engineering OP–FC on the exact same Metal-rendered Portra 400 photograph.</span>
+    <span>Click any card below for full-screen Retina zoom</span>
+  </div>
+
+  <!-- Full Gallery Pairs -->
+  <div class="section-head" style="margin-top:56px;">
+    <h2>01 · Develop &amp; Dual Hardware Finishes</h2>
+  </div>
+  <div class="pair-grid">
+    <figure class="study-card">
+      <img src="renders/nothing-develop-obsidian.jpg" alt="Nothing FC (1) Develop Obsidian" data-caption="Nothing FC (1) — Obsidian OLED · Develop · Portra 400 · Dot-Matrix Vernier + Glyph Arc" />
+      <figcaption class="study-meta"><strong>Nothing FC (1) · Obsidian OLED</strong><span>DEVELOP · PORTRA 400 · +0.25 EV</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/te-develop-field.jpg" alt="Teenage Engineering OP-FC Develop Field" data-caption="Teenage Engineering OP–FC — Field Aluminum CNC · Develop · Live H&D Curve OLED + 4 Encoders" />
+      <figcaption class="study-meta"><strong>Teenage Engineering OP–FC · Field Aluminum</strong><span>DEVELOP · PORTRA 400 · 4-AXIS OLED</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/nothing-develop-chalk.jpg" alt="Nothing FC (1) Develop Chalk" data-caption="Nothing FC (1) — Chalk Matte White · Neutral Black Optical Well Preserved" />
+      <figcaption class="study-meta"><strong>Nothing FC (1) · Chalk Matte White</strong><span>LIGHT HARDWARE MODE · NEUTRAL WELL</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/te-develop-stealth.jpg" alt="Teenage Engineering OP-FC Stealth" data-caption="Teenage Engineering OP–FC — OP–XY Stealth Charcoal · Ektachrome 100 Reversal Curve + Live 5-Frame Strip" />
+      <figcaption class="study-meta"><strong>Teenage Engineering OP–FC · OP–XY Stealth</strong><span>EKTACHROME 100 · LIVE 5-FRAME STRIP</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="section-head" style="margin-top:52px;">
+    <h2>02 · Output &amp; Finish (Real Metal ScanKernel + Live Scopes)</h2>
+  </div>
+  <div class="pair-grid">
+    <figure class="study-card">
+      <img src="renders/nothing-output.jpg" alt="Nothing Output" data-caption="Nothing FC (1) — Output Stage · CineStill 800T on Endura · 4-Output Pill Bar" />
+      <figcaption class="study-meta"><strong>Nothing FC (1) · Output Stage</strong><span>CINESTILL 800T · ENDURA / CA II / 2383 / SCAN M</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/te-output.jpg" alt="Teenage Engineering Output" data-caption="Teenage Engineering OP–FC — Output Stage · Live 3200K Color Enlarger Optical Schematic on OLED" />
+      <figcaption class="study-meta"><strong>Teenage Engineering OP–FC · Enlarger OLED</strong><span>3200K ENLARGER SCHEMATIC · DICHROIC DIALS</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/nothing-finish.jpg" alt="Nothing Finish" data-caption="Nothing FC (1) — Finish Stage · Dot-Matrix Sliders + Tone Profiles + Live Dot-Matrix RGB Histogram" />
+      <figcaption class="study-meta"><strong>Nothing FC (1) · Finish &amp; Dot Scope</strong><span>LIVE METAL HISTOGRAM · TONE PROFILES</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/te-finish.jpg" alt="Teenage Engineering Finish" data-caption="Teenage Engineering OP–FC — Finish Stage · Live RGB Oscilloscope + Tone Curve + 4 Tone Encoders" />
+      <figcaption class="study-meta"><strong>Teenage Engineering OP–FC · Tone Scope</strong><span>LIVE RGB OSCILLOSCOPE + TONE CURVE</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="section-head" style="margin-top:52px;">
+    <h2>03 · Emulsion Identity &amp; Interactive Design System Specs</h2>
+  </div>
+  <div class="pair-grid">
+    <figure class="study-card">
+      <img src="renders/nothing-stocks.jpg" alt="Nothing X-Ray Stock Drawer" data-caption="Nothing FC (1) — Transparent Smoked-Glass X-Ray Cartridge Array (13 Released + 26 Under Review)" />
+      <figcaption class="study-meta"><strong>Nothing FC (1) · X-Ray Stock Drawer</strong><span>9-BAND SPECTRAL DOT SIGNATURE · DX CODE</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/te-stocks.jpg" alt="Teenage Engineering Cassette Tray" data-caption="Teenage Engineering OP–FC — Geometric Film Cassette Tray + Optics & Wratten Filter Bench" />
+      <figcaption class="study-meta"><strong>Teenage Engineering OP–FC · Cassette Tray</strong><span>39 GEOMETRIC CASSETTES · WRATTEN BENCH</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/nothing-spec.jpg" alt="Nothing Design System Spec" data-caption="Nothing FC (1) // Design Language Specification (⌘/ live interactive window)" />
+      <figcaption class="study-meta"><strong>FC (1) // Design Spec (⌘/)</strong><span>LIVE GLYPH ARC · NDOT 5×7 · SURFACE TOKENS</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="renders/te-spec.jpg" alt="Teenage Engineering Industrial Spec" data-caption="Teenage Engineering OP–FC // Industrial Specification Poster (⌘/ live interactive window)" />
+      <figcaption class="study-meta"><strong>OP–FC // Industrial Spec (⌘/)</strong><span>LIVE 4-ENCODER OLED · KEYCAPS · SWATCHES</span></figcaption>
+    </figure>
+  </div>
+
+  <!-- Design Architecture Matrix -->
+  <div class="section-head" style="margin-top:56px;">
+    <h2>Design Language Comparison Matrix</h2>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:18%">Dimension</th>
+        <th style="width:24%">Current Film Computer</th>
+        <th style="width:29%">Nothing — FC (1)</th>
+        <th style="width:29%">Teenage Engineering — OP–FC</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Design Philosophy</strong></td>
+        <td>Invisible neutral darkroom around the photograph</td>
+        <td>London industrial transparency: modular smoked polycarbonate Bento blocks, exposed optical traces, stark monochrome discipline</td>
+        <td>Stockholm tactile hardware synthesizer: CNC-milled anodized instrument with playful modernist OLED optics &amp; dedicated physical axes</td>
+      </tr>
+      <tr>
+        <td><strong>Surface &amp; Signal</strong></td>
+        <td><span class="swatch-row"><span class="sw" style="background:#101010"></span><span class="sw" style="background:#ff815d"></span></span>Dark graphite + Coral signal</td>
+        <td><span class="swatch-row"><span class="sw" style="background:#000"></span><span class="sw" style="background:#111214"></span><span class="sw" style="background:#eaeae5"></span><span class="sw" style="background:#d71921"></span></span>Obsidian OLED &amp; Chalk Matte + singular Nothing Red (<code>#D71921</code>)</td>
+        <td><span class="swatch-row"><span class="sw" style="background:#e4e3df"></span><span class="sw" style="background:#1e1f22"></span><span class="sw" style="background:#f25422"></span><span class="sw" style="background:#3e9ad6"></span><span class="sw" style="background:#6ab76b"></span></span>Field Aluminum &amp; OP–XY Stealth + OP-1 4-Color Encoder System</td>
+      </tr>
+      <tr>
+        <td><strong>Typography</strong></td>
+        <td>SF Pro + SF Mono tabular figures</td>
+        <td>Procedural circular 5×7 <strong>Ndot</strong> dot-matrix display font + SF Mono technical specs</td>
+        <td>Lowercase <strong>Helvetica Neue</strong> chassis silkscreen + crisp monospaced OLED vector telemetry</td>
+      </tr>
+      <tr>
+        <td><strong>Primary Control</strong></td>
+        <td>Single continuous Vernier tape + 5 linked proof crops</td>
+        <td>Dot-matrix circular-tick Vernier tape + 5 monochrome-framed proof crops + segmented <strong>Glyph LED Exposure Arc</strong></td>
+        <td><strong>4 simultaneous color-coded rotary encoders</strong> mapped 1:1 to a live animated Black OLED vector display (+ collapsible 5-frame strip)</td>
+      </tr>
+      <tr>
+        <td><strong>Stock Identity</strong></td>
+        <td>Text list &amp; contact sheet thumbnails</td>
+        <td>Transparent <strong>X-Ray Cartridges</strong> revealing 3-layer RGB bands, 9-band spectral dot waveform &amp; binary DX pads</td>
+        <td><strong>TP-7 motorized film spool</strong> + vibrant geometric diagonal-stripe cassettes with sprocket perforations</td>
+      </tr>
+      <tr>
+        <td><strong>Launch &amp; Build</strong></td>
+        <td><code>bash native/build.sh</code></td>
+        <td><code>bash native/ArtDirection/build-nothing.sh</code><br/><code>open "Film Computer (1).app"</code></td>
+        <td><code>bash native/ArtDirection/build-te.sh</code><br/><code>open "Film Computer OP-FC.app"</code></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="lightbox" id="lightbox">
+  <img id="lbImg" src="" alt="" />
+  <p id="lbCap"></p>
+</div>
+
+<script>
+const pairs = {
+  develop: {
+    left: "renders/nothing-develop-obsidian.jpg",
+    right: "renders/te-develop-field.jpg",
+    leftLabel: "NOTHING FC (1) · OBSIDIAN OLED",
+    rightLabel: "TEENAGE ENGINEERING OP–FC · FIELD ALUMINUM",
+    desc: "Primary Develop workspace on Portra 400: Nothing's modular Bento deck with Dot-Matrix Vernier & Glyph Arc vs. Teenage Engineering's CNC aluminum chassis with live H&D curve OLED & 4 color-coded rotary encoders.",
+    spec: false
+  },
+  alt: {
+    left: "renders/nothing-develop-chalk.jpg",
+    right: "renders/te-develop-stealth.jpg",
+    leftLabel: "NOTHING FC (1) · CHALK MATTE",
+    rightLabel: "TEENAGE ENGINEERING OP–FC · OP–XY STEALTH",
+    desc: "Alternate hardware finishes: Nothing Chalk White (preserving a pure neutral black optical well) vs. Teenage Engineering OP–XY Stealth charcoal with Ektachrome 100 reversal curve and live 5-frame contact strip.",
+    spec: false
+  },
+  output: {
+    left: "renders/nothing-output.jpg",
+    right: "renders/te-output.jpg",
+    leftLabel: "NOTHING FC (1) · OUTPUT STAGE",
+    rightLabel: "TEENAGE ENGINEERING OP–FC · ENLARGER OLED",
+    desc: "Negative Output stage on CineStill 800T: Nothing's 4-output capsule selector + Print EV dot-Vernier vs. Teenage Engineering's live 3200K Color Enlarger optical schematic with rotating Blue Warmth & Green Tint dichroic dials.",
+    spec: false
+  },
+  finish: {
+    left: "renders/nothing-finish.jpg",
+    right: "renders/te-finish.jpg",
+    leftLabel: "NOTHING FC (1) · FINISH + DOT SCOPE",
+    rightLabel: "TEENAGE ENGINEERING OP–FC · TONE OSCILLOSCOPE",
+    desc: "Finish stage powered by Film Computer's real Metal ScanKernel: Nothing's dot-matrix sliders, quick tone profiles & quantized dot histogram vs. Teenage Engineering's live RGB oscilloscope + bone tone curve + 4 tone encoders.",
+    spec: false
+  },
+  stocks: {
+    left: "renders/nothing-stocks.jpg",
+    right: "renders/te-stocks.jpg",
+    leftLabel: "NOTHING FC (1) · X-RAY EMULSION DRAWER",
+    rightLabel: "TEENAGE ENGINEERING OP–FC · FILM CASSETTE TRAY",
+    desc: "All 39 stocks (13 Released + 26 Under Review): Nothing's transparent smoked-glass X-Ray spectral cards vs. Teenage Engineering's tactile geometric film cassettes.",
+    spec: false
+  },
+  spec: {
+    left: "renders/nothing-spec.jpg",
+    right: "renders/te-spec.jpg",
+    leftLabel: "FC (1) // DESIGN SPEC (⌘/)",
+    rightLabel: "OP–FC // INDUSTRIAL SPEC (⌘/)",
+    desc: "Both standalone apps include a live interactive Design System Spec window (⌘/) where users can turn dials, scrub the dot-Vernier, and toggle surface finishes independently of the active edit.",
+    spec: true
+  }
+};
+
+const curtain = document.getElementById("curtain");
+const topLayer = document.getElementById("topLayer");
+const divider = document.getElementById("divider");
+const handle = document.getElementById("handle");
+const leftImg = document.getElementById("leftImg");
+const rightImg = document.getElementById("rightImg");
+const leftLabel = document.getElementById("leftLabel");
+const rightLabel = document.getElementById("rightLabel");
+const pairDesc = document.getElementById("pairDesc");
+
+function setSplit(pct) {
+  const p = Math.max(2, Math.min(98, pct));
+  topLayer.style.clipPath = `inset(0 ${100 - p}% 0 0)`;
+  divider.style.left = `${p}%`;
+  handle.style.left = `${p}%`;
+}
+
+let dragging = false;
+function updateFromEvent(e) {
+  const rect = curtain.getBoundingClientRect();
+  const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+  setSplit((x / rect.width) * 100);
+}
+curtain.addEventListener("mousedown", e => { dragging = true; updateFromEvent(e); });
+window.addEventListener("mousemove", e => { if (dragging) updateFromEvent(e); });
+window.addEventListener("mouseup", () => { dragging = false; });
+curtain.addEventListener("touchstart", e => { dragging = true; updateFromEvent(e); }, { passive: true });
+window.addEventListener("touchmove", e => { if (dragging) updateFromEvent(e); }, { passive: true });
+window.addEventListener("touchend", () => { dragging = false; });
+
+document.querySelectorAll("#compareTabs .tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#compareTabs .tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const p = pairs[btn.dataset.pair];
+    leftImg.src = p.left;
+    rightImg.src = p.right;
+    leftLabel.textContent = p.leftLabel;
+    rightLabel.textContent = p.rightLabel;
+    pairDesc.textContent = p.desc;
+    curtain.classList.toggle("spec-ratio", p.spec);
+  });
+});
+
+// Lightbox
+const lb = document.getElementById("lightbox");
+const lbImg = document.getElementById("lbImg");
+const lbCap = document.getElementById("lbCap");
+document.querySelectorAll(".study-card img").forEach(img => {
+  img.addEventListener("click", () => {
+    lbImg.src = img.src;
+    lbCap.textContent = img.dataset.caption || img.alt;
+    lb.classList.add("open");
+  });
+});
+lb.addEventListener("click", () => lb.classList.remove("open"));
+window.addEventListener("keydown", e => { if (e.key === "Escape") lb.classList.remove("open"); });
+</script>
+</body>
+</html>
