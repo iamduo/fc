@@ -929,8 +929,9 @@ struct ScanStudio: View {
                 }
                 HStack(spacing: 0) {
                     stage
-                    Rectangle().fill(hairline).frame(width: 1)
                     inspector.frame(width: width)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
+                        .padding([.top, .trailing, .bottom], 10)
                 }
             }
         }
@@ -951,7 +952,7 @@ struct ScanStudio: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Text(EditingStage.finish.rawValue).font(.system(size: 16, weight: .semibold))
+            MatrixText(EditingStage.finish.rawValue, height: 14)
                 .fixedSize().help("Adjust the digital image after film and output processing.")
             if s.isNegative {
                 Menu(s.outputLabel) {
@@ -998,7 +999,7 @@ struct ScanStudio: View {
                     .help("Close Finish without applying this draft")
                 Button { applyAndClose() } label: {
                     Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
-                        .frame(width: 74, height: 29).background(accent, in: RoundedRectangle(cornerRadius: 6))
+                        .frame(width: 78, height: 32).background(accent, in: Capsule())
                 }.keyboardShortcut(.defaultAction)
                     .disabled(!m.canCommitScan(outputPaper: s.draftOutputCode))
                     .opacity(m.canCommitScan(outputPaper: s.draftOutputCode) ? 1 : 0.45)
@@ -1016,7 +1017,7 @@ struct ScanStudio: View {
             let compact = geo.size.width < 755
             let stripHeight: CGFloat = geo.size.height < 680 ? 56 : 78
             let cropHeight = s.secondaryPoint == nil ? stripHeight : (stripHeight + 16) / 2
-            let cropAspect = max(1, (geo.size.width - 68) / 5 / cropHeight)
+            let cropAspect = max(1, (geo.size.width - 76) / 5 / cropHeight)
             VStack(spacing: 0) {
                 comparisonBar(compact: compact).frame(height: 48)
                 canvasArea(cropAspect: cropAspect)
@@ -1032,9 +1033,7 @@ struct ScanStudio: View {
     private func modeButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).fontWeight(selected ? .semibold : .regular)
-                .foregroundStyle(selected ? .white : silver).lineLimit(1)
-                .padding(.horizontal, 9).frame(height: 26).contentShape(Rectangle())
-                .background(selected ? Color.white.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                .lineLimit(1).padding(.horizontal, 9).filmKey(selected, height: 28)
         }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1275,7 +1274,9 @@ struct ScanStudio: View {
                           onChange: { s.setValue($0, grouped: true) }, onEnd: { s.endDrag() },
                           onStep: { s.setValue(value + $0) })
                 .help("Drag for fine adjustments between the five values. Use the arrows for a single step.")
-        }.buttonStyle(.plain).padding(.horizontal, 18).padding(.vertical, 10)
+        }.buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 10)
+            .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 22))
+            .padding(10)
     }
 
     @ViewBuilder private func thumbnail(_ i: Int, point: CGPoint) -> some View {
@@ -1294,14 +1295,11 @@ struct ScanStudio: View {
                     let current = s.tab == tab
                     Button { s.tab = tab } label: {
                         Text(tab.rawValue).font(.system(size: 13, weight: current ? .semibold : .regular))
-                            .foregroundStyle(current ? .white : silver)
-                            .frame(maxWidth: .infinity).frame(height: 47).contentShape(Rectangle())
-                            .overlay(alignment: .bottom) {
-                                if current { Rectangle().fill(accent).frame(height: 2) }
-                            }
+                            .frame(maxWidth: .infinity).filmKey(current)
+                            .frame(height: 47).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(current ? .isSelected : [])
                 }
-            }
+            }.padding(.horizontal, 8)
             divider
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -1339,7 +1337,7 @@ struct ScanStudio: View {
 
     private func groupTitle(_ title: String, reset: ScanTab? = nil) -> some View {
         HStack {
-            Text(title).font(.system(size: 13, weight: .semibold))
+            SmallCap(title)
             Spacer()
             if let reset {
                 Button("Reset \(reset.rawValue)") { s.resetGroup(reset) }
@@ -1389,10 +1387,10 @@ struct ScanStudio: View {
                             numericText = control.format(current, compact: true)
                             numericControl = control
                         } label: {
-                            Text(control.format(current)).font(.system(size: 12, weight: .medium)).monospacedDigit()
+                            Text(control.format(current)).font(.system(size: 12, weight: .medium, design: .monospaced))
                                 .foregroundStyle(changed ? accent : .white)
-                                .frame(width: 73, height: 23)
-                                .background(Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 5))
+                                .frame(width: 78, height: 23)
+                                .background(FilmIdentity.surround, in: Capsule())
                         }.buttonStyle(.plain).help("Enter an exact value")
                             .accessibilityLabel("Enter \(control.accessibilityText(for: current))")
                             .popover(isPresented: Binding(

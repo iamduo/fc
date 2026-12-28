@@ -6,8 +6,8 @@ struct Wordmark: View {
     let size: CGFloat
     var body: some View {
         HStack(spacing: size * 0.5) {
-            FilmMark(width: size * 1.5).accessibilityHidden(true)
-            Text("Film Computer").font(.system(size: size, weight: .semibold)).tracking(-0.48)
+            FilmMark(width: size * 1.8).accessibilityHidden(true)
+            MatrixText("Film Computer", height: size * 0.82)
         }
     }
 }
@@ -18,7 +18,7 @@ private struct CommandBar: View {
     let font: CGFloat
     let inset: CGFloat
     let width: CGFloat
-    var compact: Bool { width < 1240 }
+    var compact: Bool { width < 1210 }
     var view: String { m.mode == "detail" ? m.detailOrigin : m.mode }
 
     var documents: some View {
@@ -77,9 +77,7 @@ private struct CommandBar: View {
                 }
             }
             .font(.system(size: font, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? .white : silver)
-            .frame(height: 39).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if active { NavigationRule() } }
+            .padding(.horizontal, compact ? 12 : 16).filmKey(active)
         }
         .accessibilityIdentifier("stage-" + stage.rawValue.lowercased())
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -95,29 +93,46 @@ private struct CommandBar: View {
                 else { Text(title) }
             }
             .font(.system(size: font, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? .white : silver)
-            .frame(height: 39).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if active { NavigationRule() } }
+            .padding(.horizontal, compact ? 6 : 12).filmKey(active)
         }.accessibilityLabel(title).help(title)
             .accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
     }
     var body: some View {
-        ZStack {
-            HStack(spacing: 14) {
+        HStack(spacing: 10) {
+            HStack(spacing: compact ? 10 : 14) {
                 FrameNavigation(m: m)
-                if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 1.5) }
+                if m.currentRoll == nil && m.currentID == nil {
+                    Wordmark(size: min(18, font + 1.5))
+                } else if m.currentRoll == nil && !compact {
+                    Wordmark(size: 15)
+                }
                 documents
-                Spacer()
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, inset)
+            HStack(spacing: 3) {
+                HStack(spacing: 1) {
+                    stage(.develop)
+                    stage(.output)
+                    stage(.finish)
+                }.padding(3).background(FilmIdentity.panel, in: Capsule())
+                mode("compare", "Compare", icon: "rectangle.split.2x2")
+                mode("strips", "Test strips", icon: "rectangle.split.3x1")
+            }.fixedSize()
+            HStack(spacing: compact ? 8 : 13) {
+                Spacer(minLength: 0)
                 Button { m.showProofsSheet = true } label: {
                     HStack(spacing: 4) {
                         Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
                             .font(.system(size: font - 2))
                             .foregroundStyle(m.pinnedProof != nil ? accent : silver)
-                        Text("Proofs").font(.system(size: font - 1))
-                            .foregroundStyle(m.pinnedProof != nil ? .white : silver)
+                        if !compact {
+                            Text("Proofs").font(.system(size: font - 1))
+                                .foregroundStyle(m.pinnedProof != nil ? .white : silver)
+                        }
                     }
                     .frame(height: 28).contentShape(Rectangle())
-                }.disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
+                }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
                 Button { m.undo() } label: {
                     Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
                 }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.4).accessibilityLabel("Undo").help("Undo (⌘Z)")
@@ -142,25 +157,16 @@ private struct CommandBar: View {
                     Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
                     Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
                 } label: {
-                    Text("Export  ↗").fontWeight(.medium)
+                    Text("Export  ↗").fontWeight(.semibold).foregroundStyle(.black)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.white)
-                .padding(.horizontal, 11).padding(.vertical, 5)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.black)
+                .padding(.horizontal, 16).frame(height: 36)
+                .background(accent, in: Capsule())
                 .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
                 .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
                 .help("Export the active edit with its recipe")
-            }.padding(.leading, inset).padding(.trailing, 24)
-            HStack(spacing: compact ? 15 : font * 1.32) {
-                stage(.develop)
-                stage(.output)
-                stage(.finish)
-                Hairline(vertical: true).frame(height: 16)
-                mode("compare", "Compare", icon: "rectangle.split.2x2")
-                mode("strips", "Test strips", icon: "rectangle.split.3x1")
-            }.fixedSize()
-        }.buttonStyle(.plain).font(.system(size: font)).frame(height: 54)
+            }.padding(.trailing, 18)
+        }.buttonStyle(.plain).font(.system(size: font)).frame(height: 62)
     }
 }
 
@@ -169,12 +175,15 @@ private struct MagnificationBar: View {
     @ObservedObject var m: Studio
     let font: CGFloat
 
-    func zoom(_ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(label).frame(height: 28).contentShape(Rectangle()) }
+    func zoom(_ label: String, active: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).fontWeight(.medium)
+                .frame(width: 40).filmKey(active, height: 30)
+        }.accessibilityAddTraits(active ? .isSelected : [])
     }
     var body: some View {
         let detail = m.mode == "detail"
-        HStack(spacing: 7) {
+        HStack(spacing: font * 0.8) {
             Button { cropping = true } label: { Image(systemName: "crop") }
                 .help("Crop & Straighten").accessibilityLabel("Crop and straighten").disabled(!m.hasImage || m.exporting)
                 .foregroundStyle((m.edit.crop == nil && m.edit.geometry == nil) ? silver : accent)
@@ -185,13 +194,11 @@ private struct MagnificationBar: View {
                 }
             Button { m.splitDetail.toggle() } label: { Image(systemName: "rectangle.split.2x1") }
                 .foregroundStyle(m.splitDetail ? accent : silver).help("Split detail").disabled(m.mode != "current")
-            zoom("Fit") { m.fitPhoto() }.keyboardShortcut("0").help("Fit (⌘0)")
-                .foregroundStyle(!detail ? .white : silver)
-            zoom("1:1") {
+            zoom("Fit", active: !detail) { m.fitPhoto() }.keyboardShortcut("0").help("Fit (⌘0)")
+            zoom("1:1", active: detail && abs(m.zoom - 1) < 0.01) {
                 if !detail, m.mode == "current", let p = m.scalePoint { m.point = [p.x, p.y] }
                 m.magnify(1)
             }.keyboardShortcut("1").help("Actual pixels (⌘1)").accessibilityLabel("Actual pixels")
-                .foregroundStyle(detail && abs(m.zoom - 1) < 0.01 ? .white : silver)
             Menu {
                 Button("Zoom in") { m.stepZoom(inward: true) }
                 Button("Zoom out") { m.stepZoom(inward: false) }
@@ -286,9 +293,7 @@ private struct NegativeOutputs: View {
                 Button { m.selectPrintOutput(code.rawValue) } label: {
                     Text(code.title)
                         .font(.system(size: layout.font * 0.95, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? .white : silver)
-                        .frame(maxWidth: .infinity).frame(height: 36).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) { if active { NavigationRule() } }
+                        .frame(maxWidth: .infinity).filmKey(active, height: 30)
                 }
                 .accessibilityIdentifier("output-" + code.rawValue)
                 .accessibilityAddTraits(active ? .isSelected : [])
@@ -302,7 +307,7 @@ private struct NegativeOutputs: View {
             .accessibilityIdentifier("output-compare")
             .help("Compare all four saved outputs in Finish. Cancel returns to this edit.")
         }
-        .buttonStyle(.plain).frame(height: 40)
+        .buttonStyle(.plain).frame(height: 44)
         .disabled(!m.hasImage)
     }
 }
@@ -328,19 +333,20 @@ private struct ControlDeck: View {
                     HStack(spacing: 5) {
                         Text(NegativeOutputCode(rawValue: m.edit.scanOutputID)?.title ?? "Output")
                         Image(systemName: "chevron.right").font(.caption)
-                    }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
+                    }.foregroundStyle(silver).padding(.horizontal, 12).frame(height: 28)
+                        .background(.white.opacity(0.08), in: Capsule()).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Change the output and lab balance")
             }
         }.lineLimit(1).padding(.horizontal, min(17, layout.width * 0.008))
     }
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            VStack(alignment: .leading, spacing: max(8, layout.strip * 0.18)) {
+        HStack(spacing: layout.spacing) {
+            VStack(spacing: 0) {
                 FilmControl(m: m, layout: layout)
-                MagnificationBar(m: m, font: layout.font).padding(.leading, layout.width < 1120 ? 12 : 16)
+                MagnificationBar(m: m, font: layout.font).frame(height: 54)
             }
-            .padding(.leading, layout.gap * 0.8).padding(.trailing, 10).frame(width: layout.stock)
-            Hairline(vertical: true).frame(height: layout.deck - 44)
+            .frame(width: layout.stock)
+            .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 22))
             VStack(spacing: 4) {
                 if m.stageControls.isEmpty {
                     SlideOutputs(m: m, layout: layout)
@@ -348,11 +354,16 @@ private struct ControlDeck: View {
                     parameters
                     VisualStrip(m: m, scale: scale, height: layout.strip)
                 }
-            }.frame(width: layout.middle).padding(.horizontal, layout.gap)
-            Hairline(vertical: true).frame(height: layout.deck - 44)
+            }
+            .frame(width: layout.middle, height: layout.deck)
+            .padding(.horizontal, layout.margin)
+            .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 22))
             LabReadout(m: m, scale: scale, axis: scale.key(m).axis, layout: layout)
-                .padding(.horizontal, layout.gap * 0.85).frame(width: layout.lab)
-        }.frame(width: layout.width, height: layout.deck).disabled(!m.hasImage)
+                .padding(.horizontal, layout.margin * 1.25).frame(width: layout.lab)
+                .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 22))
+        }
+        .frame(width: layout.width, height: layout.deck).disabled(!m.hasImage)
+            .padding(.bottom, layout.margin)
             .onChange(of: m.stageControls, initial: true) { _, _ in
                 scale.select(scale.key(m).axis, on: m)
             }
@@ -516,13 +527,11 @@ struct Desktop: View {
                         }
                     }
                 if !immersive {
-                    Hairline().padding(.horizontal, 24)
                     if m.tray && m.currentRoll != nil {
                         Filmstrip(m: m).frame(height: layout.deck)
                     } else {
                         if m.editingStage == .output && m.edit.material == "negative" {
                             NegativeOutputs(m: m, layout: layout)
-                            Hairline().padding(.horizontal, 24)
                         }
                         ControlDeck(m: m, scale: scale, layout: layout)
                     }
@@ -561,7 +570,7 @@ struct Desktop: View {
     private var drafting: Bool { studio.inStockLab || studio.inScan }
 
     var body: some Scene {
-        Window("Film Computer", id: "studio") {
+        Window("Film Computer (01)", id: "studio") {
             Desktop(m: studio, scale: scale)
         }.defaultSize(width: 1360, height: 924).windowStyle(.hiddenTitleBar)
             .commands {

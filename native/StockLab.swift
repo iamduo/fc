@@ -269,16 +269,14 @@ struct StockLab: View {
     }
 
     private func viewTabs(compact: Bool) -> some View {
-        HStack(spacing: compact ? 14 : 18) {
+        HStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { i in
                 Button { lab.view = i; focused = true } label: {
                     Text(["Layers", "Photo", "Data sheet", "Compare"][i])
-                        .foregroundStyle(lab.view == i ? .white : silver)
                         .fontWeight(lab.view == i ? .semibold : .regular)
-                        .frame(height: 40).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if lab.view == i { NavigationRule() }
-                        }
+                        .padding(.horizontal, compact ? 7 : 12)
+                        .filmKey(lab.view == i)
+                        .frame(height: 44).contentShape(Rectangle())
                 }.accessibilityAddTraits(lab.view == i ? .isSelected : [])
             }
         }
@@ -297,7 +295,7 @@ struct StockLab: View {
                         .frame(minHeight: iconSide).contentShape(Rectangle())
                 }.keyboardShortcut(.cancelAction)
                 if !narrow {
-                    Text("Stock Lab").font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    MatrixText("Stock Lab", height: 14)
                 }
                 Spacer(minLength: 4)
                 if !narrow {
@@ -328,7 +326,7 @@ struct StockLab: View {
                 Button { apply(false) } label: {
                     Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
                         .padding(.horizontal, 14).frame(height: 32)
-                        .background(accent, in: RoundedRectangle(cornerRadius: 6))
+                        .background(accent, in: Capsule())
                 }
                 .opacity(lab.ready && lab.modified ? 1 : 0.45)
                 .disabled(!lab.ready || !lab.modified)
@@ -838,23 +836,27 @@ struct StockLab: View {
         let start = lab.initial[lab.key, default: 0]
         let isStacked = layout.width < 920
 
-        let stockColumn = VStack(alignment: .leading, spacing: isStacked ? 6 : 16) {
-            HStack(spacing: 11) {
-                StockRule().frame(height: isStacked ? 38 : 48)
+        let stockColumn = VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                StockDial(name: m.edit.stockName, diameter: isStacked ? 38 : min(56, layout.stock * 0.24))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(m.edit.stockName).font(.system(size: isStacked ? 16 : layout.font * 1.3, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text("Virtual draft").font(.caption.monospaced()).foregroundStyle(silver)
+                    Text("Virtual draft").font(.caption.monospaced()).foregroundStyle(.black.opacity(0.7))
                 }
             }
+            .foregroundStyle(.black).padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(FilmIdentity.paper, in: RoundedRectangle(cornerRadius: 18))
             if !isStacked {
                 #if os(iOS)
                 Button { lab.view = lab.view == 1 ? 0 : 1 } label: {
                     Label(lab.view == 1 ? "Layers" : "Photo", systemImage: "photo")
                         .frame(minHeight: 38).contentShape(Rectangle())
                 }.font(.callout).foregroundStyle(silver)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 #else
                 Label("Hold Space for photo", systemImage: "photo").font(.callout).foregroundStyle(silver)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 40)
                 #endif
             }
         }
@@ -862,7 +864,7 @@ struct StockLab: View {
         let labColumn = VStack(alignment: .leading, spacing: isStacked ? 4 : 8) {
             if !isStacked {
                 HStack {
-                    Text("Lab Tech").fontWeight(.semibold)
+                    MatrixText("Lab Tech", height: 13)
                     Spacer()
                     Text(m.edit.assist ? "Held" : "Off").font(.callout).foregroundStyle(silver)
                 }
@@ -893,13 +895,18 @@ struct StockLab: View {
                 }
                 .padding(.horizontal, layout.gap).padding(.vertical, 6)
             } else {
-                HStack(spacing: 0) {
-                    stockColumn.padding(.leading, layout.gap).frame(width: layout.stock, alignment: .leading)
-                    Hairline(vertical: true).frame(height: layout.deck - 46)
-                    strip(p, axis: axis, layout: layout).frame(width: layout.middle).padding(.horizontal, layout.gap)
-                    Hairline(vertical: true).frame(height: layout.deck - 46)
-                    labColumn.padding(.horizontal, layout.gap * 0.85).frame(width: layout.lab)
-                }.frame(width: layout.width, height: layout.deck)
+                let inset = (layout.width - layout.stock - layout.middle - layout.lab - 16) / 4
+                HStack(spacing: 8) {
+                    stockColumn.frame(width: layout.stock, alignment: .leading)
+                        .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 18))
+                    strip(p, axis: axis, layout: layout)
+                        .frame(width: layout.middle, height: layout.deck)
+                        .padding(.horizontal, inset)
+                        .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 18))
+                    labColumn.padding(.horizontal, 12).frame(width: layout.lab, height: layout.deck)
+                        .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 18))
+                }
+                .frame(width: layout.width, height: layout.deck).padding(.vertical, 8)
             }
         }
     }
@@ -945,7 +952,12 @@ struct StockLab: View {
                     photo(p, layout, compare: false)
                 }
                 Hairline(vertical: true)
-                inspector(p).frame(width: min(490, max(376, layout.width * 0.36)))
+                // The optional dye controls can be taller than a compact window.
+                ViewThatFits(in: .vertical) {
+                    inspector(p)
+                    ScrollView { inspector(p, compact: true) }
+                }
+                .frame(width: min(490, max(376, layout.width * 0.36)))
             }
         }
     }

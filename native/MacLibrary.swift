@@ -194,7 +194,8 @@ struct MacFrame: Codable, Identifiable, Equatable {
 }
 
 struct MacLibrary: Codable {
-    static let location = URL.applicationSupportDirectory.appending(path: "Film Computer/Photographs.json")
+    static let appFolder = "Film Computer (01)"
+    static let location = URL.applicationSupportDirectory.appending(path: appFolder + "/Photographs.json")
     var index = LibraryIndex()
     var frames: [String: MacFrame] = [:]
     var order: [String] = []

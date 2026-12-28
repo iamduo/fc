@@ -593,8 +593,8 @@ struct Inspection {
 
     init(libraryURL: URL? = nil, proofHistoryURL: URL? = nil, presetLibraryURL: URL? = nil) {
         self.libraryURL = libraryURL
-        let defaultHistory = libraryURL != nil ? ProofHistoryStore.defaultURL(appFolder: "Film Computer") : nil
-        let defaultPresets = libraryURL != nil ? ScanPresetLibrary.defaultURL(appFolder: "Film Computer") : nil
+        let defaultHistory = libraryURL != nil ? ProofHistoryStore.defaultURL(appFolder: MacLibrary.appFolder) : nil
+        let defaultPresets = libraryURL != nil ? ScanPresetLibrary.defaultURL(appFolder: MacLibrary.appFolder) : nil
         self.proofHistoryURL = proofHistoryURL ?? defaultHistory
         self.presetLibraryURL = presetLibraryURL ?? defaultPresets
         if let hURL = self.proofHistoryURL {
@@ -1602,7 +1602,11 @@ struct Inspection {
     }
     func sample(){
         let url=labDirectory.appendingPathComponent("FilmComputerPublicRAWs/p02.raf")
-        load(url,credit:"Lamplit portrait · DanielLikesDT · PIXLS.US · CC BY-SA 4.0")
+        if FileManager.default.fileExists(atPath: url.path) {
+            load(url,credit:"Lamplit portrait · DanielLikesDT · PIXLS.US · CC BY-SA 4.0")
+        } else {
+            load(root.appendingPathComponent("experiments/light-path/coast.webp"))
+        }
     }
     func open(){
         let panel=NSOpenPanel()

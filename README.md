@@ -20,9 +20,13 @@
 
 **[Field 01 · Mac design concept](native/Concept/README.md)** explores a portable darkroom with one dial, interchangeable film cartridges and a live design guide. It builds as a separate app alongside the editor.
 
-Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer for iPad](native/iPad/README.md). Both start in Photographs. On Mac, choose **Sample** to open the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drop photographs on the window to work with your own files.
+Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer for iPad](native/iPad/README.md). Both start in Photographs. On Mac, **Sample** opens the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178) when installed or the [generated coastal scene](experiments/light-path/README.md#sample-artwork) in this worktree. Press ⌘O or drop photographs on the window to work with your own files.
 
 ## Mac and iPad parity
+
+**Film Computer (01) · Nothing-inspired interface study.** Preview the [Library](docs/Interface-01/Library.jpg) and compare Develop on [Mac](docs/Interface-01/Mac.jpg) and [iPad](docs/Interface-01/iPad.jpg). The circular display takes its code from the stock name. A filled red dot array means Lab Tech is on. The text beside it reports the metering decision. In portrait, iPad stacks the strip above the stock and Lab Tech controls.
+
+This branch uses separate app identifiers and libraries. Run the Mac build from this worktree with `bash native/build.sh`, then open `Film Computer.app` and choose **Sample**. The iPad build appears as **Film Computer (01)**. The study leaves the renderer, stock profiles and recipe format unchanged. Mac workspace, scale, Library, Stock Lab and Scan checks passed, along with iPad simulator tests in both orientations. The signed iPad Release build was verified. The paired iPad was offline at installation, so launch, touch and display on hardware remain unverified.
 
 **[Develop, Output and Finish · illustrated walkthrough](docs/ScanGuide/README.md)** follows one photograph on Mac, iPad and Android. Use **Develop** for the film, **Output** to choose a print, direct scan or slide view, and **Finish** for optional digital edits. You can export directly from Develop or Output. Opening a stage leaves the recipe and rendering alone.
 

@@ -1215,7 +1215,7 @@ struct ScanDeck: View {
     private var outputLabel: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("Finish").font(.system(size: 17, weight: .semibold))
+                MatrixText("FINISH", height: 13).accessibilityLabel("Finish")
                 Text(session.filmName).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.silver)
             }
             HStack(spacing: 5) {
@@ -1304,7 +1304,7 @@ struct ScanDeck: View {
                         .foregroundStyle(.black)
                         .padding(.horizontal, compact ? 12 : 16)
                         .frame(height: 36)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
+                        .background(Color.marker, in: Capsule())
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -1348,8 +1348,8 @@ struct ScanDeck: View {
         .foregroundStyle(tint)
         .padding(.horizontal, compact ? 9 : 11)
         .frame(height: 36)
-        .background(bgColor, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(borderColor, lineWidth: 0.75))
+        .background(bgColor, in: Capsule())
+        .overlay(Capsule().strokeBorder(borderColor, lineWidth: 0.75))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
@@ -1375,8 +1375,8 @@ struct ScanDeck: View {
         .padding(.horizontal, compact ? 9 : 11)
         .frame(height: 36)
         .background(bypassing ? Color.marker.opacity(0.18) : Color.white.opacity(0.08),
-                    in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8)
+                    in: Capsule())
+        .overlay(Capsule()
             .strokeBorder(bypassing ? Color.marker : Color.rule, lineWidth: 0.75))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
@@ -1407,8 +1407,8 @@ struct ScanDeck: View {
             .padding(.horizontal, compact ? 9 : 11)
             .frame(height: 36)
             .background(hasActive ? Color.marker.opacity(0.14) : Color.white.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8)
+                        in: Capsule())
+            .overlay(Capsule()
                 .strokeBorder(modified ? Color.orange.opacity(0.7) : (hasActive ? Color.marker.opacity(0.6) : Color.rule),
                               lineWidth: 0.75))
             .frame(minHeight: 44)
@@ -1432,8 +1432,8 @@ struct ScanDeck: View {
             .padding(.horizontal, compact ? 9 : 11)
             .frame(height: 36)
             .background(pinned ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8)
+                        in: Capsule())
+            .overlay(Capsule()
                 .strokeBorder(pinned ? Color.marker.opacity(0.6) : Color.rule, lineWidth: 0.75))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -1455,13 +1455,8 @@ struct ScanDeck: View {
         return Button { selectDisplay(mode) } label: {
             Text(title)
                 .font(.system(size: compact ? 13 : 14, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.white : .silver)
                 .padding(.horizontal, compact ? 8 : 11)
-                .frame(height: 44)
-                .contentShape(Rectangle())
-                .overlay(alignment: .bottom) {
-                    if selected { Rectangle().fill(Color.marker).frame(height: 2) }
-                }
+                .padKey(selected, height: 30)
         }
         .accessibilityIdentifier("scan-compare-\(id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1500,9 +1495,11 @@ struct ScanDeck: View {
                 .padding(10)
                 .background(showingOutputs ? Color.surround : surround.backgroundColor)
             if single && !collapsed && activeTab != .inspect {
-                Divider()
                 scaleSection(stripWidth: stripWidth, compact: compact)
                     .padding(.vertical, 6)
+                    .padding(.horizontal, 8)
+                    .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 22))
+                    .padding(.bottom, 8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1602,8 +1599,8 @@ struct ScanDeck: View {
                                     .foregroundStyle(selected ? .black : Color.silver)
                                     .padding(.horizontal, compactGrid ? 8 : 11)
                                     .frame(height: 30)
-                                    .background(selected ? Color.marker : Color.clear,
-                                                in: RoundedRectangle(cornerRadius: 6))
+                                    .background(selected ? FilmIdentity.paper : Color.clear,
+                                                in: Capsule())
                                     .contentShape(Rectangle())
                             }
                             .accessibilityIdentifier("scan-outputs-compare-\(mode.rawValue)")
@@ -1611,19 +1608,19 @@ struct ScanDeck: View {
                         }
                     }
                     .padding(2)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+                    .background(Color.white.opacity(0.06), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
 
                     // Full frame vs Linked detail toggle
                     HStack(spacing: 2) {
                         Button { outputLinkedDetail = false } label: {
                             Text("Full frame")
                                 .font(.system(size: compactGrid ? 11.5 : 12.5, weight: !outputLinkedDetail ? .semibold : .regular))
-                                .foregroundStyle(!outputLinkedDetail ? .white : Color.silver)
+                                .foregroundStyle(!outputLinkedDetail ? .black : Color.silver)
                                 .padding(.horizontal, compactGrid ? 8 : 10)
                                 .frame(height: 30)
-                                .background(!outputLinkedDetail ? Color.white.opacity(0.14) : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: 6))
+                                .background(!outputLinkedDetail ? FilmIdentity.paper : Color.clear,
+                                            in: Capsule())
                                 .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("scan-outputs-full-frame")
@@ -1632,19 +1629,19 @@ struct ScanDeck: View {
                         Button { outputLinkedDetail = true } label: {
                             Text("Linked detail")
                                 .font(.system(size: compactGrid ? 11.5 : 12.5, weight: outputLinkedDetail ? .semibold : .regular))
-                                .foregroundStyle(outputLinkedDetail ? .white : Color.silver)
+                                .foregroundStyle(outputLinkedDetail ? .black : Color.silver)
                                 .padding(.horizontal, compactGrid ? 8 : 10)
                                 .frame(height: 30)
-                                .background(outputLinkedDetail ? Color.white.opacity(0.14) : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: 6))
+                                .background(outputLinkedDetail ? FilmIdentity.paper : Color.clear,
+                                            in: Capsule())
                                 .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("scan-outputs-linked-detail")
                         .accessibilityAddTraits(outputLinkedDetail ? .isSelected : [])
                     }
                     .padding(2)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+                    .background(Color.white.opacity(0.06), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
 
                     Spacer(minLength: 4)
 
@@ -1799,8 +1796,7 @@ struct ScanDeck: View {
             } label: {
                 Text("Fit")
                     .font(.system(size: 14, weight: zoom.factor == 1 && !zoom.showingPixels ? .semibold : .regular))
-                    .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
-                    .frame(minWidth: 40, minHeight: 38).contentShape(Rectangle())
+                    .frame(minWidth: 40).padKey(zoom.factor == 1 && !zoom.showingPixels, height: 30)
             }
             .accessibilityIdentifier("scan-zoom-fit")
             .accessibilityAddTraits(zoom.factor == 1 && !zoom.showingPixels ? .isSelected : [])
@@ -1808,8 +1804,7 @@ struct ScanDeck: View {
             Button { showActualPixels() } label: {
                 Text("1:1")
                     .font(.system(size: 14, weight: zoom.showingPixels ? .semibold : .regular))
-                    .foregroundStyle(zoom.showingPixels ? Color.marker : .silver)
-                    .frame(minWidth: 40, minHeight: 38).contentShape(Rectangle())
+                    .frame(minWidth: 40).padKey(zoom.showingPixels, height: 30)
             }
             .accessibilityIdentifier("scan-zoom-1to1")
             .accessibilityAddTraits(zoom.showingPixels ? .isSelected : [])
@@ -1834,8 +1829,8 @@ struct ScanDeck: View {
                 .padding(.horizontal, 10)
                 .frame(height: 34)
                 .background(secondaryPoint != nil ? Color.marker.opacity(0.14) : Color.white.opacity(0.06),
-                            in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7)
+                            in: Capsule())
+                .overlay(Capsule()
                     .strokeBorder(secondaryPoint != nil ? Color.marker.opacity(0.5) : Color.rule, lineWidth: 0.75))
             }
             .accessibilityIdentifier("scan-pin-secondary")
@@ -1862,7 +1857,6 @@ struct ScanDeck: View {
                     HStack(spacing: 4) {
                         Text(tab.rawValue)
                             .font(.system(size: compact ? 12 : 13, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? .white : Color.silver)
                             .lineLimit(1).minimumScaleFactor(0.82)
                         if hasChanges {
                             Circle()
@@ -1872,20 +1866,13 @@ struct ScanDeck: View {
                     }
                     .padding(.horizontal, equalWidth ? 6 : (compact ? 8 : 11))
                     .frame(maxWidth: equalWidth ? .infinity : nil)
-                    .frame(height: 36)
-                    .background(selected ? Color.white.opacity(0.14) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(selected ? Color.white.opacity(0.28) : Color.clear, lineWidth: 0.75))
-                    .contentShape(Rectangle())
+                    .padKey(selected)
                 }
                 .accessibilityIdentifier("scan-tab-\(tab.rawValue.lowercased())")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+        .padTrack()
     }
 
     // MARK: - Fixed tabs with independently scrolling controls

@@ -156,26 +156,30 @@ struct ImportOptions: View {
 
 struct ImportSources: View {
     @Environment(Intake.self) private var intake
+    var onPaper = false
+
     var body: some View {
         HStack(spacing: 10) {
             Button {
                 intake.showChoices = false
                 intake.photos = true
-            } label: { importAction("Photos", symbol: "photo") }
+            } label: { importAction("Photos", symbol: "photo", primary: true) }
             Button {
                 intake.showChoices = false
                 intake.files = true
             } label: { importAction("Files", symbol: "folder") }
         }
     }
-    private func importAction(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(Color.marker)
+    private func importAction(_ title: String, symbol: String, primary: Bool = false) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
             Text(title)
-        }.font(.system(size: 16, weight: .medium))
-            .frame(maxWidth: .infinity).frame(height: 48)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityElement(children: .ignore).accessibilityLabel(title)
+        }
+        .font(.system(size: 16, weight: .medium))
+        .foregroundStyle(primary ? .black : Color.white)
+        .frame(maxWidth: .infinity).frame(height: 48)
+        .background(primary ? Color.marker : (onPaper ? .black : .white.opacity(0.10)), in: Capsule())
+        .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 }
 

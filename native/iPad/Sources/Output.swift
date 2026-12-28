@@ -230,8 +230,7 @@ struct ExportPanel: View {
                                         .font(.caption.weight(active ? .semibold : .medium))
                                         .foregroundStyle(active ? .black : .white)
                                         .frame(maxWidth: .infinity).frame(height: 34)
-                                        .background(active ? Color.marker : Color.white.opacity(0.06),
-                                                    in: RoundedRectangle(cornerRadius: 7))
+                                        .background(active ? FilmIdentity.paper : Color.white.opacity(0.06), in: Capsule())
                                 }
                                 .accessibilityIdentifier("export-edge-\(edge)")
                             }
@@ -295,7 +294,7 @@ struct ExportPanel: View {
                             Label("Save or share", systemImage: "square.and.arrow.up")
                                 .font(.body.weight(.semibold)).foregroundStyle(.black)
                                 .frame(maxWidth: .infinity).frame(height: 50)
-                                .background(Color.marker, in: RoundedRectangle(cornerRadius: 9))
+                                .background(Color.marker, in: Capsule())
                         }
                     }
                     if let onBatchExport {

@@ -56,7 +56,7 @@ struct Wipe: View {
                     Text(compareLab ? "Lab on" : session.filmName).fontWeight(.semibold)
                 }.font(.system(size: 15)).foregroundStyle(Color.silver)
             }
-            ChoiceBar(items: [("Film", 0), ("Lab Tech", 1), ("Four up", 2)], selected: $comparison, navigation: true)
+            ChoiceBar(items: [("Film", 0), ("Lab Tech", 1), ("Four up", 2)], selected: $comparison)
         }.padding(.horizontal, layout.margin).padding(.vertical, 18)
     }
 
@@ -115,25 +115,15 @@ struct Strips: View {
 private struct ChoiceBar<Value: Hashable>: View {
     let items: [(String, Value)]
     @Binding var selected: Value
-    var navigation = false
     var body: some View {
         HStack(spacing: 0) {
             ForEach(items, id: \.1) { title, value in
                 Button { selected = value } label: {
                     Text(title).font(.system(size: 15, weight: selected == value ? .semibold : .regular))
-                        .foregroundStyle(selected == value ? Color.white : .silver)
-                        .frame(maxWidth: .infinity).frame(height: 44)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if navigation && selected == value {
-                                NavigationRule()
-                            } else {
-                                Rectangle().fill(selected == value ? Color.marker : .rule)
-                                    .frame(height: selected == value ? 2 : 0.5)
-                            }
-                        }
+                        .frame(maxWidth: .infinity)
+                        .padKey(selected == value)
                 }.accessibilityAddTraits(selected == value ? .isSelected : [])
             }
-        }.frame(maxWidth: 276)
+        }.padTrack().frame(maxWidth: 276)
     }
 }

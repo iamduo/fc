@@ -10,7 +10,7 @@ actor ContactPrinter {
     private let engine = PipeEngine()
     private let cache = NSCache<NSString, NSImage>()
     private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("FilmComputer/ContactSheet-v1")
+        .appendingPathComponent(MacLibrary.appFolder + "/ContactSheet-v1")
 
     init() { cache.totalCostLimit = 128 * 1024 * 1024 }
 
@@ -373,7 +373,7 @@ struct Gallery: View {
                 }
             } else {
                 Wordmark(size: 17)
-                Button("Sample") { m.sample() }.foregroundStyle(silver)
+                if !m.library.order.isEmpty { Button("Sample") { m.sample() }.foregroundStyle(silver) }
             }
             Spacer()
             if !frames.isEmpty {
@@ -401,33 +401,41 @@ struct Gallery: View {
                         .font(.system(size: 11))
                 }.help("Redo \(lastRedo.label)")
             }
-            densityStepper
+            if !m.library.order.isEmpty { densityStepper }
             if !frames.isEmpty {
                 Button("Batch Export…") { showBatchExportSheet = true }
                     .font(.system(size: 12))
             }
-            Button(selecting ? "Done" : "Select") { if selecting { done() } else { selecting = true } }
-                .foregroundStyle(selecting ? accent : .white)
-            Hairline(vertical: true).frame(height: 20)
+            if !m.library.order.isEmpty {
+                Button(selecting ? "Done" : "Select") { if selecting { done() } else { selecting = true } }
+                    .foregroundStyle(selecting ? accent : .white)
+                Hairline(vertical: true).frame(height: 20)
+            }
             Button { m.open() } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "plus").foregroundStyle(accent)
+                    Image(systemName: "plus")
                     Text(roll == nil ? "Import" : "Add frames").fontWeight(.medium)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 16).frame(height: 36)
+                .background(accent, in: Capsule())
             }
         }.padding(.leading, inset).padding(.trailing, 28).frame(height: 58)
     }
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            if roll == nil { tabButton(0, "Library") }
+            tabButton(1, "All frames")
+            tabButton(2, "Picks")
+        }.padding(3).background(FilmIdentity.panel, in: Capsule())
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
+            toolbar.overlay { if m.library.order.isEmpty { tabs } }
             Hairline()
-            HStack(spacing: 22) {
-                if roll == nil { tabButton(0, "Library") }
-                tabButton(1, "All frames")
-                tabButton(2, "Picks")
+            HStack(spacing: 16) {
+                if !m.library.order.isEmpty { tabs }
                 Spacer()
                 if !frames.isEmpty {
                     let ids = selectedOrderedIDs
@@ -486,23 +494,31 @@ struct Gallery: View {
                         }
                     }
                 }
-            }.frame(height: 52).padding(.horizontal, 28)
+            }.frame(height: m.library.order.isEmpty ? 0 : 52).padding(.horizontal, 28)
             if !m.libraryIssue.isEmpty {
                 Text(m.libraryIssue).foregroundStyle(accent).padding()
             }
             if m.library.order.isEmpty {
-                Spacer()
-                Image(systemName: "rectangle.stack").font(.system(size: 38, weight: .light)).foregroundStyle(silver)
-                Text("Photographs").font(.largeTitle.weight(.medium)).padding(.top, 14)
-                Text("Drop one photograph to develop it, or several to start a roll.").foregroundStyle(silver).padding(8)
-                Button("Choose photographs…") { m.open() }.buttonStyle(.bordered).controlSize(.large).padding()
-                Spacer()
+                EmptyLibrary(instruction: "Drop one photograph to develop it, or several to start a roll.") {
+                    HStack(spacing: 10) {
+                        Button { m.open() } label: {
+                            Label("Choose files", systemImage: "folder")
+                                .foregroundStyle(.black).frame(maxWidth: .infinity).frame(height: 46)
+                                .background(accent, in: Capsule())
+                        }
+                        Button { m.sample() } label: {
+                            Label("Sample", systemImage: "photo")
+                                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 46)
+                                .background(.black, in: Capsule())
+                        }
+                    }.font(.system(size: 15, weight: .medium))
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if tab == 0 && roll == nil && !index.rolls.isEmpty {
                             HStack {
-                                Text("Rolls").font(.title2.weight(.medium))
+                                MatrixText("Rolls", height: 18).accessibilityAddTraits(.isHeader)
                                 Text(String(format: "%02d", index.rolls.count))
                                     .font(.caption.monospaced()).foregroundStyle(silver)
                                 Spacer()
@@ -525,7 +541,7 @@ struct Gallery: View {
                         if tab == 0 && roll == nil && !frames.isEmpty {
                             if !index.rolls.isEmpty { Hairline() }
                             HStack {
-                                Text("Singles").font(.title2.weight(.medium))
+                                MatrixText("Singles", height: 18).accessibilityAddTraits(.isHeader)
                                 Text(String(format: "%02d", frames.count))
                                     .font(.caption.monospaced()).foregroundStyle(silver)
                                 Spacer()
@@ -616,8 +632,7 @@ struct Gallery: View {
     func tabButton(_ value: Int, _ title: String) -> some View {
         Button { tab = value; done() } label: {
             Text(title).fontWeight(tab == value ? .semibold : .regular)
-                .foregroundStyle(tab == value ? .white : silver).frame(height: 40)
-                .overlay(alignment: .bottom) { if tab == value { NavigationRule() } }
+                .padding(.horizontal, 14).filmKey(tab == value)
         }.accessibilityAddTraits(tab == value ? .isSelected : [])
     }
     func card(_ frame: MacFrame, number: Int? = nil) -> some View {
@@ -768,7 +783,10 @@ struct FrameNavigation: View {
                     Button { m.advance(-1) } label: { Image(systemName: "chevron.left") }
                         .keyboardShortcut(.leftArrow, modifiers: .option).disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
                     Button { m.tray.toggle() } label: {
-                        Text("\(i + 1) / \(roll.frames.count)").monospacedDigit().foregroundStyle(m.tray ? accent : .white)
+                        HStack(spacing: 6) {
+                            MatrixText(String(format: "%02d", i + 1), height: 14, color: m.tray ? accent : .white)
+                            Text("/ \(roll.frames.count)").font(.callout.monospaced()).foregroundStyle(silver)
+                        }
                     }.help("Filmstrip")
                     Button { m.advance(1) } label: { Image(systemName: "chevron.right") }
                         .keyboardShortcut(.rightArrow, modifiers: .option).disabled(i == roll.frames.count - 1).opacity(i == roll.frames.count - 1 ? 0.35 : 1)

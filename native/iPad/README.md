@@ -11,7 +11,7 @@ bash native/iPad/prepare.sh
 open native/iPad/FilmComputerPad.xcodeproj
 ```
 
-Select the FilmComputerPad scheme, choose the destination and run. For a physical iPad, select a development team in Signing & Capabilities. To preserve that choice when regenerating the project, set `FC_DEVELOPMENT_TEAM` during preparation. The choice goes into the ignored `.work/ipad/Signing.yml`. The bundle identifier is `studio.filmcomputer.ipad`.
+Select the FilmComputerPad scheme, choose the destination and run. For a physical iPad, select a development team in Signing & Capabilities. To preserve that choice when regenerating the project, set `FC_DEVELOPMENT_TEAM` during preparation. The choice goes into the ignored `.work/ipad/Signing.yml`. This study uses `studio.filmcomputer.ipad.matrix` and appears as **Film Computer (01)** alongside the regular app. It starts with a separate library.
 
 Preparation draws the iPad app icon from [Icon.swift](Icon.swift) at 1024 × 1024 in sRGB. The generated asset catalog stays under the ignored build directory.
 

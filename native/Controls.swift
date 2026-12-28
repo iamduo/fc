@@ -8,14 +8,16 @@ let hairline = FilmIdentity.rule
 struct DeckLayout {
     let width: CGFloat
     let height: CGFloat
-    var font: CGFloat { min(19.5, max(13, width / 79)) }
-    var gap: CGFloat { min(36, max(14, (width - 660) / 24)) }
-    var stock: CGFloat { min(276, max(204, width * 0.185)) }
-    var lab: CGFloat { min(336, max(244, width * 0.216)) }
-    var middle: CGFloat { width - stock - lab - 2 * gap - 2 }
+    var font: CGFloat { min(17, max(13, width / 87)) }
+    var margin: CGFloat { width < 1120 ? 10 : 14 }
+    var spacing: CGFloat { width < 1120 ? 8 : 10 }
+    var gap: CGFloat { margin + spacing }
+    var stock: CGFloat { min(302, max(210, width * 0.198)) }
+    var lab: CGFloat { min(310, max(212, width * 0.202)) }
+    var middle: CGFloat { width - stock - lab - 2 * (gap + margin) }
     var strip: CGFloat { min(94, max(54, min(height * 0.086, middle / 9.7))) }
     var aspect: CGFloat { (middle - 8) / (5 * strip) }
-    var deck: CGFloat { strip + 68 + font * 2.4 }
+    var deck: CGFloat { strip + 109 }
 }
 
 struct FilmControl: View {
@@ -348,18 +350,25 @@ struct FilmControl: View {
     }
     var body: some View {
         Button { show.toggle() } label: {
-            HStack(spacing: 12) {
-                StockRule(diverged: diverged).frame(height: layout.font * 3.1)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 7) {
-                        Text(name).font(.system(size: layout.font * 1.38, weight: .semibold)).tracking(-0.45)
-                            .lineLimit(1).minimumScaleFactor(0.70)
-                        Image(systemName: "chevron.down").font(.system(size: layout.font * 0.72))
+            HStack(spacing: layout.margin * 0.75) {
+                StockDial(name: name, diameter: min(74, layout.stock * 0.257))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 5) {
+                        Text(name).font(.system(size: layout.font * 1.36, weight: .medium)).tracking(-0.55)
+                            .lineLimit(1).minimumScaleFactor(0.62)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                     }
-                    Text(description).font(.system(size: layout.font * 0.84, design: .monospaced))
-                        .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
+                    HStack(spacing: 4) {
+                        if diverged { Circle().fill(accent).frame(width: 6, height: 6) }
+                        Text(description).font(.system(size: max(10, layout.font * 0.74), design: .monospaced))
+                            .foregroundStyle(.black.opacity(0.72)).lineLimit(2).minimumScaleFactor(0.78)
+                    }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .foregroundStyle(.black).padding(.horizontal, layout.margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(FilmIdentity.paper, in: RoundedRectangle(cornerRadius: 22))
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).help("Choose film stock, format, filters and film settings")
             .popover(isPresented: $show, arrowEdge: .top) {
                 HStack(alignment: .top, spacing: 0) {
@@ -476,32 +485,41 @@ struct LabReadout: View {
         }.padding(20).frame(width: 420).background(FilmIdentity.panel).preferredColorScheme(.dark)
     }
     func column(_ title: String, _ value: String, emphasis: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: layout.font * 0.85)).foregroundStyle(silver)
-            Hairline()
-            Text(value).font(.system(size: layout.font * 0.96, weight: emphasis ? .semibold : .regular, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.82)
-        }.fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 7) {
+            SmallCap(title)
+            Text(value).font(.system(size: layout.font, weight: emphasis ? .semibold : .regular, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.78)
+        }
     }
     var body: some View {
         let manual = axis.read(m.edit)
         let total = m.values[axis.rawValue] ?? manual
         let pending = (m.waiting && !m.refining) || !m.hasImage || !m.error.isEmpty
-        VStack(alignment: .leading, spacing: layout.font * 0.8) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 Button { showing.toggle() } label: {
-                    Text("Lab Tech").font(.system(size: layout.font * 1.08, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            MatrixText("Lab Tech", height: layout.font)
+                            Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
+                        }
+                        SmallCap(state).lineLimit(1).minimumScaleFactor(0.8)
+                    }
                 }.buttonStyle(.plain).help("Decision, intent, subject and locks")
+                Spacer(minLength: 0)
+                if m.shadowTradeoff {
+                    Button { m.setMode("strips") } label: {
+                        Image(systemName: "exclamationmark.triangle")
+                    }.buttonStyle(.plain).foregroundStyle(accent).accessibilityLabel("Test strips")
+                        .help("Shadow warning · Compare test strips")
+                }
                 Button { assist.wrappedValue.toggle() } label: {
-                    Circle().fill(m.edit.assist ? accent : Color.clear)
-                        .overlay(Circle().strokeBorder(m.edit.assist ? .clear : silver, lineWidth: 1.5))
-                        .frame(width: 12, height: 12).frame(width: 22, height: 24).contentShape(Rectangle())
+                    LabLamp(active: m.edit.assist, diameter: layout.font * 3.4).contentShape(Circle())
                 }.buttonStyle(.plain).accessibilityLabel("Toggle Lab Tech").accessibilityValue(state)
                     .help("Turn Lab Tech \(m.edit.assist ? "off" : "on")")
-                if m.shadowTradeoff {
-                    Button("Test strips") { m.setMode("strips") }.buttonStyle(.plain).foregroundStyle(accent)
-                } else if !m.edit.assist { Text("Off").font(.callout).foregroundStyle(silver) }
             }
+            .frame(maxHeight: .infinity)
+            Hairline()
             Button { showing.toggle() } label: {
                 HStack(spacing: 4) {
                     column("Manual", axis.number(manual))
@@ -509,7 +527,7 @@ struct LabReadout: View {
                     column("Lab", pending ? "—" : axis.number(total - manual))
                     Spacer(minLength: 3)
                     column("Total", pending ? "—" : axis.number(total, units: true), emphasis: true)
-                }.contentShape(Rectangle())
+                }.frame(height: 70).contentShape(Rectangle())
             }.buttonStyle(.plain).help("\(axis.title(for: m.edit)) · \(state). Open Lab Tech for details.")
         }
         .popover(isPresented: $showing, arrowEdge: .top) { details }
@@ -648,6 +666,7 @@ struct Parameter: View {
             else { scale.select(axis, on: m) }
         } label: {
             HStack(spacing: size * 0.55) {
+                if selected { Circle().fill(accent).frame(width: 7, height: 7) }
                 Text(axis.title(for: m.edit)).font(.system(size: size, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .white : silver)
                 HStack(spacing: 3) {
@@ -655,12 +674,12 @@ struct Parameter: View {
                         Text("Auto").font(.system(size: size * 0.78, weight: .medium)).foregroundStyle(accent)
                     }
                     if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
-                    Text(axis.number(value, units: true)).monospacedDigit()
-                        .font(.system(size: size, weight: selected ? .semibold : .regular))
+                    Text(axis.number(value, units: true))
+                        .font(.system(size: size * 0.94, weight: selected ? .semibold : .regular, design: .monospaced))
                     if axis == .film && m.isRaw && !m.edit.autoExposure && selected {
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
                     }
-                }.foregroundStyle(selected ? accent : silver)
+                }.foregroundStyle(selected ? .white : silver)
             }
             .frame(height: 30).contentShape(Rectangle())
         }

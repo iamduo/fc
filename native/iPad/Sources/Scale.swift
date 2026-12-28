@@ -32,6 +32,7 @@ struct VisualScale: View {
             crops
             tape
             rangeIndicator
+                .padding(.bottom, layout.short ? 3 : 8)
         }
         .frame(width: layout.stripWidth)
         .onDisappear {
@@ -56,14 +57,19 @@ struct VisualScale: View {
                     if active { precise = c } else { session.activate(c) }
                 } label: {
                     arrangement {
-                        Text(session.title(for: c))
-                            .foregroundStyle(active ? Color.white : .silver)
+                        HStack(spacing: 6) {
+                            if active {
+                                Circle().fill(Color.marker).frame(width: 7, height: 7)
+                            }
+                            Text(session.title(for: c))
+                        }
+                        .foregroundStyle(active ? Color.white : .silver)
                         HStack(spacing: 3) {
                             if session.edit.pins.contains(c) {
                                 Image(systemName: "lock.fill").font(.caption2)
                             }
                             Text(c.label(session.live.offset(c), unit: c.ev && (session.stageControls.count == 1 || layout.stripWidth > 620)))
-                                .monospacedDigit()
+                                .font(.system(size: layout.compact ? 13 : layout.type, weight: .medium, design: .monospaced))
                             if c == .exposure && session.frame.raw {
                                 if session.edit.autoExposure == true {
                                     Text("Auto").font(.caption2.weight(.medium))
@@ -71,7 +77,7 @@ struct VisualScale: View {
                                     Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
                                 }
                             }
-                        }.foregroundStyle(active ? Color.marker : .silver)
+                        }.foregroundStyle(active ? Color.white : .silver)
                     }
                     .font(.system(size: layout.compact ? 13 : layout.type, weight: active ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.72)
@@ -97,7 +103,10 @@ struct VisualScale: View {
                     .font(.system(size: layout.compact ? 13 : layout.type, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(Color.silver)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(.white.opacity(0.08), in: Capsule())
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("current-output")
@@ -341,7 +350,7 @@ private struct Precision: View {
             set(axis.bounded((numeric ?? 0) + direction * 0.01, from: session.current))
         } label: {
             Image(systemName: direction > 0 ? "plus" : "minus")
-                .frame(width: 48, height: 48).background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 48, height: 48).background(.white.opacity(0.075), in: Circle())
         }.accessibilityLabel(direction > 0 ? "Add one hundredth" : "Subtract one hundredth")
     }
 }
