@@ -585,28 +585,20 @@ struct StockList: View {
                                     SectionCaption(title)
                                 }
                                 if !isReview || showUnderReview {
-                                    LazyVGrid(columns: columns, spacing: 13) {
-                                        ForEach(indices, id: \.self) { index in
-                                            let item = stocks[index]
-                                            let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
-                                            Button { choose(index) } label: {
-                                                VStack(alignment: .leading, spacing: 6) {
-                                                    GeometryReader { geo in
-                                                        thumbnail(item, size: geo.size, active: active)
-                                                    }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
-                                                    HStack(spacing: 4) {
-                                                        Text(item.name).font(.system(size: 15, weight: .medium))
-                                                        Spacer(minLength: 0)
-                                                        if active { Image(systemName: "checkmark").font(.caption.bold()) }
-                                                    }
-                                                    .foregroundStyle(active ? Color.marker : .white)
-                                                    .lineLimit(1).minimumScaleFactor(0.75)
-                                                }.contentShape(Rectangle())
+                                    if isReview {
+                                        VStack(alignment: .leading, spacing: 14) {
+                                            ForEach(Stock.underReviewSubgroups(in: stocks), id: \.0) { category, subIndices in
+                                                VStack(alignment: .leading, spacing: 8) {
+                                                    Text("\(category.title.uppercased()) (\(subIndices.count))")
+                                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                                        .tracking(1.1)
+                                                        .foregroundStyle(Color.silver.opacity(0.75))
+                                                    stockGrid(subIndices, columns: columns, wide: wide, activeIndex: activeIndex)
+                                                }
                                             }
-                                            .accessibilityLabel(item.name + ", " + item.family)
-                                            .accessibilityIdentifier(item.id)
-                                            .accessibilityAddTraits(active ? .isSelected : [])
                                         }
+                                    } else {
+                                        stockGrid(indices, columns: columns, wide: wide, activeIndex: activeIndex)
                                     }
                                 }
                             }
@@ -632,6 +624,33 @@ struct StockList: View {
                         .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }.padding(20)
+    }
+
+    private func stockGrid(_ indices: [Int], columns: [GridItem], wide: Bool, activeIndex: Int?) -> some View {
+        let stocks = session.frame.stocks
+        return LazyVGrid(columns: columns, spacing: 13) {
+            ForEach(indices, id: \.self) { index in
+                let item = stocks[index]
+                let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
+                Button { choose(index) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        GeometryReader { geo in
+                            thumbnail(item, size: geo.size, active: active)
+                        }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
+                        HStack(spacing: 4) {
+                            Text(item.name).font(.system(size: 15, weight: .medium))
+                            Spacer(minLength: 0)
+                            if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                        }
+                        .foregroundStyle(active ? Color.marker : .white)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    }.contentShape(Rectangle())
+                }
+                .accessibilityLabel(item.name + ", " + item.family)
+                .accessibilityIdentifier(item.id)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
     }
 
     func thumbnail(_ item: Stock, size: CGSize, active: Bool) -> some View {

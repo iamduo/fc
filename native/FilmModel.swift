@@ -2,6 +2,26 @@ import Foundation
 import CryptoKit
 import ImageIO
 
+enum UnderReviewCategory: String, CaseIterable, Identifiable {
+    case colorNegative = "Color Negative"
+    case cinema = "Cinema"
+    case reversal = "Reversal"
+
+    var id: String { rawValue }
+    var title: String { rawValue }
+
+    static let cinemaIDs: Set<String> = [
+        "vision3_50d", "vision3_200t", "vision3_500t",
+        "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247",
+    ]
+
+    static func category(for stockID: String, isSlide: Bool, defaultPaper: String? = nil) -> UnderReviewCategory {
+        if isSlide { return .reversal }
+        if defaultPaper == "kodak_2383" || cinemaIDs.contains(stockID) { return .cinema }
+        return .colorNegative
+    }
+}
+
 enum RAWExposure: String, Codable, CaseIterable {
     case camera, linear
     static let currentProfileVersion = 2

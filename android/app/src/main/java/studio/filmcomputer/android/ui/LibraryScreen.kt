@@ -892,9 +892,25 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
                 SectionCaption("Starting stock")
                 Column(modifier = Modifier.height(210.dp).verticalScroll(rememberScrollState())) {
                     catalog.groupedStocks().forEach { (title, entries) ->
-                        SectionCaption(title, Modifier.padding(top = 6.dp, bottom = 2.dp))
-                        entries.forEach { (_, s) ->
-                            PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
+                        if (title == "Under Review") {
+                            SectionCaption("$title (${entries.size})", Modifier.padding(top = 6.dp, bottom = 2.dp))
+                            catalog.underReviewSubgroups().forEach { (cat, sub) ->
+                                Text(
+                                    "${cat.title.uppercase()} (${sub.size})",
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = FcColors.SilverDim,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                )
+                                sub.forEach { (_, s) ->
+                                    PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
+                                }
+                            }
+                        } else {
+                            SectionCaption(title, Modifier.padding(top = 6.dp, bottom = 2.dp))
+                            entries.forEach { (_, s) ->
+                                PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
+                            }
                         }
                     }
                 }

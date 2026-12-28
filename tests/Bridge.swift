@@ -247,6 +247,11 @@ import AppKit
             precondition(csEdit.supportsHalation)
             precondition(csEdit.activeVariant?.isHighlightRecovery == true)
         }
+
+        // Under Review categorization matches Color Negative (12), Cinema (7), Reversal (7).
+        precondition(underReviewSubgroups.map(\.0) == [.colorNegative, .cinema, .reversal])
+        precondition(underReviewSubgroups.map(\.1.count) == [12, 7, 7])
+        precondition(Set(underReviewSubgroups.flatMap(\.1).map(\.0)) == underReviewStocks)
     }
 
     @MainActor static func checkSlideViews() throws {

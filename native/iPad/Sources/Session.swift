@@ -102,6 +102,16 @@ struct Stock: Decodable, Identifiable {
     var parent: String { id == "ektachrome100" ? "reversal" : id }
     var decision: Decision?
     var isUnderReview: Bool { underReview == true }
+    var underReviewCategory: UnderReviewCategory? {
+        guard isUnderReview else { return nil }
+        return UnderReviewCategory.category(for: id, isSlide: slide, defaultPaper: defaultPaper)
+    }
+    static func underReviewSubgroups(in stocks: [Stock]) -> [(UnderReviewCategory, [Int])] {
+        UnderReviewCategory.allCases.compactMap { category in
+            let indices = stocks.indices.filter { stocks[$0].underReviewCategory == category }
+            return indices.isEmpty ? nil : (category, indices)
+        }
+    }
     var paper: Bool { family == "Negative" }
     var slide: Bool { family == "Reversal" }
     var instant: Bool { family == "Instant" }

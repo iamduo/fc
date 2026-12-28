@@ -186,51 +186,71 @@ fun StockAndFinishSheet(
                         SectionCaption(groupTitle, Modifier.padding(top = 4.dp))
                     }
                     if (!isUnderReview || showUnderReview) {
-                        entries.chunked(2).forEach { row ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { (idx, s) ->
-                                    val selected = edit.index == idx && edit.virtual == null
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
-                                            .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
-                                            .clickable {
-                                                if (applyScopeRoll && roll != null) {
-                                                    vm.setRollStock(roll.id, s.id, applyToAll = false)
-                                                } else {
-                                                    onUpdateEdit {
-                                                        it.copy(
-                                                            index = idx,
-                                                            individualStock = roll != null && s.id != roll.stockId,
-                                                            virtual = null,
-                                                            paper = if (it.index == idx && s.paper) it.paper else null,
-                                                            oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
-                                                            frozen = null,
-                                                        )
+                        val subSections = if (isUnderReview) {
+                            catalog.underReviewSubgroups().map { (cat, sub) ->
+                                "${cat.title.uppercase()} (${sub.size})" to sub
+                            }
+                        } else {
+                            listOf(null to entries)
+                        }
+                        subSections.forEach { (subTitle, subEntries) ->
+                            if (subTitle != null) {
+                                Text(
+                                    subTitle,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.0.sp,
+                                    color = FcColors.SilverDim,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                                )
+                            }
+                            subEntries.chunked(2).forEach { row ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { (idx, s) ->
+                                        val selected = edit.index == idx && edit.virtual == null
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
+                                                .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
+                                                .clickable {
+                                                    if (applyScopeRoll && roll != null) {
+                                                        vm.setRollStock(roll.id, s.id, applyToAll = false)
+                                                    } else {
+                                                        onUpdateEdit {
+                                                            it.copy(
+                                                                index = idx,
+                                                                individualStock = roll != null && s.id != roll.stockId,
+                                                                virtual = null,
+                                                                paper = if (it.index == idx && s.paper) it.paper else null,
+                                                                oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
+                                                                frozen = null,
+                                                            )
+                                                        }
                                                     }
                                                 }
+                                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(3.dp)
+                                                    .height(28.dp)
+                                                    .background(
+                                                        if (selected) FcColors.Marker else Color.White.copy(alpha = 0.22f),
+                                                        androidx.compose.foundation.shape.CircleShape,
+                                                    ),
+                                            )
+                                            Column {
+                                                Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
+                                                Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(3.dp)
-                                                .height(28.dp)
-                                                .background(
-                                                    if (selected) FcColors.Marker else Color.White.copy(alpha = 0.22f),
-                                                    androidx.compose.foundation.shape.CircleShape,
-                                                ),
-                                        )
-                                        Column {
-                                            Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
-                                            Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
                                         }
                                     }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                                if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }

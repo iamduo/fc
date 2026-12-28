@@ -172,8 +172,20 @@ struct Stock: Identifiable, Equatable {
         Stock(id: "kodachrome25", name: "Kodachrome 25", index: "25", shell: .init(red: 0.98, green: 0.76, blue: 0.18), stripe: .init(red: 0.86, green: 0.16, blue: 0.14), underReview: true),
         Stock(id: "kodachrome200", name: "Kodachrome 200", index: "200", shell: .init(red: 0.88, green: 0.30, blue: 0.22), stripe: .init(red: 0.98, green: 0.76, blue: 0.18), underReview: true),
     ]
+    var reviewCategory: UnderReviewCategory? {
+        guard underReview else { return nil }
+        let isSlide = slideStocks.contains { $0.0 == id }
+        return UnderReviewCategory.category(for: id, isSlide: isSlide)
+    }
     static var released: [Stock] { all.filter { !$0.underReview } }
-    static var underReviewList: [Stock] { all.filter { $0.underReview } }
+    static var underReviewList: [Stock] { underReviewSubgroups.flatMap(\.1) }
+    static var underReviewSubgroups: [(UnderReviewCategory, [Stock])] {
+        let items = all.filter { $0.underReview }
+        return UnderReviewCategory.allCases.compactMap { category in
+            let matches = items.filter { $0.reviewCategory == category }
+            return matches.isEmpty ? nil : (category, matches)
+        }
+    }
     static func active(_ edit: Edit) -> Stock {
         let id = edit.stockID
         return all.first { $0.id == id } ?? all[0]

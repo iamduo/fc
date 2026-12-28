@@ -81,6 +81,41 @@ extension Edit {
     }
 }
 
+let underReviewSubgroups: [(UnderReviewCategory, [(String, String)])] = [
+    (.colorNegative, [
+        ("gold200", "Gold 200"),
+        ("portra160", "Portra 160"),
+        ("portra800", "Portra 800"),
+        ("ultramax400", "Ultramax 400"),
+        ("superia400", "Superia X-Tra 400"),
+        ("fujic200", "Fujifilm C200"),
+        ("natura1600", "Natura 1600"),
+        ("reala100", "Superia Reala"),
+        ("pro160s", "Pro 160S"),
+        ("pro160c", "Pro 160C"),
+        ("agfa_vista100", "Agfa Vista 100"),
+        ("vericolor3", "Vericolor III"),
+    ]),
+    (.cinema, [
+        ("vision3_50d", "Vision3 50D"),
+        ("vision3_200t", "Vision3 200T"),
+        ("vision3_500t", "Vision3 500T"),
+        ("eterna500", "Eterna 500T"),
+        ("eterna_vivid500", "Eterna Vivid 500"),
+        ("exr_100t", "EXR 100T 5248"),
+        ("eastman_5247", "Eastman 5247 II"),
+    ]),
+    (.reversal, [
+        ("velvia50", "Velvia 50"),
+        ("astia100f", "Astia 100F"),
+        ("provia400x", "Provia 400X"),
+        ("t64", "Fujichrome T64"),
+        ("e100vs", "Ektachrome E100VS"),
+        ("kodachrome25", "Kodachrome 25"),
+        ("kodachrome200", "Kodachrome 200"),
+    ]),
+]
+
 let stockGroups: [(String, [(String, String)])] = [
     ("Negative", [
         ("negative", "Portra 400"),
@@ -97,34 +132,7 @@ let stockGroups: [(String, [(String, String)])] = [
     ("Original", [
         ("original", "Original 01"),
     ]),
-    ("Under Review", [
-        ("gold200", "Gold 200"),
-        ("portra160", "Portra 160"),
-        ("portra800", "Portra 800"),
-        ("ultramax400", "Ultramax 400"),
-        ("superia400", "Superia X-Tra 400"),
-        ("fujic200", "Fujifilm C200"),
-        ("vision3_50d", "Vision3 50D"),
-        ("vision3_200t", "Vision3 200T"),
-        ("vision3_500t", "Vision3 500T"),
-        ("velvia50", "Velvia 50"),
-        ("natura1600", "Natura 1600"),
-        ("reala100", "Superia Reala"),
-        ("pro160s", "Pro 160S"),
-        ("pro160c", "Pro 160C"),
-        ("eterna500", "Eterna 500T"),
-        ("eterna_vivid500", "Eterna Vivid 500"),
-        ("agfa_vista100", "Agfa Vista 100"),
-        ("vericolor3", "Vericolor III"),
-        ("exr_100t", "EXR 100T 5248"),
-        ("eastman_5247", "Eastman 5247 II"),
-        ("astia100f", "Astia 100F"),
-        ("provia400x", "Provia 400X"),
-        ("t64", "Fujichrome T64"),
-        ("e100vs", "Ektachrome E100VS"),
-        ("kodachrome25", "Kodachrome 25"),
-        ("kodachrome200", "Kodachrome 200"),
-    ]),
+    ("Under Review", underReviewSubgroups.flatMap(\.1)),
     ("Baseline", [
         ("neutral", "Neutral"),
     ]),

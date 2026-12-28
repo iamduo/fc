@@ -12,7 +12,13 @@ private func orderedStocks() -> [Stock] {
     let stocks = Catalog.shared.stocks
     let nonNeutral = stocks.filter { $0.id != "neutral" }.sorted { a, b in
         let rank: (Stock) -> Int = { s in
-            if s.isUnderReview { return 4 }
+            if let cat = s.underReviewCategory {
+                switch cat {
+                case .colorNegative: return 4
+                case .cinema: return 5
+                case .reversal: return 6
+                }
+            }
             if s.paper { return 0 }
             if s.slide { return 1 }
             if s.instant { return 2 }
@@ -326,7 +332,7 @@ struct GroupPanel: View {
                             SectionCaption("Roll stock")
                             Spacer()
                             if let chosen = stocks.first(where: { $0.id == stockID }) {
-                                Text(chosen.isUnderReview ? "\(chosen.family) · Under review" : chosen.family)
+                                Text(chosen.underReviewCategory.map { "\($0.title) · Under review" } ?? chosen.family)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(Color.silver)
                             }

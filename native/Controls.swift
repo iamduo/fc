@@ -156,29 +156,20 @@ struct FilmControl: View {
                                     .foregroundStyle(silver)
                             }
                             if !isReview || showUnderReview {
-                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                                    ForEach(group.1, id: \.0) { choice in
-                                        let i = selectableStocks.firstIndex { $0.0 == choice.0 } ?? 0
-                                        let active = (applyRoll && m.currentRoll != nil)
-                                            ? m.currentRoll?.stockID == choice.0
-                                            : (m.edit.virtual == nil && m.edit.stockID == choice.0)
-                                        Button { choose(choice.0) } label: {
-                                            VStack(alignment: .leading, spacing: 5) {
-                                                ZStack {
-                                                    Color.white.opacity(0.04)
-                                                    if proofs.indices.contains(i) {
-                                                        if detail { LinkedCrop(image: proofs[i], point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)) }
-                                                        else { Image(nsImage: proofs[i]).resizable().scaledToFit() }
-                                                    } else if problem.isEmpty {
-                                                        ProgressView().controlSize(.mini)
-                                                    }
-                                                }.frame(height: 76)
-                                                    .overlay { if active { ProofOutline() } }
-                                                Text(choice.1).font(.caption).lineLimit(1).minimumScaleFactor(0.82)
-                                                    .foregroundStyle(active ? accent : .white)
-                                            }.contentShape(Rectangle())
-                                        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                                if isReview {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        ForEach(underReviewSubgroups, id: \.0) { category, items in
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                Text("\(category.title.uppercased()) (\(items.count))")
+                                                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                                    .foregroundStyle(silver.opacity(0.75))
+                                                    .padding(.top, 2)
+                                                stockGrid(items)
+                                            }
+                                        }
                                     }
+                                } else {
+                                    stockGrid(group.1)
                                 }
                             }
                         }
@@ -202,6 +193,33 @@ struct FilmControl: View {
                     problem = ""
                 }
             } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        }
+    }
+
+    private func stockGrid(_ items: [(String, String)]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            ForEach(items, id: \.0) { choice in
+                let i = selectableStocks.firstIndex { $0.0 == choice.0 } ?? 0
+                let active = (applyRoll && m.currentRoll != nil)
+                    ? m.currentRoll?.stockID == choice.0
+                    : (m.edit.virtual == nil && m.edit.stockID == choice.0)
+                Button { choose(choice.0) } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ZStack {
+                            Color.white.opacity(0.04)
+                            if proofs.indices.contains(i) {
+                                if detail { LinkedCrop(image: proofs[i], point: m.scalePoint ?? CGPoint(x: 0.5, y: 0.5)) }
+                                else { Image(nsImage: proofs[i]).resizable().scaledToFit() }
+                            } else if problem.isEmpty {
+                                ProgressView().controlSize(.mini)
+                            }
+                        }.frame(height: 76)
+                            .overlay { if active { ProofOutline() } }
+                        Text(choice.1).font(.caption).lineLimit(1).minimumScaleFactor(0.82)
+                            .foregroundStyle(active ? accent : .white)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            }
         }
     }
 

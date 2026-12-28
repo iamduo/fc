@@ -896,6 +896,10 @@ import XCTest
         let review = frame.stocks.filter(\.isUnderReview)
         XCTAssertEqual(review.count, 26)
         XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview }.count, 13)
+        let subgroups = Stock.underReviewSubgroups(in: frame.stocks)
+        XCTAssertEqual(subgroups.map(\.0), [.colorNegative, .cinema, .reversal])
+        XCTAssertEqual(subgroups.map(\.1.count), [12, 7, 7])
+        XCTAssertEqual(Set(subgroups.flatMap(\.1)).count, 26)
         let tungsten = Set(["vision3_200t", "vision3_500t", "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247"])
         let reviewSlides = Set(["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"])
         for stock in review {

@@ -17,6 +17,7 @@ import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.PrintPaper
 import studio.filmcomputer.android.core.Stock
+import studio.filmcomputer.android.core.UnderReviewCategory
 import studio.filmcomputer.android.core.VirtualStock
 import kotlin.math.abs
 
@@ -268,6 +269,14 @@ class ModelsTest {
         assertEquals(listOf("Negative", "Reversal", "Original", "Under Review", "Baseline"), grouped.map { it.first })
         val reviewIds = grouped.first { it.first == "Under Review" }.second.map { it.second.id }
         assertEquals(listOf("gold200", "vision3_500t", "velvia50"), reviewIds)
+        val reviewSubgroups = catalog.underReviewSubgroups()
+        assertEquals(
+            listOf(UnderReviewCategory.COLOR_NEGATIVE, UnderReviewCategory.CINEMA, UnderReviewCategory.REVERSAL),
+            reviewSubgroups.map { it.first },
+        )
+        assertEquals(listOf("gold200"), reviewSubgroups[0].second.map { it.second.id })
+        assertEquals(listOf("vision3_500t"), reviewSubgroups[1].second.map { it.second.id })
+        assertEquals(listOf("velvia50"), reviewSubgroups[2].second.map { it.second.id })
 
         val v500 = catalog.stockById("vision3_500t")!!
         assertTrue(v500.usesLabTiming)

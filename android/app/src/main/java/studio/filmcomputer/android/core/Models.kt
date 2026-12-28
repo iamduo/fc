@@ -290,6 +290,12 @@ data class StockProfile(
     val interaction: Double,
 )
 
+enum class UnderReviewCategory(val title: String) {
+    COLOR_NEGATIVE("Color Negative"),
+    CINEMA("Cinema"),
+    REVERSAL("Reversal"),
+}
+
 data class Stock(
     val id: String,
     val name: String,
@@ -312,6 +318,11 @@ data class Stock(
     val paper: Boolean get() = family == "Negative"
     val slide: Boolean get() = family == "Reversal"
     val instant: Boolean get() = family == "Instant"
+    val underReviewCategory: UnderReviewCategory?
+        get() = if (!underReview) null
+        else if (slide) UnderReviewCategory.REVERSAL
+        else if (defaultPaper == "kodak_2383") UnderReviewCategory.CINEMA
+        else UnderReviewCategory.COLOR_NEGATIVE
     val hasOneLightEnlarger: Boolean get() = tungsten || id == "cinestill800t"
     val usesLabTiming: Boolean get() = tungsten || id == "cinestill800t"
     val controls: List<Control> get() = Control.entries.filter { it != Control.PAPER || paper }
@@ -388,6 +399,14 @@ data class Catalog(
 ) {
     fun stockById(id: String): Stock? = stocks.firstOrNull { it.id == id }
     fun indexOfStock(id: String): Int = stocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
+    fun underReviewSubgroups(): List<Pair<UnderReviewCategory, List<Pair<Int, Stock>>>> {
+        val indexed = stocks.mapIndexed { i, s -> i to s }
+        return UnderReviewCategory.entries.mapNotNull { category ->
+            val items = indexed.filter { it.second.underReviewCategory == category }
+            if (items.isEmpty()) null else category to items
+        }
+    }
+
     fun groupedStocks(): List<Pair<String, List<Pair<Int, Stock>>>> {
         val indexed = stocks.mapIndexed { i, s -> i to s }
         return listOf(
@@ -395,7 +414,7 @@ data class Catalog(
             "Reversal" to indexed.filter { it.second.slide && !it.second.underReview },
             "Instant" to indexed.filter { it.second.instant && !it.second.underReview },
             "Original" to indexed.filter { it.second.id == "original" },
-            "Under Review" to indexed.filter { it.second.underReview },
+            "Under Review" to underReviewSubgroups().flatMap { it.second },
             "Baseline" to indexed.filter { it.second.id == "neutral" },
         ).filter { it.second.isNotEmpty() }
     }

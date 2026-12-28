@@ -3,6 +3,7 @@ import SwiftUI
 struct StockBay: View {
     @ObservedObject var m: Studio
     @State private var showing = false
+    @State private var showUnderReview = false
     var stock: Stock { .active(m.edit) }
 
     private func cartridgeGrid(_ items: [Stock]) -> some View {
@@ -65,10 +66,29 @@ struct StockBay: View {
                     VStack(alignment: .leading, spacing: 12) {
                         cartridgeGrid(Stock.released)
                         Divider()
-                        Engraving("Under Review").foregroundStyle(Field.secondary)
-                        cartridgeGrid(Stock.underReviewList)
+                        Button { showUnderReview.toggle() } label: {
+                            HStack {
+                                Engraving("Under Review (\(Stock.underReviewList.count))").foregroundStyle(Field.secondary)
+                                Spacer()
+                                Image(systemName: showUnderReview ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(Field.secondary)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        if showUnderReview {
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(Stock.underReviewSubgroups, id: \.0) { category, items in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Engraving("\(category.title) (\(items.count))").foregroundStyle(Field.secondary.opacity(0.8))
+                                        cartridgeGrid(items)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }.frame(maxHeight: 356)
+                .onAppear {
+                    if stock.underReview { showUnderReview = true }
+                }
                 Divider()
                 AutoExposureControl(m: m)
                 if m.edit.material != "neutral" {

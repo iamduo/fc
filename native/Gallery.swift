@@ -256,9 +256,21 @@ struct Gallery: View {
         }
         Menu("Set film") {
             ForEach(stockGroups, id: \.0) { group in
-                Section(group.0) {
-                    ForEach(group.1, id: \.0) { stock in
-                        Button(stock.1) { m.setFilm(stock.0, ids: ids); done() }
+                if group.0 == "Under Review" {
+                    Menu("Under Review") {
+                        ForEach(underReviewSubgroups, id: \.0) { category, items in
+                            Section(category.title) {
+                                ForEach(items, id: \.0) { stock in
+                                    Button(stock.1) { m.setFilm(stock.0, ids: ids); done() }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Section(group.0) {
+                        ForEach(group.1, id: \.0) { stock in
+                            Button(stock.1) { m.setFilm(stock.0, ids: ids); done() }
+                        }
                     }
                 }
             }
@@ -314,9 +326,21 @@ struct Gallery: View {
                 let overrides = roll.frames.filter { m.library.frames[$0]?.follows(roll) == false }
                 Menu {
                     ForEach(stockGroups, id: \.0) { group in
-                        Section(group.0) {
-                            ForEach(group.1, id: \.0) { stock in
-                                Button(stock.1) { m.setDefault(stock.0, roll: roll) }
+                        if group.0 == "Under Review" {
+                            Menu("Under Review") {
+                                ForEach(underReviewSubgroups, id: \.0) { category, items in
+                                    Section(category.title) {
+                                        ForEach(items, id: \.0) { stock in
+                                            Button(stock.1) { m.setDefault(stock.0, roll: roll) }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Section(group.0) {
+                                ForEach(group.1, id: \.0) { stock in
+                                    Button(stock.1) { m.setDefault(stock.0, roll: roll) }
+                                }
                             }
                         }
                     }
@@ -906,6 +930,7 @@ private struct MacNewRollSheet: View {
     @ViewState private var name = ""
     @ViewState private var stockID = "negative"
     @ViewState private var selected: Set<String> = []
+    @ViewState private var showUnderReview = false
     @FocusState private var focused: Bool
 
     private var singles: [MacFrame] {
@@ -927,6 +952,28 @@ private struct MacNewRollSheet: View {
         m.pendingRollStock = stockID
         close()
         DispatchQueue.main.async { m.open() }
+    }
+
+    private func rollStockGrid(_ items: [(String, String)]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+            ForEach(items, id: \.0) { stock in
+                let active = stock.0 == stockID
+                Button { stockID = stock.0 } label: {
+                    HStack(spacing: 7) {
+                        Capsule().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
+                        Text(stock.1).font(.system(size: 12, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? .white : silver).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).frame(height: 32)
+                    .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
+                                in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(active ? accent : hairline, lineWidth: active ? 1.25 : 0.5))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
     }
 
     var body: some View {
@@ -955,27 +1002,38 @@ private struct MacNewRollSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SmallCap("Roll stock")
                         ForEach(stockGroups, id: \.0) { group in
+                            let isReview = group.0 == "Under Review"
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(group.0.uppercased())
-                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(silver)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
-                                    ForEach(group.1, id: \.0) { stock in
-                                        let active = stock.0 == stockID
-                                        Button { stockID = stock.0 } label: {
-                                            HStack(spacing: 7) {
-                                                Capsule().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
-                                                Text(stock.1).font(.system(size: 12, weight: active ? .semibold : .regular))
-                                                    .foregroundStyle(active ? .white : silver).lineLimit(1)
-                                                Spacer(minLength: 0)
+                                if isReview {
+                                    Button { showUnderReview.toggle() } label: {
+                                        HStack {
+                                            Text("\(group.0.uppercased()) (\(group.1.count))")
+                                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(silver)
+                                            Spacer()
+                                            Image(systemName: showUnderReview ? "chevron.up" : "chevron.down")
+                                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(silver)
+                                        }.contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                } else {
+                                    Text(group.0.uppercased())
+                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(silver)
+                                }
+                                if !isReview || showUnderReview {
+                                    if isReview {
+                                        VStack(alignment: .leading, spacing: 10) {
+                                            ForEach(underReviewSubgroups, id: \.0) { category, items in
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    Text("\(category.title.uppercased()) (\(items.count))")
+                                                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                                        .foregroundStyle(silver.opacity(0.75))
+                                                    rollStockGrid(items)
+                                                }
                                             }
-                                            .padding(.horizontal, 10).frame(height: 32)
-                                            .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
-                                                        in: RoundedRectangle(cornerRadius: 6))
-                                            .overlay(RoundedRectangle(cornerRadius: 6)
-                                                .strokeBorder(active ? accent : hairline, lineWidth: active ? 1.25 : 0.5))
-                                            .contentShape(Rectangle())
-                                        }.buttonStyle(.plain)
+                                        }
+                                    } else {
+                                        rollStockGrid(group.1)
                                     }
                                 }
                             }
