@@ -6,8 +6,8 @@ struct Wordmark: View {
     let size: CGFloat
     var body: some View {
         HStack(spacing: size * 0.5) {
-            FilmMark(width: size * 1.5).accessibilityHidden(true)
-            Text("Film Computer").font(.system(size: size, weight: .semibold)).tracking(-0.48)
+            FilmMark(width: size * 1.8).accessibilityHidden(true)
+            MatrixText("Film Computer", height: size * 0.82)
         }
     }
 }
@@ -16,9 +16,8 @@ private struct CommandBar: View {
     @ObservedObject var m: Studio
     @Binding var immersive: Bool
     let font: CGFloat
-    let inset: CGFloat
     let width: CGFloat
-    var compact: Bool { width < 1240 }
+    var compact: Bool { width < 800 }
     var view: String { m.mode == "detail" ? m.detailOrigin : m.mode }
 
     var documents: some View {
@@ -60,34 +59,6 @@ private struct CommandBar: View {
             .accessibilityLabel("Open, recipes and proof modes")
             .help("Open (⌘O), sample, recipe and proof modes\n\(m.name)  \(m.meta)")
     }
-    func stage(_ stage: EditingStage) -> some View {
-        let active = view == "current" && m.editingStage == stage
-        let enabled = m.hasImage && (stage == .develop || m.supportsOutput)
-        let hint: String
-        switch stage {
-        case .develop: hint = "Choose film, exposure, filters and grain"
-        case .output: hint = "Choose how to print, scan or view the developed film"
-        case .finish: hint = "Adjust the digital image in a draft. Apply to keep or Cancel to return."
-        }
-        return Button { m.selectStage(stage) } label: {
-            Text(stage.rawValue)
-                .font(.system(size: font, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? .white : silver)
-                .frame(height: 39)
-                .overlay(alignment: .trailing) {
-                    if stage == .finish, m.edit.activeScan != nil {
-                        Circle().fill(accent).frame(width: 5, height: 5).offset(x: 10)
-                    }
-                }
-                .overlay(alignment: .bottom) { if active { NavigationRule() } }
-                .frame(width: font * 5.55).contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("stage-" + stage.rawValue.lowercased())
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .disabled(!enabled)
-        .help(enabled ? hint : "Open a color negative or slide for this stage.")
-    }
-
     func mode(_ id: String, _ title: String, icon: String) -> some View {
         let active = view == id
         return Button { m.setMode(id) } label: {
@@ -100,67 +71,62 @@ private struct CommandBar: View {
             .accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
     }
     var body: some View {
-        ZStack {
-            HStack(spacing: compact ? 9 : 14) {
-                FrameNavigation(m: m)
-                if m.currentRoll == nil && m.currentID == nil { Wordmark(size: font + 1.5) }
-                documents
-                Spacer()
-                mode("compare", "Compare", icon: "rectangle.split.2x2")
-                mode("strips", "Test strips", icon: "rectangle.split.3x1")
-                Hairline(vertical: true).frame(height: 16)
-                Button { m.showProofsSheet = true } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
-                            .font(.system(size: font - 2))
-                            .foregroundStyle(m.pinnedProof != nil ? accent : silver)
-                        if !compact {
-                            Text("Proofs").font(.system(size: font - 1))
-                                .foregroundStyle(m.pinnedProof != nil ? .white : silver)
-                        }
+        HStack(spacing: compact ? 9 : 16) {
+            FrameNavigation(m: m)
+            documents
+            if !compact {
+                Text(m.name).font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(silver).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            mode("compare", "Compare", icon: "rectangle.split.2x2")
+            mode("strips", "Test strips", icon: "rectangle.split.3x1")
+            Hairline(vertical: true).frame(height: 16)
+            Button { m.showProofsSheet = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
+                        .font(.system(size: font - 2))
+                        .foregroundStyle(m.pinnedProof != nil ? accent : silver)
+                    if !compact {
+                        Text("Proofs").font(.system(size: font - 1))
+                            .foregroundStyle(m.pinnedProof != nil ? .white : silver)
                     }
-                    .frame(height: 28).contentShape(Rectangle())
-                }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
-                Button { m.undo() } label: {
-                    Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
-                }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.4).accessibilityLabel("Undo").help("Undo (⌘Z)")
-                Button { m.undo(true) } label: {
-                    Image(systemName: "arrow.uturn.forward").frame(width: 24, height: 28).contentShape(Rectangle())
-                }.disabled(!m.canRedo).opacity(m.canRedo ? 1 : 0.4).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
-                if m.mode == "current" && m.hasImage {
-                    Button { immersive = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: font - 1.5))
-                            .foregroundStyle(silver)
-                            .frame(width: 24, height: 28).contentShape(Rectangle())
-                    }.keyboardShortcut("f", modifiers: [.command, .shift])
-                        .accessibilityLabel("Hide tools").help("Hide tools (⇧⌘F)")
                 }
-                Hairline(vertical: true).frame(height: 20).padding(.horizontal, 4)
-                Menu {
-                    Button("JPEG and recipe…") { m.save(accelerated: true, jpeg: true) }
-                    Button("16-bit PNG and recipe…") { m.save(accelerated: true) }
-                    Button("16-bit TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
-                    Divider()
-                    Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
-                    Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
-                } label: {
-                    Text("Export  ↗").fontWeight(.medium)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.white)
-                .padding(.horizontal, 11).padding(.vertical, 5)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
-                .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
-                .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
-                .help("Export the active edit with its recipe")
-            }.padding(.leading, inset).padding(.trailing, 24)
-            HStack(spacing: 0) {
-                stage(.develop)
-                stage(.output)
-                stage(.finish)
-            }.fixedSize()
-        }.buttonStyle(.plain).font(.system(size: font)).frame(height: 54)
+                .frame(height: 28).contentShape(Rectangle())
+            }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
+            Button { m.undo() } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 24, height: 28).contentShape(Rectangle())
+            }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.4).accessibilityLabel("Undo").help("Undo (⌘Z)")
+            Button { m.undo(true) } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 24, height: 28).contentShape(Rectangle())
+            }.disabled(!m.canRedo).opacity(m.canRedo ? 1 : 0.4).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
+            if m.mode == "current" && m.hasImage {
+                Button { immersive = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: font - 1.5))
+                        .foregroundStyle(silver)
+                        .frame(width: 24, height: 28).contentShape(Rectangle())
+                }.keyboardShortcut("f", modifiers: [.command, .shift])
+                    .accessibilityLabel("Hide tools").help("Hide tools (⇧⌘F)")
+            }
+            Hairline(vertical: true).frame(height: 20).padding(.horizontal, 4)
+            Menu {
+                Button("JPEG and recipe…") { m.save(accelerated: true, jpeg: true) }
+                Button("16-bit PNG and recipe…") { m.save(accelerated: true) }
+                Button("16-bit TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                Divider()
+                Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
+                Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
+            } label: {
+                Text("Export  ↗").fontWeight(.semibold).foregroundStyle(.black)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.black)
+            .padding(.horizontal, 16).frame(height: 36)
+            .background(accent, in: Capsule())
+            .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
+            .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
+            .help("Export the active edit with its recipe")
+        }.padding(.horizontal, 22).buttonStyle(.plain).font(.system(size: font)).frame(height: 66)
     }
 }
 
@@ -174,7 +140,7 @@ private struct MagnificationBar: View {
     }
     var body: some View {
         let detail = m.mode == "detail"
-        HStack(spacing: 7) {
+        HStack(spacing: 18) {
             Button { cropping = true } label: { Image(systemName: "crop") }
                 .help("Crop & Straighten").accessibilityLabel("Crop and straighten").disabled(!m.hasImage || m.exporting)
                 .foregroundStyle((m.edit.crop == nil && m.edit.geometry == nil) ? silver : accent)
@@ -260,7 +226,7 @@ private struct SlideOutputs: View {
                 Text(name).font(.system(size: layout.font, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .white : silver).frame(height: 30)
                 Rectangle().fill(FilmIdentity.panel)
-                    .frame(height: layout.strip + 55)
+                    .frame(height: layout.proofHeight + 68)
                     .overlay {
                         if let image = previews[id] {
                             GeometryReader { geo in
@@ -301,20 +267,14 @@ private struct OutputControl: View {
             Divider()
             Button("Compare 4 Outputs…") { m.openScan(compareOutputs: true) }
         } label: {
-            DeckLabel(layout: layout, name: active.title, subtitle: m.edit.versionedName)
+            MaterialBadge(name: active.title, detail: m.edit.versionedName)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .accessibilityIdentifier("output-picker")
         .accessibilityLabel("Output")
         .accessibilityValue(active.title)
         .help("Choose paper, cinema print film or a direct negative scan")
-        Button { m.openScan(compareOutputs: true) } label: {
-            Label("Compare 4", systemImage: "square.grid.2x2")
-                .font(.system(size: max(12, layout.font * 0.88)))
-                .foregroundStyle(silver).frame(height: 26).contentShape(Rectangle())
-        }.buttonStyle(.plain).padding(.leading, 15)
-            .accessibilityIdentifier("output-compare")
-            .help("Compare saved finishes for all four outputs")
+
     }
 }
 
@@ -322,6 +282,37 @@ private struct ControlDeck: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
     let layout: DeckLayout
+
+    let titleInset: CGFloat
+
+    func stage(_ stage: EditingStage) -> some View {
+        let active = m.editingStage == stage
+        let enabled = m.hasImage && (stage == .develop || m.supportsOutput)
+        let hint: String
+        switch stage {
+        case .develop: hint = "Choose film, exposure, filters and grain"
+        case .output: hint = "Choose how to print, scan or view the developed film"
+        case .finish: hint = "Adjust the digital image in a draft. Apply to keep or Cancel to return."
+        }
+        return Button { m.selectStage(stage) } label: {
+            Text(stage.rawValue)
+                .font(.system(size: 14, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? .white : .black)
+                .frame(height: 36)
+                .overlay(alignment: .trailing) {
+                    if stage == .finish, m.edit.activeScan != nil {
+                        Circle().fill(accent).frame(width: 5, height: 5).offset(x: 10)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .background(active ? Color.black : .clear, in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("stage-" + stage.rawValue.lowercased())
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .disabled(!enabled)
+        .help(enabled ? hint : "Open a color negative or slide for this stage.")
+    }
 
     private var calibrationLink: some View {
         let correction = [Adjustment.warmth, .tint].first { $0.read(m.edit) != 0 || m.edit.locks.contains($0.rawValue) }
@@ -331,8 +322,8 @@ private struct ControlDeck: View {
         } label: {
             HStack(spacing: 8) {
                 if correction != nil { Circle().fill(accent).frame(width: 5, height: 5) }
-                SmallCap("Advanced")
-                Text("Film Calibration").font(.system(size: layout.font * 0.94, weight: .medium))
+                Text("Advanced Film Calibration").font(.system(size: 12, weight: .medium))
+                    .lineLimit(2).minimumScaleFactor(0.80)
                 Image(systemName: "chevron.right").font(.system(size: layout.font * 0.74, weight: .medium))
             }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -347,17 +338,15 @@ private struct ControlDeck: View {
         return HStack(spacing: 4) {
             if m.filmCalibrationOpen {
                 Button { m.selectStage(.develop) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left").font(.system(size: layout.font * 0.74, weight: .medium))
-                        Text("Film Exposure").font(.system(size: layout.font * 0.94, weight: .medium))
-                    }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
+                    Label("Exposure", systemImage: "chevron.left").font(.system(size: 12))
+                        .foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Back to Film Exposure")
                     .help("Return to Film Exposure and keep the calibration")
                 Spacer()
             }
             ForEach(axes, id: \.self) { control in
                 if control != axes.first { Spacer(minLength: 4) }
-                Parameter(axis: control, m: m, scale: scale, size: layout.font)
+                Parameter(axis: control, m: m, scale: scale, size: 13)
             }
             if axes == [.film] {
                 Spacer()
@@ -366,40 +355,64 @@ private struct ControlDeck: View {
                 } else {
                     Button { m.selectStage(.output) } label: {
                         HStack(spacing: 8) {
-                            SmallCap("Output")
                             Text(NegativeOutputCode(rawValue: m.edit.scanOutputID)?.title ?? "Output")
-                                .font(.system(size: layout.font * 0.94, weight: .medium))
+                                .font(.system(size: 13, weight: .medium))
                             Image(systemName: "chevron.right").font(.system(size: layout.font * 0.74, weight: .medium))
                         }.foregroundStyle(silver).frame(height: 30).contentShape(Rectangle())
                     }.buttonStyle(.plain).help("Choose the output and adjust its balance")
                 }
             }
-        }.lineLimit(1).padding(.horizontal, min(17, layout.width * 0.008))
+        }.lineLimit(1).frame(height: 40).padding(.horizontal, 4)
     }
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            VStack(alignment: .leading, spacing: max(8, layout.strip * 0.18)) {
+        VStack(spacing: 0) {
+            PlateHeader().padding(.leading, titleInset).padding(.trailing, 20).frame(height: 58)
+            HStack(spacing: 1) {
+                stage(.develop)
+                stage(.output)
+                stage(.finish)
+            }
+            .buttonStyle(.plain).padding(3)
+            .background(.black.opacity(0.085), in: Capsule())
+            .padding(.horizontal, 16)
+            Spacer(minLength: 4)
+            Group {
                 if m.editingStage == .output && m.edit.material == "negative" {
                     OutputControl(m: m, layout: layout)
                 } else {
                     FilmControl(m: m, layout: layout)
                 }
-                MagnificationBar(m: m, font: layout.font).padding(.leading, layout.width < 1120 ? 12 : 16)
             }
-            .padding(.leading, layout.gap * 0.8).padding(.trailing, 10).frame(width: layout.stock)
-            Hairline(vertical: true).frame(height: layout.deck - 44)
-            VStack(spacing: 4) {
+            .frame(height: 66).padding(.horizontal, 24)
+            Spacer(minLength: 6)
+            if m.stageControls.isEmpty {
+                StockDial(name: m.edit.stockName, diameter: layout.meterSize)
+            } else {
+                let axis = scale.key(m).axis
+                Parameter(axis: axis, m: m, scale: scale, size: 14, meterDiameter: layout.meterSize)
+                    .id(axis)
+            }
+            Spacer(minLength: 12)
+            Group {
                 if m.stageControls.isEmpty {
                     SlideOutputs(m: m, layout: layout)
                 } else {
-                    parameters
-                    VisualStrip(m: m, scale: scale, height: layout.strip)
+                    VStack(spacing: 7) {
+                        parameters
+                        VisualStrip(m: m, scale: scale, height: layout.proofHeight)
+                    }
                 }
-            }.frame(width: layout.middle).padding(.horizontal, layout.gap)
-            Hairline(vertical: true).frame(height: layout.deck - 44)
+            }
+            .frame(width: layout.plate - 56)
+            .padding(12)
+            .background(FilmIdentity.surround, in: RoundedRectangle(cornerRadius: 24))
+            Spacer(minLength: 8)
             LabReadout(m: m, scale: scale, axis: scale.key(m).axis, layout: layout)
-                .padding(.horizontal, layout.gap * 0.85).frame(width: layout.lab)
-        }.frame(width: layout.width, height: layout.deck).disabled(!m.hasImage)
+                .padding(.horizontal, 25)
+            Spacer(minLength: 18)
+        }
+        .frame(width: layout.plate, height: layout.height)
+        .background(InstrumentCase()).disabled(!m.hasImage)
             .onChange(of: m.stageControls, initial: true) { _, _ in
                 scale.select(scale.key(m).axis, on: m)
             }
@@ -445,7 +458,7 @@ struct Desktop: View {
                 PinnedComparisonStage(m: m, workingImage: image, pinnedRef: pinned)
             } else {
                 HStack(spacing: 16) {
-                    Picture(m: m, image: image, linkAspect: m.mode == "current" && !immersive && !m.stageControls.isEmpty ? layout.aspect : nil)
+                    Picture(m: m, image: image, linkAspect: m.mode == "current" && !immersive && !m.stageControls.isEmpty ? layout.proofAspect : nil)
                     if m.splitDetail && m.mode == "current" && !immersive {
                         SplitDetail(m: m, image: image, audition: scale.audition(m) != nil)
                     }
@@ -530,42 +543,61 @@ struct Desktop: View {
     var workbench: some View {
         GeometryReader { geo in
             let layout = DeckLayout(width: geo.size.width, height: geo.size.height)
-            VStack(spacing: 0) {
+            HStack(spacing: 0) {
                 if !immersive {
-                    CommandBar(m: m, immersive: $immersive, font: layout.font, inset: titleInset, width: layout.width)
-                    Hairline()
+                    ControlDeck(m: m, scale: scale, layout: layout, titleInset: titleInset)
                 }
-                if !m.error.isEmpty {
-                    HStack {
-                        Text(m.error).lineLimit(3)
-                        Spacer()
-                        Button("Dismiss") { m.error = "" }
-                    }.padding(12).background(accent.opacity(0.14))
-                }
-                ZStack { canvas(layout) }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                    .background(GeometryReader { box in
-                        let size = CGSize(width: box.size.width * backing, height: box.size.height * backing)
-                        Color.clear.onChange(of: size, initial: true) { _, pixels in m.resizeInspection(pixels) }
-                    })
-                    .padding(.horizontal, immersive ? 0 : 24).padding(.vertical, immersive ? 0 : 18)
-                    .overlay(alignment: .bottom) {
-                        if !immersive {
-                            HStack(spacing: 12) {
-                                if !m.credit.isEmpty {
-                                    Link(m.credit, destination: URL(string: "https://discuss.pixls.us/t/playing-with-different-light-colors/48178")!)
-                                }
-                                feedback
-                            }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(silver)
-                                .frame(height: 18)
-                        }
+                VStack(spacing: 0) {
+                    if !immersive {
+                        CommandBar(m: m, immersive: $immersive, font: 15, width: layout.width - layout.plate)
                     }
-                if !immersive {
-                    Hairline().padding(.horizontal, 24)
-                    if m.tray && m.currentRoll != nil {
-                        Filmstrip(m: m).frame(height: layout.deck)
-                    } else {
-                        ControlDeck(m: m, scale: scale, layout: layout)
+                    if !m.error.isEmpty {
+                        HStack {
+                            Text(m.error).lineLimit(3)
+                            Spacer()
+                            Button("Dismiss") { m.error = "" }
+                        }.padding(12).background(accent.opacity(0.14))
+                    }
+                    ZStack { canvas(layout) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .background(GeometryReader { box in
+                            let size = CGSize(width: box.size.width * backing, height: box.size.height * backing)
+                            Color.clear.onChange(of: size, initial: true) { _, pixels in m.resizeInspection(pixels) }
+                        })
+                        .padding(.horizontal, immersive ? 0 : 24).padding(.vertical, immersive ? 0 : 18)
+                        .overlay(alignment: .bottom) {
+                            if !immersive {
+                                HStack(spacing: 12) {
+                                    if !m.credit.isEmpty {
+                                        Link(m.credit, destination: URL(string: "https://discuss.pixls.us/t/playing-with-different-light-colors/48178")!)
+                                    }
+                                    feedback
+                                }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(silver)
+                                    .frame(height: 18)
+                            }
+                        }
+                    if !immersive {
+                        if m.tray && m.currentRoll != nil {
+                            Filmstrip(m: m).frame(height: layout.deck)
+                        }
+                        HStack(spacing: 12) {
+                            if m.editingStage == .output && m.edit.material == "negative" {
+                                Button { m.openScan(compareOutputs: true) } label: {
+                                    Label("Compare 4", systemImage: "square.grid.2x2")
+                                        .font(.system(size: max(12, layout.font * 0.88)))
+                                        .foregroundStyle(silver).frame(height: 26).contentShape(Rectangle())
+                                }.buttonStyle(.plain).padding(.leading, 15)
+                                    .accessibilityIdentifier("output-compare")
+                                    .help("Compare saved finishes for all four outputs")
+
+                            } else {
+                                Text(m.meta).lineLimit(1).truncationMode(.middle)
+                                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(silver)
+                            }
+                            Spacer()
+                            MagnificationBar(m: m, font: 16).padding(.horizontal, 18)
+                                .frame(height: 40).background(FilmIdentity.panel, in: Capsule())
+                        }.padding(.horizontal, 24).frame(height: 66)
                     }
                 }
             }
@@ -602,7 +634,7 @@ struct Desktop: View {
     private var drafting: Bool { studio.inStockLab || studio.inScan }
 
     var body: some Scene {
-        Window("Film Computer", id: "studio") {
+        Window("Film Computer (02)", id: "studio") {
             Desktop(m: studio, scale: scale)
         }.defaultSize(width: 1360, height: 924).windowStyle(.hiddenTitleBar)
             .commands {

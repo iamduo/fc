@@ -1206,20 +1206,38 @@ struct Layout {
     var compact: Bool { width < 655 }
     var short: Bool { size.height < 620 }
     var margin: CGFloat { compact ? 14 : 24 }
-    var stock: CGFloat { min(244, width * 0.183) }
-    var lab: CGFloat { min(296, width * 0.224) }
-    var gutter: CGFloat { max(14, min(28, (width - 720) / 22)) }
-    var stripWidth: CGFloat {
-        stacked ? width - 2 * margin : width - stock - lab - 2 * gutter - 2
+
+    // One coordinate system for the plate, the linked proofs and the
+    // inspection brackets, including when the plate moves below the image.
+    var sidePlate: Bool { width >= 760 && width > size.height }
+    var narrowPlate: Bool { !sidePlate && width < 630 }
+    var plateWidth: CGFloat { sidePlate ? min(350, max(288, (width * 0.26).rounded())) : width }
+    var plateHeight: CGFloat {
+        if sidePlate { return size.height }
+        return min(narrowPlate ? 438 : 446, size.height * (narrowPlate ? 0.56 : 0.40))
     }
-    var tileWidth: CGFloat { (stripWidth - 12) / 5 }
-    var tileHeight: CGFloat { min(short ? 50 : 94, max(48, tileWidth * 0.59)) }
+    var plateInset: CGFloat { narrowPlate ? 12 : 16 }
+    var meterColumn: CGFloat { min(318, (width * 0.36).rounded()) }
+    var columnGap: CGFloat { 20 }
+    var stripInset: CGFloat { 8 }
+    var stripWidth: CGFloat {
+        let usable = plateWidth - 2 * (plateInset + stripInset)
+        return max(0, sidePlate || narrowPlate ? usable : usable - meterColumn - columnGap)
+    }
+    var meterDiameter: CGFloat {
+        if sidePlate { return min(plateWidth - 2 * plateInset, max(150, plateHeight - 494)) }
+        if narrowPlate { return min(138, width * 0.31) }
+        return min(meterColumn, max(154, plateHeight - 152))
+    }
+    var inlineLab: Bool { narrowPlate || plateHeight < (sidePlate ? 654 : 404) }
+    var tileWidth: CGFloat { max(1, (stripWidth - 12) / 5) }
+    var tileHeight: CGFloat { min(72, max(48, tileWidth * 0.78)) }
     var tileAspect: CGFloat { tileWidth / tileHeight }
-    var scaleTitleHeight: CGFloat { stripWidth < 540 ? 54 : 46 }
+    var scaleTitleHeight: CGFloat { 54 }
     var tapeHeight: CGFloat { short ? 40 : 44 }
     // Allocate the tape and its 15 pt range bar to the slide proofs.
     var slideProofSize: CGSize {
         CGSize(width: (stripWidth - 3) / 2, height: tileHeight + tapeHeight + 15)
     }
-    var type: CGFloat { min(18, max(14, width / 72)) }
+    var type: CGFloat { stripWidth < 340 ? 13 : 15 }
 }

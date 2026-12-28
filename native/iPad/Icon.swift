@@ -35,11 +35,16 @@ struct AppIcon {
             face.scaleBy(x: 824.0/1024, y: 824.0/1024)
         }
 
-        let shell = field ? [0xececec, 0xd1d1cf, 0xb5b5b5] : [0x323336, 0x18191c, 0x08090b]
+        let shell = field ? [0xececec, 0xd1d1cf, 0xb5b5b5] : [0xfafaf8, 0xeaeae7, 0xccccca]
         wash(shell.map { ink($0) }, .init(x: 300, y: 1100), .init(x: 720, y: 50))
         face.translateBy(x: 0, y: 1024)
         face.scaleBy(x: 1, y: -1)
         face.setShadow(offset: CGSize(width: 0, height: -10), blur: 16, color: ink(0x000000, 0.36))
+        if !field {
+            face.setFillColor(ink(0x121212))
+            face.fillEllipse(in: CGRect(x: 84, y: 84, width: 856, height: 856))
+            face.setShadow(offset: .zero, blur: 0, color: nil)
+        }
         FilmIdentity.drawMark(in: face, rect: CGRect(x: 128, y: 128, width: 768, height: 768),
                               monochrome: field)
 

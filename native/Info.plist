@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 <key>CFBundleExecutable</key><string>FilmComputer</string>
-<key>CFBundleIdentifier</key><string>local.filmcomputer.research</string>
-<key>CFBundleName</key><string>Film Computer</string>
-<key>CFBundleDisplayName</key><string>Film Computer</string>
+<key>CFBundleIdentifier</key><string>local.filmcomputer.glyph</string>
+<key>CFBundleName</key><string>Film Computer (02)</string>
+<key>CFBundleDisplayName</key><string>Film Computer (02)</string>
 <key>CFBundleIconFile</key><string>Icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>2</string>

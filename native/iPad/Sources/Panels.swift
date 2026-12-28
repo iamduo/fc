@@ -1,5 +1,20 @@
 import SwiftUI
 
+extension View {
+    // Keep a full-height tap target around the smaller visible key.
+    func padKey(_ selected: Bool, height: CGFloat = 34) -> some View {
+        filmKey(selected, height: height)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    func padTrack() -> some View {
+        self
+            .padding(.horizontal, 5)
+            .background(FilmIdentity.panel, in: Capsule())
+    }
+}
+
 // Common surface for the editing tools. Keep the content at its intrinsic
 // height until the keyboard or a small window makes scrolling necessary.
 struct ToolPanel<Content: View>: View {
@@ -26,7 +41,7 @@ struct PanelHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 21, weight: .semibold)).tracking(-0.4)
+            Text(title).font(.system(size: 22, weight: .medium)).tracking(-0.7)
             if let caption {
                 Text(caption).font(.system(size: 14)).foregroundStyle(Color.silver).lineLimit(1)
             }
@@ -46,20 +61,14 @@ struct PanelOption: View {
             VStack(spacing: 3) {
                 Text(title).font(.system(size: 15, weight: selected ? .semibold : .regular))
                 if let detail {
-                    Text(detail).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.silver)
+                    Text(detail).font(.system(size: 12, design: .monospaced))
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.78)
-            .foregroundStyle(selected ? Color.white : .silver)
-            .frame(maxWidth: .infinity).frame(height: detail == nil ? 44 : 56)
-            .contentShape(Rectangle())
-            .overlay(alignment: .bottom) {
-                if navigation && selected {
-                    NavigationRule()
-                } else {
-                    Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
-                }
-            }
+            .frame(maxWidth: .infinity)
+            .padKey(selected, height: detail == nil ? 34 : 52)
+            .padding(.horizontal, 1)
+            .background(navigation ? Color.white.opacity(0.045) : .clear, in: Capsule())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

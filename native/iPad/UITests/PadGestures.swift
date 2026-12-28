@@ -29,6 +29,32 @@ import XCTest
         first.tap()
     }
 
+    func testGlyphMeter() throws {
+        let prior = XCUIDevice.shared.orientation
+        defer { XCUIDevice.shared.orientation = prior }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch()
+        try openExample()
+        let meter = app.descendants(matching: .any)["glyph-meter"]
+        XCTAssertTrue(meter.waitForExistence(timeout: 8))
+        let exposure = app.buttons["film_ev"]
+        let undo = app.buttons["Undo"]
+        let center = meter.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let right = meter.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        center.press(forDuration: 0.1, thenDragTo: right)
+        XCTAssertTrue(exposure.label.contains("+"), exposure.label)
+        let value = try XCTUnwrap(meter.value as? String)
+        XCTAssertTrue(exposure.label.contains(value.replacingOccurrences(of: " EV", with: "")))
+        capture("Meter")
+        undo.tap()
+        XCTAssertTrue(exposure.label.contains("0.00"))
+        XCTAssertFalse(undo.isEnabled)
+        meter.tap()
+        XCTAssertTrue(app.textFields["Offset"].waitForExistence(timeout: 4))
+        app.buttons["Apply"].tap()
+        XCTAssertFalse(undo.isEnabled)
+    }
+
     func testEditingStages() throws {
         let prior = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = prior }
@@ -702,7 +728,7 @@ import XCTest
         capture("Readings")
         lock.tap()
         XCTAssertTrue(app.buttons["Unlock Film Exposure total"].exists)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.2)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.20)).tap()
         app.buttons["stage-develop"].tap()
         app.buttons["film_ev"].tap()
         XCTAssertTrue(app.buttons["Unlock total"].isEnabled)

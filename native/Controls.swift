@@ -18,27 +18,11 @@ struct DeckLayout {
     var deck: CGFloat { strip + 68 + font * 2.4 }
 }
 
-/// The stock and output selectors occupy the same place in the control deck.
-struct DeckLabel: View {
-    let layout: DeckLayout
-    let name: String
-    let subtitle: String
-    var diverged = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            StockRule(diverged: diverged).frame(height: layout.font * 3.1)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 7) {
-                    Text(name).font(.system(size: layout.font * 1.38, weight: .semibold)).tracking(-0.45)
-                        .lineLimit(1).minimumScaleFactor(0.70)
-                    Image(systemName: "chevron.down").font(.system(size: layout.font * 0.72))
-                }
-                Text(subtitle).font(.system(size: layout.font * 0.84, design: .monospaced))
-                    .foregroundStyle(diverged ? accent : silver).lineLimit(1).minimumScaleFactor(0.74)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-    }
+extension DeckLayout {
+    var plate: CGFloat { min(408, max(320, width * 0.27)) }
+    var proofHeight: CGFloat { min(78, max(48, height * 0.077)) }
+    var proofAspect: CGFloat { (plate - 56 - 8) / (5 * proofHeight) }
+    var meterSize: CGFloat { min(plate - 48, max(176, height - proofHeight - 423)) }
 }
 
 struct FilmControl: View {
@@ -371,7 +355,7 @@ struct FilmControl: View {
     }
     var body: some View {
         Button { show.toggle() } label: {
-            DeckLabel(layout: layout, name: name, subtitle: description, diverged: diverged)
+            MaterialBadge(name: name, detail: description, diverged: diverged)
         }.buttonStyle(.plain).help("Choose film stock, format, filters and film settings")
             .popover(isPresented: $show, arrowEdge: .top) {
                 HStack(alignment: .top, spacing: 0) {
@@ -489,36 +473,41 @@ struct LabReadout: View {
         }.padding(20).frame(width: 420).background(FilmIdentity.panel).preferredColorScheme(.dark)
     }
     func column(_ title: String, _ value: String, emphasis: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: layout.font * 0.85)).foregroundStyle(silver)
-            Hairline()
-            Text(value).font(.system(size: layout.font * 0.96, weight: emphasis ? .semibold : .regular, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.82)
-        }.fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .medium, design: .monospaced))
+                .tracking(1).foregroundStyle(.black.opacity(0.68))
+            Text(value).font(.system(size: 15, weight: emphasis ? .semibold : .regular, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.76)
+        }
     }
     var body: some View {
         let manual = axis.read(m.edit)
         let total = m.values[axis.rawValue] ?? manual
         let pending = (m.waiting && !m.refining) || !m.hasImage || !m.error.isEmpty
-        VStack(alignment: .leading, spacing: layout.font * 0.8) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 Button { showing.toggle() } label: {
-                    Text("Lab Tech").font(.system(size: layout.font * 1.08, weight: .semibold))
+                    HStack(spacing: 7) {
+                        Text("Lab Tech").font(.system(size: 20, weight: .medium)).tracking(-0.6)
+                        Image(systemName: "chevron.down").font(.caption)
+                        Spacer(minLength: 4)
+                        Text(state).font(.system(size: 12)).foregroundStyle(.black.opacity(0.72))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }.frame(height: 38).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Decision, intent, subject and locks")
+                if m.shadowTradeoff {
+                    Button { m.setMode("strips") } label: { Image(systemName: "exclamationmark.triangle") }
+                        .buttonStyle(.plain).accessibilityLabel("Test strips").help("Compare test strips")
+                }
                 Button { assist.wrappedValue.toggle() } label: {
-                    Circle().fill(m.edit.assist ? accent : Color.clear)
-                        .overlay(Circle().strokeBorder(m.edit.assist ? .clear : silver, lineWidth: 1.5))
-                        .frame(width: 12, height: 12).frame(width: 22, height: 24).contentShape(Rectangle())
+                    LabLamp(active: m.edit.assist, diameter: 40).contentShape(Circle())
                 }.buttonStyle(.plain).accessibilityLabel("Toggle Lab Tech").accessibilityValue(state)
                     .help("Turn Lab Tech \(m.edit.assist ? "off" : "on")")
-                if m.shadowTradeoff {
-                    Button("Test strips") { m.setMode("strips") }.buttonStyle(.plain).foregroundStyle(accent)
-                } else if !m.edit.assist { Text("Off").font(.callout).foregroundStyle(silver) }
             }
+            Rectangle().fill(.black.opacity(0.2)).frame(height: 1)
             if m.stageControls.isEmpty {
                 Button { showing.toggle() } label: {
-                    Label("Film metering", systemImage: "scope")
-                        .font(.system(size: layout.font * 0.88)).foregroundStyle(silver)
+                    Label("Film metering", systemImage: "scope").frame(height: 34)
                 }.buttonStyle(.plain).help("Both views use the same film exposure and calibration.")
             } else {
                 Button { showing.toggle() } label: {
@@ -531,7 +520,7 @@ struct LabReadout: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).help("\(axis.title(for: m.edit)) · \(state). Open Lab Tech for details.")
             }
-        }
+        }.foregroundStyle(.black)
         .popover(isPresented: $showing, arrowEdge: .top) { details }
     }
 }
@@ -541,6 +530,7 @@ struct Parameter: View {
     @ObservedObject var m: Studio
     @ObservedObject var scale: VisualScale
     let size: Double
+    var meterDiameter: CGFloat? = nil
     @ViewState private var precise = false
     @ViewState private var entry = ""
     @ViewState private var entered = false
@@ -666,28 +656,45 @@ struct Parameter: View {
         }
     }
     var body: some View {
+        if let meterDiameter {
+            let display = scale.audition(m)?.metadata["value"] ?? value
+            GlyphMeter(value: display, domain: domain, step: axis.step, title: axis.title(for: m.edit),
+                       unit: axis.unit.trimmingCharacters(in: .whitespaces), diameter: meterDiameter,
+                       onBegin: { scale.hover = nil; m.groupDrag(true) },
+                       onPreview: { axis.set($0, on: m) },
+                       onCommit: { _ in m.groupDrag(false) },
+                       onPress: { precise = true })
+                .popover(isPresented: $precise, arrowEdge: .trailing) { editor }
+        } else {
+            key
+        }
+    }
+
+    private var key: some View {
         Button {
             if selected { precise = true }
             else { scale.select(axis, on: m) }
         } label: {
-            HStack(spacing: size * 0.55) {
-                Text(axis.title(for: m.edit)).font(.system(size: size, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .white : silver)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    if selected { Circle().fill(accent).frame(width: 6, height: 6) }
+                    Text(axis.title(for: m.edit)).font(.system(size: size, weight: selected ? .medium : .regular))
+                    if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
+                }
                 HStack(spacing: 3) {
                     if axis == .film && m.isRaw && m.edit.autoExposure {
-                        Text("Auto").font(.system(size: size * 0.78, weight: .medium)).foregroundStyle(accent)
+                        Text("Auto").font(.system(size: size * 0.78, weight: .medium))
                     }
-                    if locked { Image(systemName: "lock.fill").font(.system(size: 10)) }
-                    Text(axis.number(value, units: true)).monospacedDigit()
-                        .font(.system(size: size, weight: selected ? .semibold : .regular))
-                    if axis == .film && m.isRaw && !m.edit.autoExposure && selected {
+                    Text(axis.number(value, units: true))
+                        .font(.system(size: size - 1, design: .monospaced))
+                    if axis == .film && m.isRaw {
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
                     }
-                }.foregroundStyle(selected ? accent : silver)
+                }
             }
-            .frame(height: 30).contentShape(Rectangle())
+            .foregroundStyle(selected ? .white : silver).frame(height: 40).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.80)
+        .buttonStyle(.plain).lineLimit(1).minimumScaleFactor(0.72)
         .popover(isPresented: $precise, arrowEdge: .top) { editor }
         .accessibilityLabel(axis == .film && m.isRaw ? "Film Exposure offset and Auto exposure" : axis.title(for: m.edit))
         .accessibilityValue(axis.number(value, units: true))

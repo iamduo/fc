@@ -1,19 +1,115 @@
 import SwiftUI
 
-struct Deck: View {
+struct Deck<Stages: View>: View {
     @Environment(PhotoLibrary.self) private var library
-    var showFrames: () -> Void
     let compareOutputs: () -> Void
-    @State private var grouping: GroupRequest?
+    let openStockLab: () -> Void
     let session: Session
     let layout: Layout
-    @Binding var zoom: Zoom
-    let viewport: CGSize
+    @ViewBuilder let stages: Stages
     @State private var films = false
-    @State private var editingStock = false
     @State private var lab = false
-    @Environment(\.displayScale) private var scale
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var precise: Control?
+
+    var body: some View {
+        Group {
+            if needsScroll {
+                ScrollView { plate }.scrollBounceBehavior(.basedOnSize)
+            } else {
+                plate
+            }
+        }
+        .frame(width: layout.plateWidth, height: layout.plateHeight)
+        .background(InstrumentCase())
+        .popover(item: $precise) { axis in
+            Precision(session: session, axis: axis)
+        }
+    }
+
+    // Leave the meter's drag gesture free on normal iPad screens. Only
+    // windowed sizes too short to hold the controls need a scroll container.
+    private var needsScroll: Bool {
+        if layout.sidePlate { return layout.plateHeight < 612 }
+        return layout.narrowPlate || layout.plateHeight < 352
+    }
+
+    private var plate: some View {
+        Group {
+            if layout.sidePlate {
+                VStack(spacing: 0) {
+                    PlateHeader()
+                    Spacer(minLength: 6)
+                    stages
+                    Spacer(minLength: 6)
+                    stock
+                    Spacer(minLength: 6)
+                    meter
+                    Spacer(minLength: 6)
+                    strip
+                    Spacer(minLength: 8)
+                    readout
+                }
+            } else if layout.narrowPlate {
+                VStack(spacing: 6) {
+                    stages
+                    HStack(spacing: 6) { stock; meter }
+                    strip
+                    readout
+                }
+            } else {
+                HStack(spacing: layout.columnGap) {
+                    VStack(spacing: 0) {
+                        PlateHeader()
+                        Spacer(minLength: 6)
+                        stock
+                        Spacer(minLength: 6)
+                        meter
+                    }.frame(width: layout.meterColumn)
+                    VStack(spacing: 0) {
+                        stages
+                        Spacer(minLength: 8)
+                        strip
+                        Spacer(minLength: 8)
+                        readout
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, layout.plateInset)
+        .padding(.top, layout.narrowPlate ? 8 : 16)
+        .padding(.bottom, 20)
+        .frame(width: layout.plateWidth)
+        .frame(minHeight: layout.plateHeight)
+    }
+
+    @ViewBuilder private var meter: some View {
+        if session.stageControls.isEmpty {
+            // Slide Output is a choice of views, with no numeric offset.
+            StockDial(name: session.filmName, diameter: layout.meterDiameter)
+        } else {
+            let axis = session.axis
+            let active = session.audition ?? session.current
+            GlyphMeter(value: active, domain: axis.domain(at: active), step: axis.step,
+                       title: session.title(for: axis), unit: axis.ev ? "EV" : "",
+                       diameter: layout.meterDiameter,
+                       onBegin: {}, onPreview: { session.preview($0) },
+                       onCommit: { value in
+                           if session.axis == axis && session.stageControls.contains(axis) {
+                               session.commitScale(value)
+                           }
+                       }, onPress: { precise = axis })
+                .id(axis)
+                .onDisappear { session.preview(nil) }
+        }
+    }
+
+    private var strip: some View {
+        center
+            .frame(width: layout.stripWidth)
+            .padding(.horizontal, layout.stripInset)
+            .foregroundStyle(.white)
+            .background(FilmIdentity.surround, in: RoundedRectangle(cornerRadius: 20))
+    }
 
     @ViewBuilder private var center: some View {
         if session.editingStage == .output && session.stock.slide {
@@ -25,8 +121,9 @@ struct Deck: View {
                 slideTile(lightbox: true, crop: crop)
                 slideTile(lightbox: false, crop: crop)
             }
+            .padding(.bottom, 8)
         } else {
-            VisualScale(session: session, layout: layout)
+            VisualScale(session: session, layout: layout, precise: $precise)
         }
     }
 
@@ -55,52 +152,6 @@ struct Deck: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    var body: some View {
-        if layout.stacked {
-            VStack(spacing: 4) {
-                center
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-                HStack(spacing: 0) {
-                    stock
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if !layout.compact { inspection.padding(.trailing, 20) }
-                    divider.frame(height: 52)
-                    readout.frame(width: layout.compact ? layout.width * 0.48 : min(425, layout.width * 0.5))
-                }
-                .frame(height: layout.compact ? 84 : 82)
-            }.padding(.horizontal, layout.margin)
-        } else {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: layout.short ? 4 : 9) {
-                    stock
-                    inspection
-                    if !layout.short {
-                        Button {
-                            if library.editorRoll != nil { showFrames() }
-                            else { grouping = GroupRequest(photos: [session]) }
-                        } label: {
-                            Label(library.editorRoll == nil ? "Add to roll" : "Frames",
-                                  systemImage: library.editorRoll == nil ? "plus.square.on.square" : "film")
-                                .font(.system(size: 15)).foregroundStyle(Color.silver)
-                                .frame(minHeight: 38).contentShape(Rectangle())
-                        }
-                        .sheet(item: $grouping) { GroupPanel(request: $0) }
-                    }
-                }
-                .padding(.leading, layout.margin).padding(.trailing, 8)
-                .frame(width: layout.stock, alignment: .leading)
-                divider
-                center.padding(.horizontal, layout.gutter)
-                divider
-                readout.frame(width: layout.lab)
-            }.padding(.top, layout.short ? 0 : 3)
-        }
-    }
-
-    var divider: some View {
-        Rectangle().fill(Color.rule).frame(width: 1, height: layout.stacked ? 52 : min(156, layout.tileHeight + 76))
-    }
-
     private var stockDetail: String {
         let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
         let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
@@ -115,22 +166,11 @@ struct Deck: View {
     }
 
     private func stockLabel(title: String, detail: String) -> some View {
-        HStack(spacing: 11) {
-            let diverged = library.editorRoll.map { !$0.follows(session) } == true
-            StockRule(diverged: diverged).frame(height: layout.compact ? 43 : 54)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    Text(title)
-                        .font(.system(size: layout.compact ? 17 : max(20, layout.type * 1.35), weight: .semibold))
-                        .tracking(-0.55)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
-                }
-                Text(detail)
-                    .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
-                    .foregroundStyle(diverged ? Color.marker : Color.silver)
-            }
-        }.lineLimit(1).minimumScaleFactor(0.68)
-            .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
+        MaterialBadge(name: title, detail: detail,
+                      diverged: library.editorRoll.map { !$0.follows(session) } == true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 66)
+            .contentShape(Rectangle())
     }
 
     @ViewBuilder private var stock: some View {
@@ -171,81 +211,67 @@ struct Deck: View {
         .accessibilityIdentifier("stocks")
         .accessibilityHint("Opens film stock and settings")
         .popover(isPresented: $films) {
-            FilmPanel(session: session, sideBySide: !layout.stacked && layout.width >= 960,
-                      openLab: { editingStock = true })
+            FilmPanel(session: session, sideBySide: layout.sidePlate && layout.width - layout.plateWidth >= 840,
+                      openLab: openStockLab)
         }
-        .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
     }
 
-    var inspection: some View {
-        let port = Viewport(size: viewport, aspect: session.aspect)
-        let space = port.split(session.detailVisible)
-        return HStack(spacing: 4) {
-            Button {
-                withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
-            } label: {
-                Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .keyboardShortcut("0")
-            .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
-            Button {
-                withAnimation(reduce ? nil : .easeOut(duration: 0.22)) {
-                    zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
-                }
-            } label: {
-                Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-            }
-            .keyboardShortcut("1")
-            .foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
-            if port.split(true) != .none {
-                Button { session.detailVisible = space == .none } label: {
-                    Image(systemName: "rectangle.split.2x1")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .foregroundStyle(space == .none ? Color.silver : .marker)
-                .accessibilityLabel("Detail")
-                .accessibilityAddTraits(space == .none ? [] : .isSelected)
-            }
-            if zoom.factor > 1 && !layout.stacked && layout.stock > 220 {
-                Text(String(format: "%.1f×", zoom.factor))
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-        }.font(.system(size: 15, weight: .medium))
+    private var labState: String {
+        guard session.edit.assisted else { return "Off" }
+        switch session.stock.decision?.status {
+        case "apply": return "Adjusted"
+        case "hold": return "Held"
+        case "abstain": return "No recommendation"
+        default: return "Reading…"
+        }
     }
 
-    var readout: some View {
-        let inline = layout.stacked && !layout.compact
-        let arrangement = inline ? AnyLayout(HStackLayout(spacing: 26)) : AnyLayout(VStackLayout(alignment: .leading, spacing: layout.compact ? 0 : 8))
+    private var readout: some View {
+        let inline = layout.inlineLab
+        let arrangement = inline ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 0))
         return arrangement {
             HStack(spacing: 4) {
                 Button { lab = true } label: {
-                    HStack(spacing: 8) {
-                        Text("Lab Tech").font(.system(size: layout.compact ? 14 : max(16, layout.type * 1.1), weight: .semibold))
-                        if !session.edit.assisted { Text("Off").font(.caption).foregroundStyle(Color.silver) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text("Lab Tech").font(.system(size: inline ? 13 : 17, weight: .medium))
+                            if !inline {
+                                Image(systemName: "chevron.down").font(.caption2)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        SectionCaption(labState)
                     }
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("lab")
-                .accessibilityValue(session.edit.assisted ? "On" : "Off")
-                Button {
-                    session.update { $0.assisted.toggle() }
-                } label: {
-                    Circle().fill(session.edit.assisted ? Color.marker : .clear)
-                        .overlay(Circle().strokeBorder(session.edit.assisted ? Color.clear : .silver, lineWidth: 1.5))
-                        .frame(width: 12, height: 12)
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
+                .accessibilityLabel("Lab Tech")
+                .accessibilityValue(labState)
+                Button { session.update { $0.assisted.toggle() } } label: {
+                    LabLamp(active: session.edit.assisted, diameter: inline ? 34 : 42)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Toggle Lab Tech")
                 .accessibilityValue(session.edit.assisted ? "On" : "Off")
             }
             if !session.stageControls.isEmpty {
+                if !inline { Hairline().padding(.vertical, 4) }
                 Button { lab = true } label: { figures }
+            } else {
+                Text(session.edit.slideViewName)
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundStyle(Color.silver)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
         }
-        .padding(.leading, layout.compact ? 12 : layout.gutter)
-        .padding(.trailing, layout.stacked ? 0 : layout.gutter)
-        .padding(.bottom, layout.stacked ? 0 : 18)
+        .frame(maxWidth: .infinity)
+        .frame(height: inline ? 46 : 99)
+        .padding(.horizontal, inline ? 8 : 14)
+        .padding(.vertical, 6)
+        .foregroundStyle(.white)
+        .background(FilmIdentity.panel, in: RoundedRectangle(cornerRadius: 16))
         .popover(isPresented: $lab) { LabPanel(session: session) }
     }
 
@@ -262,14 +288,15 @@ struct Deck: View {
     }
 
     func figure(_ title: String, _ n: Double, _ total: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: layout.compact ? 3 : 5) {
-            Text(title).font(.system(size: layout.compact ? 11 : max(12, layout.type * 0.84))).foregroundStyle(Color.silver)
-            Hairline()
-            Text(session.axis.label(n, unit: total && !layout.compact))
-                .font(.system(size: layout.compact ? 12 : max(14, layout.type * 0.99),
-                              weight: total ? .semibold : .regular, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.78)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased())
+                .font(.system(size: layout.inlineLab ? 9 : 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(Color.silver)
+            Text(session.axis.label(n, unit: total && !layout.inlineLab))
+                .font(.system(size: layout.inlineLab ? 12 : 15, weight: total ? .semibold : .regular, design: .monospaced))
+                .foregroundStyle(total ? .white : Color.silver)
         }
+        .lineLimit(1).minimumScaleFactor(0.72)
     }
 }
 

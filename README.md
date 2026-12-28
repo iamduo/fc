@@ -1,5 +1,11 @@
 # Film Computer
 
+**Film Computer (02) · Nothing-inspired interface study**
+
+[![Develop on Mac with the segmented exposure dial and linked proofs](docs/Interface-02/Mac.jpg)](docs/Interface-02/Mac.jpg)
+
+[iPad Develop](docs/Interface-02/iPad.jpg) · [Empty library](docs/Interface-02/Library.jpg) · [Platform notes](#mac-and-ipad-parity)
+
 **Source checkout** · See [Installation boundary](#installation-boundary) for the external Python environment and film profiles. Build the macOS app with `bash native/build.sh`. Links to the app, rendered photographs, study results and PDF refer to locally generated files.
 
 **Start with the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. This guide covers the working build.
@@ -23,6 +29,10 @@
 Open [Film Computer.app](./Film%20Computer.app) on Mac or build [Film Computer for iPad](native/iPad/README.md). Both start in Photographs. On Mac, choose **Sample** to open the [lamplit portrait by DanielLikesDT](https://discuss.pixls.us/t/playing-with-different-light-colors/48178). Press ⌘O or drop photographs on the window to work with your own files.
 
 ## Mac and iPad parity
+
+**Film Computer (02).** In this branch the photograph occupies its own dark canvas. In Develop and Output the light control panel sits on the left on Mac and landscape iPad, and below the photograph on portrait iPad. Turn the segmented ring, drag across the digits, or press the display for precise entry. The meter and five proofs share the selected adjustment. One continuous gesture makes one undo step.
+
+The prototype has its own app identifiers and library. Stock data, rendering, and recipe formats are unchanged. Mac **Sample** falls back to the repository illustration when the optional RAW is absent. The screenshots use the same [coast illustration](experiments/light-path/coast.webp). Mac checks and iPad simulator checks covered the editor, inspection, Stock Lab, and recipe replay. The paired iPad reached the free developer profile app limit, so physical launch and compact multitasking remain unverified.
 
 **[Develop, Output and Finish · illustrated walkthrough](docs/ScanGuide/README.md)** follows one photograph on Mac, iPad and Android. Use **Develop** for the film, **Output** to choose a print, direct scan or slide view, and **Finish** for optional digital edits. You can export directly from Develop or Output. Opening a stage leaves the recipe and rendering alone.
 
@@ -399,12 +409,12 @@ source env.sh
 export FC_DETECTOR=cascade
 "$PY" -m unittest discover -s tests -v
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
-    native/Brand.swift native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
+    native/Brand.swift native/Instrument.swift native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
     native/Engine.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift \
     native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/ScaleChecks.swift -o .work/scale-test
 .work/scale-test "$FC_LAB/FilmComputerPublicRAWs/p02.raf" "$FC_LAB/FilmComputerPublicRAWs/p09.cr3"
 swiftc -parse-as-library -swift-version 5 -D SCALE_TEST -module-cache-path "$PWD/.work/swift" \
-    native/Brand.swift native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
+    native/Brand.swift native/Instrument.swift native/FilmModel.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift \
     native/Engine.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift \
     native/Workspace.swift native/StockFigures.swift native/StockLab.swift tests/StockLabChecks.swift -o .work/stock-lab-check
 .work/stock-lab-check "$PWD/results/study/p02/A.jpg"

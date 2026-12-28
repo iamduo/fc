@@ -19,19 +19,30 @@ struct Ruler {
     }
 }
 
+extension Session {
+    // The wheel and fine ruler share a preview. Recenter the linked crops
+    // only when the committed value leaves their current range.
+    func commitScale(_ value: Double) {
+        let stops = choices
+        preview(value)
+        apply(recenter: value < stops[0] - 1e-8 || value > stops[4] + 1e-8)
+    }
+}
+
 struct VisualScale: View {
     let session: Session
     let layout: Layout
-    @State private var precise: Control?
+    @Binding var precise: Control?
     @GestureState private var sweeping = false
     @State private var scrubbing = false
 
     var body: some View {
         VStack(spacing: 0) {
-            controls
+            controls.padding(.horizontal, 2)
             crops
             tape
             rangeIndicator
+                .padding(.bottom, 8)
         }
         .frame(width: layout.stripWidth)
         .onDisappear {
@@ -40,9 +51,6 @@ struct VisualScale: View {
         }
         .onChange(of: sweeping || scrubbing) { _, touching in
             if !touching { session.preview(nil) }
-        }
-        .popover(item: $precise) { axis in
-            Precision(session: session, axis: axis)
         }
     }
 
@@ -79,7 +87,7 @@ struct VisualScale: View {
 
     private func axisButton(_ c: Control, single: Bool) -> some View {
         let active = c == session.axis
-        let stacked = layout.stripWidth < 540 && !single
+        let stacked = layout.stripWidth < (single ? 400 : 540)
         let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
         return Button {
             if active { precise = c } else { session.activate(c) }
@@ -92,7 +100,7 @@ struct VisualScale: View {
                         Image(systemName: "lock.fill").font(.caption2)
                     }
                     Text(c.label(session.live.offset(c), unit: c.ev && (single || layout.stripWidth > 620)))
-                        .monospacedDigit()
+                        .font(.system(size: layout.type, weight: .medium, design: .monospaced))
                     if c == .exposure && session.frame.raw {
                         if session.edit.autoExposure == true {
                             Text("Auto").font(.caption2.weight(.medium))
@@ -118,10 +126,10 @@ struct VisualScale: View {
         Button { session.openFilmCalibration() } label: {
             HStack(spacing: 7) {
                 if session.hasFilmCalibration { Circle().fill(Color.marker).frame(width: 5, height: 5) }
-                Text("Advanced Film Calibration")
+                Text("Advanced Film Calibration").lineLimit(2)
                 Image(systemName: "chevron.right").font(.caption)
             }
-            .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
+            .font(.system(size: layout.type, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(Color.silver)
             .frame(minHeight: 44)
@@ -139,7 +147,7 @@ struct VisualScale: View {
                 Text(NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output")
                 Image(systemName: "chevron.right").font(.caption)
             }
-            .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
+            .font(.system(size: layout.type, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.7)
             .foregroundStyle(Color.silver)
             .frame(minHeight: 44)
@@ -192,7 +200,6 @@ struct VisualScale: View {
         let axis = session.axis
         let active = session.audition ?? session.current
         let domain = axis.domain(at: active)
-        let choices = session.choices
         let canDec = abs(axis.bounded(session.current - axis.step, from: session.current) - session.current) >= 0.00001
         let canInc = abs(axis.bounded(session.current + axis.step, from: session.current) - session.current) >= 0.00001
 
@@ -202,7 +209,7 @@ struct VisualScale: View {
             step: axis.step,
             subdivisions: 10,
             precision: 0.01,
-            compact: layout.compact,
+            compact: layout.stripWidth < 390,
             height: layout.tapeHeight,
             canDecrement: canDec,
             canIncrement: canInc,
@@ -215,9 +222,7 @@ struct VisualScale: View {
             onBegin: { scrubbing = true },
             onChange: { session.preview($0) },
             onCommit: { final in
-                let outside = final < choices[0] - 1e-8 || final > choices[4] + 1e-8
-                session.preview(final)
-                session.apply(recenter: outside)
+                session.commitScale(final)
                 scrubbing = false
             },
             onStep: { dir in session.nudge(Double(dir) * axis.step) },
@@ -237,12 +242,12 @@ struct VisualScale: View {
             window: window,
             leftLabel: axis.shortLabel(domain.lowerBound, unit: false),
             rightLabel: axis.shortLabel(domain.upperBound, unit: true),
-            compact: layout.compact
+            compact: layout.stripWidth < 390
         )
     }
 }
 
-private struct Precision: View {
+struct Precision: View {
     let session: Session
     let axis: Control
     @Environment(\.dismiss) private var dismiss
@@ -384,7 +389,7 @@ private struct Precision: View {
             set(axis.bounded((numeric ?? 0) + direction * 0.01, from: session.current))
         } label: {
             Image(systemName: direction > 0 ? "plus" : "minus")
-                .frame(width: 48, height: 48).background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 48, height: 48).background(.white.opacity(0.075), in: Circle())
         }.accessibilityLabel(direction > 0 ? "Add one hundredth" : "Subtract one hundredth")
     }
 }

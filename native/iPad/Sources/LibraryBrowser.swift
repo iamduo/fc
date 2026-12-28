@@ -66,7 +66,9 @@ struct LibraryBrowser: View {
                     Hairline()
                 }
                 if library.sessions.isEmpty {
-                    AnyView(emptyLibrary)
+                    AnyView(EmptyLibrary(instruction: "Open a photograph or select several to start a roll.") {
+                        ImportSources(onPaper: true)
+                    })
                 } else if home {
                     AnyView(collections(width: width, stacked: layout.stacked))
                 } else if items.isEmpty {
@@ -191,19 +193,10 @@ struct LibraryBrowser: View {
         }
     }
 
-    private var emptyLibrary: some View {
-        VStack(spacing: 18) {
-            Text("Photographs").font(.title2.weight(.semibold))
-            Text("Open a photograph or select several to start a roll.")
-                .foregroundStyle(Color.silver).multilineTextAlignment(.center)
-            ImportSources()
-        }.frame(maxWidth: 380).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     private func done() { selecting = false; library.selectedIDs.removeAll() }
     private func header(_ layout: Layout) -> some View {
         @Bindable var intake = intake
-        let twoRowTabs = layout.compact || (library.sheet != nil && layout.width < 920)
+        let twoRowTabs = layout.width < (library.sessions.isEmpty ? 760 : 1060)
         return VStack(spacing: 0) {
             ZStack {
                 HStack(spacing: layout.stacked ? 8 : 14) {
@@ -229,10 +222,11 @@ struct LibraryBrowser: View {
                             ToolPanel(width: 348) { RenameRollPanel(roll: roll) }
                         }
                     } else {
-                        let showName = layout.width > 950 || layout.compact && layout.width > 420
+                        let showName = layout.width > 950 || (twoRowTabs && layout.width > 480) || library.sessions.isEmpty
                         FilmMark().accessibilityHidden(showName)
                         if showName {
-                            Text("Film Computer").font(.system(size: 21, weight: .semibold)).tracking(-0.65)
+                            MatrixText("FILM COMPUTER", height: layout.compact ? 12 : 15)
+                                .accessibilityLabel("Film Computer")
                         }
                     }
                     Spacer(minLength: 0)
@@ -243,7 +237,7 @@ struct LibraryBrowser: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "square.and.arrow.up.on.square")
-                                    .foregroundStyle(Color.marker)
+                                    .foregroundStyle(Color.silver)
                                 if !layout.compact {
                                     Text("Batch Export…")
                                 }
@@ -269,21 +263,27 @@ struct LibraryBrowser: View {
                             intake.showChoices = true
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "plus").foregroundStyle(Color.marker)
+                                Image(systemName: "plus")
                                 Text(library.sheet == nil ? "Import" : "Add")
-                            }.frame(minHeight: 44)
+                            }
+                            .padding(.horizontal, layout.compact ? 10 : 16)
+                            .frame(height: 38)
+                            .foregroundStyle(.black)
+                            .background(Color.marker, in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
                         }
+                        .accessibilityLabel(library.sheet == nil ? "Import" : "Add")
                         .popover(isPresented: $intake.showChoices) { ImportOptions() }
                     }
                 }.font(.system(size: 16, weight: .medium))
                 if !twoRowTabs { tabs }
             }.frame(height: twoRowTabs ? 54 : 67)
-            if twoRowTabs { tabs }
+            if twoRowTabs { tabs.padding(.bottom, 6) }
         }
     }
 
     private var tabs: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             if library.sheet != nil {
                 tab("All frames", rows.count, selected: !filtered) { library.onlyPicks = false }
                 tab("Picks", rows.filter { library.index.picks.contains($0.id) }.count,
@@ -294,17 +294,17 @@ struct LibraryBrowser: View {
                 }
             }
         }
+        .padTrack()
     }
 
     private func tab(_ label: String, _ count: Int? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
         Button { done(); action() } label: {
             HStack(spacing: 6) {
-                Text(label).font(.system(size: 16, weight: selected ? .semibold : .regular))
-                if let count { Text(padded(count)).font(.caption.monospaced()).foregroundStyle(Color.silver) }
+                Text(label).font(.system(size: 16, weight: .medium))
+                if let count { Text(padded(count)).font(.caption.monospaced()) }
             }
-            .foregroundStyle(selected ? .white : Color.silver)
-            .padding(.horizontal, 8).frame(height: 48).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { if selected { NavigationRule() } }
+            .padding(.horizontal, 14)
+            .padKey(selected)
         }.accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -336,6 +336,7 @@ struct LibraryBrowser: View {
                                     Button { library.open(s) } label: {
                                         ContactImage(session: s, fill: true)
                                             .frame(height: width / CGFloat(count) * 0.59)
+                                            .clipShape(RoundedRectangle(cornerRadius: 16))
                                             .contentShape(Rectangle())
                                     }
                                     .accessibilityLabel(s.frame.name)
@@ -362,8 +363,8 @@ struct LibraryBrowser: View {
 
     private func heading(_ title: String, _ count: Int, create: Bool) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 23, weight: .semibold)).tracking(-0.65)
-            Text(padded(count)).font(.subheadline.monospaced()).foregroundStyle(Color.silver)
+            MatrixText(title, height: 20).accessibilityAddTraits(.isHeader)
+            Text("(\(padded(count)))").font(.system(size: 14, design: .monospaced)).foregroundStyle(Color.silver)
             Spacer()
             if create { newRoll.foregroundStyle(Color.silver) }
         }.frame(height: 68)
@@ -972,6 +973,7 @@ private struct RollCover: View {
                     }
                 }
             }.frame(height: height)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(roll.name).font(.system(size: 19, weight: .semibold)).lineLimit(1)

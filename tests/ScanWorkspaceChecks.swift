@@ -4,7 +4,19 @@ import SwiftUI
 /// Exercise the real Mac workspace, renderer and draft lifetime without opening a user library.
 /// Pass a rendered image or RAW. Captures stay in the ignored work directory.
 @main struct ScanWorkspaceChecks {
+    private static func checkMeter() {
+        var scrub = MeterTurn(value: 0, domain: -3...3, start: CGPoint(x: 100, y: 100), diameter: 200)
+        precondition(scrub.move(to: CGPoint(x: 140, y: 100), translation: CGSize(width: 40, height: 0), diameter: 200) == 0.75)
+        precondition(scrub.move(to: CGPoint(x: 300, y: 100), translation: CGSize(width: 200, height: 0), diameter: 200) == 3)
+        // atan2 wraps at nine o'clock. Crossing it in either direction must be continuous.
+        var ring = MeterTurn(value: 0, domain: -3...3, start: CGPoint(x: 10, y: 101), diameter: 200)
+        let next = ring.move(to: CGPoint(x: 10, y: 99), translation: .zero, diameter: 200)
+        precondition(next > 0 && next < 0.05)
+        precondition(ring.move(to: CGPoint(x: 10, y: 101), translation: .zero, diameter: 200) == 0)
+    }
+
     @MainActor static func main() throws {
+        checkMeter()
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let studio = Studio()
