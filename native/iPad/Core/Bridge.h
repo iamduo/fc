@@ -163,6 +163,20 @@ int pad_raw_region(const char *path, int daylightGate, int cropX, int cropY, int
                    int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
 void pad_release(float *rgb);
 void pad_scale(const float *src, int w, int h, float *dst, int width, int height);
+void pad_frame_source_bounds(int srcW, int srcH, const double *crop4,
+                             int rotate, int flipH, int flipV, double angle,
+                             int regionX, int regionY, int regionW, int regionH,
+                             int *outX, int *outY, int *outW, int *outH);
+void pad_frame_geometry_f32(const float *src, int tileW, int tileH, int tileOriginX, int tileOriginY,
+                            int srcW, int srcH, const double *crop4,
+                            int rotate, int flipH, int flipV, double angle,
+                            int regionX, int regionY, int regionW, int regionH,
+                            float *dst);
+void pad_frame_geometry_u16(const uint16_t *src, int tileW, int tileH, int tileOriginX, int tileOriginY,
+                            int srcW, int srcH, const double *crop4,
+                            int rotate, int flipH, int flipV, double angle,
+                            int regionX, int regionY, int regionW, int regionH,
+                            uint16_t *dst);
 #ifdef __cplusplus
 }
 #endif

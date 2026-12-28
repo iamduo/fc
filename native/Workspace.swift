@@ -43,6 +43,12 @@ private struct CommandBar: View {
                 Divider()
                 Text(m.name)
                 Text(m.meta)
+                if let exif = m.photoMetadata {
+                    if let camera = exif.camera { Text(camera) }
+                    if let lens = exif.lens { Text(lens) }
+                    if let exposure = exif.exposureLine { Text(exposure) }
+                    if let date = exif.captureDate { Text("Captured " + date) }
+                }
                 Text(m.proofLabel)
                 if !m.info.isEmpty { Text(m.info) }
             }
@@ -152,11 +158,12 @@ private struct MagnificationBar: View {
         let detail = m.mode == "detail"
         HStack(spacing: 7) {
             Button { cropping = true } label: { Image(systemName: "crop") }
-                .help("Crop").accessibilityLabel("Crop").disabled(!m.hasImage || m.exporting)
-                .foregroundStyle(m.edit.crop == nil ? silver : accent)
+                .help("Crop & Straighten").accessibilityLabel("Crop and straighten").disabled(!m.hasImage || m.exporting)
+                .foregroundStyle((m.edit.crop == nil && m.edit.geometry == nil) ? silver : accent)
                 .sheet(isPresented: $cropping) {
-                    CropEditor(size: m.originalSize, current: m.edit.crop, load: m.cropProof, apply: m.setCrop)
-                        .frame(width: 720, height: 560)
+                    CropEditor(size: m.originalSize, current: m.edit.crop, currentGeometry: m.edit.geometry,
+                               load: m.cropProof, apply: m.setCrop)
+                        .frame(width: 760, height: 630)
                 }
             Button { m.splitDetail.toggle() } label: { Image(systemName: "rectangle.split.2x1") }
                 .foregroundStyle(m.splitDetail ? accent : silver).help("Split detail").disabled(m.mode != "current")

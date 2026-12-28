@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, camera_exposure, catalog, material, filters, papers, partial_highlight, slide_view
+from . import balance, camera_exposure, catalog, framing, material, filters, papers, partial_highlight, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -80,6 +80,7 @@ class Settings:
     area_grain: bool=True
     wide_tiff: bool=True
     crop: tuple | None=None
+    geometry: framing.CropGeometry | None=None
     lens_filter: str | None=None
     one_light: bool=False
     paper: str | None=None
@@ -276,6 +277,10 @@ class Settings:
             _check(len(self.crop)==4 and all(type(v) in (float,int) for v in self.crop),'Invalid crop')
             x,y,w,h=self.crop
             _check(0<=x<x+w<=1.0000001 and 0<=y<y+h<=1.0000001,'Invalid crop')
+        if self.geometry is not None:
+            _check(isinstance(self.geometry, framing.CropGeometry),'Invalid crop geometry')
+            if self.geometry.is_identity:
+                object.__setattr__(self, 'geometry', None)
         if self.subject is not None:
             x,y,w,h=self.subject
             _check(0<=x<x+w<=1.0000001 and 0<=y<y+h<=1.0000001,'Select part of the photograph')
@@ -289,6 +294,8 @@ class Settings:
         if 'finish' in src:src['finish']=Finish(**src['finish'])
         if src.get('scan') is not None and not isinstance(src['scan'], scan_mod.ScanFinish):
             src['scan']=scan_mod.ScanFinish.parse_flat(src['scan'])
+        if 'geometry' in src:
+            src['geometry']=framing.CropGeometry.parse(src['geometry'])
         for k in ('subject','locks','crop'):
             if src.get(k) is not None:src[k]=tuple(src[k])
         return cls(**src)
@@ -336,6 +343,7 @@ class Recipe:
         if self.settings.negative_stock=='portra400':settings.pop('negative_stock')
         if self.settings.instant_stock=='fp100c':settings.pop('instant_stock')
         if self.settings.crop is None:settings.pop('crop')
+        if self.settings.geometry is None:settings.pop('geometry')
         if not self.settings.stock_grain:settings.pop('stock_grain')
         if self.settings.virtual is None:settings.pop('virtual')
         settings.pop('scan', None)
@@ -397,7 +405,7 @@ class Recipe:
 
     def render(self,photo: Photo,edge=None,*,accelerated=False):
         from .framing import frame
-        return frame(self.full_frame(photo,edge,accelerated=accelerated),self.settings.crop)
+        return frame(self.full_frame(photo,edge,accelerated=accelerated),self.settings.crop,self.settings.geometry)
 
     def full_frame(self,photo,edge=None,*,accelerated=False):
         _check(photo.digest==self.source,'Recipe belongs to another original')
@@ -501,11 +509,14 @@ class Darkroom:
                                              stock_variant=cfg.stock_variant if film!='neutral' else None,
                                              virtual=cfg.virtual if film!='neutral' else None))
 
-def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=False, sidecar=True):
+def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, preserve_metadata=True,
+           replace_output=False, accelerated=False, sidecar=True):
     """Stage both files locally. Default to no overwrite and always protect the source."""
     dest=Path(path).expanduser().absolute()
     side=dest.with_name(dest.name+'.film.json')
     _check(dest.suffix.lower() in ('.png','.jpg','.jpeg','.tiff','.tif'),'Select PNG, JPEG or TIFF')
+    _check(type(output_edge) is int and 0<=output_edge<=20000,'Invalid output long edge')
+    _check(type(jpeg_quality) is int and 60<=jpeg_quality<=100,'JPEG quality must be between 60 and 100')
     for target in ((dest,side) if sidecar else (dest,)):
         _check(target.resolve()!=photo.path.resolve(),'Choose a destination separate from the original')
         if target.exists() and not replace_output:raise FileExistsError(f'{target.name} already exists')
@@ -529,15 +540,24 @@ def export(recipe, photo, path, *, edge=0, replace_output=False, accelerated=Fal
     if accelerated:
         implementation=recipe.settings.implementation_for(recipe.scene_wb)
     out=recipe.render(photo,edge=edge or None,accelerated=accelerated)
+    if output_edge>0 and max(out.shape[:2])>output_edge:
+        out=resize(out,output_edge)
     dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as d:
         staged=Path(d)/dest.name
         metadata=Path(d)/side.name
-        write_image(staged,out)
+        write_image(staged,out,source_path=photo.path,quality=jpeg_quality,preserve_metadata=preserve_metadata)
         data=recipe.as_dict()
-        data['export']=dict(width=out.shape[1],height=out.shape[0],space='sRGB',
-                            sha256=sha256(staged),edge=edge,accelerated=accelerated,
-                            implementation_sha256=implementation)
+        export_meta=dict(width=out.shape[1],height=out.shape[0],space='sRGB',
+                         sha256=sha256(staged),edge=edge,accelerated=accelerated,
+                         implementation_sha256=implementation)
+        if output_edge>0:
+            export_meta['output_edge']=output_edge
+        if dest.suffix.lower() in ('.jpg','.jpeg') and jpeg_quality!=96:
+            export_meta['jpeg_quality']=jpeg_quality
+        if not preserve_metadata:
+            export_meta['preserve_metadata']=False
+        data['export']=export_meta
         outputs=[(dest,staged)]
         if sidecar:
             metadata.write_text(json.dumps(data,indent=2,allow_nan=False)+'\n')

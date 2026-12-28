@@ -395,12 +395,40 @@ import AppKit
         precondition(studio.mode=="detail" && studio.zoom==1)
     }
 
+    @MainActor static func checkCropGeometryAndExport() throws {
+        var g = CropGeometry.identity
+        g = g.rotatedCW()
+        precondition(g.rotate == 90 && !g.flip_h && !g.flip_v)
+        g = g.flippedHorizontal()
+        precondition(g.rotate == 90 && g.flip_h)
+        g = g.rotatedCW()
+        precondition(g.rotate == 180 && !g.flip_h && g.flip_v)
+        let box = Framing.inscribed(Framing.full, aspect: 1.5, angle: 10.0)
+        precondition(Framing.isInsideRotated(box, aspect: 1.5, angle: 10.0))
+        precondition(box.width < 1.0 && box.height < 1.0)
+        let opts = ExportOptions(outputEdge: 2048, jpegQuality: 88, preserveMetadata: true)
+        let scaled = opts.resolvedDimensions(for: CGSize(width: 6000, height: 4000))
+        precondition(Int(scaled.width) == 2048 && Int(scaled.height) == 1365)
+        let noUpscale = opts.resolvedDimensions(for: CGSize(width: 1200, height: 800))
+        precondition(noUpscale == CGSize(width: 1200, height: 800))
+
+        let studio = Studio()
+        studio.originalSize = CGSize(width: 6000, height: 4000)
+        studio.setCrop([0.1, 0.1, 0.8, 0.8], geometry: CropGeometry(rotate: 90, flip_h: true, angle: 3.5))
+        precondition(studio.nativeSize == CGSize(width: 3200, height: 4800))
+        precondition(studio.edit.json["geometry"] != nil)
+        studio.undo()
+        precondition(studio.edit.crop == nil && studio.edit.geometry == nil)
+        precondition(studio.edit.json["geometry"] == nil)
+    }
+
     @MainActor
     static func main() throws {
         try checkAutoExposure()
         try checkRAWLibraryMigration()
         try checkStockVersions()
         try checkSlideViews()
+        try checkCropGeometryAndExport()
         let engine=PipeEngine()
         let file=CommandLine.arguments[1]
         try checkSlideReplay(engine, file: file)

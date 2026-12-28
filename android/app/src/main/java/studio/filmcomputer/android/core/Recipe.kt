@@ -40,6 +40,14 @@ object RecipeCodec {
             put("assist", edit.assisted)
             put("auto_exposure", frame.isRaw(catalog) && edit.autoExposure)
             edit.crop?.let { put("crop", JSONArray(it)) }
+            edit.geometry?.canonical()?.let { g ->
+                put("geometry", JSONObject().apply {
+                    put("angle", g.angle)
+                    put("flip_h", g.flipH)
+                    put("flip_v", g.flipV)
+                    put("rotate", g.rotate)
+                })
+            }
             put("filter_81c", edit.filter81c)
             put("finish", finishObj)
             put("intent", edit.intent.wire)
@@ -167,6 +175,17 @@ object RecipeCodec {
 
         val crop = s.optDoubleList("crop")
         require(crop == null || Framing.valid(crop)) { "Invalid crop rectangle." }
+        val geometry = if (s.has("geometry") && !s.isNull("geometry")) {
+            val gObj = s.getJSONObject("geometry")
+            val parsed = CropGeometry(
+                rotate = gObj.optInt("rotate", 0),
+                flipH = gObj.optBoolean("flip_h", false),
+                flipV = gObj.optBoolean("flip_v", false),
+                angle = gObj.optDouble("angle", 0.0),
+            )
+            require(CropGeometry.valid(parsed)) { "Invalid crop geometry." }
+            parsed.canonical()
+        } else null
         val subject = s.optDoubleList("subject")
         require(subject == null || Framing.valid(subject)) { "Invalid subject box." }
         val sceneWB = root.optDoubleList("scene_wb")?.let {
@@ -224,6 +243,7 @@ object RecipeCodec {
 
         val edit = Edit(
             crop = crop,
+            geometry = geometry,
             intent = intent,
             subject = subject,
             finish = finish,

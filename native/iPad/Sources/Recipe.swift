@@ -68,6 +68,7 @@ struct Recipe: Codable {
         let assist: Bool
         let intent: Intent
         let crop, subject: [Double]?
+        let geometry: CropGeometry?
         let manual: [String: Double]
         let locks: [String]
         let finish: Finish
@@ -116,7 +117,7 @@ struct Recipe: Codable {
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
         settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : (stock.instant ? "instant" : stock.id)), assist: edit.assisted,
-                            intent: edit.intent, crop: edit.crop, subject: edit.subject, manual: manual,
+                            intent: edit.intent, crop: edit.crop, subject: edit.subject, geometry: edit.geometry?.canonical, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
                             slide_view: edit.lightbox ? "lightbox" : nil,
@@ -193,13 +194,14 @@ struct Recipe: Codable {
                   b[0]+b[2] <= 1.0000001, b[1]+b[3] <= 1.0000001 else { throw invalid }
         }
         if let crop = s.crop, !Framing.valid(crop) { throw invalid }
+        if let geom = s.geometry, !CropGeometry.valid(geom) { throw invalid }
         if let wb = scene_wb {
             guard wb.count == 3, wb.allSatisfy({ $0.isFinite && $0 >= 0.05 && $0 <= 10.0 }) else { throw invalid }
         }
         if let paper = s.paper, Catalog.shared.paperModels[paper] == nil {
             throw Failure("Unknown print paper.")
         }
-        var edit = Edit(crop: s.crop, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
+        var edit = Edit(crop: s.crop, geometry: s.geometry?.canonical, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
                         autoExposure: automatic, rawExposure: base, rawProfileVersion: profileVersion,
@@ -298,7 +300,8 @@ extension Darkroom {
         return edit
     }
 
-    func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool) async throws -> [URL] {
+    func export(_ frame: Frame, _ edit: Edit, format: Format, sidecar: Bool,
+                options: ExportOptions = ExportOptions()) async throws -> [URL] {
         guard try Raster.digest(frame.url) == frame.id else { throw Failure("The original changed since import.") }
         let decision = try await resolve(frame, edit)
         let stock = frame.stocks[edit.index]
@@ -317,12 +320,20 @@ extension Darkroom {
             let url = folder.appendingPathComponent("\(title) - \(film)")
                 .appendingPathExtension(format.type.preferredFilenameExtension ?? format.rawValue.lowercased())
             do {
-                let image = try await develop(frame, edit, resolution: .native)
+                let rawImage = try await develop(frame, edit, resolution: .native)
+                let image = ExportMetadata.resizeCGImage(rawImage, maxEdge: options.clampedEdge)
                 try autoreleasepool {
                     guard let dst = CGImageDestinationCreateWithURL(url as CFURL, format.type.identifier as CFString, 1, nil)
                     else { throw Failure("Could not create the export.") }
-                    let options: [CFString: Any] = format == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.96] : [:]
-                    CGImageDestinationAddImage(dst, image, options as CFDictionary)
+                    let destProps = ExportMetadata.destinationProperties(
+                        from: frame.url,
+                        outputWidth: image.width,
+                        outputHeight: image.height,
+                        isJPEG: format == .jpeg,
+                        jpegQuality: options.clampedQuality,
+                        preserveMetadata: options.preserveMetadata
+                    )
+                    CGImageDestinationAddImage(dst, image, destProps as CFDictionary)
                     guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }
                 }
             }

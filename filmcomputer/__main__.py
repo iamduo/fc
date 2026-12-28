@@ -71,6 +71,10 @@ def main():
     parser.add_argument('--accelerated',action='store_true',help='Use the validated compiled approximation for export')
     parser.add_argument('--plain',action='store_true',help='Turn off all spatial effects')
     parser.add_argument('--edge',type=int,default=None,help='Long edge limit. Default native or the replayed size')
+    parser.add_argument('--output-edge',type=int,default=0,help='Post-crop output long edge in pixels (0 = original)')
+    parser.add_argument('--quality',type=int,default=96,help='JPEG quality 60..100 (default 96)')
+    parser.add_argument('--no-metadata',dest='preserve_metadata',action='store_false',default=True,
+                        help='Strip EXIF/GPS/IPTC metadata from exported prints')
     parser.add_argument('--compare',action='store_true',help='Export four combinations to a new folder')
     parser.add_argument('--replay',type=Path,help='Reuse frozen controls without metering or analysis')
     args=parser.parse_args()
@@ -164,7 +168,8 @@ def main():
                                highlight_variant=hl_var,highlight_recovery=use_hr)
             else:jobs=[(args.output,desk.resolve(settings))]
         for target,recipe in jobs:
-            export(recipe,photo,target,edge=edge,accelerated=accelerated)
+            export(recipe,photo,target,edge=edge,output_edge=args.output_edge,
+                   jpeg_quality=args.quality,preserve_metadata=args.preserve_metadata,accelerated=accelerated)
             print(target,json.loads(recipe.evidence)['decision']['reason'],recipe.final.as_dict(),flush=True)
     except (ValueError,OSError,TypeError,KeyError,RuntimeError) as e:parser.error(str(e))
 

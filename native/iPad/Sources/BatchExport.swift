@@ -948,10 +948,12 @@ struct BatchNamedProofChoice: Identifiable, Hashable {
 
                 if cancelRequested || Task.isCancelled { throw CancellationError() }
 
-                let image = try await darkroom.develop(plan.frame, v.edit, resolution: .native)
+                let rawImage = try await darkroom.develop(plan.frame, v.edit, resolution: .native)
                 if cancelRequested || Task.isCancelled { throw CancellationError() }
 
-                try await Self.writeImage(image, to: v.tempImage, format: format, destDir: destDir)
+                let image = ExportMetadata.resizeCGImage(rawImage, maxEdge: setup.exportOptions.clampedEdge)
+                try await Self.writeImage(image, to: v.tempImage, format: format, destDir: destDir,
+                                          sourceURL: plan.sourceURL, options: setup.exportOptions)
                 await darkroom.trimNativeScratch()
 
                 if cancelRequested || Task.isCancelled { throw CancellationError() }
@@ -1017,7 +1019,9 @@ struct BatchNamedProofChoice: Identifiable, Hashable {
         _ image: CGImage,
         to tempURL: URL,
         format: BatchExportFormat,
-        destDir: URL
+        destDir: URL,
+        sourceURL: URL? = nil,
+        options exportOptions: ExportOptions = ExportOptions()
     ) async throws {
         try await Task.detached(priority: .userInitiated) {
             // Probe writability with a zero-byte write first so permission or disk-full errors
@@ -1031,9 +1035,14 @@ struct BatchNamedProofChoice: Identifiable, Hashable {
                         userInfo: [NSLocalizedDescriptionKey: "Could not create export file \(tempURL.lastPathComponent)."]
                     )
                 }
-                let options: [CFString: Any] = format == .jpeg
-                    ? [kCGImageDestinationLossyCompressionQuality: 0.96]
-                    : [:]
+                let options = ExportMetadata.destinationProperties(
+                    from: sourceURL,
+                    outputWidth: image.width,
+                    outputHeight: image.height,
+                    isJPEG: format == .jpeg,
+                    jpegQuality: exportOptions.clampedQuality,
+                    preserveMetadata: exportOptions.preserveMetadata
+                )
                 CGImageDestinationAddImage(dst, image, options as CFDictionary)
                 guard CGImageDestinationFinalize(dst) else {
                     if let vals = try? destDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
@@ -1438,6 +1447,61 @@ struct BatchExportSheet: View {
             .disabled(controlsLocked)
 
             VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    Text("Long edge").font(.subheadline.weight(.medium))
+                    Spacer()
+                    Menu {
+                        ForEach(ExportOptions.edgePresets, id: \.self) { edge in
+                            Button(ExportOptions.edgeLabel(edge)) { runner.setup.outputEdge = edge }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(ExportOptions.edgeLabel(runner.setup.outputEdge))
+                                .font(.subheadline.monospaced())
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                        }
+                        .foregroundStyle(Color.marker)
+                    }
+                }
+
+                if runner.setup.format == .jpeg {
+                    Divider().overlay(Color.rule)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("JPEG quality").font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text("\(runner.setup.jpegQuality)%").font(.caption.monospacedDigit()).foregroundStyle(Color.marker)
+                        }
+                        CalibratedScale(
+                            value: Double(runner.setup.jpegQuality),
+                            range: 60...100,
+                            defaultValue: 96,
+                            step: 1,
+                            majorCount: 4,
+                            minorPerMajor: 5,
+                            height: 36,
+                            onPreview: { runner.setup.jpegQuality = Int($0.rounded()) },
+                            onCommit: {},
+                            onCancel: {}
+                        )
+                    }
+                }
+
+                Divider().overlay(Color.rule)
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Preserve EXIF metadata")
+                            .font(.subheadline.weight(.medium))
+                        Text("Keep capture date, camera, lens and GPS in exported prints")
+                            .font(.caption).foregroundStyle(Color.silver)
+                    }
+                    Spacer()
+                    PanelSwitch(label: "Preserve EXIF metadata", enabled: $runner.setup.preserveMetadata)
+                }
+
+                Divider().overlay(Color.rule)
+
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Include .film.json recipes")

@@ -3,10 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from io import BytesIO
+from functools import lru_cache
+import ctypes as C
 import hashlib
 import math
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 import numpy as np
@@ -266,25 +270,88 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
     if not with_native:return preview
     return preview,preview if preview.rgb.shape[:2]==(h,w) else normalized(0)
 
-def write_image(path,rgb):
+@lru_cache(maxsize=1)
+def _export_io_library():
+    if sys.platform != 'darwin':
+        return None
+    root = Path(__file__).resolve().parents[1]
+    source = root / 'native/iPad/Core/ExportIO.mm'
+    if not source.is_file():
+        return None
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:20]
+    directory = root / '.work/kernels'
+    directory.mkdir(exist_ok=True, parents=True)
+    target = directory / f'exportio-{digest}.dylib'
+    if not target.exists():
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            build = Path(tmp) / 'exportio.dylib'
+            subprocess.run(['clang++', '-std=c++17', '-O3', '-fobjc-arc', '-dynamiclib', str(source),
+                            '-framework', 'Foundation', '-framework', 'ImageIO',
+                            '-framework', 'CoreGraphics', '-o', str(build)], check=True)
+            os.replace(build, target)
+    lib = C.CDLL(str(target))
+    lib.fc_source_has_metadata.argtypes = [C.c_char_p]
+    lib.fc_source_has_metadata.restype = C.c_int
+    lib.fc_write_image_metadata.argtypes = [
+        C.c_char_p, C.c_char_p, C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int
+    ]
+    lib.fc_write_image_metadata.restype = C.c_int
+    return lib
+
+
+def write_image(path, rgb, *, source_path=None, quality=96, preserve_metadata=True):
     """Quantize only after the single display transform. Inputs are linear sRGB."""
     path=Path(path)
-    if path.suffix.lower() not in ('.png','.tif','.tiff','.jpg','.jpeg'):
+    suffix=path.suffix.lower()
+    if suffix not in ('.png','.tif','.tiff','.jpg','.jpeg'):
         raise ValueError('Output must be a PNG, TIFF or JPEG')
-    jpg=path.suffix.lower() in ('.jpg','.jpeg')
+    if type(quality) is not int or not 60<=quality<=100:
+        raise ValueError('JPEG quality must be an integer between 60 and 100')
+    jpg=suffix in ('.jpg','.jpeg')
+    png=suffix=='.png'
     h,w=rgb.shape[:2]
-    if path.suffix.lower()!='.png':
+
+    def quantized(rows, levels):
+        chunk=rgb[rows]
+        if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
+        return np.rint(encode_srgb(chunk)*levels).astype('uint16' if levels>255 else 'uint8')
+
+    if source_path is not None and preserve_metadata:
+        io_lib = _export_io_library()
+        if io_lib is not None and io_lib.fc_source_has_metadata(os.fsencode(source_path)):
+            fmt = 0 if jpg else (1 if png else 2)
+            levels = 255 if jpg else 65535
+            raster = np.empty((h, w, 3), dtype='u1' if jpg else 'u2')
+            for start in range(0, h, 128):
+                sl = slice(start, start + 128)
+                raster[sl] = quantized(sl, levels)
+            ok = io_lib.fc_write_image_metadata(
+                os.fsencode(source_path), os.fsencode(path), fmt,
+                raster.ctypes.data, w, h, quality, 1
+            )
+            if not ok:
+                raise OSError(f'Cannot create {path.name}')
+            return
+
+    if not png:
         icc=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
-        def quantized(rows,levels):
-            chunk=rgb[rows]
-            if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
-            return np.rint(encode_srgb(chunk)*levels).astype('uint16' if levels>255 else 'uint8')
         if jpg:
             raster=np.empty((h,w,3),dtype='u1')
             for start in range(0,h,128):
                 sl=slice(start,start+128)
                 raster[sl]=quantized(sl,255)
-            Image.fromarray(raster).save(path,quality=96,subsampling=0,icc_profile=icc)
+            save_kwargs = dict(quality=quality, subsampling=0, icc_profile=icc)
+            if source_path is not None and preserve_metadata:
+                try:
+                    with Image.open(source_path) as src_im:
+                        exif = src_im.getexif()
+                        if exif:
+                            exif[274] = 1  # Orientation = Normal
+                            exif[305] = 'Film Computer'
+                            save_kwargs['exif'] = exif.tobytes()
+                except Exception:
+                    pass
+            Image.fromarray(raster).save(path, **save_kwargs)
         else:
             import tifffile
             # Stream strips to bound working memory at native resolution.

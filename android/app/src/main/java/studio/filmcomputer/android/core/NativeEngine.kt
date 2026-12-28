@@ -120,6 +120,7 @@ object NativeEngine {
         cropW: Int,
         cropH: Int,
         scan: FloatArray? = null,
+        outputEdge: Int = 0,
     ): String?
 
     // Immutable developed, pre-gamut linear RGB. Managed as a NativeRaster.

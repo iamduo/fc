@@ -1,4 +1,5 @@
 #include "Material.hpp"
+#include "Framing.hpp"
 // Compile the released CPU kernel directly. Only the host-side coordination
 // from fast.py lives here. No changes to the Mac renderer or its fingerprint.
 #include "../../../filmcomputer/fast_kernel.cpp"
@@ -283,4 +284,45 @@ extern "C" int pad_render(void *ptr,const float *rgb,int w,int h,const double *x
                     w,h,{x[0],x[1],x[2],x[3]},x[4],x[5],x[6],x[7],seed,m.filtered.empty() ? 0 : filter,x[8]);
         return 1;
     } catch (...) { return 0; }
+}
+
+extern "C" void pad_frame_source_bounds(int srcW, int srcH, const double *crop4,
+                                        int rotate, int flipH, int flipV, double angle,
+                                        int regionX, int regionY, int regionW, int regionH,
+                                        int *outX, int *outY, int *outW, int *outH) {
+    pad::CropGeometry g{rotate, flipH != 0, flipV != 0, angle};
+    int x = 0, y = 0, w = 0, h = 0;
+    pad::sourceBoundsForRegion(srcW, srcH, crop4, g, regionX, regionY, regionW, regionH, x, y, w, h);
+    if (outX) *outX = x;
+    if (outY) *outY = y;
+    if (outW) *outW = w;
+    if (outH) *outH = h;
+}
+
+extern "C" void pad_frame_geometry_f32(const float *src, int tileW, int tileH, int tileOriginX, int tileOriginY,
+                                       int srcW, int srcH, const double *crop4,
+                                       int rotate, int flipH, int flipV, double angle,
+                                       int regionX, int regionY, int regionW, int regionH,
+                                       float *dst) {
+    pad::CropGeometry g{rotate, flipH != 0, flipV != 0, angle};
+    parallel(regionH, 32, [&](int y0, int y1) {
+        pad::frameRegionFloat3(src, tileW, tileH, tileOriginX, tileOriginY,
+                               srcW, srcH, crop4, g,
+                               regionX, regionY + y0, regionW, y1 - y0,
+                               dst + size_t(y0) * regionW * 3);
+    });
+}
+
+extern "C" void pad_frame_geometry_u16(const uint16_t *src, int tileW, int tileH, int tileOriginX, int tileOriginY,
+                                       int srcW, int srcH, const double *crop4,
+                                       int rotate, int flipH, int flipV, double angle,
+                                       int regionX, int regionY, int regionW, int regionH,
+                                       uint16_t *dst) {
+    pad::CropGeometry g{rotate, flipH != 0, flipV != 0, angle};
+    parallel(regionH, 32, [&](int y0, int y1) {
+        pad::frameRegionRGBA16(src, tileW, tileH, tileOriginX, tileOriginY,
+                               srcW, srcH, crop4, g,
+                               regionX, regionY + y0, regionW, y1 - y0,
+                               dst + size_t(y0) * regionW * 4);
+    });
 }

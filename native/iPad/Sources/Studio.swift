@@ -191,13 +191,14 @@ struct Studio: View {
                             symbol("plus.square.on.square", "Add to roll") { grouping = GroupRequest(photos: [session]) }
                         }
                         symbol("crop", "Crop") { cropping = true }
-                            .foregroundStyle(session.edit.crop == nil ? .white : Color.marker)
+                            .foregroundStyle((session.edit.crop == nil && session.edit.geometry == nil) ? .white : Color.marker)
                             .fullScreenCover(isPresented: $cropping) {
-                                CropEditor(size: session.frame.size, current: session.edit.crop, load: {
+                                CropEditor(size: session.frame.size, current: session.edit.crop, currentGeometry: session.edit.geometry, load: {
                                     try await Darkroom.shared.cropProof(session.frame, session.edit)
-                                }, apply: { crop in session.update { $0.crop = crop } })
+                                }, apply: { crop, geom in session.update { $0.crop = crop; $0.geometry = geom } })
                             }
                             .onChange(of: session.edit.crop) { zoom = Zoom() }
+                            .onChange(of: session.edit.geometry) { zoom = Zoom() }
                         symbol("square.and.arrow.up", "Export") { share = true }
                             .popover(isPresented: $share) {
                                 ExportPanel(session: session) { repeatLast in

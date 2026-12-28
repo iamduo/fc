@@ -55,6 +55,51 @@ struct BatchExportSetup: Codable, Equatable {
     var includeUnadjustedPair: Bool = false
     var namingTemplate: String = "{source}-{stock}-{output}"
     var collisionPolicy: BatchExportCollisionPolicy = .numberedCopy
+    var outputEdge: Int = 0
+    var jpegQuality: Int = 96
+    var preserveMetadata: Bool = true
+
+    enum CodingKeys: String, CodingKey {
+        case format, accelerated, includeRecipes, includeUnadjustedPair
+        case namingTemplate, collisionPolicy, outputEdge, jpegQuality, preserveMetadata
+    }
+
+    init(format: BatchExportFormat = .png16,
+         accelerated: Bool = true,
+         includeRecipes: Bool = true,
+         includeUnadjustedPair: Bool = false,
+         namingTemplate: String = "{source}-{stock}-{output}",
+         collisionPolicy: BatchExportCollisionPolicy = .numberedCopy,
+         outputEdge: Int = 0,
+         jpegQuality: Int = 96,
+         preserveMetadata: Bool = true) {
+        self.format = format
+        self.accelerated = accelerated
+        self.includeRecipes = includeRecipes
+        self.includeUnadjustedPair = includeUnadjustedPair
+        self.namingTemplate = namingTemplate
+        self.collisionPolicy = collisionPolicy
+        self.outputEdge = outputEdge
+        self.jpegQuality = jpegQuality
+        self.preserveMetadata = preserveMetadata
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decodeIfPresent(BatchExportFormat.self, forKey: .format) ?? .png16
+        accelerated = try c.decodeIfPresent(Bool.self, forKey: .accelerated) ?? true
+        includeRecipes = try c.decodeIfPresent(Bool.self, forKey: .includeRecipes) ?? true
+        includeUnadjustedPair = try c.decodeIfPresent(Bool.self, forKey: .includeUnadjustedPair) ?? false
+        namingTemplate = try c.decodeIfPresent(String.self, forKey: .namingTemplate) ?? "{source}-{stock}-{output}"
+        collisionPolicy = try c.decodeIfPresent(BatchExportCollisionPolicy.self, forKey: .collisionPolicy) ?? .numberedCopy
+        outputEdge = try c.decodeIfPresent(Int.self, forKey: .outputEdge) ?? 0
+        jpegQuality = try c.decodeIfPresent(Int.self, forKey: .jpegQuality) ?? 96
+        preserveMetadata = try c.decodeIfPresent(Bool.self, forKey: .preserveMetadata) ?? true
+    }
+
+    var exportOptions: ExportOptions {
+        ExportOptions(outputEdge: outputEdge, jpegQuality: jpegQuality, preserveMetadata: preserveMetadata)
+    }
 
     static let defaultsKey = "FilmComputer.lastBatchExportSetup.v1"
 

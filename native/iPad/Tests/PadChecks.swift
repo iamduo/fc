@@ -5530,4 +5530,100 @@ import XCTest
         renderView(BatchExportSheet(initialScope: .current, currentSession: session, currentRoll: nil), size: portrait)
         renderView(LightingGroupsSheet(frameIDs: [session.id]) { _ in }, size: portrait)
     }
+
+    @MainActor
+    func testCropGeometryAndExportMetadata() async throws {
+        // Verify dihedral composition, inscribed rectangle bounds, and zero black-corner clamping.
+        var g = CropGeometry.identity
+        g = g.rotatedCW()
+        XCTAssertEqual(g.rotate, 90)
+        g = g.flippedHorizontal()
+        XCTAssertTrue(g.flip_h)
+        g = g.rotatedCW()
+        // R_90 o F_h o R_90 = F_v o R_180
+        XCTAssertEqual(g.rotate, 180)
+        XCTAssertFalse(g.flip_h)
+        XCTAssertTrue(g.flip_v)
+
+        let box = Framing.inscribed(Framing.full, aspect: 1.5, angle: 12.0)
+        XCTAssertTrue(Framing.isInsideRotated(box, aspect: 1.5, angle: 12.0))
+        XCTAssertLessThan(box.width, 1.0)
+        XCTAssertLessThan(box.height, 1.0)
+
+        // Create a temporary JPEG with EXIF Make, Model, and DateTimeOriginal.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fc-exif-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let srcURL = dir.appendingPathComponent("camera_src.jpg")
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 600 * 4,
+                                          space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        ctx.setFillColor(red: 0.45, green: 0.55, blue: 0.65, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        let cg = try XCTUnwrap(ctx.makeImage())
+        let dst = try XCTUnwrap(CGImageDestinationCreateWithURL(srcURL as CFURL, "public.jpeg" as CFString, 1, nil))
+        let srcMeta: [CFString: Any] = [
+            kCGImagePropertyTIFFDictionary: [
+                kCGImagePropertyTIFFMake: "Leica",
+                kCGImagePropertyTIFFModel: "M11",
+                kCGImagePropertyTIFFDateTime: "2026:08:05 14:11:00",
+            ],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: "2026:08:05 14:11:00",
+                kCGImagePropertyExifFocalLength: 50.0,
+                kCGImagePropertyExifFNumber: 2.0,
+                kCGImagePropertyExifISOSpeedRatings: [100],
+            ],
+        ]
+        CGImageDestinationAddImage(dst, cg, srcMeta as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dst))
+
+        let summary = try XCTUnwrap(ExportMetadata.summary(for: srcURL))
+        XCTAssertEqual(summary.camera, "Leica M11")
+        XCTAssertEqual(summary.captureDate, "2026:08:05 14:11:00")
+
+        let frame = try await Darkroom.shared.importPhoto(srcURL)
+        var edit = Edit.fresh(for: frame)
+        edit.assisted = false
+        edit.crop = [0.1, 0.1, 0.8, 0.8]
+        edit.geometry = CropGeometry(rotate: 90, flip_h: true, flip_v: false, angle: 4.5).canonical
+
+        // Preview + native region + export with outputEdge=300, jpegQuality=80, preserveMetadata=true
+        let proof = try await Darkroom.shared.develop(frame, edit, resolution: .proof)
+        XCTAssertGreaterThan(proof.height, proof.width)
+        let (_, regionTile) = try await Darkroom.shared.developRegion(frame, edit, visible: CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
+        XCTAssertGreaterThan(regionTile.width, 0)
+        XCTAssertGreaterThan(regionTile.height, 0)
+
+        let opts = ExportOptions(outputEdge: 300, jpegQuality: 80, preserveMetadata: true)
+        let exported = try await Darkroom.shared.export(frame, edit, format: .jpeg, sidecar: true, options: opts)
+        XCTAssertEqual(exported.count, 2)
+        defer { try? FileManager.default.removeItem(at: exported[0].deletingLastPathComponent()) }
+
+        let imgSrc = try XCTUnwrap(CGImageSourceCreateWithURL(exported[0] as CFURL, nil))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(imgSrc, 0, nil) as? [CFString: Any])
+        let outW = try XCTUnwrap(props[kCGImagePropertyPixelWidth] as? Int)
+        let outH = try XCTUnwrap(props[kCGImagePropertyPixelHeight] as? Int)
+        XCTAssertEqual(max(outW, outH), 300)
+        XCTAssertGreaterThan(outH, outW)
+        let outTiff = try XCTUnwrap(props[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+        XCTAssertEqual(outTiff[kCGImagePropertyTIFFMake] as? String, "Leica")
+        XCTAssertEqual(outTiff[kCGImagePropertyTIFFModel] as? String, "M11")
+        XCTAssertEqual(outTiff[kCGImagePropertyTIFFSoftware] as? String, "Film Computer")
+        let outExif = try XCTUnwrap(props[kCGImagePropertyExifDictionary] as? [CFString: Any])
+        XCTAssertEqual(outExif[kCGImagePropertyExifDateTimeOriginal] as? String, "2026:08:05 14:11:00")
+
+        // Recipe replay preserves geometry cleanly
+        let replayed = try await Darkroom.shared.readRecipe(exported[1], for: frame)
+        XCTAssertEqual(replayed.geometry, edit.geometry)
+        XCTAssertEqual(replayed.crop, edit.crop)
+
+        // Stripping metadata works when preserveMetadata=false
+        let stripped = try await Darkroom.shared.export(frame, edit, format: .jpeg, sidecar: false,
+                                                        options: ExportOptions(outputEdge: 0, jpegQuality: 96, preserveMetadata: false))
+        defer { try? FileManager.default.removeItem(at: stripped[0].deletingLastPathComponent()) }
+        let sSrc = try XCTUnwrap(CGImageSourceCreateWithURL(stripped[0] as CFURL, nil))
+        let sProps = (CGImageSourceCopyPropertiesAtIndex(sSrc, 0, nil) as? [CFString: Any]) ?? [:]
+        XCTAssertNil((sProps[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFMake])
+    }
 }

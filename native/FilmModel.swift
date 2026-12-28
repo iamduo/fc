@@ -236,6 +236,65 @@ struct LibraryIndex: Codable {
     }
 }
 
+// Discrete orientation + fine straighten applied after film development and before cropping.
+// Identity geometry is always omitted from JSON and recipes to keep older formats untouched.
+struct CropGeometry: Codable, Equatable, Hashable {
+    var rotate: Int = 0        // 0, 90, 180, 270 clockwise
+    var flip_h: Bool = false   // horizontal mirror after discrete rotation
+    var flip_v: Bool = false   // vertical mirror after discrete rotation
+    var angle: Double = 0.0    // fine clockwise straighten in degrees [-45, +45]
+
+    static let identity = CropGeometry()
+
+    var isIdentity: Bool {
+        rotate == 0 && !flip_h && !flip_v && abs(angle) < 1e-6
+    }
+
+    var hasStraighten: Bool { abs(angle) >= 1e-6 }
+
+    var canonical: CropGeometry? {
+        var r = ((rotate % 360) + 360) % 360
+        if ![0, 90, 180, 270].contains(r) { r = 0 }
+        var fh = flip_h, fv = flip_v
+        if fh && fv {
+            r = (r + 180) % 360
+            fh = false; fv = false
+        }
+        let clampedAngle = min(45.0, max(-45.0, angle.isFinite ? angle : 0.0))
+        let roundedAngle = abs(clampedAngle) < 1e-6 ? 0.0 : (clampedAngle * 10000).rounded() / 10000
+        let result = CropGeometry(rotate: r, flip_h: fh, flip_v: fv, angle: roundedAngle)
+        return result.isIdentity ? nil : result
+    }
+
+    static func valid(_ g: CropGeometry) -> Bool {
+        [0, 90, 180, 270].contains(g.rotate) && g.angle.isFinite && abs(g.angle) <= 45.0001
+    }
+
+    func orientedSize(_ size: CGSize) -> CGSize {
+        (rotate == 90 || rotate == 270) ? CGSize(width: size.height, height: size.width) : size
+    }
+
+    func rotatedCW() -> CropGeometry {
+        CropGeometry(rotate: (rotate + 90) % 360, flip_h: flip_v, flip_v: flip_h, angle: angle).canonical ?? .identity
+    }
+
+    func rotatedCCW() -> CropGeometry {
+        CropGeometry(rotate: (rotate + 270) % 360, flip_h: flip_v, flip_v: flip_h, angle: angle).canonical ?? .identity
+    }
+
+    func flippedHorizontal() -> CropGeometry {
+        CropGeometry(rotate: rotate, flip_h: !flip_h, flip_v: flip_v, angle: -angle).canonical ?? .identity
+    }
+
+    func flippedVertical() -> CropGeometry {
+        CropGeometry(rotate: rotate, flip_h: flip_h, flip_v: !flip_v, angle: -angle).canonical ?? .identity
+    }
+
+    var json: [String: Any] {
+        ["rotate": rotate, "flip_h": flip_h, "flip_v": flip_v, "angle": angle]
+    }
+}
+
 // Top-left coordinates in the oriented full negative. The wire format matches
 // Settings.crop on the desktop. Round origin and extent independently.
 struct Framing {
@@ -253,24 +312,210 @@ struct Framing {
         } else { rect = Self.full }
     }
 
-    func pixels(_ size: CGSize) -> CGRect {
-        let x = min(size.width - 1, (rect.minX * size.width).rounded())
-        let y = min(size.height - 1, (rect.minY * size.height).rounded())
-        return CGRect(x: x, y: y, width: min(size.width - x, max(1, (rect.width * size.width).rounded())),
-                      height: min(size.height - y, max(1, (rect.height * size.height).rounded())))
+    func pixels(_ size: CGSize, geometry: CropGeometry? = nil) -> CGRect {
+        let oriented = geometry?.orientedSize(size) ?? size
+        let x = min(oriented.width - 1, (rect.minX * oriented.width).rounded())
+        let y = min(oriented.height - 1, (rect.minY * oriented.height).rounded())
+        return CGRect(x: x, y: y,
+                      width: min(oriented.width - x, max(1, (rect.width * oriented.width).rounded())),
+                      height: min(oriented.height - y, max(1, (rect.height * oriented.height).rounded())))
     }
 
-    func source(_ r: CGRect) -> [Double] {
-        [rect.minX + r.minX * rect.width, rect.minY + r.minY * rect.height,
-         r.width * rect.width, r.height * rect.height]
+    /// Map a normalized point in the cropped/transformed view back to raw source normalized coordinates.
+    func mapOutputPointToSource(_ pt: CGPoint, sourceSize: CGSize, geometry: CropGeometry?) -> CGPoint {
+        var u = rect.minX + pt.x * rect.width
+        var v = rect.minY + pt.y * rect.height
+        guard let g = geometry, !g.isIdentity else { return CGPoint(x: u, y: v) }
+        let oriented = g.orientedSize(sourceSize)
+        let w1 = max(1, oriented.width), h1 = max(1, oriented.height)
+        if g.hasStraighten {
+            let rad = g.angle * .pi / 180.0
+            let c = cos(rad), s = sin(rad)
+            let dx = (u - 0.5) * w1, dy = (v - 0.5) * h1
+            u = 0.5 + (dx * c + dy * s) / w1
+            v = 0.5 + (-dx * s + dy * c) / h1
+        }
+        if g.flip_h { u = 1 - u }
+        if g.flip_v { v = 1 - v }
+        switch g.rotate {
+        case 90: return CGPoint(x: v, y: 1 - u)
+        case 180: return CGPoint(x: 1 - u, y: 1 - v)
+        case 270: return CGPoint(x: 1 - v, y: u)
+        default: return CGPoint(x: u, y: v)
+        }
     }
 
-    func visible(_ box: [Double]?) -> CGRect? {
+    /// Map a normalized point in raw source coordinates to the cropped/transformed view coordinates.
+    func mapSourcePointToOutput(_ pt: CGPoint, sourceSize: CGSize, geometry: CropGeometry?) -> CGPoint {
+        var u = pt.x, v = pt.y
+        if let g = geometry, !g.isIdentity {
+            switch g.rotate {
+            case 90: let nx = 1 - v, ny = u; u = nx; v = ny
+            case 180: u = 1 - u; v = 1 - v
+            case 270: let nx = v, ny = 1 - u; u = nx; v = ny
+            default: break
+            }
+            if g.flip_h { u = 1 - u }
+            if g.flip_v { v = 1 - v }
+            if g.hasStraighten {
+                let oriented = g.orientedSize(sourceSize)
+                let w1 = max(1, oriented.width), h1 = max(1, oriented.height)
+                let rad = g.angle * .pi / 180.0
+                let c = cos(rad), s = sin(rad)
+                let dx = (u - 0.5) * w1, dy = (v - 0.5) * h1
+                u = 0.5 + (dx * c - dy * s) / w1
+                v = 0.5 + (dx * s + dy * c) / h1
+            }
+        }
+        return CGPoint(x: (u - rect.minX) / rect.width, y: (v - rect.minY) / rect.height)
+    }
+
+    func source(_ r: CGRect, sourceSize: CGSize? = nil, geometry: CropGeometry? = nil) -> [Double] {
+        guard let g = geometry, !g.isIdentity, let sz = sourceSize else {
+            return [rect.minX + r.minX * rect.width, rect.minY + r.minY * rect.height,
+                    r.width * rect.width, r.height * rect.height]
+        }
+        let corners = [
+            CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+            CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY),
+        ].map { mapOutputPointToSource($0, sourceSize: sz, geometry: g) }
+        let minX = max(0, min(1, corners.map(\.x).min() ?? 0))
+        let maxX = max(minX + 1e-4, min(1, corners.map(\.x).max() ?? 1))
+        let minY = max(0, min(1, corners.map(\.y).min() ?? 0))
+        let maxY = max(minY + 1e-4, min(1, corners.map(\.y).max() ?? 1))
+        return [minX, minY, maxX - minX, maxY - minY]
+    }
+
+    func visible(_ box: [Double]?, sourceSize: CGSize? = nil, geometry: CropGeometry? = nil) -> CGRect? {
         guard let box, Self.valid(box) else { return nil }
-        let r = Framing(box).rect.intersection(rect)
-        guard !r.isEmpty else { return nil }
-        return CGRect(x: (r.minX - rect.minX) / rect.width, y: (r.minY - rect.minY) / rect.height,
-                      width: r.width / rect.width, height: r.height / rect.height)
+        guard let g = geometry, !g.isIdentity, let sz = sourceSize else {
+            let r = Framing(box).rect.intersection(rect)
+            guard !r.isEmpty else { return nil }
+            return CGRect(x: (r.minX - rect.minX) / rect.width, y: (r.minY - rect.minY) / rect.height,
+                          width: r.width / rect.width, height: r.height / rect.height)
+        }
+        let b = Framing(box).rect
+        let corners = [
+            CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY),
+            CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY),
+        ].map { mapSourcePointToOutput($0, sourceSize: sz, geometry: g) }
+        let mapped = CGRect(
+            x: corners.map(\.x).min() ?? 0,
+            y: corners.map(\.y).min() ?? 0,
+            width: max(0, (corners.map(\.x).max() ?? 0) - (corners.map(\.x).min() ?? 0)),
+            height: max(0, (corners.map(\.y).max() ?? 0) - (corners.map(\.y).min() ?? 0))
+        ).intersection(Self.full)
+        return mapped.isEmpty ? nil : mapped
+    }
+
+    /// Check whether all four corners of `r` in oriented [0,1]^2 stay inside the source rotated CW by `angle`.
+    static func isInsideRotated(_ r: CGRect, aspect: CGFloat, angle: Double) -> Bool {
+        guard abs(angle) >= 1e-6 else {
+            return r.minX >= -1e-6 && r.minY >= -1e-6 && r.maxX <= 1 + 1e-6 && r.maxY <= 1 + 1e-6
+        }
+        let rad = angle * .pi / 180.0
+        let c = CGFloat(cos(rad)), s = CGFloat(sin(rad))
+        let a = max(1e-4, aspect)
+        let cx = r.midX - 0.5, cy = r.midY - 0.5
+        let cu = (cx * a * c + cy * s) / a
+        let cv = -cx * a * s + cy * c
+        let hw = r.width * 0.5, hh = r.height * 0.5
+        let rx = hw * abs(c) + hh * abs(s) / a
+        let ry = hw * a * abs(s) + hh * abs(c)
+        return abs(cu) + rx <= 0.5 + 1e-6 && abs(cv) + ry <= 0.5 + 1e-6
+    }
+
+    /// Largest inscribed rectangle centered at `r.center` (shrinking proportionally if needed)
+    /// so zero black corners appear when rotated by `angle` degrees.
+    static func inscribed(_ r: CGRect, aspect: CGFloat, angle: Double) -> CGRect {
+        let clamped = CGRect(
+            x: max(0, min(1 - r.width, r.minX)),
+            y: max(0, min(1 - r.height, r.minY)),
+            width: min(1, max(0.04, r.width)),
+            height: min(1, max(0.04, r.height))
+        )
+        guard abs(angle) >= 1e-6 else { return clamped }
+        let rad = angle * .pi / 180.0
+        let c = CGFloat(cos(rad)), s = CGFloat(sin(rad))
+        let a = max(1e-4, aspect)
+
+        // First pull center inside the rotated source bounds if needed
+        var cx = clamped.midX - 0.5
+        var cy = clamped.midY - 0.5
+        let cu = (cx * a * c + cy * s) / a
+        let cv = -cx * a * s + cy * c
+        let limU = CGFloat(0.48), limV = CGFloat(0.48)
+        let clampedU = max(-limU, min(limU, cu))
+        let clampedV = max(-limV, min(limV, cv))
+        if clampedU != cu || clampedV != cv {
+            cx = (clampedU * a * c - clampedV * s) / a
+            cy = clampedU * a * s + clampedV * c
+        }
+        let availU = max(1e-4, 0.5 - abs(clampedU))
+        let availV = max(1e-4, 0.5 - abs(clampedV))
+        let hw = clamped.width * 0.5
+        let hh = clamped.height * 0.5
+        let reqU = hw * abs(c) + hh * abs(s) / a
+        let reqV = hw * a * abs(s) + hh * abs(c)
+        let scale = min(1.0, availU / max(1e-6, reqU), availV / max(1e-6, reqV))
+        let nw = max(0.04, clamped.width * scale)
+        let nh = max(0.04, clamped.height * scale)
+        return CGRect(x: 0.5 + cx - nw * 0.5, y: 0.5 + cy - nh * 0.5, width: nw, height: nh)
+    }
+
+    /// Largest centered rectangle with normalized width/height ratio `normalizedRatio` inside rotated frame.
+    static func fitted(_ normalizedRatio: CGFloat, aspect: CGFloat = 1, angle: Double = 0) -> CGRect {
+        guard abs(angle) >= 1e-6 else {
+            let w = min(1, normalizedRatio), h = min(1, 1 / normalizedRatio)
+            return CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
+        }
+        let rad = angle * .pi / 180.0
+        let ac = CGFloat(abs(cos(rad))), as_ = CGFloat(abs(sin(rad)))
+        let a = max(1e-4, aspect)
+        let rPx = normalizedRatio * a
+        let t1 = (0.5 * a) / max(1e-6, rPx * ac + as_)
+        let t2 = 0.5 / max(1e-6, rPx * as_ + ac)
+        let t = min(t1, t2)
+        let w = min(1, max(0.04, 2 * t * normalizedRatio))
+        let h = min(1, max(0.04, 2 * t))
+        return CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
+    }
+
+    /// Clamp a translated rectangle to stay strictly inside the rotated source bounds.
+    static func clampMove(_ r: CGRect, aspect: CGFloat, angle: Double) -> CGRect {
+        guard abs(angle) >= 1e-6 else {
+            return CGRect(x: min(1 - r.width, max(0, r.minX)),
+                          y: min(1 - r.height, max(0, r.minY)),
+                          width: r.width, height: r.height)
+        }
+        let rad = angle * .pi / 180.0
+        let c = CGFloat(cos(rad)), s = CGFloat(sin(rad))
+        let a = max(1e-4, aspect)
+        let hw = r.width * 0.5, hh = r.height * 0.5
+        let rx = hw * abs(c) + hh * abs(s) / a
+        let ry = hw * a * abs(s) + hh * abs(c)
+        let maxU = max(0, 0.5 - rx)
+        let maxV = max(0, 0.5 - ry)
+        let cx = r.midX - 0.5, cy = r.midY - 0.5
+        let cu = max(-maxU, min(maxU, (cx * a * c + cy * s) / a))
+        let cv = max(-maxV, min(maxV, -cx * a * s + cy * c))
+        let ncx = (cu * a * c - cv * s) / a
+        let ncy = cu * a * s + cv * c
+        return CGRect(x: 0.5 + ncx - hw, y: 0.5 + ncy - hh, width: r.width, height: r.height)
+    }
+
+    /// Transform a normalized crop rect under a single 90° CW/CCW rotation or H/V flip.
+    static func rotateRectCW(_ r: CGRect) -> CGRect {
+        CGRect(x: 1 - r.maxY, y: r.minX, width: r.height, height: r.width)
+    }
+    static func rotateRectCCW(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minY, y: 1 - r.maxX, width: r.height, height: r.width)
+    }
+    static func flipRectH(_ r: CGRect) -> CGRect {
+        CGRect(x: 1 - r.maxX, y: r.minY, width: r.width, height: r.height)
+    }
+    static func flipRectV(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height)
     }
 
     // LibRaw sizes before orientation, followed by its two sensor-relative
@@ -303,10 +548,5 @@ struct Framing {
     static func cameraCrop(_ data: [Int]) -> [Double]? {
         guard let box = camera(data) else { return nil }
         return [box.minX, box.minY, box.width, box.height]
-    }
-
-    static func fitted(_ ratio: CGFloat) -> CGRect {
-        let w = min(1, ratio), h = min(1, 1 / ratio)
-        return CGRect(x: (1-w)/2, y: (1-h)/2, width: w, height: h)
     }
 }

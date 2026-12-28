@@ -547,7 +547,7 @@ struct LensReveal<Frame: Equatable, Picture: View>: View {
             .onChange(of: image, initial: true) { before, after in
                 defer { displayed = edit }
                 guard !reduceMotion, var old = displayed, edit.lens != old.lens,
-                      edit.material == old.material, edit.crop == old.crop else {
+                      edit.material == old.material, edit.crop == old.crop, edit.geometry == old.geometry else {
                     if edit != displayed { previous = nil }
                     return
                 }

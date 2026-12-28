@@ -1125,12 +1125,19 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var format by remember { mutableStateOf(ExportFormat.HEIC) }
+    var outputEdge by remember { mutableStateOf(0) }
+    var quality by remember { mutableStateOf(96) }
+    var preserveMetadata by remember { mutableStateOf(true) }
     var sidecar by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    val cropPx = Framing.pixels(edit.crop, frame.width, frame.height)
+    val longEdge = kotlin.math.max(cropPx.w, cropPx.h)
+    val outW = if (outputEdge > 0 && longEdge > outputEdge) kotlin.math.max(1, kotlin.math.round(cropPx.w * outputEdge.toDouble() / longEdge).toInt()) else cropPx.w
+    val outH = if (outputEdge > 0 && longEdge > outputEdge) kotlin.math.max(1, kotlin.math.round(cropPx.h * outputEdge.toDouble() / longEdge).toInt()) else cropPx.h
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelHeading("Export", "${frame.width} × ${frame.height} full resolution")
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PanelHeading("Export", "$outW × $outH px")
 
             ExportFormat.entries.forEach { fmt ->
                 Row(
@@ -1148,6 +1155,29 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 }
             }
 
+            SectionCaption("Long edge")
+            val edgeOptions = listOf(0 to "Orig", 4096 to "4096", 3000 to "3000", 2048 to "2048", 1600 to "1600", 1080 to "1080")
+            Row(modifier = Modifier.fillMaxWidth()) {
+                edgeOptions.forEach { (edgeVal, label) ->
+                    PanelOption(label, outputEdge == edgeVal, Modifier.weight(1f)) {
+                        outputEdge = edgeVal
+                    }
+                }
+            }
+
+            if (format == ExportFormat.JPEG || format == ExportFormat.HEIC) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    SectionCaption("${format.label} quality")
+                    Text("$quality%", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Marker)
+                }
+                Slider(
+                    value = quality.toFloat(),
+                    onValueChange = { quality = kotlin.math.round(it).toInt().coerceIn(60, 100) },
+                    valueRange = 60f..100f,
+                    colors = SliderDefaults.colors(thumbColor = FcColors.Marker, activeTrackColor = FcColors.Marker),
+                )
+            }
+
             SectionCaption("Save location")
             Row(modifier = Modifier.fillMaxWidth()) {
                 ExportSaveDestination.entries.forEach { dest ->
@@ -1162,6 +1192,14 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 fontFamily = FontFamily.Monospace,
                 color = FcColors.SilverDim,
             )
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Preserve EXIF metadata", color = FcColors.Ink, fontSize = 14.sp)
+                PanelSwitch(
+                    checked = preserveMetadata,
+                    onCheckedChange = { preserveMetadata = it },
+                )
+            }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Include .film.json recipe", color = FcColors.Ink, fontSize = 14.sp)
@@ -1198,7 +1236,7 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                         onClick = {
                             busy = true
                             scope.launch {
-                                vm.exportFrame(frame, format, sidecar)
+                                vm.exportFrame(frame, format, sidecar, outputEdge, quality, preserveMetadata)
                                     .onSuccess { res ->
                                         val uris = arrayListOf(vm.engine.shareUri(res.file))
                                         res.sidecarFile?.let { uris.add(vm.engine.shareUri(it)) }
@@ -1229,7 +1267,7 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                         onClick = {
                             busy = true
                             scope.launch {
-                                vm.exportFrame(frame, format, sidecar)
+                                vm.exportFrame(frame, format, sidecar, outputEdge, quality, preserveMetadata)
                                     .onSuccess { res ->
                                         val destPath = vm.exportDestination.relativePath
                                         vm.engine.saveToGallery(res.file, res.actualFormat.mime, destPath)

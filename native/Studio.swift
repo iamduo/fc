@@ -169,7 +169,7 @@ struct Picture: View {
                         LinkedTarget(point: point, image: image.size, aspect: aspect)
                             .allowsHitTesting(false)
                     }
-                    if let r = Framing(m.edit.crop).visible(m.edit.subject), m.edit.assist, m.mode == "current" {
+                    if let r = Framing(m.edit.crop).visible(m.edit.subject, sourceSize: m.originalSize, geometry: m.edit.geometry), m.edit.assist, m.mode == "current" {
                         Rectangle().stroke(FilmIdentity.signal, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                             .frame(width: r.width * w, height: r.height * h).position(x: r.midX * w, y: r.midY * h)
                     }

@@ -204,101 +204,171 @@ struct ExportPanel: View {
     let session: Session
     var onBatchExport: ((Bool) -> Void)? = nil
     @State private var format = Format.tiff
+    @State private var options = ExportOptions()
     @State private var sidecar = true
     @State private var pending = false
     @State private var error: String?
     @State private var output: [URL] = []
     private var hasLastBatchSetup: Bool { BatchExportSetup.loadLast() != nil }
+    private var exportDimensions: CGSize { options.resolvedDimensions(for: session.printSize) }
     var body: some View {
-        ToolPanel(width: 386) {
-            VStack(alignment: .leading, spacing: 18) {
-                PanelHeading(title: "Export print", caption: session.frame.name)
-                HStack(spacing: 14) {
-                    PrintThumbnail(print: session.printView(), width: 106, height: 74)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(session.filmName).font(.body.weight(.medium))
-                        Text("\(Int(session.printSize.width)) × \(Int(session.printSize.height)) px").monospacedDigit()
-                        Text("\(format == .jpeg ? 8 : 16)-bit sRGB").foregroundStyle(Color.silver)
-                    }.font(.subheadline)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    SectionCaption("File format")
-                    HStack(spacing: 0) {
-                        ForEach(Format.allCases, id: \.self) { item in
-                            PanelOption(title: item.rawValue, selected: format == item,
-                                        detail: item == .jpeg ? "8-bit" : "16-bit") {
-                                format = item
-                            }.accessibilityIdentifier("format-" + item.rawValue)
-                        }
+        ToolPanel(width: 400) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    PanelHeading(title: "Export print", caption: session.frame.name)
+                    HStack(spacing: 14) {
+                        PrintThumbnail(print: session.printView(), width: 106, height: 74)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(session.filmName).font(.body.weight(.medium))
+                            Text("\(Int(exportDimensions.width)) × \(Int(exportDimensions.height)) px").monospacedDigit()
+                            Text("\(format == .jpeg ? 8 : 16)-bit sRGB").foregroundStyle(Color.silver)
+                        }.font(.subheadline)
                     }
-                }.disabled(pending)
-                HStack {
+                    if let meta = ExportMetadata.summary(for: session.frame.url) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let cam = meta.camera { Text(cam).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)) }
+                            if let lens = meta.lens { Text(lens).font(.caption).foregroundStyle(Color.silver) }
+                            if let exp = meta.exposureLine { Text(exp).font(.caption.monospacedDigit()).foregroundStyle(Color.silver) }
+                            if let dt = meta.captureDate { Text("Captured " + dt).font(.caption).foregroundStyle(Color.silver) }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Include recipe").font(.body.weight(.medium))
-                        Text(".film.json").font(.footnote.monospaced()).foregroundStyle(Color.silver)
-                    }
-                    Spacer()
-                    PanelSwitch(label: "Recipe", enabled: $sidecar)
-                }.disabled(pending)
-                if let error { Text(error).font(.footnote).foregroundStyle(Color.marker) }
-                if pending {
-                    HStack { ProgressView(); Text("Developing full resolution…") }
-                        .frame(maxWidth: .infinity).frame(height: 50)
-                } else {
-                    Button {
-                        pending = true
-                        error = nil
-                        Task {
-                            do { output = try await Darkroom.shared.export(session.frame, session.edit, format: format, sidecar: sidecar) }
-                            catch { self.error = error.localizedDescription }
-                            pending = false
-                        }
-                    } label: {
-                        Label("Save or share", systemImage: "square.and.arrow.up")
-                            .font(.body.weight(.semibold)).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity).frame(height: 50)
-                            .background(Color.marker, in: RoundedRectangle(cornerRadius: 9))
-                    }
-                }
-                if let onBatchExport {
-                    Divider().overlay(Color.rule)
-                    VStack(spacing: 8) {
-                        Button {
-                            onBatchExport(false)
-                        } label: {
-                            HStack {
-                                Label("Batch Export…", systemImage: "square.and.arrow.up.on.square")
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
+                        SectionCaption("File format")
+                        HStack(spacing: 0) {
+                            ForEach(Format.allCases, id: \.self) { item in
+                                PanelOption(title: item.rawValue, selected: format == item,
+                                            detail: item == .jpeg ? "8-bit" : "16-bit") {
+                                    format = item
+                                }.accessibilityIdentifier("format-" + item.rawValue)
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 42)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                         }
-                        .disabled(pending)
-                        .accessibilityIdentifier("studio-batch-export")
-                        if hasLastBatchSetup {
+                    }.disabled(pending)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            SectionCaption("Long edge")
+                            Spacer()
+                            Text(ExportOptions.edgeLabel(options.outputEdge))
+                                .font(.caption.monospaced()).foregroundStyle(Color.marker)
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
+                            ForEach(ExportOptions.edgePresets, id: \.self) { edge in
+                                let active = options.outputEdge == edge
+                                Button { options.outputEdge = edge } label: {
+                                    Text(ExportOptions.edgeLabel(edge))
+                                        .font(.caption.weight(active ? .semibold : .medium))
+                                        .foregroundStyle(active ? .black : .white)
+                                        .frame(maxWidth: .infinity).frame(height: 34)
+                                        .background(active ? Color.marker : Color.white.opacity(0.06),
+                                                    in: RoundedRectangle(cornerRadius: 7))
+                                }
+                                .accessibilityIdentifier("export-edge-\(edge)")
+                            }
+                        }
+                    }.disabled(pending)
+                    if format == .jpeg {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                SectionCaption("JPEG quality")
+                                Spacer()
+                                Text("\(options.clampedQuality)%")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(Color.marker)
+                            }
+                            CalibratedScale(
+                                value: Double(options.clampedQuality),
+                                range: 60...100,
+                                defaultValue: 96,
+                                step: 1,
+                                majorCount: 4,
+                                minorPerMajor: 5,
+                                height: 40,
+                                onPreview: { options.jpegQuality = Int($0.rounded()) },
+                                onCommit: {},
+                                onCancel: {}
+                            )
+                            .accessibilityLabel("JPEG quality")
+                            .accessibilityIdentifier("export-jpeg-quality")
+                        }.disabled(pending)
+                    }
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Preserve EXIF metadata").font(.body.weight(.medium))
+                            Text("Capture date, camera, lens, GPS").font(.footnote).foregroundStyle(Color.silver)
+                        }
+                        Spacer()
+                        PanelSwitch(label: "Preserve EXIF metadata", enabled: $options.preserveMetadata)
+                    }.disabled(pending)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Include recipe").font(.body.weight(.medium))
+                            Text(".film.json").font(.footnote.monospaced()).foregroundStyle(Color.silver)
+                        }
+                        Spacer()
+                        PanelSwitch(label: "Recipe", enabled: $sidecar)
+                    }.disabled(pending)
+                    if let error { Text(error).font(.footnote).foregroundStyle(Color.marker) }
+                    if pending {
+                        HStack { ProgressView(); Text("Developing full resolution…") }
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                    } else {
+                        Button {
+                            pending = true
+                            error = nil
+                            let chosen = options
+                            Task {
+                                do { output = try await Darkroom.shared.export(session.frame, session.edit, format: format, sidecar: sidecar, options: chosen) }
+                                catch { self.error = error.localizedDescription }
+                                pending = false
+                            }
+                        } label: {
+                            Label("Save or share", systemImage: "square.and.arrow.up")
+                                .font(.body.weight(.semibold)).foregroundStyle(.black)
+                                .frame(maxWidth: .infinity).frame(height: 50)
+                                .background(Color.marker, in: RoundedRectangle(cornerRadius: 9))
+                        }
+                    }
+                    if let onBatchExport {
+                        Divider().overlay(Color.rule)
+                        VStack(spacing: 8) {
                             Button {
-                                onBatchExport(true)
+                                onBatchExport(false)
                             } label: {
                                 HStack {
-                                    Label("Repeat last export…", systemImage: "arrow.clockwise")
+                                    Label("Batch Export…", systemImage: "square.and.arrow.up.on.square")
                                         .font(.subheadline.weight(.medium))
                                     Spacer()
                                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
                                 }
-                                .foregroundStyle(Color.marker)
+                                .foregroundStyle(.white)
                                 .padding(.horizontal, 12).frame(height: 42)
-                                .background(Color.marker.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                             }
                             .disabled(pending)
-                            .accessibilityIdentifier("studio-repeat-last-export")
+                            .accessibilityIdentifier("studio-batch-export")
+                            if hasLastBatchSetup {
+                                Button {
+                                    onBatchExport(true)
+                                } label: {
+                                    HStack {
+                                        Label("Repeat last export…", systemImage: "arrow.clockwise")
+                                            .font(.subheadline.weight(.medium))
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
+                                    }
+                                    .foregroundStyle(Color.marker)
+                                    .padding(.horizontal, 12).frame(height: 42)
+                                    .background(Color.marker.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                                }
+                                .disabled(pending)
+                                .accessibilityIdentifier("studio-repeat-last-export")
+                            }
                         }
                     }
-                }
-            }.padding(20)
+                }.padding(20)
+            }
         }
         .interactiveDismissDisabled(pending)
         .sheet(isPresented: Binding(get: { !output.isEmpty }, set: { if !$0 { output = [] } })) {

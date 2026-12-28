@@ -79,7 +79,7 @@ struct PrintView: View {
     @State private var error: String?
     @State private var refining = false
     var aspect: CGFloat {
-        let size = Framing(edit.crop).pixels(frame.size).size
+        let size = Framing(edit.crop).pixels(frame.size, geometry: edit.geometry).size
         return size.width / size.height
     }
     private func surface(_ rendered: RenderedSurface) -> some View {
@@ -119,7 +119,7 @@ struct PrintView: View {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
         let clamped = crop.intersection(unit)
         let base = clamped.isEmpty ? unit : clamped
-        let request = NativeRequest(key: nativeKey, visible: base, pixels: Framing(edit.crop).pixels(frame.size).size)
+        let request = NativeRequest(key: nativeKey, visible: base, pixels: Framing(edit.crop).pixels(frame.size, geometry: edit.geometry).size)
         if let tile = nativeTile, request.canReuse(tile.0, coverage: tile.1,
              tileEdge: max(tile.2.width, tile.2.height), visible: base) { return nil }
         return request
@@ -610,7 +610,7 @@ private struct ZoomCanvas: View, Animatable {
                 if !immersive && !visible.isEmpty {
                     ZStack(alignment: .topLeading) {
                         Brackets(crop: crop.relative(to: region))
-                        if let box = Framing(session.edit.crop).visible(session.edit.subject), session.edit.assisted {
+                        if let box = Framing(session.edit.crop).visible(session.edit.subject, sourceSize: session.frame.size, geometry: session.edit.geometry), session.edit.assisted {
                             let subject = box.relative(to: region)
                             Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                                 .frame(width: visible.width * subject.width, height: visible.height * subject.height)

@@ -558,7 +558,7 @@ struct PinnedCompareView: View {
     }
 
     private var workingAspect: CGFloat {
-        let size = Framing(workingEdit.crop).pixels(workingFrame.size).size
+        let size = Framing(workingEdit.crop).pixels(workingFrame.size, geometry: workingEdit.geometry).size
         return size.width / max(1, size.height)
     }
 
@@ -593,7 +593,7 @@ struct PinnedCompareView: View {
     }
 
     private func aspect(for frame: Frame, edit: Edit) -> CGFloat {
-        let size = Framing(edit.crop).pixels(frame.size).size
+        let size = Framing(edit.crop).pixels(frame.size, geometry: edit.geometry).size
         return size.width / max(1, size.height)
     }
 

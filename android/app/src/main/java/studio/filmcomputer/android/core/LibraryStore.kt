@@ -132,8 +132,17 @@ class LibraryStore internal constructor(filesDir: File) {
                 risk = d.optDouble("risk", 0.0),
             )
         }
+        val geometry = o.optJSONObject("geometry")?.let { g ->
+            CropGeometry(
+                rotate = g.optInt("rotate", 0),
+                flipH = g.optBoolean("flip_h", false),
+                flipV = g.optBoolean("flip_v", false),
+                angle = g.optDouble("angle", 0.0),
+            ).canonical()
+        }
         return Edit(
             crop = o.optJSONArray("crop")?.let { a -> List(a.length()) { a.getDouble(it) } } ?: initialCrop,
+            geometry = geometry,
             intent = IntentMode.fromWire(o.optString("intent", "auto")),
             subject = o.optJSONArray("subject")?.let { a -> List(a.length()) { a.getDouble(it) } },
             finish = finish,
@@ -160,6 +169,14 @@ class LibraryStore internal constructor(filesDir: File) {
 
     fun encodeEdit(edit: Edit): JSONObject = JSONObject().apply {
         edit.crop?.let { put("crop", JSONArray(it)) }
+        edit.geometry?.canonical()?.let { g ->
+            put("geometry", JSONObject().apply {
+                put("rotate", g.rotate)
+                put("flip_h", g.flipH)
+                put("flip_v", g.flipV)
+                put("angle", g.angle)
+            })
+        }
         put("intent", edit.intent.wire)
         edit.subject?.let { put("subject", JSONArray(it)) }
         put("finish", JSONObject().apply {

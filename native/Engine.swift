@@ -61,6 +61,7 @@ struct Edit: Codable, Equatable {
     var one_light: Bool?
     var paper: String?
     var crop: [Double]?
+    var geometry: CropGeometry?
     var subject: [Double]?
     var manual = ["film_ev":0.0,"print_ev":0.0,"warmth":0.0,"tint":0.0]
     var locks: [String] = []
@@ -254,6 +255,11 @@ struct Edit: Codable, Equatable {
             settings["scan"] = active.flatJSON()
         } else {
             settings.removeValue(forKey: "scan")
+        }
+        if let g = geometry?.canonical {
+            settings["geometry"] = g.json
+        } else {
+            settings.removeValue(forKey: "geometry")
         }
         settings["slide_view"] = material == "reversal" ? effectiveSlideView : nil
         return settings
@@ -871,7 +877,7 @@ struct Inspection {
             return
         }
         let decoded = try? JSONDecoder().decode(Edit.self, from: proof.editData)
-        let sameCrop = decoded?.crop == edit.crop
+        let sameCrop = decoded?.crop == edit.crop && decoded?.geometry == edit.geometry
         let ref = PinnedProofRef(
             id: "proof:\(proof.id)",
             kind: .namedProof,
@@ -893,7 +899,7 @@ struct Inspection {
             return
         }
         let decoded = try? JSONDecoder().decode(Edit.self, from: entry.editData)
-        let sameCrop = decoded?.crop == edit.crop
+        let sameCrop = decoded?.crop == edit.crop && decoded?.geometry == edit.geometry
         let ref = PinnedProofRef(
             id: "history:\(entry.id)",
             kind: .historyStep,
@@ -1357,7 +1363,8 @@ struct Inspection {
         let p = scalePoint ?? CGPoint(x: 0.5, y: 0.5)
         let w = 0.16, h = 0.16
         edit.subject = Framing(edit.crop).source(CGRect(x: min(max(p.x - w / 2, 0), 1 - w),
-                                                        y: min(max(p.y - h / 2, 0), 1 - h), width: w, height: h))
+                                                        y: min(max(p.y - h / 2, 0), 1 - h), width: w, height: h),
+                                                 sourceSize: originalSize, geometry: edit.geometry)
         picking = false
         edit.assist = true
         changed()
@@ -1450,7 +1457,7 @@ struct Inspection {
     @Published var viewport=CGSize(width:1024,height:768)
     private(set) var detailOrigin="current"
     var originalSize = CGSize(width: 1, height: 1)
-    var nativeSize: CGSize { Framing(edit.crop).pixels(originalSize).size }
+    var nativeSize: CGSize { Framing(edit.crop).pixels(originalSize, geometry: edit.geometry).size }
 
     func cropProof() async throws -> (CGImage, CGRect?) {
         guard let source else { throw Problem("No photograph.") }
@@ -1463,12 +1470,16 @@ struct Inspection {
         return (image, Framing.camera(reply["camera_metadata"] as? [Int] ?? []))
     }
 
-    func setCrop(_ crop: [Double]?) {
-        guard edit.crop != crop else { return }
+    func setCrop(_ crop: [Double]?, geometry: CropGeometry? = nil) {
+        let canonical = geometry?.canonical
+        guard edit.crop != crop || edit.geometry != canonical else { return }
         edit.crop = crop
+        edit.geometry = canonical
         var saved = active.frozen
         if var settings = saved?["settings"] as? Object {
             settings["crop"] = crop
+            if let canonical { settings["geometry"] = canonical.json }
+            else { settings.removeValue(forKey: "geometry") }
             saved?["settings"] = settings
         }
         remember(frozen: saved)
@@ -1499,6 +1510,7 @@ struct Inspection {
     @Published var status="ready"
     @Published var subjectText=""
     @Published var meta=""
+    @Published var photoMetadata: PhotoMetadataSummary? = nil
     @Published var isRaw=false
     @Published private var cameraReading: (version: Int, ev: Double, curve: Bool)?
     // During replay, reset and undo the previous profile's reading may still
@@ -1545,6 +1557,7 @@ struct Inspection {
         source=url;name=url.lastPathComponent;credit=text
         point=[0.5,0.5];picking=false;edit=active.edit;mode="current"
         cameraReading=nil
+        photoMetadata = ExportMetadata.summary(for: url)
         meta="";isRaw=false;info="";decision="Reading the scene…";status="";subjectText="";values=[:];fileSaved=nil
         update(extra: ["resolve": true])
     }
@@ -1574,17 +1587,86 @@ struct Inspection {
     func save(tiff:Bool=false,accelerated:Bool=false,jpeg:Bool=false){
         guard let url=source,!waiting else{return}
         let panel=NSSavePanel()
-        panel.title="Export at original size"
+        panel.title="Export print"
         panel.allowedContentTypes=tiff ? [.tiff] : jpeg ? [.jpeg] : [.png]
         panel.nameFieldStringValue=url.deletingPathExtension().lastPathComponent+"-"+edit.material+(tiff ? ".tif":jpeg ? ".jpg":".png")
         panel.message="Choose a new filename to preserve the original."
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
+
+        let sizeRow = NSStackView()
+        sizeRow.orientation = .horizontal
+        sizeRow.spacing = 8
+        let sizeLabel = NSTextField(labelWithString: "Long edge:")
+        let sizePopup = NSPopUpButton()
+        for edge in ExportOptions.edgePresets {
+            let dims = ExportOptions(outputEdge: edge).resolvedDimensions(for: nativeSize)
+            let label = edge == 0
+                ? "Original (\(Int(nativeSize.width)) × \(Int(nativeSize.height)) px)"
+                : "\(edge) px (\(Int(dims.width)) × \(Int(dims.height)) px)"
+            sizePopup.addItem(withTitle: label)
+            sizePopup.lastItem?.tag = edge
+        }
+        sizeRow.addArrangedSubview(sizeLabel)
+        sizeRow.addArrangedSubview(sizePopup)
+        stack.addArrangedSubview(sizeRow)
+
+        var qualitySlider: NSSlider?
+        if jpeg {
+            let qRow = NSStackView()
+            qRow.orientation = .horizontal
+            qRow.spacing = 8
+            let qLabel = NSTextField(labelWithString: "JPEG quality:")
+            let slider = NSSlider(value: 96, minValue: 60, maxValue: 100, target: nil, action: nil)
+            slider.numberOfTickMarks = 9
+            slider.frame.size.width = 160
+            let qValue = NSTextField(labelWithString: "96%")
+            qValue.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            @MainActor class QualityWatcher: NSObject {
+                let label: NSTextField
+                init(_ l: NSTextField) { label = l }
+                @objc func update(_ sender: NSSlider) {
+                    label.stringValue = "\(Int(sender.doubleValue.rounded()))%"
+                }
+            }
+            let watcher = QualityWatcher(qValue)
+            slider.target = watcher
+            slider.action = #selector(QualityWatcher.update(_:))
+            objc_setAssociatedObject(slider, "watcher", watcher, .OBJC_ASSOCIATION_RETAIN)
+            qRow.addArrangedSubview(qLabel)
+            qRow.addArrangedSubview(slider)
+            qRow.addArrangedSubview(qValue)
+            stack.addArrangedSubview(qRow)
+            qualitySlider = slider
+        }
+
+        let metadataCheck = NSButton(checkboxWithTitle: "Preserve EXIF metadata (capture date, camera, lens, GPS)", target: nil, action: nil)
+        metadataCheck.state = .on
+        stack.addArrangedSubview(metadataCheck)
+
         let recipe = NSButton(checkboxWithTitle: "Include a replayable .film.json recipe", target: nil, action: nil)
         recipe.state = .on
-        recipe.sizeToFit()
-        panel.accessoryView = recipe
+        stack.addArrangedSubview(recipe)
+
+        stack.setFrameSize(stack.fittingSize)
+        panel.accessoryView = stack
         if panel.runModal() == .OK,let out=panel.url {
             guard !FileManager.default.fileExists(atPath:out.path) else {error="Use a new file name to keep your original and previous exports.";return}
-            exporting=true;fileSaved=nil;update(extra:["target":out.path,"accelerated":accelerated,"sidecar":recipe.state == .on],command:"export")
+            let chosenEdge = sizePopup.selectedItem?.tag ?? 0
+            let chosenQuality = jpeg ? Int((qualitySlider?.doubleValue ?? 96).rounded()) : 96
+            exporting=true;fileSaved=nil
+            update(extra:[
+                "target":out.path,
+                "accelerated":accelerated,
+                "sidecar":recipe.state == .on,
+                "output_edge":chosenEdge,
+                "jpeg_quality":chosenQuality,
+                "preserve_metadata":metadataCheck.state == .on
+            ],command:"export")
         }
     }
     func resizeInspection(_ pixels:CGSize) {
@@ -1710,7 +1792,8 @@ struct Inspection {
         if picking {
             let w=0.16,h=0.16
             edit.subject = Framing(edit.crop).source(CGRect(x: min(max(x-w/2,0),1-w),
-                                                           y: min(max(y-h/2,0),1-h), width: w, height: h))
+                                                           y: min(max(y-h/2,0),1-h), width: w, height: h),
+                                                     sourceSize: originalSize, geometry: edit.geometry)
             picking=false;edit.assist=true;changed()
         }else{magnify(1)}
     }
@@ -1832,7 +1915,7 @@ struct Inspection {
                 let kind=scene["subject_source"] as? String ?? ""
                 if self.scalePoint == nil {
                     let face = (scene["faces"] as? [[Double]])?.first
-                    if let box = Framing(self.edit.crop).visible(self.edit.subject ?? face) {
+                    if let box = Framing(self.edit.crop).visible(self.edit.subject ?? face, sourceSize: self.originalSize, geometry: self.edit.geometry) {
                         self.placeScale(CGPoint(x: box.midX, y: box.midY))
                     } else { self.placeScale(CGPoint(x: 0.5, y: 0.5)) }
                 }

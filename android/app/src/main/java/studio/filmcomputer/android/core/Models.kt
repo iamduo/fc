@@ -562,8 +562,39 @@ enum class IntentMode(val wire: String, val title: String) {
     }
 }
 
+data class CropGeometry(
+    val rotate: Int = 0,
+    val flipH: Boolean = false,
+    val flipV: Boolean = false,
+    val angle: Double = 0.0,
+) {
+    val isIdentity: Boolean
+        get() = rotate == 0 && !flipH && !flipV && abs(angle) < 1e-6
+
+    fun canonical(): CropGeometry? {
+        var r = ((rotate % 360) + 360) % 360
+        if (r !in setOf(0, 90, 180, 270)) r = 0
+        var fh = flipH
+        var fv = flipV
+        if (fh && fv) {
+            r = (r + 180) % 360
+            fh = false
+            fv = false
+        }
+        val a = angle.coerceIn(-45.0, 45.0).let { if (abs(it) < 1e-6) 0.0 else round(it * 10000.0) / 10000.0 }
+        val g = CropGeometry(r, fh, fv, a)
+        return if (g.isIdentity) null else g
+    }
+
+    companion object {
+        fun valid(g: CropGeometry): Boolean =
+            g.rotate in setOf(0, 90, 180, 270) && g.angle.isFinite() && abs(g.angle) <= 45.0001
+    }
+}
+
 data class Edit(
     val crop: List<Double>? = null,
+    val geometry: CropGeometry? = null,
     val intent: IntentMode = IntentMode.AUTO,
     val subject: List<Double>? = null,
     val finish: Finish = Finish(),

@@ -257,6 +257,7 @@ enum Intent: String, Codable, CaseIterable {
 
 struct Edit: Codable, Hashable {
     var crop: [Double]?
+    var geometry: CropGeometry?
     var intent: Intent = .auto
     var subject: [Double]?
     var finish = Finish()
@@ -506,7 +507,7 @@ struct Edit: Codable, Hashable {
 
 extension Edit {
     enum CodingKeys: String, CodingKey {
-        case crop, intent, subject, finish, filter, lens_filter
+        case crop, geometry, intent, subject, finish, filter, lens_filter
         case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
         case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
         case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery, virtual, frozen
@@ -517,6 +518,7 @@ extension Edit {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         crop = try c.decodeIfPresent([Double].self, forKey: .crop)
+        geometry = try c.decodeIfPresent(CropGeometry.self, forKey: .geometry)?.canonical
         intent = try c.decodeIfPresent(Intent.self, forKey: .intent) ?? .auto
         subject = try c.decodeIfPresent([Double].self, forKey: .subject)
         finish = try c.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
@@ -550,6 +552,7 @@ extension Edit {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(crop, forKey: .crop)
+        try c.encodeIfPresent(geometry?.canonical, forKey: .geometry)
         try c.encode(intent, forKey: .intent)
         try c.encodeIfPresent(subject, forKey: .subject)
         try c.encode(finish, forKey: .finish)
@@ -622,11 +625,11 @@ extension Edit {
         let value = try await Darkroom.shared.resolve(frame, live)
         if key == meterKey { reading = (key, value) }
     }
-    var printSize: CGSize { Framing(edit.crop).pixels(frame.size).size }
+    var printSize: CGSize { Framing(edit.crop).pixels(frame.size, geometry: edit.geometry).size }
     var aspect: CGFloat { printSize.width / printSize.height }
     func selectSubject() {
         let region = Viewport(size: .zero, aspect: aspect).crop(point: point, tileAspect: 1)
-        update { $0.subject = Framing($0.crop).source(region) }
+        update { $0.subject = Framing($0.crop).source(region, sourceSize: frame.size, geometry: $0.geometry) }
     }
     var filmName: String {
         if let virtual = edit.virtual { return virtual.name }
@@ -948,7 +951,7 @@ extension Edit {
             return
         }
         let decoded = try? ProofCoding.decodeEdit(proof.editData)
-        let sameCrop = decoded?.crop == edit.crop
+        let sameCrop = decoded?.crop == edit.crop && decoded?.geometry == edit.geometry
         let ref = PinnedProofRef(
             id: "proof:\(proof.id)",
             kind: .namedProof,
@@ -969,7 +972,7 @@ extension Edit {
             return
         }
         let decoded = try? ProofCoding.decodeEdit(entry.editData)
-        let sameCrop = decoded?.crop == edit.crop
+        let sameCrop = decoded?.crop == edit.crop && decoded?.geometry == edit.geometry
         let ref = PinnedProofRef(
             id: "history:\(entry.id)",
             kind: .historyStep,

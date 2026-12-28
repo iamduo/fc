@@ -303,6 +303,9 @@ final class MacBatchExportController: ObservableObject {
                         "target": resolved.imageURL.path,
                         "accelerated": setup.accelerated && passEdit.virtual == nil,
                         "sidecar": setup.includeRecipes,
+                        "output_edge": setup.outputEdge,
+                        "jpeg_quality": setup.jpegQuality,
+                        "preserve_metadata": setup.preserveMetadata,
                         "atomic": true,
                     ]
                     if let expected = item.expectedSourceSHA256 {
@@ -413,9 +416,33 @@ struct MacBatchExportSheet: View {
                 HStack(spacing: 12) {
                     Picker("Format", selection: $ctrl.setup.format) {
                         ForEach(BatchExportFormat.allCases) { f in Text(f.title).tag(f) }
-                    }.frame(width: 240)
+                    }.frame(width: 210)
 
+                    Picker("Long edge", selection: $ctrl.setup.outputEdge) {
+                        ForEach(ExportOptions.edgePresets, id: \.self) { edge in
+                            Text(ExportOptions.edgeLabel(edge)).tag(edge)
+                        }
+                    }.frame(width: 175)
+
+                    if ctrl.setup.format == .jpeg {
+                        HStack(spacing: 5) {
+                            Text("Quality").font(.system(size: 11)).foregroundStyle(silver)
+                            Slider(value: Binding(
+                                get: { Double(ctrl.setup.jpegQuality) },
+                                set: { ctrl.setup.jpegQuality = Int($0.rounded()) }
+                            ), in: 60...100, step: 1).frame(width: 84)
+                            Text("\(ctrl.setup.jpegQuality)%")
+                                .font(.system(size: 11).monospacedDigit()).frame(width: 34, alignment: .trailing)
+                        }
+                    }
+                    Spacer()
+                }
+                .disabled(ctrl.running)
+
+                HStack(spacing: 12) {
                     Toggle("Fast renderer", isOn: $ctrl.setup.accelerated)
+                        .toggleStyle(.checkbox).font(.system(size: 11))
+                    Toggle("Preserve EXIF", isOn: $ctrl.setup.preserveMetadata)
                         .toggleStyle(.checkbox).font(.system(size: 11))
                     Toggle("Include .film.json recipes", isOn: $ctrl.setup.includeRecipes)
                         .toggleStyle(.checkbox).font(.system(size: 11))

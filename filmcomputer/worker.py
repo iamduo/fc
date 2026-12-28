@@ -15,7 +15,7 @@ import traceback
 import numpy as np
 from .darkroom import Darkroom,Recipe,Settings,export,freeze
 from .detail import native_crop
-from .framing import bounds, camera_metadata, frame as framed
+from .framing import bounds, camera_metadata, frame as framed, source_bounds_for_region, transform_region
 from .preview_jobs import PreviewJobs
 from . import camera_exposure, catalog, preview as renderer, scan as scan_mod, scan_render, scan_tools
 from .strips import exposure_choices, scale_choices, warning
@@ -352,13 +352,15 @@ class Workspace:
             frame=None
             backend='reference'
             crop=None if request.get('uncropped') else item.settings.crop
+            geom=None if request.get('uncropped') else item.settings.geometry
             gpu_final=False
             if self.preview_accelerated:
                 try:
                     frame,backend=renderer.render(
                         item,display,settled,checkpoint,self._native.exposure,
-                        crop=crop,target_edge=edge if settled else None)
-                    gpu_final=settled and backend=='metal'
+                        crop=crop if geom is None else None,
+                        target_edge=edge if (settled and geom is None) else None)
+                    gpu_final=settled and backend=='metal' and geom is None
                 except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                     self.preview_accelerated=False
             if frame is None:frame=item.full_frame(display)
@@ -366,12 +368,15 @@ class Workspace:
             checkpoint()
             if gpu_final:
                 return frame
-            if crop is not None:
-                frame=framed(frame,crop)
+            if crop is not None or geom is not None:
+                frame=framed(frame,crop,geom)
             return resize(frame,edge) if settled else frame
         if mode=='export':
             target=Path(request['target']).expanduser().absolute()
             sidecar=bool(request.get('sidecar',True))
+            output_edge=int(request.get('output_edge',0) or 0)
+            jpeg_quality=int(request.get('jpeg_quality',96) or 96)
+            preserve_metadata=bool(request.get('preserve_metadata',True))
             expected_sha=request.get('expected_sha256')
             if request.get('atomic'):
                 from . import batch_export
@@ -383,6 +388,9 @@ class Workspace:
                     expected_sha256=expected_sha,
                     accelerated=bool(request.get('accelerated',False)) and cfg.virtual is None,
                     include_recipe=sidecar,
+                    output_edge=output_edge,
+                    jpeg_quality=jpeg_quality,
+                    preserve_metadata=preserve_metadata,
                 )
                 reply['export']={'image': str(pub_img), 'sidecar': str(pub_side) if pub_side else None}
             else:
@@ -392,6 +400,8 @@ class Workspace:
                         and not target.exists() and (not sidecar or not side.exists())):
                     source_photo=original()
                 reply['export']=export(recipe,source_photo,request['target'],
+                                       output_edge=output_edge,jpeg_quality=jpeg_quality,
+                                       preserve_metadata=preserve_metadata,
                                        accelerated=bool(request.get('accelerated',False)),
                                        sidecar=sidecar)
         elif mode=='films':
@@ -419,7 +429,8 @@ class Workspace:
                         except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                             pass
                     if img is None:img=result.full_frame(disp)
-                    if result.settings.crop is not None:img=framed(img,result.settings.crop)
+                    if result.settings.crop is not None or result.settings.geometry is not None:
+                        img=framed(img,result.settings.crop,result.settings.geometry)
                     images.append(img)
             if self.room is not room:
                 open_source(daylight_gate,highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
@@ -492,8 +503,8 @@ class Workspace:
             else:
                 t_pre=renderer.prepare(base_rec)
                 pre_rgb=scan_render.pregamut_accelerated(disp.rgb, base_rec.settings, t_pre, checkpoint)
-            if cfg.crop is not None and not request.get('uncropped'):
-                pre_rgb=framed(pre_rgb, cfg.crop)
+            if (cfg.crop is not None or cfg.geometry is not None) and not request.get('uncropped'):
+                pre_rgb=framed(pre_rgb, cfg.crop, cfg.geometry)
             pt=request.get('point',[0.5,0.5])
             radius=float(request.get('radius',0.025))
             reply['sample']=scan_tools.sample_neutral(pre_rgb, float(pt[0]), float(pt[1]), radius)
@@ -506,8 +517,8 @@ class Workspace:
             else:
                 t_pre=renderer.prepare(base_rec)
                 pre_rgb=scan_render.pregamut_accelerated(disp.rgb, base_rec.settings, t_pre, checkpoint)
-            if cfg.crop is not None and not request.get('uncropped'):
-                pre_rgb=framed(pre_rgb, cfg.crop)
+            if (cfg.crop is not None or cfg.geometry is not None) and not request.get('uncropped'):
+                pre_rgb=framed(pre_rgb, cfg.crop, cfg.geometry)
             suggestion=scan_tools.suggest_balance(pre_rgb)
             reply['suggestion']=suggestion
             base_scan=cfg.scan or scan_mod.IDENTITY
@@ -565,8 +576,8 @@ class Workspace:
                     if film=='neutral':
                         r=plain_room.resolve(replace(cfg,material='neutral',assist=assist,stock_variant=None,virtual=None))
                         img=r.full_frame(plain_disp,accelerated=True)
-                        if not request.get('uncropped') and r.settings.crop is not None:
-                            img=framed(img,r.settings.crop)
+                        if not request.get('uncropped') and (r.settings.crop is not None or r.settings.geometry is not None):
+                            img=framed(img,r.settings.crop,r.settings.geometry)
                         frames.append(img)
                     else:
                         open_source(daylight_gate,highlight_variant=cfg.highlight_variant,highlight_recovery=use_hr)
@@ -581,9 +592,9 @@ class Workspace:
                 emit([preview(r,760) for r in pairs.values()])
         elif mode in ('detail','proof'):
             native_photo=original()
-            h,w=native_photo.rgb.shape[:2]
+            src_h,src_w=native_photo.rgb.shape[:2]
             if mode=='detail':
-                left,top,w,h=bounds(cfg.crop,w,h)
+                left,top,w,h=bounds(cfg.crop,src_w,src_h,cfg.geometry)
                 x,y=request.get('point',[.5,.5])
                 vw,vh=request.get('viewport',[1024,768])
                 if not all(type(v) is int and 1<=v<=4096 for v in (vw,vh)):
@@ -592,6 +603,7 @@ class Workspace:
                 x0=int(np.clip(round(w*x-cw/2),0,w-cw))
                 y0=int(np.clip(round(h*y-ch/2),0,h-ch))
                 reply['region']=[x0,y0,cw,ch]
+                sx,sy,sw,sh=source_bounds_for_region(src_w,src_h,cfg.crop,cfg.geometry,x0,y0,cw,ch)
                 # Inspect the same version as the fitted view. Keep the active
                 # recipe intact so inspecting Without assist never alters export.
                 inspected=room.resolve(replace(cfg,assist=False)) if request.get('unassisted') else recipe
@@ -600,16 +612,18 @@ class Workspace:
                 frame=None
                 if self.preview_accelerated:
                     try:
-                        frame=renderer.detail(inspected,native_photo,left+x0,top+y0,cw,ch,checkpoint)
+                        frame=renderer.detail(inspected,native_photo,sx,sy,sw,sh,checkpoint)
                         if frame is not None:backends.add('cpu' if inspected.settings.independent_variant else 'metal')
                     except (OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                         self.preview_accelerated=False
                 if frame is None:
                     if inspected.settings.active_scan is not None:
-                        frame=scan_render.render_native_crop(native_photo,inspected,left+x0,top+y0,cw,ch,checkpoint=checkpoint)
+                        frame=scan_render.render_native_crop(native_photo,inspected,sx,sy,sw,sh,checkpoint=checkpoint)
                     else:
-                        frame=native_crop(native_photo,inspected,left+x0,top+y0,cw,ch)
+                        frame=native_crop(native_photo,inspected,sx,sy,sw,sh)
                     backends.add('reference')
+                if cfg.geometry is not None:
+                    frame=transform_region(frame,sx,sy,src_w,src_h,cfg.crop,cfg.geometry,x0,y0,cw,ch)
                 emit([frame])
             else:emit([resize(recipe.render(native_photo),2000)])
         else:
@@ -627,13 +641,13 @@ class Workspace:
                 if cfg.stock != 'neutral' and not cfg.independent_variant:
                     t_pre=renderer.prepare(shown)
                     pre_rgb=scan_render.pregamut_accelerated(clip_disp.rgb, shown.settings, t_pre, checkpoint)
-                    if shown.settings.crop is not None and not request.get('uncropped'):
-                        pre_rgb=framed(pre_rgb, shown.settings.crop)
+                    if (shown.settings.crop is not None or shown.settings.geometry is not None) and not request.get('uncropped'):
+                        pre_rgb=framed(pre_rgb, shown.settings.crop, shown.settings.geometry)
                 reply['clipping']=scan_tools.clipping_stats(pre_rgb if pre_rgb is not None else img, active_f, final_rgb=img)
                 if request.get('scan_scopes'):
                     reply['scopes']=scan_tools.compute_scopes(
                         img, pre_rgb, active_f,
-                        cropped=bool(shown.settings.crop is not None and not request.get('uncropped')),
+                        cropped=bool((shown.settings.crop is not None or shown.settings.geometry is not None) and not request.get('uncropped')),
                         settled=bool(reply['settled']),
                     )
                 if request.get('clipping_overlay'):

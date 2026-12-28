@@ -167,8 +167,8 @@ def measure_frame_evidence(
         else:
             t_pre = preview_mod.prepare(base_rec)
             pregamut = scan_render.pregamut_accelerated(small_rgb, base_rec.settings, t_pre, lambda: None)
-        if cfg.crop is not None:
-            pregamut = framed(pregamut, cfg.crop)
+        if cfg.crop is not None or cfg.geometry is not None:
+            pregamut = framed(pregamut, cfg.crop, cfg.geometry)
         sug = scan_tools.suggest_balance(pregamut)
         neutral_cand = next((c for c in sug.get('candidates', []) if c.get('id') == 'neutral'), {})
         sug_w = float(neutral_cand.get('warmth', 0.0))

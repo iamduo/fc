@@ -960,8 +960,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun exportFrame(frame: Frame, format: ExportFormat, sidecar: Boolean): Result<ExportResult> {
-        return runCatching { engine.export(frame, editFor(frame), format, sidecar) }
+    suspend fun exportFrame(
+        frame: Frame,
+        format: ExportFormat,
+        sidecar: Boolean,
+        outputEdge: Int = 0,
+        quality: Int = 96,
+        preserveMetadata: Boolean = true,
+    ): Result<ExportResult> {
+        return runCatching {
+            engine.export(
+                frame, editFor(frame), format, sidecar,
+                outputEdge = outputEdge, quality = quality, preserveMetadata = preserveMetadata,
+            )
+        }
     }
 
     // ---- Camera Mode ----

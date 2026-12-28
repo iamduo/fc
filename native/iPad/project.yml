@@ -19,6 +19,7 @@ targets:
       - Sources
       - ../Brand.swift
       - ../FilmModel.swift
+      - ../ExportMetadata.swift
       - ../ScanModel.swift
       - ../ScanScopes.swift
       - ../ScanPresets.swift

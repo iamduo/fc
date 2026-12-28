@@ -373,7 +373,8 @@ JNI_FN(jboolean, nativeRenderToBitmap)(JNIEnv *env, jobject, jlong stockPtr, jlo
 JNI_FN(jstring, nativeExport16Bit)(JNIEnv *env, jobject, jstring outPath, jboolean isTiff,
                                    jlong stockPtr, jlong rasterHandle, jdoubleArray controlsArr,
                                    jint seed, jint filter,
-                                   jint cropX, jint cropY, jint cropW, jint cropH, jfloatArray scan) {
+                                   jint cropX, jint cropY, jint cropW, jint cropH, jfloatArray scan,
+                                   jint outputEdge) {
     if (!stockPtr || !rasterHandle || !controlsArr || env->GetArrayLength(controlsArr) < 9) {
         return env->NewStringUTF("Invalid export arguments.");
     }
@@ -395,10 +396,22 @@ JNI_FN(jstring, nativeExport16Bit)(JNIEnv *env, jobject, jstring outPath, jboole
     int fw = src->w, fh = src->h;
     compactCrop(linear.data(), fw, fh, cropX, cropY, cropW, cropH);
     try {
+        const float *writePtr = linear.data();
+        std::vector<float> scaled;
+        if (outputEdge > 0 && std::max(fw, fh) > outputEdge) {
+            double ratio = double(outputEdge) / double(std::max(fw, fh));
+            int dstW = std::max(1, int(std::nearbyint(fw * ratio)));
+            int dstH = std::max(1, int(std::nearbyint(fh * ratio)));
+            scaled.resize(size_t(dstW) * dstH * 3);
+            pad_scale(linear.data(), fw, fh, scaled.data(), dstW, dstH);
+            writePtr = scaled.data();
+            fw = dstW;
+            fh = dstH;
+        }
         std::string err;
         bool written = isTiff
-            ? fc_io::writeTiff16(path.c_str(), linear.data(), fw, fh, err)
-            : fc_io::writePng16(path.c_str(), linear.data(), fw, fh, err);
+            ? fc_io::writeTiff16(path.c_str(), writePtr, fw, fh, err)
+            : fc_io::writePng16(path.c_str(), writePtr, fw, fh, err);
         return written ? nullptr : env->NewStringUTF(err.c_str());
     } catch (...) {
         return env->NewStringUTF("Not enough memory to encode the print.");

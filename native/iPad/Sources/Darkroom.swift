@@ -419,7 +419,68 @@ private final class MetalPreview {
     }
 }
 
+private func transformCGImage16(_ image: CGImage, tileOriginX: Int, tileOriginY: Int,
+                                srcW: Int, srcH: Int, crop: [Double]?, geometry: CropGeometry,
+                                regionX: Int, regionY: Int, regionW: Int, regionH: Int) throws -> CGImage {
+    let tileW = image.width, tileH = image.height
+    var ownedSrc: [UInt16] = []
+    var cfData: CFData? = nil
+    let srcPtr: UnsafePointer<UInt16>
+    if image.bitsPerComponent == 16 && image.bitsPerPixel == 64 && image.bytesPerRow == tileW * 8,
+       let data = image.dataProvider?.data, CFDataGetLength(data) >= tileW * tileH * 8 {
+        cfData = data
+        srcPtr = UnsafeRawPointer(CFDataGetBytePtr(data)!).assumingMemoryBound(to: UInt16.self)
+    } else {
+        ownedSrc = [UInt16](repeating: 0, count: tileW * tileH * 4)
+        let ok = ownedSrc.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: tileW, height: tileH,
+                                      bitsPerComponent: 16, bytesPerRow: tileW * 8, space: Raster.srgb,
+                                      bitmapInfo: Raster.info) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: tileW, height: tileH))
+            return true
+        }
+        guard ok else { throw Failure("Could not prepare image for framing.") }
+        srcPtr = ownedSrc.withUnsafeBufferPointer { $0.baseAddress! }
+    }
+    let outLen = regionW * regionH * 8
+    guard let outBytes = malloc(outLen) else { throw Failure("Insufficient memory to transform print.") }
+    let dstPtr = outBytes.assumingMemoryBound(to: UInt16.self)
+    withExtendedLifetime((cfData, ownedSrc)) {
+        if let crop {
+            crop.withUnsafeBufferPointer { cp in
+                pad_frame_geometry_u16(srcPtr, Int32(tileW), Int32(tileH), Int32(tileOriginX), Int32(tileOriginY),
+                                       Int32(srcW), Int32(srcH), cp.baseAddress,
+                                       Int32(geometry.rotate), geometry.flip_h ? 1 : 0, geometry.flip_v ? 1 : 0, geometry.angle,
+                                       Int32(regionX), Int32(regionY), Int32(regionW), Int32(regionH), dstPtr)
+            }
+        } else {
+            pad_frame_geometry_u16(srcPtr, Int32(tileW), Int32(tileH), Int32(tileOriginX), Int32(tileOriginY),
+                                   Int32(srcW), Int32(srcH), nil,
+                                   Int32(geometry.rotate), geometry.flip_h ? 1 : 0, geometry.flip_v ? 1 : 0, geometry.angle,
+                                   Int32(regionX), Int32(regionY), Int32(regionW), Int32(regionH), dstPtr)
+        }
+    }
+    guard let provider = CGDataProvider(dataInfo: nil, data: outBytes, size: outLen,
+                                        releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }),
+          let outImg = CGImage(width: regionW, height: regionH, bitsPerComponent: 16, bitsPerPixel: 64,
+                               bytesPerRow: regionW * 8, space: Raster.srgb, bitmapInfo: .init(rawValue: Raster.info),
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    else {
+        free(outBytes)
+        throw Failure("Could not finalize transformed print.")
+    }
+    return outImg
+}
+
 private func framed(_ image: CGImage, _ edit: Edit) throws -> CGImage {
+    if let geom = edit.geometry?.canonical {
+        let outRect = Framing(edit.crop).pixels(CGSize(width: image.width, height: image.height), geometry: geom)
+        return try transformCGImage16(image, tileOriginX: 0, tileOriginY: 0,
+                                      srcW: image.width, srcH: image.height,
+                                      crop: edit.crop, geometry: geom,
+                                      regionX: 0, regionY: 0,
+                                      regionW: Int(outRect.width), regionH: Int(outRect.height))
+    }
     guard let crop = edit.crop else { return image }
     let pixels = Framing(crop).pixels(CGSize(width: image.width, height: image.height))
     guard let result = image.cropping(to: pixels) else { throw Failure("Could not crop the print.") }
@@ -661,7 +722,8 @@ private actor NativePrinter {
         try Task.checkCancellation()
         if pad_zoom_is_cancelled(cancelToken) != 0 { throw CancellationError() }
         let nativeSize = CGSize(width: frame.width, height: frame.height)
-        let framedRect = key.edit.crop.map { Framing($0).pixels(nativeSize) } ?? CGRect(origin: .zero, size: nativeSize)
+        let activeGeom = key.edit.geometry?.canonical
+        let framedRect = Framing(key.edit.crop).pixels(nativeSize, geometry: activeGeom)
         let clamped = visible.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
         let target = clamped.isEmpty ? CGRect(x: 0, y: 0, width: 1, height: 1) : clamped
         let minX = Int(framedRect.minX), minY = Int(framedRect.minY)
@@ -679,6 +741,25 @@ private actor NativePrinter {
             height: CGFloat(regionH) / framedRect.height
         )
 
+        var srcX = x0, srcY = y0, srcW = regionW, srcH = regionH
+        if let geom = activeGeom {
+            var ox: Int32 = 0, oy: Int32 = 0, ow: Int32 = 0, oh: Int32 = 0
+            if let crop = key.edit.crop {
+                crop.withUnsafeBufferPointer { cp in
+                    pad_frame_source_bounds(Int32(frame.width), Int32(frame.height), cp.baseAddress,
+                                            Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                            Int32(x0 - minX), Int32(y0 - minY), Int32(regionW), Int32(regionH),
+                                            &ox, &oy, &ow, &oh)
+                }
+            } else {
+                pad_frame_source_bounds(Int32(frame.width), Int32(frame.height), nil,
+                                        Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                        Int32(x0 - minX), Int32(y0 - minY), Int32(regionW), Int32(regionH),
+                                        &ox, &oy, &ow, &oh)
+            }
+            srcX = Int(ox); srcY = Int(oy); srcW = Int(ow); srcH = Int(oh)
+        }
+
         let pixels = UInt64(frame.width) * UInt64(frame.height)
         func renderTile(_ rgb: Raster?, _ source: OpaquePointer?, _ srcTok: UInt64,
                         _ sceneWB: [Double]?) throws -> CGImage? {
@@ -688,29 +769,29 @@ private actor NativePrinter {
             let maxEdge = Darkroom.nativeTileEdge
             let dstW: Int
             let dstH: Int
-            if max(regionW, regionH) > maxEdge {
-                let ratio = Double(maxEdge) / Double(max(regionW, regionH))
-                dstW = max(1, Int((Double(regionW) * ratio).rounded()))
-                dstH = max(1, Int((Double(regionH) * ratio).rounded()))
+            if max(srcW, srcH) > maxEdge {
+                let ratio = Double(maxEdge) / Double(max(srcW, srcH))
+                dstW = max(1, Int((Double(srcW) * ratio).rounded()))
+                dstH = max(1, Int((Double(srcH) * ratio).rounded()))
             } else {
-                dstW = regionW
-                dstH = regionH
+                dstW = srcW
+                dstH = srcH
             }
             let (controls, filter) = try renderControls(stock: stock, process: film, edit: key.edit,
                                                         width: frame.width, height: frame.height)
             let activeScan = key.edit.activeScan
-            return try withExtendedLifetime((rgb, film)) {
+            let maybeTile: CGImage? = try withExtendedLifetime((rgb, film)) {
                 try renderSurface(dstW, dstH) { pixels in
                     if let variant = film.variant {
                         if let activeScan {
                             let params = activeScan.params28()
                             return pad_variant_render_scan(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
-                                                           Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                           Int32(srcX), Int32(srcY), Int32(srcW), Int32(srcH),
                                                            Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
                                                            key.edit.lightbox ? 1 : 0, params, cancelToken, pixels)
                         }
                         return pad_variant_render(variant, rgb?.data, source, Int32(frame.width), Int32(frame.height),
-                                                  Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                  Int32(srcX), Int32(srcY), Int32(srcW), Int32(srcH),
                                                   Int32(dstW), Int32(dstH), controls, key.edit.finish.seed, filter,
                                                   key.edit.lightbox ? 1 : 0, cancelToken, pixels)
                     }
@@ -718,24 +799,48 @@ private actor NativePrinter {
                         let params = activeScan.params28()
                         if activeScan.hasDetail {
                             return pad_cpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height),
-                                                                 Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                                 Int32(srcX), Int32(srcY), Int32(srcW), Int32(srcH),
                                                                  Int32(dstW), Int32(dstH),
                                                                  film.pointer, controls, key.edit.finish.seed, filter,
                                                                  params, cancelToken, pixels)
                         }
                         return pad_gpu_render_subregion_scan(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
-                                                             Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                             Int32(srcX), Int32(srcY), Int32(srcW), Int32(srcH),
                                                              Int32(dstW), Int32(dstH),
                                                              film.pointer, stockTok, controls, key.edit.finish.seed, filter,
                                                              params, cancelToken, pixels)
                     }
                     return pad_gpu_render_subregion(rgb?.data, source, Int32(frame.width), Int32(frame.height), srcTok,
-                                                    Int32(x0), Int32(y0), Int32(regionW), Int32(regionH),
+                                                    Int32(srcX), Int32(srcY), Int32(srcW), Int32(srcH),
                                                     Int32(dstW), Int32(dstH),
                                                     film.pointer, stockTok, controls, key.edit.finish.seed, filter,
                                                     cancelToken, pixels)
                 }
             }
+            guard let rawTile = maybeTile else { return nil }
+            guard let geom = activeGeom else { return rawTile }
+            if dstW == srcW && dstH == srcH {
+                return try transformCGImage16(rawTile, tileOriginX: srcX, tileOriginY: srcY,
+                                              srcW: frame.width, srcH: frame.height,
+                                              crop: key.edit.crop, geometry: geom,
+                                              regionX: x0 - minX, regionY: y0 - minY,
+                                              regionW: regionW, regionH: regionH)
+            }
+            // Downscaled zoomed-out tile: map into proportionally scaled coordinate system.
+            let scale = Double(dstW) / Double(srcW)
+            let sFullW = max(1, Int((Double(frame.width) * scale).rounded()))
+            let sFullH = max(1, Int((Double(frame.height) * scale).rounded()))
+            let sOriginX = min(sFullW - 1, max(0, Int((Double(srcX) * scale).rounded())))
+            let sOriginY = min(sFullH - 1, max(0, Int((Double(srcY) * scale).rounded())))
+            let sRegX = max(0, Int((Double(x0 - minX) * scale).rounded()))
+            let sRegY = max(0, Int((Double(y0 - minY) * scale).rounded()))
+            let sRegW = max(1, Int((Double(regionW) * scale).rounded()))
+            let sRegH = max(1, Int((Double(regionH) * scale).rounded()))
+            return try transformCGImage16(rawTile, tileOriginX: sOriginX, tileOriginY: sOriginY,
+                                          srcW: sFullW, srcH: sFullH,
+                                          crop: key.edit.crop, geometry: geom,
+                                          regionX: sRegX, regionY: sRegY,
+                                          regionW: sRegW, regionH: sRegH)
         }
 
         if backend != .cpu || key.edit.activeScan?.hasDetail == true || key.edit.independentVariant != nil {
@@ -1127,6 +1232,7 @@ actor Darkroom {
     func cropProof(_ frame: Frame, _ edit: Edit) async throws -> (CGImage, CGRect?) {
         var full = edit
         full.crop = nil
+        full.geometry = nil
         let image = try await develop(frame, full)
         return (image, frame.raw ? Framing.camera(cameraMetadata(frame.url)) : nil)
     }
@@ -1160,7 +1266,7 @@ actor Darkroom {
         // Metal keeps the full proof sharp during a gesture. Promote the
         // last sample directly on release, without another development.
         if resolution == .proof, let sample = cached(PrintKey(frame, edit, .interactive)),
-           CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h)).size {
+           CGSize(width: sample.width, height: sample.height) == Framing(edit.crop).pixels(CGSize(width: proof.w, height: proof.h), geometry: edit.geometry).size {
             image = sample
         } else {
             let process = try printFilm(stock, edit, sceneWB: timingWB(frame, edit, stock, proof))
@@ -1275,7 +1381,25 @@ actor Darkroom {
         guard ok == 1 else { throw Failure("Could not analyze Scan output.") }
         try Task.checkCancellation()
         let pregamut: Raster
-        if let crop = base.crop {
+        if let geom = base.geometry?.canonical {
+            let rect = Framing(base.crop).pixels(CGSize(width: rawPre.w, height: rawPre.h), geometry: geom)
+            let cw = max(1, Int(rect.width)), ch = max(1, Int(rect.height))
+            let transformed = Raster(cw, ch)
+            if let crop = base.crop {
+                crop.withUnsafeBufferPointer { cp in
+                    pad_frame_geometry_f32(rawPre.data, Int32(rawPre.w), Int32(rawPre.h), 0, 0,
+                                           Int32(rawPre.w), Int32(rawPre.h), cp.baseAddress,
+                                           Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                           0, 0, Int32(cw), Int32(ch), transformed.data)
+                }
+            } else {
+                pad_frame_geometry_f32(rawPre.data, Int32(rawPre.w), Int32(rawPre.h), 0, 0,
+                                       Int32(rawPre.w), Int32(rawPre.h), nil,
+                                       Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                       0, 0, Int32(cw), Int32(ch), transformed.data)
+            }
+            pregamut = transformed
+        } else if let crop = base.crop {
             let rect = Framing(crop).pixels(CGSize(width: rawPre.w, height: rawPre.h))
             let x0 = max(0, min(rawPre.w - 1, Int(rect.minX)))
             let y0 = max(0, min(rawPre.h - 1, Int(rect.minY)))

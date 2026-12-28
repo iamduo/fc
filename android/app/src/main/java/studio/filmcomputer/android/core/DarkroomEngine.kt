@@ -1210,6 +1210,54 @@ class DarkroomEngine(
         }
     }
 
+    private fun readExportExifTags(sourceFile: File): Map<String, String> = runCatching {
+        val src = ExifInterface(sourceFile.absolutePath)
+        val keys = listOf(
+            ExifInterface.TAG_DATETIME_ORIGINAL,
+            ExifInterface.TAG_DATETIME_DIGITIZED,
+            ExifInterface.TAG_DATETIME,
+            ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+            ExifInterface.TAG_OFFSET_TIME,
+            ExifInterface.TAG_MAKE,
+            ExifInterface.TAG_MODEL,
+            ExifInterface.TAG_LENS_MAKE,
+            ExifInterface.TAG_LENS_MODEL,
+            ExifInterface.TAG_EXPOSURE_TIME,
+            ExifInterface.TAG_F_NUMBER,
+            ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+            ExifInterface.TAG_FOCAL_LENGTH,
+            ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+            ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
+            ExifInterface.TAG_WHITE_BALANCE,
+            ExifInterface.TAG_ARTIST,
+            ExifInterface.TAG_COPYRIGHT,
+            ExifInterface.TAG_GPS_LATITUDE,
+            ExifInterface.TAG_GPS_LATITUDE_REF,
+            ExifInterface.TAG_GPS_LONGITUDE,
+            ExifInterface.TAG_GPS_LONGITUDE_REF,
+            ExifInterface.TAG_GPS_ALTITUDE,
+            ExifInterface.TAG_GPS_ALTITUDE_REF,
+            ExifInterface.TAG_GPS_TIMESTAMP,
+            ExifInterface.TAG_GPS_DATESTAMP,
+        )
+        buildMap {
+            for (k in keys) {
+                src.getAttribute(k)?.takeIf { it.isNotBlank() }?.let { put(k, it) }
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun writeExportExifTags(outFile: File, tags: Map<String, String>) {
+        if (tags.isEmpty()) return
+        runCatching {
+            val dst = ExifInterface(outFile.absolutePath)
+            for ((k, v) in tags) dst.setAttribute(k, v)
+            dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            dst.setAttribute(ExifInterface.TAG_SOFTWARE, "Film Computer")
+            dst.saveAttributes()
+        }
+    }
+
     suspend fun export(
         frame: Frame,
         edit: Edit,
@@ -1217,27 +1265,36 @@ class DarkroomEngine(
         includeSidecar: Boolean,
         customStem: String? = null,
         preStagedSourceFile: File? = null,
+        outputEdge: Int = 0,
+        quality: Int = 96,
+        preserveMetadata: Boolean = true,
     ): ExportResult = withContext(Dispatchers.IO) {
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
         val decision = resolveDecision(frame, edit)
         val dg = needsDaylightGate(frame, edit)
+        val clampedEdge = if (outputEdge <= 0) 0 else outputEdge.coerceIn(256, 20000)
+        val clampedQuality = quality.coerceIn(60, 100)
 
         // Decode at full native resolution
         val nativeRaster: NativeRaster
         var anchor = frame.anchor
         var sceneWB: DoubleArray? = null
+        var sourceExifTags: Map<String, String> = emptyMap()
 
-        fun decodeNative(sourceFile: File): NativeRaster = when {
-            frame.isRaw(catalog) -> {
-                val meta = DoubleArray(6)
-                val wb = DoubleArray(3)
-                val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, edit.rawAnchor ?: Double.NaN, meta, wb)
-                if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
-                anchor = meta[5]
-                if (wb.all { it.isFinite() }) sceneWB = wb
-                NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
+        fun decodeNative(sourceFile: File): NativeRaster {
+            if (preserveMetadata) sourceExifTags = readExportExifTags(sourceFile)
+            return when {
+                frame.isRaw(catalog) -> {
+                    val meta = DoubleArray(6)
+                    val wb = DoubleArray(3)
+                    val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, edit.rawAnchor ?: Double.NaN, meta, wb)
+                    if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
+                    anchor = meta[5]
+                    if (wb.all { it.isFinite() }) sceneWB = wb
+                    NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
+                }
+                else -> decodeNativeImage(frame, sourceFile)
             }
-            else -> decodeNativeImage(frame, sourceFile)
         }
 
         nativeRaster = if (preStagedSourceFile != null && preStagedSourceFile.exists()) {
@@ -1266,13 +1323,25 @@ class DarkroomEngine(
                         NativeEngine.nativeExport16Bit(
                             outFile.absolutePath, format == ExportFormat.TIFF,
                             stockPtr, nativeRaster.handle, controls, edit.finish.seed.toInt(), filter,
-                            crop.x, crop.y, crop.w, crop.h, edit.scanParams(stock),
+                            crop.x, crop.y, crop.w, crop.h, edit.scanParams(stock), clampedEdge,
                         )
                     }
                 }
                 if (err != null) throw IllegalStateException(err)
+                if (preserveMetadata && format == ExportFormat.PNG) writeExportExifTags(outFile, sourceExifTags)
             } else {
-                val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
+                val longEdge = max(crop.w, crop.h)
+                val dstW: Int
+                val dstH: Int
+                if (clampedEdge > 0 && longEdge > clampedEdge) {
+                    val ratio = clampedEdge.toDouble() / longEdge.toDouble()
+                    dstW = max(1, kotlin.math.round(crop.w * ratio).toInt())
+                    dstH = max(1, kotlin.math.round(crop.h * ratio).toInt())
+                } else {
+                    dstW = crop.w
+                    dstH = crop.h
+                }
+                val bmp = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
                 try {
                     val ok = engineMutex.withLock {
                         withStockLocked(stock, edit, sceneWB) { stockPtr ->
@@ -1290,23 +1359,26 @@ class DarkroomEngine(
 
                     if (format == ExportFormat.HEIC) {
                         val heicFile = File(outDir, "$stem.heic")
-                        val wroteHeic = writeHeic(bmp, heicFile, quality = 96)
+                        val wroteHeic = writeHeic(bmp, heicFile, quality = clampedQuality)
                         if (wroteHeic) {
                             outFile = heicFile
                         } else {
-                            Log.w(tag, "HEIC encoder unavailable; falling back to JPEG 96%")
+                            Log.w(tag, "HEIC encoder unavailable; falling back to JPEG $clampedQuality%")
                             actualFormat = ExportFormat.JPEG
                             fellBack = true
                             outFile = File(outDir, "$stem.jpg")
                             FileOutputStream(outFile).use { out ->
-                                bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                                bmp.compress(Bitmap.CompressFormat.JPEG, clampedQuality, out)
                             }
                         }
                     } else {
                         outFile = File(outDir, "$stem.jpg")
                         FileOutputStream(outFile).use { out ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                            bmp.compress(Bitmap.CompressFormat.JPEG, clampedQuality, out)
                         }
+                    }
+                    if (preserveMetadata && actualFormat == ExportFormat.JPEG) {
+                        writeExportExifTags(outFile, sourceExifTags)
                     }
                 } finally {
                     bmp.recycle()

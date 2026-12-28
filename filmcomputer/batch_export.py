@@ -134,6 +134,9 @@ class BatchExportSetup:
     include_unadjusted_pair: bool = False
     template: str = '{source}-{stock}-{output}'
     collision_policy: str = 'numbered_copy'  # 'numbered_copy' | 'skip'
+    output_edge: int = 0
+    jpeg_quality: int = 96
+    preserve_metadata: bool = True
 
 
 @dataclass
@@ -190,6 +193,9 @@ def atomic_export_single(
     expected_sha256: str | None = None,
     accelerated: bool = True,
     include_recipe: bool = True,
+    output_edge: int = 0,
+    jpeg_quality: int = 96,
+    preserve_metadata: bool = True,
     cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[Path, Path | None]:
     """Validate source identity & stock pack, render to temp files, validate pair, and publish atomically."""
@@ -255,7 +261,8 @@ def atomic_export_single(
         if cancel_check and cancel_check():
             raise InterruptedError('Export cancelled.')
 
-        darkroom.export(rec, ph, tmp_img, accelerated=accelerated, sidecar=include_recipe)
+        darkroom.export(rec, ph, tmp_img, output_edge=output_edge, jpeg_quality=jpeg_quality,
+                        preserve_metadata=preserve_metadata, accelerated=accelerated, sidecar=include_recipe)
 
         if cancel_check and cancel_check():
             raise InterruptedError('Export cancelled.')
@@ -387,6 +394,9 @@ def run_batch_export(
                     expected_sha256=it.expected_sha256,
                     accelerated=setup.accelerated and cfg_i.virtual is None,
                     include_recipe=setup.include_recipes,
+                    output_edge=setup.output_edge,
+                    jpeg_quality=setup.jpeg_quality,
+                    preserve_metadata=setup.preserve_metadata,
                     cancel_check=cancel_check,
                 )
                 written.append(pub_img)
