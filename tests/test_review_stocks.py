@@ -1,4 +1,4 @@
-"""Regression tests for the 26 datasheet-proven Under Review film stocks."""
+"""Regression tests for the 19 Under Review negatives and 7 promoted core reversal stocks."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -12,18 +12,17 @@ import numpy as np
 from filmcomputer import balance, catalog, darkroom, derivatives, emulsions, fast, filters, material, metal, papers, preview, review, slide_stocks, stock_lab, stocks
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
-from filmcomputer.types import Controls, INSTANTS, MATERIALS, NEGATIVES, RELEASED_NEGATIVES, RELEASED_SLIDES, REVIEW_NEGATIVES, REVIEW_SLIDES, SLIDES, STOCKS, UNDER_REVIEW, UNDER_REVIEW_SET
+from filmcomputer.types import Controls, INSTANTS, LEGACY_SLIDES, MATERIALS, NEGATIVES, RELEASED_NEGATIVES, RELEASED_SLIDES, REVIEW_NEGATIVES, REVIEW_SLIDES, SLIDES, STOCKS, UNDER_REVIEW, UNDER_REVIEW_SET
 from filmcomputer.versions import history, stock_revision
 from filmcomputer.worker import Workspace
 
 
+PROMOTED_SLIDES = ('velvia50', 'astia100f', 'provia400x', 't64', 'e100vs', 'kodachrome25', 'kodachrome200')
+
+
 def _review_configs():
-    configs = []
-    for stock in UNDER_REVIEW:
-        if stock in REVIEW_SLIDES.values():
-            configs.append(dict(material='reversal', slide_stock=stock))
-        else:
-            configs.append(dict(material='negative', negative_stock=stock))
+    configs = [dict(material='negative', negative_stock=stock) for stock in UNDER_REVIEW]
+    configs.extend(dict(material='reversal', slide_stock=stock) for stock in PROMOTED_SLIDES)
     return configs
 
 
@@ -48,25 +47,33 @@ class UnderReviewStocksTests(unittest.TestCase):
         cls.photo = load(cls.src)
         cls.room = darkroom.Darkroom(cls.photo)
 
-    def test_all_13_released_stocks_and_shared_fingerprints_unchanged(self):
-        self.assertEqual(len(UNDER_REVIEW), 26)
+    def test_all_20_released_stocks_and_19_under_review_fingerprints_unchanged(self):
+        self.assertEqual(len(UNDER_REVIEW), 19)
+        self.assertEqual(REVIEW_SLIDES, {})
+        self.assertEqual(len(RELEASED_SLIDES), 11)
         self.assertEqual(len(STOCKS), 39)
         reg = history()
         released = (*MATERIALS, *RELEASED_SLIDES.values(), 'cinestill800t',
                     'pro400h', 'ektar100', 'vision3_250d', 'aerocolor125', 'fp100c')
-        self.assertEqual(len(set(released)), 13)
+        self.assertEqual(len(set(released)), 20)
         for stock in released:
             self.assertNotIn(stock, UNDER_REVIEW_SET)
-            rec = reg[stock][-1]
-            self.assertNotEqual(rec.get('status'), 'under_review', stock)
-            if emulsions.is_custom(stock):
+            self.assertFalse(catalog.is_review(stock), stock)
+            for rec in reg[stock]:
+                self.assertNotEqual(rec.get('status'), 'under_review', stock)
+            if catalog.is_custom(stock):
                 if stock == 'cinestill800t':
                     v5 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v5')
                     self.assertEqual(catalog.fingerprint(stock), v5['reference_sha256'], stock)
                     self.assertEqual(catalog.fingerprint(stock, accelerated=True), v5['accelerated_sha256'], stock)
                 else:
+                    rec = reg[stock][0]
                     self.assertEqual(catalog.fingerprint(stock), rec['reference_sha256'], stock)
                     self.assertEqual(catalog.fingerprint(stock, accelerated=True), rec['accelerated_sha256'], stock)
+                    if stock in SLIDES.values():
+                        box = reg[stock][-1]
+                        self.assertEqual(catalog.slide_view_fingerprint(stock), box['reference_sha256'], stock)
+                        self.assertEqual(catalog.slide_view_fingerprint(stock, accelerated=True), box['accelerated_sha256'], stock)
             else:
                 v1 = reg[stock][0]
                 self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
@@ -74,13 +81,9 @@ class UnderReviewStocksTests(unittest.TestCase):
         for stock in UNDER_REVIEW:
             rec = reg[stock][0]
             self.assertEqual(rec.get('status'), 'under_review', stock)
+            self.assertTrue(catalog.is_review(stock), stock)
             self.assertEqual(catalog.fingerprint(stock), rec['reference_sha256'], stock)
             self.assertEqual(catalog.fingerprint(stock, accelerated=True), rec['accelerated_sha256'], stock)
-            if stock in REVIEW_SLIDES.values():
-                box = reg[stock][-1]
-                self.assertEqual(box.get('status'), 'under_review', stock)
-                self.assertEqual(catalog.slide_view_fingerprint(stock), box['reference_sha256'], stock)
-                self.assertEqual(catalog.slide_view_fingerprint(stock, accelerated=True), box['accelerated_sha256'], stock)
 
     def test_all_20_anchored_monotone_jacobian_and_distinct(self):
         gray = np.full((1, 1, 3), 0.18, dtype=np.float32)
@@ -89,7 +92,7 @@ class UnderReviewStocksTests(unittest.TestCase):
             cfg = darkroom.Settings(**params, assist=False, finish=darkroom.PLAIN)
             stock = cfg.stock
             with self.subTest(stock=stock):
-                self.assertTrue(catalog.is_review(stock))
+                self.assertEqual(catalog.is_review(stock), stock not in PROMOTED_SLIDES)
                 self.assertTrue(catalog.is_custom(stock))
                 self.assertTrue(stock_revision(stock, cfg.base_renderer).endswith('-v1'))
                 out_gray = catalog.forward(gray, stock, Controls())

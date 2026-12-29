@@ -12,7 +12,7 @@ import numpy as np
 from filmcomputer import balance, catalog, darkroom, emulsions, fast, material, metal, papers, preview, stock_lab, stocks
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
-from filmcomputer.types import Controls, MATERIALS, NEGATIVES, RELEASED_SLIDES, SLIDES
+from filmcomputer.types import Controls, LEGACY_SLIDES, MATERIALS, NEGATIVES, SLIDES
 from filmcomputer.versions import history
 
 
@@ -33,7 +33,7 @@ class AlternatePapersTests(unittest.TestCase):
 
     def test_default_paper_none_preserves_all_stock_hashes(self):
         reg = history()
-        for stock in (*MATERIALS, *RELEASED_SLIDES.values()):
+        for stock in (*MATERIALS, *LEGACY_SLIDES.values()):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
             self.assertEqual(fast.fingerprint(stock), v1['accelerated_sha256'], stock)

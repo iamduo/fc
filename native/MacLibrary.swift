@@ -109,15 +109,6 @@ let underReviewSubgroups: [(UnderReviewCategory, [(String, String)])] = [
         ("exr_100t", "EXR 100T 5248"),
         ("eastman_5247", "Eastman 5247 II"),
     ]),
-    (.reversal, [
-        ("velvia50", "Velvia 50"),
-        ("astia100f", "Astia 100F"),
-        ("provia400x", "Provia 400X"),
-        ("t64", "Fujichrome T64"),
-        ("e100vs", "Ektachrome E100VS"),
-        ("kodachrome25", "Kodachrome 25"),
-        ("kodachrome200", "Kodachrome 200"),
-    ]),
 ]
 
 let stockGroups: [(String, [(String, String)])] = [

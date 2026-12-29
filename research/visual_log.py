@@ -12,7 +12,7 @@ import tempfile
 from filmcomputer import catalog as stock_catalog, material, photo
 from filmcomputer.darkroom import Darkroom, Finish, PLAIN, Settings
 from filmcomputer.detail import native_crop
-from filmcomputer.types import FAMILIES, INSTANTS, NEGATIVES, RELEASED_SLIDES, SLIDES
+from filmcomputer.types import FAMILIES, INSTANTS, LEGACY_SLIDES, NEGATIVES, SLIDES
 from filmcomputer.versions import history
 from research.stock_versions import ROOT, git
 
@@ -248,7 +248,7 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
     if experiment or isolate or grain_trial or stock_grain:
         run.update(experiment=True, isolated=isolate)
     if grain_trial:
-        if set(grain_trial) != set(RELEASED_SLIDES.values()) or isolate:
+        if set(grain_trial) != set(LEGACY_SLIDES.values()) or isolate:
             raise ValueError('Record the four slide Grain settings as a separate experiment')
         run['grain_trial'] = grain_trial
     runs = root / 'runs'

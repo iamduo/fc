@@ -36,13 +36,14 @@ REVIEW_NEGATIVES = {
     'eastman_5247': 'eastman_5247',
 }
 NEGATIVES = {**RELEASED_NEGATIVES, **REVIEW_NEGATIVES}
-RELEASED_SLIDES = {
+LEGACY_SLIDES = {
     'ektachrome100': 'reversal',
     'provia100f': 'provia100f',
     'velvia100': 'velvia100',
     'kodachrome64': 'kodachrome64',
 }
-REVIEW_SLIDES = {
+RELEASED_SLIDES = {
+    **LEGACY_SLIDES,
     'velvia50': 'velvia50',
     'astia100f': 'astia100f',
     'provia400x': 'provia400x',
@@ -51,18 +52,16 @@ REVIEW_SLIDES = {
     'kodachrome25': 'kodachrome25',
     'kodachrome200': 'kodachrome200',
 }
+REVIEW_SLIDES = {}
 SLIDES = {**RELEASED_SLIDES, **REVIEW_SLIDES}
 INSTANTS = {'fp100c': 'fp100c'}
 UNDER_REVIEW = (
     'gold200', 'portra160', 'portra800', 'ultramax400',
     'superia400', 'fujic200',
     'vision3_50d', 'vision3_200t', 'vision3_500t',
-    'velvia50',
     'natura1600', 'reala100', 'pro160s', 'pro160c',
     'eterna500', 'eterna_vivid500',
     'agfa_vista100', 'vericolor3', 'exr_100t', 'eastman_5247',
-    'astia100f', 'provia400x', 't64', 'e100vs',
-    'kodachrome25', 'kodachrome200',
 )
 UNDER_REVIEW_SET = frozenset(UNDER_REVIEW)
 STOCKS = frozenset(MATERIALS).union(SLIDES.values()).union(NEGATIVES.values()).union(INSTANTS.values())

@@ -69,14 +69,19 @@ struct OpticalInstrumentRail: View {
                 domain: session.axis.domain(at: activeValue)
             )
         }
+        let positive = session.stock.slide || session.stock.instant || session.stock.id == "original"
+        let stamp: String? = session.stock.slide
+            ? (session.stock.id.contains("kodachrome") ? "K-14 D-LOG H" : "E-6 D-LOG H")
+            : (positive ? "POS D-LOG H" : nil)
         if session.editingStage == .output && session.stock.slide {
             let ev = live.offset(.exposure)
-            return .sensitometer(ev: ev, domain: Control.exposure.domain(at: ev), slide: true)
+            return .sensitometer(ev: ev, domain: Control.exposure.domain(at: ev), slide: true, stamp: stamp)
         }
         return .sensitometer(
             ev: activeValue,
             domain: session.axis.domain(at: activeValue),
-            slide: session.stock.slide
+            slide: positive,
+            stamp: stamp
         )
     }
 
@@ -376,7 +381,10 @@ struct OpticalInstrumentRail: View {
                 .padding(.horizontal, 16)
             } else if session.editingStage == .output && session.stock.slide {
                 VStack(alignment: .leading, spacing: 8) {
-                    OpticalSectionHeader(title: "02 / TRANSPARENCY VIEW", detail: "E-6 POSITIVE")
+                    OpticalSectionHeader(
+                        title: "02 / TRANSPARENCY VIEW",
+                        detail: session.stock.id.contains("kodachrome") ? "K-14 POSITIVE" : "E-6 POSITIVE"
+                    )
                     HStack(spacing: 0) {
                         slideSegment("LIGHTBOX · D50", lightbox: true, palette: p)
                         OpticalHairline(vertical: true).frame(height: 30)

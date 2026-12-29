@@ -769,11 +769,17 @@ private struct OpticalInstrumentRail: View {
                 }
             )
         } else {
+            let sid = m.edit.stockID
+            let positive = m.edit.material == "reversal" || m.edit.material == "instant" || m.edit.material == "original"
+            let stamp: String? = m.edit.material == "reversal"
+                ? (sid.contains("kodachrome") ? "K-14 D-LOG H" : "E-6 D-LOG H")
+                : (positive ? "POS D-LOG H" : nil)
             OpticalReticleView(
                 mode: .sensitometer(
                     ev: axisValue,
                     domain: domain,
-                    slide: m.edit.material == "reversal"
+                    slide: positive,
+                    stamp: stamp
                 ),
                 size: size,
                 onValueDelta: { delta in

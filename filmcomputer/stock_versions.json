@@ -1488,7 +1488,6 @@
     {
       "revision": "velvia50-v1",
       "name": "Fujifilm Velvia 50",
-      "status": "under_review",
       "date": "2026-12-23",
       "change": "Add Fujifilm Velvia 50 under Under Review as a datasheet-driven E-6 daylight reversal slide viewed directly under D50 with MTF-fitted optics and pixel-area grain.",
       "evidence": "Published datasheet spectral sensitivities, 3-channel dye spectra, Status A clear-film D-min [0.1334, 0.1543, 0.1551] base spectrum and 41-knot Status A characteristic curves (inversion RMSE 0.00010 D) balanced to 0.18 neutral gray under D50. Emulsion spread and inhibition fitted to published MTF (RMSE 0.009). Grain scaled to published RMS 9 vs E100/Velvia 100 RMS 8.",
@@ -1502,7 +1501,6 @@
     {
       "revision": "velvia50-v2-lightbox",
       "name": "Fujifilm Velvia 50",
-      "status": "under_review",
       "date": "2026-12-24",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Velvia 50 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 luminance transmission of the Status A D-min clear base is 71.65%. With assistance and effects off, an 18% neutral input gives 12.89% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
@@ -1688,7 +1686,6 @@
     {
       "revision": "astia100f-v1",
       "name": "Fujichrome Astia 100F",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Add Fujichrome Astia 100F under Under Review from official AF3-149E native vector PDF curves (E-6, ISO 100, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
       "evidence": "Native vector extraction from AF3-149E (Status A inversion RMSE 0.00034 D; 2 um sinusoidal MTF replay RMSE 0.0200; simulated 48 um RMS granularity 7.00 vs published 7; base Status A [0.1046, 0.1161, 0.1381]). Wolf Faust fresh-era N-series (N040401, N060527, N100606, N140903) IT8.7/1 PSHC clear-base spectrum; 288-patch dye-optics median 0.51 dE00 (p95 1.09); 24-step gray balance median 1.98 dE00. Interlayer strength calibrated to 0.10 to prevent PSHC+MCCL double-counting on portraits/skin.",
@@ -1700,7 +1697,6 @@
     {
       "revision": "astia100f-v2-lightbox",
       "name": "Fujichrome Astia 100F",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Fujichrome Astia 100F clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 clear-base luminance transmission is 76.60%. Under daylight reference light with effects off, an 18% neutral input gives 13.78% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
@@ -1714,7 +1710,6 @@
     {
       "revision": "provia400x-v1",
       "name": "Fujichrome Provia 400X",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Add Fujichrome Provia 400X under Under Review from official AF3-0213E native vector PDF curves (E-6, ISO 400, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
       "evidence": "Native vector extraction from AF3-0213E (Status A inversion RMSE 0.00023 D; 2 um sinusoidal MTF replay RMSE 0.0100; simulated 48 um RMS granularity 11.01 vs published 11; base Status A [0.1046, 0.1161, 0.1381]). Wolf Faust fresh-era N-series (N040401, N060527, N100606, N140903) IT8.7/1 PSHC clear-base spectrum; 288-patch dye-optics median 0.51 dE00 (p95 1.10); 24-step gray balance median 1.94 dE00. Standard reversal interlayer strength 0.28.",
@@ -1726,7 +1721,6 @@
     {
       "revision": "provia400x-v2-lightbox",
       "name": "Fujichrome Provia 400X",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Fujichrome Provia 400X clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 clear-base luminance transmission is 76.60%. Under daylight reference light with effects off, an 18% neutral input gives 13.78% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
@@ -1740,7 +1734,6 @@
     {
       "revision": "t64-v1",
       "name": "Fujichrome T64",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Add Fujichrome T64 under Under Review from official AF3-178E native vector PDF curves (E-6, ISO 64, 3200 K tungsten) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
       "evidence": "Native vector extraction from AF3-178E (Status A inversion RMSE 0.00032 D; 2 um sinusoidal MTF replay RMSE 0.0068; simulated 48 um RMS granularity 7.00 vs published 7; base Status A [0.1046, 0.1161, 0.1381]). 3200 K tungsten reference white (cool cyan-blue under unfiltered daylight; warms toward neutral with Wratten 85B; neutral under 3200 K tungsten light). Wolf Faust N-series PSHC clear-base spectrum matches AF3-178E PSHC couplers (288-patch median 0.51 dE00 vs 1.29 dE00 on older F-series RTP II). Interlayer strength 0.14 for faithful studio/repro balance.",
@@ -1752,7 +1745,6 @@
     {
       "revision": "t64-v2-lightbox",
       "name": "Fujichrome T64",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Fujichrome T64 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 clear-base luminance transmission is 76.60%. Under 3200 K tungsten reference light with effects off, an 18% neutral input gives 13.78% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
@@ -1766,7 +1758,6 @@
     {
       "revision": "e100vs-v1",
       "name": "Kodak Ektachrome E100VS",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Add Kodak Ektachrome E100VS under Under Review from official E-163 native vector PDF curves (E-6, ISO 100, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
       "evidence": "Native vector extraction from E-163 (Status A inversion RMSE 0.00000 D; 2 um sinusoidal MTF replay RMSE 0.0144; simulated 48 um RMS granularity 11.00 vs published 11; base Status A [0.0824, 0.1057, 0.0965]). 3-channel RGB MTF curves extracted directly from Kodak E-163. Wolf Faust 2004-2010 E-series (E040227, E060829, E100505) clear-base spectrum gives 288-patch dye-optics median 0.39 dE00 (p95 0.81, max 0.97) vs 8.62 max with unfinished PDF endpoint. Smooth C1 highlight decay past log H +0.04. Interlayer strength 0.50 models Kodak Color Amplifying Technology with 0.000 D gray change.",
@@ -1778,7 +1769,6 @@
     {
       "revision": "e100vs-v2-lightbox",
       "name": "Kodak Ektachrome E100VS",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Kodak Ektachrome E100VS clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 clear-base luminance transmission is 80.44%. Under daylight reference light with effects off, an 18% neutral input gives 14.47% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
@@ -1792,7 +1782,6 @@
     {
       "revision": "kodachrome25-v1",
       "name": "Kodak Kodachrome 25",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Add Kodak Kodachrome 25 under Under Review from official E-88 native vector PDF curves (K-14, ISO 25, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
       "evidence": "Native vector extraction from E-88 (Status A inversion RMSE 0.00000 D; 2 um sinusoidal MTF replay RMSE 0.0131; simulated 48 um RMS granularity 9.01 vs published 9; base Status A [0.1152, 0.121, 0.1357]). Native vector extraction from Kodak E-88 (p.5); Visual Neutral dye-sum check RMSE 0.012 D. Short-wave Blue sensitivity (<420 nm) uses 0.018 log/nm UV-blue rolloff verified to 99.47% D55 overlap on E-88 K64 vs released kodachrome64. Captures 122% MTF adjacency peak (inhibition 0.298). Smooth C1 highlight decay past log H +0.63 toward K-14 clear base (~75.9% D50 Y).",
@@ -1804,7 +1793,6 @@
     {
       "revision": "kodachrome25-v2-lightbox",
       "name": "Kodak Kodachrome 25",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Kodak Kodachrome 25 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 clear-base luminance transmission is 75.94%. Under daylight reference light with effects off, an 18% neutral input gives 13.66% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",
@@ -1818,7 +1806,6 @@
     {
       "revision": "kodachrome200-v1",
       "name": "Kodak Kodachrome 200",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Add Kodak Kodachrome 200 under Under Review from official E-88 native vector PDF curves (K-14, ISO 200, daylight) viewed directly under D50 with MTF-fitted optics and 48 um RMS-calibrated pixel-area grain.",
       "evidence": "Native vector extraction from E-88 (Status A inversion RMSE 0.00000 D; 2 um sinusoidal MTF replay RMSE 0.0093; simulated 48 um RMS granularity 16.01 vs published 16; base Status A [0.1552, 0.163, 0.1828]). Native vector extraction from Kodak E-88 (p.7); Visual Neutral dye-sum check RMSE 0.023 D. Short-wave Blue sensitivity (<410 nm) uses 0.018 log/nm UV-blue rolloff verified on E-88 K64. 48 um RMS granularity calibrated to published RMS 16 (simulated 16.01). Smooth C1 highlight decay past log H -0.15 toward K-14 clear base (~69.0% D50 Y).",
@@ -1830,7 +1817,6 @@
     {
       "revision": "kodachrome200-v2-lightbox",
       "name": "Kodak Kodachrome 200",
-      "status": "under_review",
       "date": "2026-12-27",
       "change": "Lightbox uses the uncovered D50 lamp as white and retains Kodak Kodachrome 200 clear-base density and tint. Lab Scan keeps clear-film white. Film exposure, dyes and grain are unchanged.",
       "evidence": "Modeled D50 clear-base luminance transmission is 69.03%. Under daylight reference light with effects off, an 18% neutral input gives 12.42% linear sRGB luminance in Lightbox and 18.00% in Lab Scan. The preview matrix reproduces the reference observer across all 81 bands.",

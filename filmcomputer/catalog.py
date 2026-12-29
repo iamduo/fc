@@ -20,8 +20,14 @@ def is_review(stock: str) -> bool:
     return stock in UNDER_REVIEW_SET
 
 
+def _is_review_impl(stock: str) -> bool:
+    # Implementation routing into review.py (includes promoted velvia50 without
+    # modifying hashed review.py). Keep separate from UI is_review(stock).
+    return stock in review._OPTICS
+
+
 def is_custom(stock: str) -> bool:
-    return stock in UNDER_REVIEW_SET or emulsions.is_custom(stock)
+    return is_archive_slide(stock) or _is_review_impl(stock) or emulsions.is_custom(stock)
 
 
 def is_negative(stock: str) -> bool:
@@ -39,7 +45,7 @@ def is_slide(stock: str) -> bool:
 def profile_paths(stock: str):
     if is_archive_slide(stock):
         return slide_stocks.profile_paths(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.profile_paths(stock)
     return emulsions.profile_paths(stock)
 
@@ -47,7 +53,7 @@ def profile_paths(stock: str):
 def profile_names(stock: str):
     if is_archive_slide(stock):
         return slide_stocks.profile_names(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.profile_names(stock)
     return emulsions.profile_names(stock)
 
@@ -55,7 +61,7 @@ def profile_names(stock: str):
 def optic(stock: str):
     if is_archive_slide(stock):
         return slide_stocks.optic(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.optic(stock)
     return emulsions.optic(stock)
 
@@ -63,7 +69,7 @@ def optic(stock: str):
 def reference_white(stock: str) -> np.ndarray:
     if is_archive_slide(stock):
         return slide_stocks.reference_white(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.reference_white(stock)
     return emulsions.reference_white(stock)
 
@@ -71,7 +77,7 @@ def reference_white(stock: str) -> np.ndarray:
 def film_layer(stock: str):
     if is_archive_slide(stock):
         return slide_stocks.film_layer(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.film_layer(stock)
     return emulsions.film_layer(stock)
 
@@ -79,7 +85,7 @@ def film_layer(stock: str):
 def process(stock: str):
     if is_archive_slide(stock):
         return slide_stocks.process(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.process(stock)
     return emulsions.process(stock)
 
@@ -87,7 +93,7 @@ def process(stock: str):
 def exposure_table(stock: str, sensitivity: np.ndarray, spectrum: int = 0, filter_81c: bool = False):
     if is_archive_slide(stock):
         return slide_stocks.exposure_table(stock, sensitivity, spectrum, filter_81c)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.exposure_table(stock, sensitivity, spectrum, filter_81c)
     return emulsions.exposure_table(stock, sensitivity, spectrum, filter_81c)
 
@@ -95,7 +101,7 @@ def exposure_table(stock: str, sensitivity: np.ndarray, spectrum: int = 0, filte
 def table(stock: str, spectrum: int = 0, filter_81c: bool = False):
     if is_archive_slide(stock):
         return slide_stocks.table(stock, spectrum, filter_81c)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.table(stock, spectrum, filter_81c)
     return emulsions.table(stock, spectrum, filter_81c)
 
@@ -103,7 +109,7 @@ def table(stock: str, spectrum: int = 0, filter_81c: bool = False):
 def fingerprint(stock: str, *, accelerated: bool = False) -> str:
     if is_archive_slide(stock):
         return slide_stocks.fingerprint(stock, accelerated=accelerated)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.fingerprint(stock, accelerated=accelerated)
     return emulsions.fingerprint(stock, accelerated=accelerated)
 
@@ -111,7 +117,7 @@ def fingerprint(stock: str, *, accelerated: bool = False) -> str:
 def forward(rgb, stock: str, controls=Controls(), *, spectrum: int = 0, filter_81c: bool = False):
     if is_archive_slide(stock):
         return slide_stocks.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
     return emulsions.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
 
@@ -119,7 +125,7 @@ def forward(rgb, stock: str, controls=Controls(), *, spectrum: int = 0, filter_8
 def prepared(stock: str, view_grid: int = 81):
     if is_archive_slide(stock):
         return slide_stocks.prepared(stock, view_grid)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.prepared(stock, view_grid)
     return emulsions.prepared(stock, view_grid)
 
@@ -127,7 +133,7 @@ def prepared(stock: str, view_grid: int = 81):
 def print_lut(stock: str, warmth: float, tint: float):
     if is_archive_slide(stock):
         return None
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.print_lut(stock, warmth, tint)
     return emulsions.print_lut(stock, warmth, tint)
 
@@ -135,7 +141,7 @@ def print_lut(stock: str, warmth: float, tint: float):
 def add_noise(region, origin, shape, stock: str, seed, amount, pitch, maximum):
     if is_archive_slide(stock):
         return slide_stocks.add_noise(region, origin, shape, stock, seed, amount, pitch, maximum)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.add_noise(region, origin, shape, stock, seed, amount, pitch, maximum)
     return emulsions.add_noise(region, origin, shape, stock, seed, amount, pitch, maximum)
 
@@ -143,7 +149,7 @@ def add_noise(region, origin, shape, stock: str, seed, amount, pitch, maximum):
 def accelerated(rgb, recipe):
     if is_archive_slide(recipe.settings.stock):
         return slide_stocks.accelerated(rgb, recipe)
-    if is_review(recipe.settings.stock):
+    if _is_review_impl(recipe.settings.stock):
         return review.accelerated(rgb, recipe)
     return emulsions.accelerated(rgb, recipe)
 
@@ -152,7 +158,7 @@ def accelerated(rgb, recipe):
 def default_paper(stock: str) -> str | None:
     if is_archive_slide(stock):
         return None
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.default_paper(stock)
     return papers.default_paper(stock)
 
@@ -179,7 +185,7 @@ def uses_scanner(stock: str, code: str | None = None) -> bool:
 
 
 def scan_spec(stock: str, code: str = 'lab_scan_m') -> papers.ScanSpec:
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.scan_spec(stock, code)
     return papers.scan_spec(stock, code)
 
@@ -187,7 +193,7 @@ def scan_spec(stock: str, code: str = 'lab_scan_m') -> papers.ScanSpec:
 def paper_finish(d, p, controls, bias, stock: str, code: str | None):
     if is_archive_slide(stock):
         return material._finish(d, p, controls, bias)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.finish(d, p, controls, bias, stock, code)
     return papers.finish(d, p, controls, bias, stock, code)
 
@@ -195,7 +201,7 @@ def paper_finish(d, p, controls, bias, stock: str, code: str | None):
 def paper_process(stock: str, code: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.process(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.paper_process(stock, code)
     return papers.process(stock, code)
 
@@ -203,7 +209,7 @@ def paper_process(stock: str, code: str | None = None):
 def paper_prepared(stock: str, view_grid: int = 81, code: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.prepared(stock, view_grid)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.paper_prepared(stock, view_grid, code)
     return papers.prepared(stock, view_grid, code)
 
@@ -220,7 +226,7 @@ def paper_model(base: str, stock: str, code: str | None = None) -> str:
 def has_one_light_enlarger(stock: str) -> bool:
     if is_archive_slide(stock):
         return False
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.has_one_light_enlarger(stock)
     return balance.has_one_light_enlarger(stock)
 
@@ -228,7 +234,7 @@ def has_one_light_enlarger(stock: str) -> bool:
 def uses_lab_timing(stock: str) -> bool:
     if is_archive_slide(stock):
         return False
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.uses_lab_timing(stock)
     return balance.uses_lab_timing(stock)
 
@@ -240,13 +246,13 @@ def needs_daylight_gate(stock: str, one_light: bool, is_raw: bool) -> bool:
 def balance_process(stock: str, one_light: bool = False, scene_wb=None, paper: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.process(stock)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.balance_process(stock, one_light=one_light, scene_wb=scene_wb, paper=paper)
     return balance.process(stock, one_light=one_light, scene_wb=scene_wb, paper=paper)
 
 
 def balance_exposure(stock: str, sensitivity: np.ndarray, code: str) -> np.ndarray:
-    if is_review(stock):
+    if is_archive_slide(stock) or _is_review_impl(stock):
         i, j, _, basis = sp.reconstruction(0)
         weights = sp._cie()[1][:, None] * sensitivity
         denom = (reference_white(stock)[:, None] * sensitivity).sum(axis=0)
@@ -259,7 +265,7 @@ def balance_exposure(stock: str, sensitivity: np.ndarray, code: str) -> np.ndarr
 def balance_print_lut(stock: str, warmth: float, tint: float, one_light: bool = False, scene_wb=None, paper: str | None = None):
     if is_archive_slide(stock):
         return None
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.print_lut(stock, warmth, tint, one_light=one_light, scene_wb=scene_wb, paper=paper)
     return balance.print_lut(stock, warmth, tint, one_light=one_light, scene_wb=scene_wb, paper=paper)
 
@@ -268,7 +274,7 @@ def balance_forward(rgb, stock: str, controls=Controls(), *, spectrum: int = 0, 
                     one_light: bool = False, scene_wb=None, paper: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
-    if is_review(stock):
+    if _is_review_impl(stock):
         return review.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c,
                               one_light=one_light, scene_wb=scene_wb, paper=paper)
     return balance.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c,
@@ -278,7 +284,7 @@ def balance_forward(rgb, stock: str, controls=Controls(), *, spectrum: int = 0, 
 def balance_model(base: str, stock: str, *, one_light: bool = False, scene_wb=None) -> str:
     if is_archive_slide(stock):
         return base
-    if is_review(stock):
+    if _is_review_impl(stock):
         import hashlib
         if one_light and has_one_light_enlarger(stock):
             return hashlib.sha256((base + balance.fingerprint() + 'one_light').encode()).hexdigest()

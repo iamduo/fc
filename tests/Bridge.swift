@@ -153,20 +153,20 @@ import AppKit
     }
 
     @MainActor static func checkStockVersions() throws {
-        let reviewSlides: Set<String> = ["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"]
+        let customSlides: Set<String> = ["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"]
         for id in ["negative", "original"] + slideStocks.map(\.0) {
             var edit = Edit()
             edit.setStock(id)
             let fresh = edit, choices = edit.versions
             precondition(choices.current == choices.releases.first && choices.badge == nil)
-            precondition(choices.releases.count == (edit.material == "reversal" && !reviewSlides.contains(id) ? 3 : 2))
+            precondition(choices.releases.count == (edit.material == "reversal" && !customSlides.contains(id) ? 3 : 2))
             for version in choices.releases + choices.experiments {
                 edit.selectVersion(version)
                 precondition(edit.versions.current == version && edit.assist == fresh.assist)
                 precondition(edit.canBeRollStock == (version.variant == nil && version.areaGrain && !version.stockGrain))
                 precondition(edit.json["stock_variant"] as? String == version.variant)
                 if version.variant == nil { precondition(edit.json["stock_variant"] == nil) }
-                if version.id == "v1" { precondition(edit.area_grain == reviewSlides.contains(id)) }
+                if version.id == "v1" { precondition(edit.area_grain == customSlides.contains(id)) }
                 if version.stockGrain { precondition(edit.area_grain == true && edit.stock_grain == true) }
                 let saved = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
                 precondition(saved == edit)
@@ -248,10 +248,11 @@ import AppKit
             precondition(csEdit.activeVariant?.isHighlightRecovery == true)
         }
 
-        // Under Review categorization matches Color Negative (12), Cinema (7), Reversal (7).
-        precondition(underReviewSubgroups.map(\.0) == [.colorNegative, .cinema, .reversal])
-        precondition(underReviewSubgroups.map(\.1.count) == [12, 7, 7])
+        // Under Review categorization matches Color Negative (12), Cinema (7); all 11 Reversal stocks are in core.
+        precondition(underReviewSubgroups.map(\.0) == [.colorNegative, .cinema])
+        precondition(underReviewSubgroups.map(\.1.count) == [12, 7])
         precondition(Set(underReviewSubgroups.flatMap(\.1).map(\.0)) == underReviewStocks)
+        precondition(stockGroups.first(where: { $0.0 == "Reversal" })?.1.count == 11)
     }
 
     @MainActor static func checkSlideViews() throws {

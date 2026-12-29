@@ -391,7 +391,7 @@ struct StockLab: View {
         return VStack(alignment: .leading, spacing: 11) {
             Text("Inside \(m.edit.stockName)").font(.headline)
             Text(m.edit.material == "original" ? "Original 01 is an authored Film Computer profile." :
-                    "The parent uses adapted Spektrafilm 0.3.3 data. Sensitivity is relative to each record’s peak. Density includes the fitted dye and base spectra.")
+                    "The parent uses adapted datasheet spectral profiles (Spektrafilm, spectral_film_lut, or archival manufacturer vector PDFs). Sensitivity is relative to each record’s peak. Density includes the fitted dye and base spectra.")
             Text("The schematic groups the film into three color records. Spacing, coating count and tints are illustrative. Interlayer interaction is modeled. Physical accuracy is unverified.")
             Hairline()
             Text("Density at \(Int(lab.wavelength)) nm · \(lab.gray, specifier: "%+.1f") EV gray").font(.headline)

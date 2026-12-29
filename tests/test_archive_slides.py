@@ -17,7 +17,7 @@ from filmcomputer import catalog, darkroom, metal, preview, scan, slide_stocks, 
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo, load, write_image
 from filmcomputer.slide_stocks_data import SLIDE_DATA
-from filmcomputer.types import Controls, REVIEW_SLIDES, SLIDES, UNDER_REVIEW_SET
+from filmcomputer.types import Controls, RELEASED_SLIDES, REVIEW_SLIDES, SLIDES, UNDER_REVIEW_SET
 
 NEW_SLIDES = ('astia100f', 'provia400x', 't64', 'e100vs', 'kodachrome25', 'kodachrome200')
 
@@ -47,10 +47,12 @@ class ArchivalSlideStocksTests(unittest.TestCase):
             with self.subTest(stock=stock):
                 self.assertIn(stock, SLIDES)
                 self.assertEqual(SLIDES[stock], stock)
-                self.assertIn(stock, REVIEW_SLIDES)
-                self.assertIn(stock, UNDER_REVIEW_SET)
+                self.assertIn(stock, RELEASED_SLIDES)
+                self.assertNotIn(stock, REVIEW_SLIDES)
+                self.assertNotIn(stock, UNDER_REVIEW_SET)
                 self.assertTrue(catalog.is_archive_slide(stock))
-                self.assertTrue(catalog.is_review(stock))
+                self.assertFalse(catalog.is_review(stock))
+                self.assertTrue(catalog.is_custom(stock))
                 self.assertTrue(catalog.is_slide(stock))
                 self.assertFalse(catalog.is_negative(stock))
                 self.assertFalse(catalog.has_one_light_enlarger(stock))
@@ -106,6 +108,25 @@ class ArchivalSlideStocksTests(unittest.TestCase):
         # 4. RAW One-light triggers daylight_gate on T64 without needing an enlarger.
         self.assertTrue(catalog.needs_daylight_gate('t64', one_light=True, is_raw=True))
         self.assertFalse(catalog.needs_daylight_gate('t64', one_light=False, is_raw=True))
+
+        # 5. Promoted T64 balance_exposure keeps 3200 K reference white (not D55).
+        t64_sens = catalog.process('t64').film.sensitivity
+        tbl_85b = catalog.balance_exposure('t64', t64_sens, '85B')
+        self.assertGreater(float(tbl_85b[tbl_85b > 0].max()), 0.5)
+        exp_d55_85b = sp.expose(np.array([[0.18, 0.18, 0.18]]), tbl_85b)[0]
+        # Under D55 + 85B, R/B ratio stays close to neutral (~1.3x), NOT ~5x as under D55 denom.
+        self.assertLess(float(exp_d55_85b[0] / exp_d55_85b[2]), 1.8)
+        self.assertGreater(float(exp_d55_85b[0] / exp_d55_85b[2]), 1.0)
+
+        # 6. Legacy 81C preview path works for all promoted slides (including velvia50).
+        for stock in ('velvia50', *NEW_SLIDES):
+            r81c = self.room.resolve(darkroom.Settings(
+                material='reversal', slide_stock=stock, assist=False, filter_81c=True,
+                finish=darkroom.PLAIN,
+            ))
+            img81c, _ = preview.render(r81c, self.photo, False, lambda: None)
+            ref81c = r81c.render(self.photo, accelerated=False)
+            np.testing.assert_allclose(img81c, ref81c, atol=0.006, rtol=0)
 
     def test_e100vs_vivid_chroma_preserves_neutral_gray(self):
         gray = np.full((1, 1, 3), 0.18, dtype=np.float32)

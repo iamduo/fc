@@ -185,13 +185,19 @@ struct ArchivalRebateBadge: View {
         if lower.contains("pro 400") || lower.contains("pro400") { return ("C-41", "5500K", "400H") }
         if lower.contains("ektar") { return ("C-41", "5500K", "100") }
         if lower.contains("gold") { return ("C-41", "5500K", "200") }
+        if lower.contains("e100vs") { return ("E-6", "D50", "100VS") }
         if lower.contains("ektachrome") || lower.contains("e100") { return ("E-6", "D50", "100") }
         if lower.contains("velvia 50") || lower.contains("velvia50") { return ("E-6", "D50", "50") }
         if lower.contains("velvia") { return ("E-6", "D50", "100") }
+        if lower.contains("provia 400") || lower.contains("provia400") { return ("E-6", "D50", "400X") }
         if lower.contains("provia") { return ("E-6", "D50", "100F") }
+        if lower.contains("astia") { return ("E-6", "D50", "100F") }
+        if stockID.lowercased() == "t64" || lower.contains("fujichrome t64") { return ("E-6", "3200K", "64T") }
+        if lower.contains("kodachrome 200") || lower.contains("kodachrome200") { return ("K-14", "D50", "200") }
         if lower.contains("kodachrome 64") || lower.contains("kodachrome64") { return ("K-14", "D50", "64") }
         if lower.contains("kodachrome 25") || lower.contains("kodachrome25") { return ("K-14", "D50", "25") }
         if lower.contains("kodachrome") { return ("K-14", "D50", "64") }
+        if lower.contains("fp100") || lower.contains("fp-100") { return ("INST", "5500K", "100C") }
         if lower.contains("original") { return ("POS", "D50", "01") }
         if lower.contains("neutral") { return ("RAW", "D65", "00") }
         let digits = (stockName.isEmpty ? stockID : stockName).filter(\.isNumber)
@@ -248,7 +254,7 @@ struct ArchivalRebateBadge: View {
 // MARK: - Circular Darkroom Photometer / Sensitometer / Color Head / Tone Loupe Reticle
 
 enum OpticalReticleMode {
-    case sensitometer(ev: Double, domain: ClosedRange<Double>, slide: Bool)
+    case sensitometer(ev: Double, domain: ClosedRange<Double>, slide: Bool, stamp: String? = nil)
     case colorHead(warmth: Double, tint: Double, value: Double, domain: ClosedRange<Double>)
     case toneLoupe(ev: Double, contrast: Double, shadows: Double, highlights: Double)
     case horizon(degrees: Double)
@@ -306,7 +312,7 @@ struct OpticalReticleView: View {
             // Outer Optical Coral calibration index chevron
             let norm: Double
             switch mode {
-            case .sensitometer(let ev, let dom, _):
+            case .sensitometer(let ev, let dom, _, _):
                 norm = (ev - dom.lowerBound) / max(1e-6, dom.upperBound - dom.lowerBound)
             case .colorHead(_, _, let val, let dom):
                 norm = (val - dom.lowerBound) / max(1e-6, dom.upperBound - dom.lowerBound)
@@ -349,8 +355,8 @@ struct OpticalReticleView: View {
                 }
 
                 switch mode {
-                case .sensitometer(let ev, _, let slide):
-                    drawSensitometer(in: &layer, center: c, innerR: innerR, ev: ev, slide: slide, coral: p.coral)
+                case .sensitometer(let ev, _, let slide, let stamp):
+                    drawSensitometer(in: &layer, center: c, innerR: innerR, ev: ev, slide: slide, stamp: stamp, coral: p.coral)
                 case .colorHead(let warmth, let tint, _, _):
                     drawColorHead(in: &layer, center: c, innerR: innerR, warmth: warmth, tint: tint, coral: p.coral)
                 case .toneLoupe(let ev, let contrast, let shadows, let highlights):
@@ -386,7 +392,7 @@ struct OpticalReticleView: View {
         )
     }
 
-    private func drawSensitometer(in ctx: inout GraphicsContext, center c: CGPoint, innerR: CGFloat, ev: Double, slide: Bool, coral: Color) {
+    private func drawSensitometer(in ctx: inout GraphicsContext, center c: CGPoint, innerR: CGFloat, ev: Double, slide: Bool, stamp: String? = nil, coral: Color) {
         let pad: CGFloat = 9
         let x0 = c.x - innerR + pad, x1 = c.x + innerR - pad
         let y0 = c.y + innerR - 15, y1 = c.y - innerR + 11
@@ -420,10 +426,10 @@ struct OpticalReticleView: View {
         ctx.fill(Path(ellipseIn: CGRect(x: mx - 2.4, y: my - 2.4, width: 4.8, height: 4.8)), with: .color(coral))
         ctx.stroke(Path(ellipseIn: CGRect(x: mx - 4.8, y: my - 4.8, width: 9.6, height: 9.6)), with: .color(.white.opacity(0.85)), lineWidth: 0.9)
 
-        let stamp = Text(slide ? "E-6 D-LOG H" : "H&D CURVE")
+        let label = Text(stamp ?? (slide ? "E-6 D-LOG H" : "H&D CURVE"))
             .font(.system(size: 6.8, weight: .medium, design: .monospaced))
             .foregroundStyle(Color.white.opacity(0.46))
-        ctx.draw(stamp, at: CGPoint(x: c.x, y: c.y + innerR - 6.5))
+        ctx.draw(label, at: CGPoint(x: c.x, y: c.y + innerR - 6.5))
     }
 
     private func drawColorHead(in ctx: inout GraphicsContext, center c: CGPoint, innerR: CGFloat, warmth: Double, tint: Double, coral: Color) {
@@ -520,6 +526,9 @@ struct SpectralSensitivityCard: View {
 
     private var peaks: [(c: Double, w: Double, h: Double)] {
         let lower = stockID.lowercased()
+        if lower == "t64" || lower.contains("fujichrome t64") {
+            return [(0.17, 0.085, 0.98), (0.48, 0.085, 0.62), (0.76, 0.08, 0.44)]
+        }
         if lower.contains("800t") || lower.contains("cinestill") {
             return [(0.19, 0.09, 0.94), (0.47, 0.09, 0.80), (0.76, 0.10, 0.86)]
         }
@@ -532,8 +541,14 @@ struct SpectralSensitivityCard: View {
         if lower.contains("velvia") {
             return [(0.21, 0.07, 0.94), (0.49, 0.07, 0.98), (0.76, 0.07, 0.98)]
         }
+        if lower.contains("provia") || lower.contains("astia") {
+            return [(0.20, 0.08, 0.88), (0.49, 0.085, 0.90), (0.76, 0.08, 0.92)]
+        }
         if lower.contains("kodachrome") {
             return [(0.19, 0.085, 0.80), (0.48, 0.09, 0.84), (0.76, 0.09, 0.95)]
+        }
+        if lower.contains("fp100") {
+            return [(0.24, 0.095, 0.92), (0.52, 0.075, 0.90), (0.78, 0.08, 0.92)]
         }
         if lower.contains("ektachrome") || lower.contains("e100") {
             return [(0.20, 0.08, 0.92), (0.48, 0.085, 0.88), (0.73, 0.085, 0.86)]

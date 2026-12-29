@@ -338,10 +338,9 @@ let slideStocks = [("ektachrome100","Kodak Ektachrome 100"),("provia100f","Fujif
                    ("kodachrome25","Kodak Kodachrome 25"),("kodachrome200","Kodak Kodachrome 200")]
 let underReviewStocks: Set<String> = [
     "gold200", "portra160", "portra800", "ultramax400", "superia400", "fujic200",
-    "vision3_50d", "vision3_200t", "vision3_500t", "velvia50",
+    "vision3_50d", "vision3_200t", "vision3_500t",
     "natura1600", "reala100", "pro160s", "pro160c", "eterna500", "eterna_vivid500",
-    "agfa_vista100", "vericolor3", "exr_100t", "eastman_5247",
-    "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"
+    "agfa_vista100", "vericolor3", "exr_100t", "eastman_5247"
 ]
 let intents = [("auto","Auto"),("preserve","Preserve"),("portrait","Portrait"),("low-key","Low Key"),("high-key","High Key"),("silhouette","Silhouette")]
 

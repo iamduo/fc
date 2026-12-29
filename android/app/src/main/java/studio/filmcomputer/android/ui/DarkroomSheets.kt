@@ -248,7 +248,7 @@ fun StockAndFinishSheet(
                                                                 individualStock = roll != null && s.id != roll.stockId,
                                                                 virtual = null,
                                                                 paper = if (it.index == idx && s.paper) it.paper else null,
-                                                                oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
+                                                                oneLight = if (s.hasOneLightEnlarger || s.id == "t64") it.oneLight else false,
                                                                 frozen = null,
                                                             )
                                                         }
@@ -437,7 +437,7 @@ fun StockAndFinishSheet(
                         onUpdateEdit { it.copy(finish = it.finish.copy(diffusion = v)) }
                     }
 
-                    if (stock.slide && edit.virtual == null) {
+                    if (stock.slide && stock.grainModel != null && edit.virtual == null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,

@@ -61,7 +61,7 @@ def prepare(recipe):
     if custom_lamp:
         p = catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
     if cfg.filtered and not cfg.extra_filter:
-        exposure = fast._quad(catalog.table(name, 0, True)) if catalog.is_review(name) else fast._filtered_table(name)
+        exposure = fast._quad(catalog.table(name, 0, True)) if catalog.is_custom(name) else fast._filtered_table(name)
     light = None
     variation = getattr(cfg, 'virtual', None)
     if variation and variation.changes:

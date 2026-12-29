@@ -202,6 +202,7 @@ sealed interface ReticleMode {
         val maxVal: Double = 1.5,
         val isSlide: Boolean = false,
         val profile: StockProfile? = null,
+        val stamp: String? = null,
     ) : ReticleMode
 
     data class ColorHead(
@@ -434,7 +435,7 @@ fun OpticalReticle(
                     )
 
                     val caption = textMeasurer.measure(
-                        text = if (mode.isSlide) "E-6 D-LOG H" else "H&D CURVE",
+                        text = mode.stamp ?: if (mode.isSlide) "E-6 D-LOG H" else "H&D CURVE",
                         style = TextStyle(
                             fontSize = max(side * 0.056f, 6.5.sp.toPx()).toSp(),
                             fontFamily = FontFamily.Monospace,
@@ -612,6 +613,7 @@ fun stockRebateMeta(stock: Stock?): StockRebateMeta {
     val name = stock.name.lowercase()
     val chemistry = when {
         id == "neutral" -> "RAW"
+        id == "original" -> "POS"
         id.contains("kodachrome") || name.contains("kodachrome") -> "K-14"
         stock.slide -> "E-6"
         stock.instant -> "INST"
@@ -621,20 +623,26 @@ fun stockRebateMeta(stock: Stock?): StockRebateMeta {
     }
     val illuminant = when {
         id == "neutral" -> "sRGB"
-        stock.tungsten || id.contains("800t") || id.contains("500t") -> "3200K"
+        id == "original" -> "D50"
+        stock.tungsten || id == "t64" || id.contains("800t") || id.contains("500t") -> "3200K"
         stock.slide -> "D50"
         else -> "5500K"
     }
-    val speedRegex = Regex("""(\d{2,4}[tTdD]?)""")
+    val speedRegex = Regex("""(\d{2,4}[tTdDfFxXcCvV]?[sS]?)""")
     val speed = when {
         id == "neutral" -> "LIN"
-        id == "original" -> "ORIG"
+        id == "original" -> "01"
+        id == "t64" -> "64T"
+        id == "e100vs" -> "100VS"
+        id == "provia400x" -> "400X"
+        id == "provia100f" || id == "astia100f" -> "100F"
+        id == "fp100c" -> "100C"
         else -> speedRegex.find(stock.name)?.value?.uppercase()
             ?: speedRegex.find(stock.id)?.value?.uppercase()
             ?: if (stock.slide) "100" else if (stock.instant) "600" else "400"
     }
     val edgeColor = when {
-        stock.tungsten || id.contains("800t") || id.contains("500t") -> Color(0xFF5EBDFF)
+        stock.tungsten || id == "t64" || id.contains("800t") || id.contains("500t") -> Color(0xFF5EBDFF)
         stock.slide && (id.contains("velvia") || id.contains("provia")) -> Color(0xFF74E7BF)
         stock.slide && id.contains("kodachrome") -> Color(0xFFFFCF7A)
         stock.slide -> Color(0xFF74E7BF)

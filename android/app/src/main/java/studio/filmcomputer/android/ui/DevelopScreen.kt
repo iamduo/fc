@@ -847,12 +847,20 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     },
                                 )
                             } else {
+                                val positive = stock.slide || stock.instant || stock.id == "original"
+                                val stamp = when {
+                                    stock.slide && stock.id.contains("kodachrome") -> "K-14 D-LOG H"
+                                    stock.slide -> "E-6 D-LOG H"
+                                    positive -> "POS D-LOG H"
+                                    else -> null
+                                }
                                 ReticleMode.Sensitometer(
                                     value = displayVal,
                                     minVal = -axis.limit,
                                     maxVal = axis.limit,
-                                    isSlide = stock.slide,
+                                    isSlide = positive,
                                     profile = stock.baseline,
+                                    stamp = stamp,
                                 )
                             }
                             OpticalReticle(

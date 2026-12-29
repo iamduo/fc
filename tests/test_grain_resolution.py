@@ -11,7 +11,7 @@ from filmcomputer import catalog, emulsions, fast, grain_preview, grain_v2, mate
 from filmcomputer.darkroom import Darkroom, Finish, Recipe, Settings
 from filmcomputer.detail import native_crop
 from filmcomputer.photo import Photo
-from filmcomputer.types import RELEASED_SLIDES, SLIDES
+from filmcomputer.types import LEGACY_SLIDES, SLIDES
 from filmcomputer.versions import stock_revision
 from research.visual_log import materials
 from research.grain_resolution import GRANULARITY, compare_preview, measure
@@ -45,7 +45,7 @@ class GrainResolution(unittest.TestCase):
         np.testing.assert_array_equal(noise(0, 0, 17, 36), full[:17, :36])
 
     def test_held_out_apertures(self):
-        self.assertEqual(set(grain_v2.SCALE), set(RELEASED_SLIDES.values()))
+        self.assertEqual(set(grain_v2.SCALE), set(LEGACY_SLIDES.values()))
         for stock, target in GRANULARITY.items():
             # A fourth seed, separate from fitting and the three-seed sweep.
             result = measure(stock, 6, 144, .7, count=64)

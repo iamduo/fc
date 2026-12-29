@@ -140,7 +140,8 @@ struct Stock: Decodable, Identifiable {
             default: return "Endura print"
             }
         }
-        return instant ? "Instant print" : "D50 lightbox"
+        if instant { return "Instant print" }
+        return slide ? "D50 lightbox" : "Direct positive"
     }
 }
 

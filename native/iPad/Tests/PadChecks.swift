@@ -454,7 +454,7 @@ import XCTest
             XCTAssertTrue(session.edit.lightbox)
             XCTAssertFalse(session.edit.assisted)
             let fresh = Recipe(frame, edit: session.edit, decision: Decision())
-            let expectedLightbox = stock.isUnderReview ? stock.id + "-v2-lightbox" : stock.id + "-v3-lightbox"
+            let expectedLightbox = stock.grainModel == nil ? stock.id + "-v2-lightbox" : stock.id + "-v3-lightbox"
             XCTAssertEqual(fresh.stock_revision, expectedLightbox)
             XCTAssertEqual(fresh.settings.slide_view, "lightbox")
             let roundTrip = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(fresh))
@@ -894,24 +894,28 @@ import XCTest
     func testUnderReviewStocks() async throws {
         let frame = try await fixture()
         let review = frame.stocks.filter(\.isUnderReview)
-        XCTAssertEqual(review.count, 26)
-        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview }.count, 13)
+        XCTAssertEqual(review.count, 19)
+        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview }.count, 20)
+        XCTAssertEqual(frame.stocks.filter { $0.slide && !$0.isUnderReview }.count, 11)
         let subgroups = Stock.underReviewSubgroups(in: frame.stocks)
-        XCTAssertEqual(subgroups.map(\.0), [.colorNegative, .cinema, .reversal])
-        XCTAssertEqual(subgroups.map(\.1.count), [12, 7, 7])
-        XCTAssertEqual(Set(subgroups.flatMap(\.1)).count, 26)
+        XCTAssertEqual(subgroups.map(\.0), [.colorNegative, .cinema])
+        XCTAssertEqual(subgroups.map(\.1.count), [12, 7])
+        XCTAssertEqual(Set(subgroups.flatMap(\.1)).count, 19)
         let tungsten = Set(["vision3_200t", "vision3_500t", "eterna500", "eterna_vivid500", "exr_100t", "eastman_5247"])
-        let reviewSlides = Set(["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"])
+        let promotedSlides = Set(["velvia50", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"])
         for stock in review {
             XCTAssertEqual(stock.usesLabTiming, tungsten.contains(stock.id), stock.id)
             XCTAssertEqual(stock.hasOneLightEnlarger, tungsten.contains(stock.id), stock.id)
-            if reviewSlides.contains(stock.id) {
-                XCTAssertTrue(stock.slide)
-                XCTAssertFalse(stock.paper)
-            } else {
-                XCTAssertTrue(stock.paper, stock.id)
-                XCTAssertNotNil(stock.defaultPaper, stock.id)
-            }
+            XCTAssertTrue(stock.paper, stock.id)
+            XCTAssertNotNil(stock.defaultPaper, stock.id)
+        }
+        for id in promotedSlides {
+            let stock = try XCTUnwrap(frame.stocks.first { $0.id == id })
+            XCTAssertFalse(stock.isUnderReview, id)
+            XCTAssertTrue(stock.slide, id)
+            XCTAssertFalse(stock.paper, id)
+            XCTAssertFalse(stock.usesLabTiming, id)
+            XCTAssertFalse(stock.hasOneLightEnlarger, id)
         }
         let cpu = Darkroom(backend: .cpu)
         let gpu = Darkroom(backend: .metal)
