@@ -186,7 +186,7 @@ struct Studio: View {
                 parts.append(String(format: "%.0fMM", session.edit.finish.gate_mm))
             }
             if let roll = library.editorRoll, let idx = roll.frames.firstIndex(of: session.id) {
-                parts.append(String(format: "%02dA", idx + 1))
+                parts.append(String(format: "%02lldA", Int64(idx + 1)))
             }
             return parts.joined(separator: " · ")
         }()
@@ -365,8 +365,7 @@ struct Studio: View {
 
     func bar(_ layout: Layout, palette p: OpticalPalette) -> some View {
         let roll = library.editorRoll
-        let separate = layout.width < (roll == nil ? 850 : 1040)
-        let centered = !layout.stacked && layout.width >= 1180
+        let separate = layout.width < (roll == nil ? 880 : 1080)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Button { library.close() } label: {
@@ -374,21 +373,30 @@ struct Studio: View {
                         Image(systemName: "chevron.left")
                         if layout.width > 940 || (separate && layout.width > 650) {
                             Text(library.sheet?.name ?? "Library").lineLimit(1).truncationMode(.tail)
-                                .frame(maxWidth: layout.width > 1170 ? 134 : 88, alignment: .leading)
+                                .frame(
+                                    maxWidth: roll == nil
+                                        ? (layout.width > 1170 ? 134 : 88)
+                                        : (layout.width >= 1260 ? 112 : 84),
+                                    alignment: .leading
+                                )
                         }
                     }
                     .foregroundStyle(p.ink)
                     .frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
                 }.keyboardShortcut("o").accessibilityLabel("Photographs")
 
-                Spacer(minLength: 4)
                 if !separate {
-                    if let roll { counter(roll, palette: p); Spacer(minLength: 6) }
-                    if !centered {
-                        stages(layout, palette: p)
-                        Spacer(minLength: 6)
+                    if let roll {
+                        OpticalHairline(vertical: true).frame(height: 18).padding(.horizontal, 6)
+                        counter(roll, palette: p)
                     }
+                    Spacer(minLength: 8)
+                    stages(layout, palette: p).fixedSize()
+                    Spacer(minLength: 8)
+                } else {
+                    Spacer(minLength: 4)
                 }
+
                 if layout.width < 510 {
                     ScrollView(.horizontal, showsIndicators: false) { actions(layout, palette: p) }
                         .defaultScrollAnchor(.trailing)
@@ -397,14 +405,14 @@ struct Studio: View {
                 }
             }
             .frame(height: layout.compact ? 50 : (layout.short ? 52 : 56))
-            .overlay { if centered { stages(layout, palette: p) } }
             if separate {
+                OpticalHairline()
                 if let roll {
                     if layout.width < 490 {
                         counter(roll, palette: p)
                         stages(layout, palette: p)
                     } else {
-                        HStack { counter(roll, palette: p); Spacer(); stages(layout, palette: p) }
+                        HStack { counter(roll, palette: p); Spacer(minLength: 8); stages(layout, palette: p) }
                     }
                 } else { stages(layout, palette: p) }
             }
@@ -468,31 +476,44 @@ struct Studio: View {
     @ViewBuilder func counter(_ roll: FilmRoll, palette p: OpticalPalette) -> some View {
         if let n = roll.frames.firstIndex(of: session.id) {
             HStack(spacing: 2) {
-                symbol("chevron.left", "Previous frame", enabled: n > 0) { move(roll, to: n - 1) }
-                    .foregroundStyle(p.ink)
-                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button { move(roll, to: n - 1) } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .regular))
+                        .frame(width: 34, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(p.ink)
+                .accessibilityLabel("Previous frame")
+                .disabled(n == 0).opacity(n > 0 ? 1 : 0.42)
+                .keyboardShortcut(.leftArrow, modifiers: [])
+
                 Button {
                     mode = .develop
                     frames.toggle()
                 } label: {
-                    HStack(spacing: 6) {
-                        Text(String(format: "%02d", n + 1)).bold()
-                        Text(String(format: "/ %02d", roll.frames.count)).foregroundStyle(frames ? p.invInk.opacity(0.7) : p.inkSecondary)
+                    HStack(spacing: 5) {
+                        Text(String(format: "%02lld", Int64(n + 1))).bold()
+                        Text(String(format: "/ %02lld", Int64(roll.frames.count))).foregroundStyle(frames ? p.invInk.opacity(0.7) : p.inkSecondary)
                         Image(systemName: "chevron.down").font(.system(size: 10))
                     }
-                    .font(.system(size: 13.5, design: .monospaced).monospacedDigit())
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 96).frame(height: 32)
+                    .font(.system(size: 13, design: .monospaced).monospacedDigit())
+                    .padding(.horizontal, 9)
+                    .frame(minWidth: 84).frame(height: 32)
                     .foregroundStyle(frames ? p.invInk : p.ink)
                     .background(frames ? p.invBg : p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(frames ? p.invBg : p.line, lineWidth: 0.8))
                     .frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityIdentifier("frame-counter")
                     .keyboardShortcut(.space, modifiers: [])
-                symbol("chevron.right", "Next frame", enabled: n + 1 < roll.frames.count) { move(roll, to: n + 1) }
-                    .foregroundStyle(p.ink)
-                    .keyboardShortcut(.rightArrow, modifiers: [])
+
+                Button { move(roll, to: n + 1) } label: {
+                    Image(systemName: "chevron.right").font(.system(size: 16, weight: .regular))
+                        .frame(width: 34, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(p.ink)
+                .accessibilityLabel("Next frame")
+                .disabled(n + 1 >= roll.frames.count).opacity(n + 1 < roll.frames.count ? 1 : 0.42)
+                .keyboardShortcut(.rightArrow, modifiers: [])
             }
+            .fixedSize()
         }
     }
 
@@ -501,7 +522,7 @@ struct Studio: View {
     }
 
     private func stages(_ layout: Layout, palette p: OpticalPalette) -> some View {
-        HStack(spacing: layout.width > 1000 ? 16 : 5) {
+        HStack(spacing: layout.width >= 1180 ? 12 : 6) {
             ForEach(EditingStage.allCases, id: \.self) { stage in
                 let selected = mode == .develop && stage == session.editingStage
                 let enabled = stage == .develop || session.edit.canOpenScanWorkspace

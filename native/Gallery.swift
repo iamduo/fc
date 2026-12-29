@@ -798,7 +798,9 @@ private struct MacOverridesPanel: View {
 
 struct FrameNavigation: View {
     @ObservedObject var m: Studio
+    @Environment(\.opticalLightTable) private var lightTable
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         HStack(spacing: 12) {
             Button { m.browse(m.currentRoll?.id) } label: { Image(systemName: "square.grid.2x2") }
                 .help("Photographs").keyboardShortcut("l")
@@ -807,7 +809,7 @@ struct FrameNavigation: View {
                     Button { m.advance(-1) } label: { Image(systemName: "chevron.left") }
                         .keyboardShortcut(.leftArrow, modifiers: .option).disabled(i == 0).opacity(i == 0 ? 0.35 : 1)
                     Button { m.tray.toggle() } label: {
-                        Text("\(i + 1) / \(roll.frames.count)").monospacedDigit().foregroundStyle(m.tray ? accent : .white)
+                        Text("\(i + 1) / \(roll.frames.count)").monospacedDigit().foregroundStyle(m.tray ? p.signal : p.ink)
                     }.help("Filmstrip")
                     Button { m.advance(1) } label: { Image(systemName: "chevron.right") }
                         .keyboardShortcut(.rightArrow, modifiers: .option).disabled(i == roll.frames.count - 1).opacity(i == roll.frames.count - 1 ? 0.35 : 1)
@@ -820,7 +822,7 @@ struct FrameNavigation: View {
                 }
                 Button { m.pickFrames([id]) } label: {
                     let picked = m.library.index.picks.contains(id)
-                    Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? accent : .white)
+                    Image(systemName: picked ? "flag.fill" : "flag").foregroundStyle(picked ? p.signal : p.ink)
                 }.help("Toggle pick").keyboardShortcut("f")
             }
         }

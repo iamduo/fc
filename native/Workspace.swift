@@ -102,78 +102,79 @@ private struct CommandBar: View {
             .accessibilityAddTraits(active ? .isSelected : []).disabled(!m.hasImage)
     }
     var body: some View {
-        ZStack {
-            HStack(spacing: compact ? 8 : 12) {
-                FrameNavigation(m: m)
-                if m.currentRoll == nil && m.currentID == nil { Wordmark(size: 15.5) }
-                documents
-                if m.hasImage && !compact {
-                    OpticalHairline(vertical: true).frame(height: 14)
-                    Text(m.name.uppercased())
-                        .font(.system(size: 9.5, design: .monospaced))
-                        .tracking(0.8)
-                        .foregroundStyle(p.inkSecondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 165, alignment: .leading)
-                }
-                Spacer()
-                mode("compare", "Compare", icon: "rectangle.split.2x2")
-                mode("strips", "Test strips", icon: "rectangle.split.3x1")
-                OpticalHairline(vertical: true).frame(height: 16)
-                Button { m.showProofsSheet = true } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
-                            .font(.system(size: 12))
-                            .foregroundStyle(m.pinnedProof != nil ? p.coral : p.inkSecondary)
-                        if !compact {
-                            Text("Proofs").font(.system(size: 12.5))
-                                .foregroundStyle(m.pinnedProof != nil ? p.ink : p.inkSecondary)
-                        }
-                    }
-                    .frame(height: 28).contentShape(Rectangle())
-                }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
-                Button { m.undo() } label: {
-                    Image(systemName: "arrow.uturn.backward").frame(width: 22, height: 28).contentShape(Rectangle())
-                }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.35).accessibilityLabel("Undo").help("Undo (⌘Z)")
-                Button { m.undo(true) } label: {
-                    Image(systemName: "arrow.uturn.forward").frame(width: 22, height: 28).contentShape(Rectangle())
-                }.disabled(!m.canRedo).opacity(m.canRedo ? 1 : 0.35).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
-                OpticalHairline(vertical: true).frame(height: 16)
-                OpticalModeToggle(lightTable: $lightTable)
-                if m.mode == "current" && m.hasImage {
-                    Button { immersive = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 12))
-                            .foregroundStyle(p.inkSecondary)
-                            .frame(width: 22, height: 28).contentShape(Rectangle())
-                    }.keyboardShortcut("f", modifiers: [.command, .shift])
-                        .accessibilityLabel("Hide tools").help("Hide tools (⇧⌘F)")
-                }
-                Menu {
-                    Button("JPEG and recipe…") { m.save(accelerated: true, jpeg: true) }
-                    Button("16-bit PNG and recipe…") { m.save(accelerated: true) }
-                    Button("16-bit TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
-                    Divider()
-                    Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
-                    Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
-                } label: {
-                    Text("Export ↗")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(p.invInk)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(p.invInk)
-                .padding(.horizontal, 11).padding(.vertical, 5)
-                .background(p.invBg, in: RoundedRectangle(cornerRadius: 6))
-                .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
-                .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
-                .help("Export the active edit with its recipe")
-            }.padding(.leading, inset).padding(.trailing, 20)
+        HStack(spacing: compact ? 8 : 12) {
+            FrameNavigation(m: m)
+            if m.currentRoll == nil && m.currentID == nil { Wordmark(size: 15.5) }
+            documents
+            if m.hasImage && !compact {
+                OpticalHairline(vertical: true).frame(height: 14)
+                Text(m.name.uppercased())
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .tracking(0.8)
+                    .foregroundStyle(p.inkSecondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 165, alignment: .leading)
+            }
+            Spacer(minLength: 8)
             HStack(spacing: 4) {
                 stage(.develop)
                 stage(.output)
                 stage(.finish)
             }.fixedSize()
-        }.buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(p.ink).frame(height: 54).background(p.rail)
+            Spacer(minLength: 8)
+            mode("compare", "Compare", icon: "rectangle.split.2x2")
+            mode("strips", "Test strips", icon: "rectangle.split.3x1")
+            OpticalHairline(vertical: true).frame(height: 16)
+            Button { m.showProofsSheet = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: m.pinnedProof != nil ? "pin.fill" : "clock.arrow.circlepath")
+                        .font(.system(size: 12))
+                        .foregroundStyle(m.pinnedProof != nil ? p.coral : p.inkSecondary)
+                    if !compact {
+                        Text("Proofs").font(.system(size: 12.5))
+                            .foregroundStyle(m.pinnedProof != nil ? p.ink : p.inkSecondary)
+                    }
+                }
+                .frame(height: 28).contentShape(Rectangle())
+            }.accessibilityLabel("Proofs").disabled(!m.hasImage).help("Named proofs, persistent edit history, and Pin & Compare")
+            Button { m.undo() } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 22, height: 28).contentShape(Rectangle())
+            }.disabled(!m.canUndo).opacity(m.canUndo ? 1 : 0.35).accessibilityLabel("Undo").help("Undo (⌘Z)")
+            Button { m.undo(true) } label: {
+                Image(systemName: "arrow.uturn.forward").frame(width: 22, height: 28).contentShape(Rectangle())
+            }.disabled(!m.canRedo).opacity(m.canRedo ? 1 : 0.35).accessibilityLabel("Redo").help("Redo (⇧⌘Z)")
+            OpticalHairline(vertical: true).frame(height: 16)
+            OpticalModeToggle(lightTable: $lightTable)
+            if m.mode == "current" && m.hasImage {
+                Button { immersive = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 12))
+                        .foregroundStyle(p.inkSecondary)
+                        .frame(width: 22, height: 28).contentShape(Rectangle())
+                }.keyboardShortcut("f", modifiers: [.command, .shift])
+                    .accessibilityLabel("Hide tools").help("Hide tools (⇧⌘F)")
+            }
+            Menu {
+                Button("JPEG and recipe…") { m.save(accelerated: true, jpeg: true) }
+                Button("16-bit PNG and recipe…") { m.save(accelerated: true) }
+                Button("16-bit TIFF and recipe…") { m.save(tiff: true, accelerated: true) }
+                Divider()
+                Button("Batch Export…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = false }
+                Button("Repeat last export setup…") { m.showBatchExportSheet = true; m.batchExportRepeatLast = true }
+            } label: {
+                Text("Export ↗")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(p.invInk)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(p.invInk)
+            .padding(.horizontal, 11).padding(.vertical, 5)
+            .background(p.invBg, in: RoundedRectangle(cornerRadius: 6))
+            .disabled(!m.hasImage || m.waiting || !m.error.isEmpty)
+            .opacity(!m.hasImage || m.waiting || !m.error.isEmpty ? 0.45 : 1)
+            .help("Export the active edit with its recipe")
+        }
+        .padding(.leading, inset).padding(.trailing, 20)
+        .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(p.ink).frame(height: 54).background(p.rail)
     }
 }
 
