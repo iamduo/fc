@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Film Computer — High-Fidelity Art Direction Prototypes (v2): Nothing & Teenage Engineering</title>
+<title>Film Computer — Art Direction Prototypes: Optical Instrument (v3), Nothing & Teenage Engineering</title>
 <link rel="stylesheet" href="v2/fonts.css" />
 <style>
   :root {
@@ -13,6 +13,7 @@
     --ink: #f4f4f1;
     --muted: #8a8e98;
     --line: rgba(255,255,255,0.11);
+    --coral: #ff7852;
     --red: #d71921;
     --orange: #e24e25;
   }
@@ -32,18 +33,19 @@
     text-transform: uppercase; color: var(--muted); margin-bottom: 10px;
   }
   h1 { font-size: clamp(28px, 3.6vw, 44px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.08; }
-  .subtitle { color: var(--muted); max-width: 680px; margin-top: 12px; font-size: 15px; }
+  .subtitle { color: var(--muted); max-width: 720px; margin-top: 12px; font-size: 15px; }
 
-  .launch-pair { display: flex; flex-wrap: wrap; gap: 12px; }
+  .launch-pair { display: flex; flex-wrap: wrap; gap: 10px; }
   .launch-btn {
-    display: inline-flex; align-items: center; gap: 10px; text-decoration: none;
-    padding: 12px 18px; border-radius: 999px; font-family: "IBM Plex Mono", monospace;
-    font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+    display: inline-flex; align-items: center; gap: 9px; text-decoration: none;
+    padding: 11px 17px; border-radius: 999px; font-family: "IBM Plex Mono", monospace;
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
     transition: transform 0.14s ease, opacity 0.14s ease;
   }
   .launch-btn:hover { transform: translateY(-1px); opacity: 0.92; }
+  .launch-fc { background: var(--coral); color: #0a0a0c; }
   .launch-nothing { background: #f4f4f1; color: #060608; }
-  .launch-te { background: var(--orange); color: #fff; }
+  .launch-te { background: var(--elev); color: #f4f4f1; border: 1px solid rgba(255,255,255,0.2); }
   .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 
   .section-head {
@@ -99,6 +101,7 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
     transition: border-color 0.18s ease, transform 0.18s ease;
   }
+  .study-card.wide { grid-column: 1 / -1; }
   .study-card:hover { border-color: rgba(255,255,255,0.28); transform: translateY(-2px); }
   .study-card img { width: 100%; display: block; cursor: zoom-in; background: #000; }
   .study-meta { padding: 14px 18px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -119,44 +122,73 @@
 <div class="wrap">
   <header>
     <div>
-      <div class="eyebrow">Film Computer // Art Direction Prototypes v2 (prototype/art-direction)</div>
-      <h1>Nothing FC (1) &amp; Teenage Engineering OP–FC</h1>
+      <div class="eyebrow">Film Computer // Art Direction Exploration (prototype/art-direction)</div>
+      <h1>Optical Instrument (v3), Nothing &amp; Teenage Engineering</h1>
       <p class="subtitle">
-        Re-architected from first principles for each brand — zero shared app skeleton, zero Apple SF Symbols, authentic bundled typography (<code>Doto</code>, <code>Space Grotesk</code>, <code>IBM Plex Mono</code>), 19 real Metal-rendered photochemical film plates, live 21×21 micro-LED Glyph Matrix, physically lit 3D cylindrical encoders, TP-7 brushed aluminum reel, and isometric OLED optics.
+        Evolution from external design-system studies (<strong>Nothing v2</strong> &amp; <strong>Teenage Engineering OP–FC v2</strong>) to <strong>Film Computer v3 ("Optical Instrument")</strong> — keeping the asymmetric Swiss hairline grid, monumental numeric hierarchy, floating frosted-glass dock, and strict 2-point chromatic discipline while replacing every phone cliché with genuine photochemical instrumentation: 3-layer H&amp;D sensitometer reticle, 2D Color Head reticle, etched 1px optical caliper, 35mm archival rebate badge, continuous 81λ RGB spectral sensitivity datasheet with live Wratten glass transmittance, and calibrated Darkroom / D50 Light Table modes.
       </p>
     </div>
     <div class="launch-pair">
-      <a class="launch-btn launch-nothing" href="v2/nothing.html" target="_blank"><span class="dot" style="background:var(--red)"></span>Open Live Nothing Mockup ↗</a>
-      <a class="launch-btn launch-te" href="v2/te.html" target="_blank"><span class="dot" style="background:#fff"></span>Open Live TE OP–FC Mockup ↗</a>
+      <a class="launch-btn launch-fc" href="v2/filmcomputer.html" target="_blank"><span class="dot" style="background:#0a0a0c"></span>Open Film Computer v3 ↗</a>
+      <a class="launch-btn launch-nothing" href="v2/nothing.html" target="_blank"><span class="dot" style="background:var(--red)"></span>Open Nothing v2 ↗</a>
+      <a class="launch-btn launch-te" href="v2/te.html" target="_blank"><span class="dot" style="background:var(--orange)"></span>Open TE OP–FC v2 ↗</a>
     </div>
   </header>
 
   <div class="section-head">
     <h2>Interactive Split Curtain</h2>
     <div class="tabs" id="compareTabs">
-      <button class="tab active" data-pair="develop">Develop · Flagship</button>
-      <button class="tab" data-pair="alt">Chalk vs OP–XY Stealth</button>
-      <button class="tab" data-pair="output">Output · Enlarger</button>
-      <button class="tab" data-pair="finish">Finish · Live Scopes</button>
-      <button class="tab" data-pair="catalog">Catalog &amp; 4-Output</button>
+      <button class="tab active" data-pair="v3_nothing">v3 vs Nothing · Develop</button>
+      <button class="tab" data-pair="v3_light">v3 Light Table vs Chalk</button>
+      <button class="tab" data-pair="v3_output">v3 vs Nothing · Output</button>
+      <button class="tab" data-pair="v3_finish">v3 vs Nothing · Finish</button>
+      <button class="tab" data-pair="v3_te">v3 vs TE · Develop</button>
+      <button class="tab" data-pair="nothing_te">Nothing vs TE · Develop</button>
     </div>
   </div>
 
   <div class="curtain-shell" id="curtain">
-    <div class="curtain-layer"><img id="rightImg" src="v2/renders/v2-te-field-develop.jpg" alt="Teenage Engineering OP-FC" /></div>
-    <div class="curtain-layer curtain-top" id="topLayer"><img id="leftImg" src="v2/renders/v2-nothing-develop-obsidian.jpg" alt="Nothing FC (1)" /></div>
+    <div class="curtain-layer"><img id="rightImg" src="v2/renders/v2-nothing-develop-obsidian.jpg" alt="Comparison Right" /></div>
+    <div class="curtain-layer curtain-top" id="topLayer"><img id="leftImg" src="v2/renders/v3-fc-develop-darkroom.jpg" alt="Comparison Left" /></div>
     <div class="curtain-divider" id="divider"></div>
     <div class="curtain-handle" id="handle">⇄</div>
-    <div class="badge-corner badge-left"><span class="dot" style="background:var(--red)"></span><span id="leftLabel">NOTHING FC (1) · OBSIDIAN</span></div>
-    <div class="badge-corner badge-right"><span class="dot" style="background:var(--orange)"></span><span id="rightLabel">TEENAGE ENGINEERING OP–FC · FIELD</span></div>
+    <div class="badge-corner badge-left"><span class="dot" id="leftDot" style="background:var(--coral)"></span><span id="leftLabel">FILM COMPUTER v3 · OPTICAL INSTRUMENT</span></div>
+    <div class="badge-corner badge-right"><span class="dot" id="rightDot" style="background:var(--red)"></span><span id="rightLabel">NOTHING FC (1) · OBSIDIAN</span></div>
   </div>
   <div class="curtain-caption">
-    <span id="pairDesc">Drag horizontally across the frame to compare Nothing FC (1) against Teenage Engineering OP–FC.</span>
+    <span id="pairDesc">Drag horizontally across the frame to compare Film Computer v3 against Nothing v2 — same architectural discipline, 100% ownable optical instrumentation.</span>
     <span>Click any frame below for 2× Retina lightbox</span>
   </div>
 
   <div class="section-head" style="margin-top:56px;">
-    <h2>01 · Nothing — Film Computer (1)</h2>
+    <h2>00 · Film Computer v3 — "Optical Instrument" (Ownable Design Center)</h2>
+    <a class="tab" href="v2/filmcomputer.html" target="_blank" style="text-decoration:none;">Launch Interactive ↗</a>
+  </div>
+  <div class="pair-grid">
+    <figure class="study-card">
+      <img src="v2/renders/v3-fc-develop-darkroom.jpg" alt="Film Computer v3 Darkroom" data-caption="Film Computer v3 — Calibrated Darkroom · 5-Ray Prism · Space Grotesk Light +0.50 EV · Circular 3-Layer H&D Sensitometer · Etched 1px Optical Caliper · Continuous 81λ RGB Spectral Sensitivity" />
+      <figcaption class="study-meta"><strong>Calibrated Darkroom · Develop</strong><span>H&amp;D SENSITOMETER · 1PX CALIPER · 81λ DATASHEET</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="v2/renders/v3-fc-develop-lighttable.jpg" alt="Film Computer v3 Light Table" data-caption="Film Computer v3 — D50 Archival Baryta Light Table · Wratten 81C Transmittance Overlay · Linked-Crop Reticle · Dual-Edge ProofOutline Contact Strip" />
+      <figcaption class="study-meta"><strong>D50 Light Table · 81C Glass &amp; Strip</strong><span>BARYTA RAIL · WRATTEN CURVE · PROOF OUTLINE</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="v2/renders/v3-fc-output.jpg" alt="Film Computer v3 Output" data-caption="Film Computer v3 — Output Stage · Interactive 2D Warmth×Tint Color Head Reticle · Endura / CA II / 2383 / Scan M · Lab Tech Photometer" />
+      <figcaption class="study-meta"><strong>Output Stage · 2D Color Head Reticle</strong><span>WARMTH × TINT VECTOR · ENDURA / 2383</span></figcaption>
+    </figure>
+    <figure class="study-card">
+      <img src="v2/renders/v3-fc-finish.jpg" alt="Film Computer v3 Finish" data-caption="Film Computer v3 — Finish Stage · Live Pixel-Sampled Circular Tone Loupe (RGB Histogram + S-Curve) · 41-Tick Caliper Sliders" />
+      <figcaption class="study-meta"><strong>Finish Stage · Circular Tone Loupe</strong><span>LIVE RGB HISTOGRAM · 41-TICK MICROMETERS</span></figcaption>
+    </figure>
+    <figure class="study-card wide">
+      <img src="v2/renders/v3-fc-stocks.jpg" alt="Film Computer v3 Emulsion Catalog" data-caption="Film Computer v3 — Emulsion Catalog (Ektachrome 100) · Inverted E-6 D-Log H Reversal Sensitometry · Archival 35mm Film Box Tiles & Latitude Spec" />
+      <figcaption class="study-meta"><strong>Archival Emulsion Matrix · Ektachrome 100</strong><span>INVERTED E-6 REVERSAL CURVE · C-41 / E-6 / K-14 SPEC</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="section-head" style="margin-top:56px;">
+    <h2>01 · Nothing v2 — Film Computer (1) Reference Study</h2>
     <a class="tab" href="v2/nothing.html" target="_blank" style="text-decoration:none;">Launch Interactive ↗</a>
   </div>
   <div class="pair-grid">
@@ -179,7 +211,7 @@
   </div>
 
   <div class="section-head" style="margin-top:56px;">
-    <h2>02 · Teenage Engineering — OP–FC (Field Aluminum &amp; OP–XY Stealth)</h2>
+    <h2>02 · Teenage Engineering v2 — OP–FC Reference Study</h2>
     <a class="tab" href="v2/te.html" target="_blank" style="text-decoration:none;">Launch Interactive ↗</a>
   </div>
   <div class="pair-grid">
@@ -209,40 +241,59 @@
 
 <script>
 const pairs = {
-  develop: {
+  v3_nothing: {
+    left: "v2/renders/v3-fc-develop-darkroom.jpg",
+    right: "v2/renders/v2-nothing-develop-obsidian.jpg",
+    leftLabel: "FILM COMPUTER v3 · OPTICAL INSTRUMENT",
+    rightLabel: "NOTHING FC (1) · OBSIDIAN",
+    leftDot: "#ff7852",
+    rightDot: "#d71921",
+    desc: "Drag across the rail to see all 5 shifts: Doto dot-matrix → Space Grotesk Light lens-barrel numerals, Glyph Matrix → 3-layer H&D sensitometer reticle, dot Vernier → etched 1px caliper with coral chevron, monochrome dots → continuous 81λ RGB spectral sensitivity + 2px spectrum rule."
+  },
+  v3_light: {
+    left: "v2/renders/v3-fc-develop-lighttable.jpg",
+    right: "v2/renders/v2-nothing-develop-chalk.jpg",
+    leftLabel: "FILM COMPUTER v3 · D50 LIGHT TABLE",
+    rightLabel: "NOTHING FC (1) · CHALK MATTE",
+    leftDot: "#ff7852",
+    rightDot: "#d71921",
+    desc: "Warm D50 archival baryta Light Table rail with machined dark optical loupe, live Wratten 81C dashed transmittance overlay, linked-crop reticle, and dual-edge ProofOutline contact strip vs. Nothing Chalk Matte."
+  },
+  v3_output: {
+    left: "v2/renders/v3-fc-output.jpg",
+    right: "v2/renders/v2-nothing-output.jpg",
+    leftLabel: "FILM COMPUTER v3 · COLOR HEAD RETICLE",
+    rightLabel: "NOTHING FC (1) · ENLARGER GLYPH",
+    leftDot: "#ff7852",
+    rightDot: "#d71921",
+    desc: "Film Computer v3's interactive 2D Warmth×Tint Color Head vector scope & Lab Tech stop ledger vs. Nothing's quantized dot-matrix enlarger glyph."
+  },
+  v3_finish: {
+    left: "v2/renders/v3-fc-finish.jpg",
+    right: "v2/renders/v2-nothing-finish.jpg",
+    leftLabel: "FILM COMPUTER v3 · TONE LOUPE & CALIPERS",
+    rightLabel: "NOTHING FC (1) · GLYPH HISTOGRAM",
+    leftDot: "#ff7852",
+    rightDot: "#d71921",
+    desc: "Film Computer v3's continuous 3-channel optical histogram + S-curve inside the circular Tone Loupe and 41-tick micrometer sliders vs. Nothing's 25-bin quantized LED matrix."
+  },
+  v3_te: {
+    left: "v2/renders/v3-fc-develop-darkroom.jpg",
+    right: "v2/renders/v2-te-field-develop.jpg",
+    leftLabel: "FILM COMPUTER v3 · OPTICAL INSTRUMENT",
+    rightLabel: "TEENAGE ENGINEERING OP–FC · FIELD ALUMINUM",
+    leftDot: "#ff7852",
+    rightDot: "#e24e25",
+    desc: "Film Computer v3's serene edge-to-edge calibrated darkroom + Swiss optical rail vs. Teenage Engineering OP–FC's CNC aluminum hardware synthesizer chassis."
+  },
+  nothing_te: {
     left: "v2/renders/v2-nothing-develop-obsidian.jpg",
     right: "v2/renders/v2-te-field-develop.jpg",
     leftLabel: "NOTHING FC (1) · OBSIDIAN AMOLED",
     rightLabel: "TEENAGE ENGINEERING OP–FC · FIELD ALUMINUM",
-    desc: "Flagship Develop views: Nothing's asymmetric Swiss hairline gallery & circular 21×21 Glyph Matrix rail vs. Teenage Engineering's CNC Field Aluminum slab with TP-7 brushed reel, isometric iris OLED & 3D cylindrical encoders."
-  },
-  alt: {
-    left: "v2/renders/v2-nothing-develop-chalk.jpg",
-    right: "v2/renders/v2-te-opxy-develop.jpg",
-    leftLabel: "NOTHING FC (1) · CHALK MATTE",
-    rightLabel: "TEENAGE ENGINEERING OP–FC · OP–XY STEALTH",
-    desc: "Alternate hardware finishes: Nothing Chalk Matte paper-white rail with neutral black gallery vs. Teenage Engineering OP–XY matte charcoal with 4-step monochrome encoders & 8-step smooth grayscale key bank."
-  },
-  output: {
-    left: "v2/renders/v2-nothing-output.jpg",
-    right: "v2/renders/v2-te-field-output.jpg",
-    leftLabel: "NOTHING FC (1) · OUTPUT STAGE",
-    rightLabel: "TEENAGE ENGINEERING OP–FC · ENLARGER OLED",
-    desc: "Negative Output stage: Nothing's dot-matrix enlarger Glyph & 4-output rail vs. Teenage Engineering's live architectural Durst Color Enlarger with moving bellows head & sliding C/M/Y dichroic blades."
-  },
-  finish: {
-    left: "v2/renders/v2-nothing-finish.jpg",
-    right: "v2/renders/v2-te-opxy-finish.jpg",
-    leftLabel: "NOTHING FC (1) · GLYPH HISTOGRAM",
-    rightLabel: "TEENAGE ENGINEERING OP–FC · OP–XY SCOPE",
-    desc: "Finish & live pixel-sampled scopes: Nothing's 25-column quantized circular LED matrix histogram vs. Teenage Engineering's OP–XY monochrome + safety-red signal oscilloscope."
-  },
-  catalog: {
-    left: "v2/renders/v2-nothing-stocks.jpg",
-    right: "v2/renders/v2-te-field-quad.jpg",
-    leftLabel: "NOTHING FC (1) · ACHROMATIC CATALOG",
-    rightLabel: "TEENAGE ENGINEERING OP–FC · 4-OUTPUT PROOF",
-    desc: "Nothing's stark achromatic 8-emulsion matrix on CineStill 800T vs. Teenage Engineering's 2×2 architectural 4-Output proof sheet inside the flush Gorilla Glass monitor."
+    leftDot: "#d71921",
+    rightDot: "#e24e25",
+    desc: "Original v2 external art-direction references compared side-by-side."
   }
 };
 
@@ -277,6 +328,8 @@ document.querySelectorAll("#compareTabs .tab").forEach(btn => {
     document.getElementById("rightImg").src = p.right;
     document.getElementById("leftLabel").textContent = p.leftLabel;
     document.getElementById("rightLabel").textContent = p.rightLabel;
+    document.getElementById("leftDot").style.background = p.leftDot;
+    document.getElementById("rightDot").style.background = p.rightDot;
     document.getElementById("pairDesc").textContent = p.desc;
   });
 });
