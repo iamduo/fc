@@ -1,0 +1,2907 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="darkroom" data-page="library">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Film Computer v3 — Optical Instrument Complete App Blueprint</title>
+<link rel="stylesheet" href="fonts.css" />
+<style>
+  :root {
+    --bg: #0a0a0c;
+    --rail: #0f0f12;
+    --surface: #141418;
+    --elev: #1b1b20;
+    --elev-hover: #23232a;
+    --well: #09090b;
+    --ink: #f3f2ee;
+    --ink-2: #8c8c92;
+    --ink-3: #525259;
+    --line: rgba(255, 255, 255, 0.095);
+    --line-strong: rgba(255, 255, 255, 0.21);
+    --inv-bg: #f3f2ee;
+    --inv-ink: #0c0c0e;
+    --coral: #ff7852;
+    --glass: rgba(16, 16, 20, 0.80);
+    --glass-line: rgba(255, 255, 255, 0.14);
+    --font-sans: "Space Grotesk", -apple-system, "Helvetica Neue", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+  }
+
+  [data-mode="lighttable"] {
+    --bg: #f0eee8;
+    --rail: #f5f3ee;
+    --surface: #ebe8e0;
+    --elev: #e3e0d7;
+    --elev-hover: #d8d4ca;
+    --well: #0b0b0d;
+    --ink: #151517;
+    --ink-2: #61605b;
+    --ink-3: #999790;
+    --line: rgba(21, 21, 23, 0.11);
+    --line-strong: rgba(21, 21, 23, 0.25);
+    --inv-bg: #151517;
+    --inv-ink: #f5f3ee;
+    --coral: #e8623c;
+    --glass: rgba(18, 18, 22, 0.84);
+    --glass-line: rgba(255, 255, 255, 0.16);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* GLOBAL SHELL */
+  .shell {
+    display: grid;
+    grid-template-rows: 54px 1fr;
+    width: 100vw; height: 100vh;
+    background: var(--bg);
+  }
+
+  /* TOP ARCHITECTURAL BAR */
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr 432px;
+    border-bottom: 1px solid var(--line);
+    background: var(--rail);
+    z-index: 40;
+  }
+  .topbar.full-width { grid-template-columns: 1fr auto; }
+  .tb-left {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; border-right: 1px solid var(--line); gap: 16px;
+  }
+  .topbar.full-width .tb-left { border-right: none; }
+  .tb-right {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px; gap: 10px;
+  }
+
+  .brand-lockup { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .brand-word { font-weight: 500; font-size: 15px; letter-spacing: -0.025em; color: var(--ink); }
+  .v-sep { width: 1px; height: 14px; background: var(--line-strong); flex-shrink: 0; }
+
+  .nav-group { display: flex; align-items: center; gap: 6px; }
+  .icon-btn {
+    background: none; border: 1px solid transparent; border-radius: 6px;
+    color: var(--ink-2); height: 28px; padding: 0 8px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
+    text-transform: uppercase; transition: all 0.14s ease;
+  }
+  .icon-btn:hover { color: var(--ink); background: var(--elev); }
+  .icon-btn.active { color: var(--ink); background: var(--elev); border-color: var(--line-strong); }
+  .icon-btn.coral { color: var(--coral); }
+
+  .frame-counter {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 500;
+    letter-spacing: 0.06em; color: var(--ink); padding: 4px 9px;
+    border-radius: 6px; background: var(--elev); border: 1px solid var(--line);
+    cursor: pointer; font-variant-numeric: tabular-nums;
+  }
+  .frame-counter:hover { border-color: var(--line-strong); }
+  .frame-counter.active { background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg); }
+
+  .center-tabs { display: flex; align-items: center; gap: 26px; height: 54px; }
+  .c-tab {
+    position: relative; background: none; border: none; height: 100%;
+    color: var(--ink-2); font-family: var(--font-sans); font-size: 12.5px; font-weight: 500;
+    cursor: pointer; display: flex; align-items: center; gap: 6px; transition: color 0.14s ease;
+  }
+  .c-tab:hover { color: var(--ink); }
+  .c-tab.active { color: var(--ink); font-weight: 600; }
+  .c-tab.active::after {
+    content: ""; position: absolute; bottom: 0; left: 0; right: 0;
+    height: 2px; background: var(--ink);
+  }
+
+  .mode-btn {
+    display: inline-flex; align-items: center; gap: 7px; background: none; border: none;
+    cursor: pointer; font-family: var(--font-mono); font-size: 9.5px;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2);
+  }
+  .mode-btn:hover { color: var(--ink); }
+  .mode-swatch {
+    width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--line-strong);
+    background: linear-gradient(135deg, #f0eee8 50%, #0a0a0c 50%);
+  }
+
+  .cta-pill {
+    background: var(--inv-bg); color: var(--inv-ink); border: none; border-radius: 6px;
+    padding: 6px 12px; font-family: var(--font-sans); font-size: 11.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: opacity 0.14s ease;
+  }
+  .cta-pill:hover { opacity: 0.9; }
+  .cta-pill.coral-fill { background: var(--coral); color: #0a0a0c; }
+
+  /* Subtle Page Atlas Dropdown (keeps screenshots 100% pure while making all 10 pages 1-click reachable) */
+  .atlas-wrap { position: relative; }
+  .atlas-menu {
+    position: absolute; top: 38px; right: 0; width: 268px; z-index: 90;
+    background: var(--rail); border: 1px solid var(--line-strong); border-radius: 10px;
+    padding: 8px; box-shadow: 0 24px 64px rgba(0,0,0,0.68); display: none;
+    flex-direction: column; gap: 2px;
+  }
+  .atlas-menu.open { display: flex; }
+  .atlas-hdr {
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.12em;
+    color: var(--ink-3); text-transform: uppercase; padding: 6px 8px 4px;
+  }
+  .atlas-item {
+    background: none; border: none; border-radius: 6px; padding: 7px 9px;
+    display: flex; align-items: center; justify-content: space-between;
+    color: var(--ink-2); font-family: var(--font-sans); font-size: 12px; cursor: pointer;
+    text-align: left;
+  }
+  .atlas-item:hover { background: var(--elev); color: var(--ink); }
+  .atlas-item.active { background: var(--inv-bg); color: var(--inv-ink); font-weight: 600; }
+  .atlas-item span:last-child { font-family: var(--font-mono); font-size: 9px; opacity: 0.65; }
+
+  svg.ico {
+    width: 13.5px; height: 13.5px; stroke: currentColor; fill: none;
+    stroke-width: 1.25; stroke-linecap: square; stroke-linejoin: miter; flex-shrink: 0;
+  }
+
+  /* PAGE CONTAINERS */
+  .page { display: none; width: 100%; height: calc(100vh - 54px); overflow: hidden; }
+  .page.active { display: block; }
+  .split-layout { display: grid; grid-template-columns: 1fr 432px; height: 100%; }
+
+  /* COMMON RAIL & CELLS */
+  .rail {
+    display: flex; flex-direction: column; background: var(--rail);
+    border-left: 1px solid var(--line); height: 100%; overflow: hidden;
+  }
+  .cell { padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  .cell-label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 500;
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2);
+    margin-bottom: 10px;
+  }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .pill {
+    background: var(--elev); color: var(--ink-2); border: 1px solid var(--line);
+    border-radius: 6px; font-family: var(--font-mono); font-size: 9.5px;
+    letter-spacing: 0.07em; text-transform: uppercase; padding: 5px 10px;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .pill:hover { color: var(--ink); border-color: var(--line-strong); }
+  .pill.active { background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg); font-weight: 600; }
+
+  /* =========================================================================
+     PAGE 1: LIBRARY & ROLLS (Swiss Archival Lightbox)
+     ========================================================================= */
+  .lib-scroll {
+    height: 100%; overflow-y: auto; padding: 28px 36px 48px; background: var(--bg);
+  }
+  .lib-bar {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding-bottom: 18px; border-bottom: 1px solid var(--line); margin-bottom: 24px;
+  }
+  .lib-title { font-size: 26px; font-weight: 400; letter-spacing: -0.03em; color: var(--ink); }
+  .lib-sub {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em;
+    color: var(--ink-2); text-transform: uppercase; margin-top: 4px;
+  }
+  .rolls-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px;
+  }
+  .roll-card {
+    background: var(--rail); border: 1px solid var(--line); border-radius: 10px;
+    overflow: hidden; cursor: pointer; transition: border-color 0.16s ease, transform 0.16s ease;
+  }
+  .roll-card:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+  .roll-triptych {
+    display: grid; grid-template-columns: 1.65fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px; height: 224px; background: var(--well); overflow: hidden;
+  }
+  .roll-triptych img { width: 100%; height: 100%; min-height: 0; object-fit: cover; display: block; }
+  .roll-triptych .rt-main { grid-row: 1 / 3; }
+  .roll-meta {
+    padding: 15px 18px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  }
+  .roll-name { font-size: 16px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink); }
+  .roll-info {
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em;
+    color: var(--ink-2); text-transform: uppercase; margin-top: 3px;
+  }
+  .roll-rebate {
+    display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    border-radius: 6px; background: var(--surface); border: 1px solid var(--line);
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em; color: var(--ink);
+  }
+  .stock-edge { width: 2.5px; height: 16px; border-radius: 1px; background: var(--coral); }
+
+  .singles-row {
+    margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--line);
+  }
+  .singles-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 14px;
+  }
+  .single-card {
+    background: var(--rail); border: 1px solid var(--line); border-radius: 8px;
+    overflow: hidden; cursor: pointer;
+  }
+  .single-card img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; }
+  .single-meta {
+    padding: 9px 11px; display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.07em; color: var(--ink-2);
+  }
+
+  /* =========================================================================
+     PAGE 2: ROLL CONTACT SHEET + BATCH BAR + LIGHTING GROUPS
+     ========================================================================= */
+  .contact-scroll {
+    height: 100%; overflow-y: auto; padding: 24px 36px 96px; background: var(--well);
+    position: relative;
+  }
+  [data-mode="lighttable"] .contact-scroll { background: #141416; }
+  .group-band {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.10);
+    margin: 6px 0 16px; font-family: var(--font-mono); font-size: 9.5px;
+    letter-spacing: 0.11em; color: rgba(243,242,238,0.58); text-transform: uppercase;
+  }
+  .group-band strong { color: #f3f2ee; font-weight: 500; }
+  .contact-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px;
+  }
+  .contact-card {
+    background: #121215; border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 7px; overflow: hidden; cursor: pointer; position: relative;
+    transition: border-color 0.14s ease;
+  }
+  .contact-card:hover { border-color: rgba(255,255,255,0.28); }
+  .contact-card.selected {
+    border-color: #f3f2ee;
+    box-shadow: 0 0 0 1px #000, 0 0 0 2.5px #f3f2ee;
+  }
+  .contact-thumb { position: relative; aspect-ratio: 3/2; overflow: hidden; background: #000; }
+  .contact-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cc-badge-row {
+    position: absolute; top: 9px; left: 9px; right: 9px;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+  }
+  .cc-tag {
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.09em;
+    padding: 3px 7px; border-radius: 4px; background: rgba(9,9,11,0.78);
+    backdrop-filter: blur(8px); color: #f3f2ee; border: 1px solid rgba(255,255,255,0.14);
+  }
+  .cc-tag.override { border-color: rgba(255,120,82,0.6); color: #ff9c7e; }
+  .cc-tag.primary { background: #f3f2ee; color: #0a0a0c; font-weight: 600; border-color: #f3f2ee; }
+  .cc-foot {
+    padding: 10px 12px; display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 9.5px; color: rgba(243,242,238,0.68);
+  }
+  .cc-foot strong { color: #f3f2ee; font-weight: 500; }
+  .cc-pick { color: var(--coral); font-size: 11px; }
+
+  .batch-dock {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+    background: var(--glass); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--glass-line); border-radius: 999px; z-index: 30;
+  }
+  .batch-count {
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em;
+    color: #0a0a0c; background: #f3f2ee; padding: 6px 11px; border-radius: 999px;
+  }
+  .batch-btn {
+    background: transparent; border: none; color: rgba(243,242,238,0.82);
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em;
+    text-transform: uppercase; padding: 6px 11px; border-radius: 999px; cursor: pointer;
+  }
+  .batch-btn:hover { background: rgba(255,255,255,0.10); color: #fff; }
+  .batch-btn.accent { background: var(--coral); color: #0a0a0c; font-weight: 600; }
+
+  /* =========================================================================
+     DARKROOM GALLERY STAGE (Shared by Develop, Output, Finish)
+     ========================================================================= */
+  .gallery-stage {
+    position: relative; background: var(--well);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 28px 42px 84px; overflow: hidden;
+  }
+  .gallery-stage.has-tray { padding: 20px 42px 176px; }
+  .photo-wrap { position: relative; display: inline-block; line-height: 0; }
+  .photo-wrap img {
+    display: block;
+    max-width: calc(100vw - 432px - 92px);
+    max-height: calc(100vh - 54px - 122px);
+    width: auto; height: auto; object-fit: contain;
+    transition: filter 0.12s linear;
+  }
+  .photo-wrap.tray-open img { max-height: calc(100vh - 54px - 266px); }
+
+  /* Optical Fiducials */
+  .fiducial {
+    position: absolute; width: 9px; height: 9px; pointer-events: none;
+    border-color: rgba(255,255,255,0.18); border-style: solid; border-width: 0;
+  }
+  .fid-tl { top: -10px; left: -10px; border-top-width: 1px; border-left-width: 1px; }
+  .fid-tr { top: -10px; right: -10px; border-top-width: 1px; border-right-width: 1px; }
+  .fid-bl { bottom: -10px; left: -10px; border-bottom-width: 1px; border-left-width: 1px; }
+  .fid-br { bottom: -10px; right: -10px; border-bottom-width: 1px; border-right-width: 1px; }
+
+  /* MAGICAL LENS REVEAL GLASS SWEEP OVERLAY (SpectralFilters.swift LensReveal!) */
+  .lens-reveal-layer {
+    position: absolute; inset: 0; pointer-events: none; overflow: hidden; opacity: 0;
+  }
+  .lens-reveal-layer.animating { opacity: 1; }
+  .lens-reveal-prev {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  }
+  .lens-reveal-edge {
+    position: absolute; top: -15%; bottom: -15%; width: 72px;
+    background: linear-gradient(90deg,
+      rgba(255,255,255,0) 0%,
+      rgba(255,232,205,0.22) 45%,
+      rgba(255,255,255,0.42) 52%,
+      rgba(255,255,255,0) 100%);
+    transform: skewX(-6deg);
+    pointer-events: none;
+  }
+
+  /* Draggable Linked-Crop Optical Targets [1] and [2] */
+  .crop-target {
+    position: absolute; width: 14%; height: 16%;
+    cursor: move; display: none;
+  }
+  .crop-target.visible { display: block; }
+  .ct-corner {
+    position: absolute; width: 11px; height: 11px;
+    border-color: rgba(255,255,255,0.96); border-style: solid; border-width: 0;
+    filter: drop-shadow(0 0 1px rgba(0,0,0,0.98)) drop-shadow(0 1px 3px rgba(0,0,0,0.85));
+  }
+  .ct-tl { top: 0; left: 0; border-top-width: 1.5px; border-left-width: 1.5px; }
+  .ct-tr { top: 0; right: 0; border-top-width: 1.5px; border-right-width: 1.5px; }
+  .ct-bl { bottom: 0; left: 0; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+  .ct-br { bottom: 0; right: 0; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+  .ct-num {
+    position: absolute; top: -1px; left: -1px;
+    background: #f3f2ee; color: #0a0a0c; font-family: var(--font-mono);
+    font-size: 9px; font-weight: 700; padding: 1px 4px; line-height: 1.2;
+  }
+  .crop-target.secondary .ct-corner { border-color: var(--coral); }
+  .crop-target.secondary .ct-num { background: var(--coral); color: #0a0a0c; }
+
+  /* 5-FRAME LINKED-CROP EXPOSURE STRIP (Authentic Film Computer VisualStrip!) */
+  .linked-strip {
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+    display: none; gap: 4px; width: min(820px, calc(100% - 76px));
+  }
+  .linked-strip.visible { display: flex; }
+  .ls-tile {
+    flex: 1; position: relative; height: 82px; overflow: hidden; cursor: pointer;
+    background: #000; border: 1px solid rgba(255,255,255,0.14);
+  }
+  .ls-tile.active {
+    border-color: #f3f2ee;
+    box-shadow: inset 0 0 0 1.5px rgba(0,0,0,0.82), 0 0 0 0.5px #f3f2ee;
+  }
+  .ls-crop {
+    width: 100%; height: 100%; background-repeat: no-repeat; background-size: 320% auto;
+  }
+  .ls-dual { display: flex; flex-direction: column; height: 100%; }
+  .ls-dual > div { flex: 1; background-repeat: no-repeat; background-size: 340% auto; }
+  .ls-dual > div:first-child { border-bottom: 1px solid rgba(255,255,255,0.5); }
+  .ls-stop {
+    position: absolute; bottom: 4px; left: 5px;
+    font-family: var(--font-mono); font-size: 9px; font-weight: 500;
+    color: rgba(243,242,238,0.92); background: rgba(9,9,11,0.78);
+    padding: 1px 5px; border-radius: 3px;
+  }
+  .ls-tile.active .ls-stop::before { content: "• "; color: var(--coral); }
+
+  /* 35MM ROLL FILMSTRIP TRAY (Toggled by 04 / 06 in top-left!) */
+  .roll-strip {
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+    display: none; flex-direction: column; gap: 4px;
+    width: min(860px, calc(100% - 72px));
+    background: rgba(11,11,14,0.92); backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+    padding: 7px 10px 6px;
+  }
+  .roll-strip.visible { display: flex; }
+  .rs-sprockets {
+    display: flex; justify-content: space-between; padding: 0 4px; opacity: 0.34;
+  }
+  .rs-hole { width: 9px; height: 4px; border-radius: 1px; background: #f3f2ee; }
+  .rs-frames { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .rs-item {
+    position: relative; cursor: pointer; overflow: hidden; border-radius: 3px;
+    border: 1px solid rgba(255,255,255,0.14); background: #000;
+  }
+  .rs-item.active {
+    border-color: #f3f2ee;
+    box-shadow: inset 0 0 0 1.5px rgba(0,0,0,0.85), 0 0 0 1px #f3f2ee;
+  }
+  .rs-item img { width: 100%; height: 64px; object-fit: cover; display: block; }
+  .rs-num {
+    position: absolute; bottom: 3px; left: 4px;
+    font-family: var(--font-mono); font-size: 8.5px; color: #ffcf7a;
+    background: rgba(0,0,0,0.72); padding: 0.5px 4px; border-radius: 2px;
+  }
+  .rs-flag {
+    position: absolute; top: 3px; right: 4px; color: var(--coral); font-size: 9px;
+    text-shadow: 0 1px 2px #000;
+  }
+
+  /* Floating Inspection Dock */
+  .gallery-dock {
+    position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 3px; padding: 4px 5px;
+    background: var(--glass); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--glass-line); border-radius: 999px;
+  }
+  .dock-btn {
+    background: transparent; border: none; color: rgba(243,242,238,0.68);
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 500;
+    letter-spacing: 0.09em; text-transform: uppercase;
+    padding: 7px 11px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .dock-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+  .dock-btn.active { background: #f3f2ee; color: #0c0c0e; font-weight: 600; }
+  .dock-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.14); margin: 0 2px; }
+  .gallery-caption {
+    position: absolute; bottom: 26px; left: 26px;
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.09em;
+    color: rgba(243,242,238,0.45); text-transform: uppercase;
+  }
+  .gallery-caption strong { color: rgba(243,242,238,0.90); font-weight: 500; }
+
+  /* 4-OUTPUT PROOF MATRIX */
+  .quad-grid {
+    display: none; grid-template-columns: 1fr 1fr; gap: 14px; width: min(920px, 100%);
+  }
+  .quad-grid.visible { display: grid; }
+  .quad-tile {
+    position: relative; cursor: pointer; overflow: hidden; background: #000;
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 5px;
+  }
+  .quad-tile.selected { box-shadow: 0 0 0 1px #000, 0 0 0 2.5px #f3f2ee; }
+  .quad-tile img { width: 100%; display: block; aspect-ratio: 3/2; object-fit: cover; }
+  .quad-label {
+    position: absolute; bottom: 10px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(10,10,12,0.82); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 6px;
+    padding: 5px 10px; font-family: var(--font-mono); font-size: 9.5px;
+    letter-spacing: 0.08em; color: #f3f2ee;
+  }
+  .quad-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--coral); display: inline-block; margin-right: 6px; }
+
+  /* DARKROOM HERO & CONTROLS */
+  .hero-split { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .hero-value {
+    font-family: var(--font-sans); font-weight: 300; font-size: 54px; line-height: 0.92;
+    letter-spacing: -0.045em; font-variant-numeric: tabular-nums; color: var(--ink);
+  }
+  .hero-unit { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-2); letter-spacing: 0.12em; }
+
+  /* Inline Physical Anodized Optical Filter Wells in Develop Rail */
+  .mini-filter-bay {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
+  }
+  .mf-slot {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+    padding: 6px 2px 5px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .mf-slot:hover { border-color: var(--line-strong); background: var(--elev); }
+  .mf-slot.active { border-color: var(--inv-bg); background: var(--elev); }
+  .mf-slot canvas { width: 32px; height: 32px; display: block; }
+  .mf-slot span {
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.06em; color: var(--ink-2);
+  }
+  .mf-slot.active span { color: var(--ink); font-weight: 600; }
+
+  /* =========================================================================
+     PAGE 4: SPECTRAL FILTERS — MAGICAL BAYONET MOUNT & OPTICAL DATASHEET
+     ========================================================================= */
+  .filter-stage {
+    background: var(--well); display: grid; grid-template-rows: 1fr 226px;
+    height: 100%; overflow: hidden;
+  }
+  .filter-preview-zone {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    padding: 24px 36px 18px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .filter-preview-wrap { position: relative; display: inline-block; line-height: 0; }
+  .filter-preview-wrap img {
+    max-width: calc(100vw - 432px - 88px); max-height: calc(100vh - 54px - 280px);
+    width: auto; height: auto; display: block;
+  }
+  .filter-status-pill {
+    position: absolute; top: 14px; left: 14px;
+    background: rgba(10,10,12,0.82); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+    padding: 5px 12px; font-family: var(--font-mono); font-size: 9.5px;
+    letter-spacing: 0.09em; color: #f3f2ee; display: flex; align-items: center; gap: 8px;
+  }
+
+  .bayonet-bench {
+    background: #0d0d10; display: grid; grid-template-columns: 1fr 290px;
+    align-items: center; padding: 14px 32px; gap: 24px; position: relative;
+  }
+  .bayonet-interactive { position: relative; width: 100%; height: 196px; }
+  .bayonet-interactive canvas { width: 100%; height: 196px; display: block; cursor: grab; }
+  .bayonet-interactive canvas:active { cursor: grabbing; }
+  .optical-path-card {
+    border: 1px solid rgba(255,255,255,0.10); border-radius: 8px;
+    background: #131317; padding: 12px 14px; height: 172px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .optical-path-card canvas { width: 100%; height: 108px; display: block; }
+
+  /* =========================================================================
+     PAGE 7: STOCK LAB (Isometric 3-Layer Emulsion Stack + Wavelength Bench)
+     ========================================================================= */
+  .stocklab-stage {
+    background: var(--well); display: grid; grid-template-rows: 1fr 126px;
+    height: 100%; overflow: hidden;
+  }
+  .stack-viewport {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    padding: 20px 32px;
+  }
+  .stack-viewport canvas { width: 100%; height: 100%; max-width: 920px; max-height: 700px; cursor: pointer; }
+  .probe-console {
+    background: #0e0e11; border-top: 1px solid rgba(255,255,255,0.10);
+    padding: 16px 32px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .sl-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .sl-row:hover { opacity: 0.9; }
+  .sl-bar { width: 3px; height: 18px; border-radius: 2px; background: transparent; margin-right: 10px; }
+  .sl-row.active .sl-bar { background: var(--coral); }
+
+  /* =========================================================================
+     PAGE 8: CROP & STRAIGHTEN OPTICAL EASEL
+     ========================================================================= */
+  .crop-stage {
+    background: var(--well); position: relative;
+    display: flex; align-items: center; justify-content: center; padding: 36px 54px; overflow: hidden;
+  }
+  .crop-canvas-wrap { position: relative; width: 780px; height: 520px; overflow: hidden; }
+  .crop-photo {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    transform-origin: center center; transition: transform 0.08s linear;
+  }
+  .crop-mask {
+    position: absolute; inset: 34px 52px;
+    box-shadow: 0 0 0 999px rgba(7,7,9,0.68);
+    border: 1px solid rgba(243,242,238,0.88); pointer-events: none;
+  }
+  .crop-grid-lines {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to right, transparent 33.2%, rgba(255,255,255,0.28) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,0.28) 66.6%, transparent 66.8%),
+      linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,0.28) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,0.28) 66.6%, transparent 66.8%);
+  }
+  .crop-h { position: absolute; width: 18px; height: 18px; border: 2.5px solid #fff; }
+  .ch-tl { top: -2px; left: -2px; border-right: 0; border-bottom: 0; }
+  .ch-tr { top: -2px; right: -2px; border-left: 0; border-bottom: 0; }
+  .ch-bl { bottom: -2px; left: -2px; border-right: 0; border-top: 0; }
+  .ch-br { bottom: -2px; right: -2px; border-left: 0; border-top: 0; }
+
+  /* =========================================================================
+     PAGE 9: PROOFS & PIN COMPARE
+     ========================================================================= */
+  .proof-compare-stage {
+    background: var(--well); display: flex; align-items: center; justify-content: center;
+    padding: 32px 44px; position: relative;
+  }
+  .pin-shell {
+    position: relative; width: min(920px, 100%); aspect-ratio: 3/2;
+    overflow: hidden; border: 1px solid rgba(255,255,255,0.14); cursor: ew-resize;
+  }
+  .pin-shell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .pin-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 1.5px; background: #f3f2ee; pointer-events: none; }
+  .pin-tag {
+    position: absolute; top: 14px; padding: 6px 11px; border-radius: 6px;
+    background: rgba(10,10,12,0.84); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.16); font-family: var(--font-mono);
+    font-size: 9.5px; letter-spacing: 0.08em; color: #f3f2ee; pointer-events: none;
+  }
+  .proof-card {
+    padding: 11px 13px; border-radius: 7px; background: var(--surface);
+    border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; cursor: pointer;
+  }
+  .proof-card.pinned { border-color: var(--coral); }
+
+  /* =========================================================================
+     PAGE 10: BATCH EXPORT PRINT ORDER
+     ========================================================================= */
+  .export-queue-stage {
+    background: var(--bg); padding: 26px 34px; overflow-y: auto;
+  }
+  .queue-table {
+    border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--rail);
+  }
+  .q-head, .q-row {
+    display: grid; grid-template-columns: 62px 1.6fr 1fr 110px 92px;
+    align-items: center; gap: 14px; padding: 11px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .q-head {
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.12em;
+    color: var(--ink-2); text-transform: uppercase; background: var(--surface);
+  }
+  .q-row:last-child { border-bottom: none; }
+  .q-thumb { width: 54px; height: 36px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); display: block; }
+  .q-sha { font-family: var(--font-mono); font-size: 9px; color: var(--ink-2); }
+  .q-status {
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.09em;
+    padding: 3px 8px; border-radius: 999px; text-align: center;
+    background: var(--elev); color: var(--ink); border: 1px solid var(--line-strong);
+  }
+  .q-status.done { background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg); font-weight: 600; }
+
+  /* Reusable small styles */
+  .rebate-badge {
+    width: 90px; flex-shrink: 0; border: 1px solid var(--line-strong); border-radius: 7px;
+    background: var(--surface); padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .sprockets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .sprocket { height: 3px; border-radius: 1px; background: var(--line-strong); }
+  .spectrum-rule {
+    height: 2px; width: 100%; border-radius: 1px; margin-top: 4px;
+    background: linear-gradient(90deg, #6c4cff 0%, #3a8dff 22%, #3cd998 46%, #f0c94d 68%, #f06d42 85%, #c92d35 100%);
+  }
+  .ledger {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    padding: 9px 12px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line);
+  }
+  .ledger span { display: block; font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.11em; color: var(--ink-2); margin-bottom: 2px; }
+  .ledger strong { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; color: var(--ink); }
+  .meter-switch {
+    position: relative; width: 36px; height: 20px; border-radius: 999px;
+    background: var(--elev); border: 1px solid var(--line-strong); cursor: pointer;
+  }
+  .meter-switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--ink-2); transition: all 0.15s ease;
+  }
+  .meter-switch.on { background: var(--inv-bg); border-color: var(--inv-bg); }
+  .meter-switch.on::after { left: 18px; background: var(--inv-ink); }
+  .export-cta {
+    width: 100%; height: 38px; border-radius: 7px; background: var(--inv-bg); color: var(--inv-ink);
+    border: none; font-family: var(--font-sans); font-size: 12px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
+  }
+  .export-cta.coral-bg { background: var(--coral); color: #0a0a0c; }
+  .caliper-track { width: 100%; height: 16px; cursor: ew-resize; display: block; }
+  .caliper-head {
+    display: flex; justify-content: space-between; font-family: var(--font-mono);
+    font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 3px;
+  }
+  .caliper-head span:first-child { color: var(--ink-2); }
+  .caliper-head span:last-child { color: var(--ink); font-weight: 500; }
+  .seg-bar {
+    display: grid; border: 1px solid var(--line); border-radius: 7px; overflow: hidden;
+  }
+  .seg-btn {
+    background: transparent; border: none; border-right: 1px solid var(--line);
+    color: var(--ink-2); padding: 7px 4px; font-family: var(--font-mono);
+    font-size: 9px; letter-spacing: 0.07em; text-transform: uppercase; cursor: pointer;
+  }
+  .seg-btn:last-child { border-right: none; }
+  .seg-btn.active { background: var(--inv-bg); color: var(--inv-ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- UNIFIED CONTEXTUAL TOP BAR -->
+  <header class="topbar" id="topBar">
+    <div class="tb-left">
+      <div style="display:flex; align-items:center; gap:12px;">
+        <div class="brand-lockup" onclick="go('library')" title="Library & Rolls">
+          <svg width="22" height="19" viewBox="0 0 30 26" fill="none" aria-hidden="true">
+            <line x1="1.5" y1="24" x2="14" y2="2" stroke="#9e89ff" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="7.5" y1="24" x2="18" y2="5" stroke="#5ebdff" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="13.5" y1="24" x2="21" y2="10" stroke="#74e7bf" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="19.5" y1="24" x2="24" y2="15" stroke="#ffcf7a" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="25.5" y1="24" x2="27" y2="20" stroke="#ff7852" stroke-width="2.6" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-word">Film Computer</span>
+        </div>
+        <span class="v-sep"></span>
+        <div class="nav-group" id="leftContext"></div>
+      </div>
+
+      <nav class="center-tabs" id="centerNav"></nav>
+    </div>
+
+    <div class="tb-right" id="rightContext"></div>
+  </header>
+
+  <!-- =====================================================================
+       PAGE 1: LIBRARY & ROLLS
+       ===================================================================== -->
+  <section class="page active" id="page-library">
+    <div class="lib-scroll">
+      <div class="lib-bar">
+        <div>
+          <div class="lib-title">Photographs &amp; Rolls</div>
+          <div class="lib-sub">4 ARCHIVAL ROLLS · 10 NEGATIVE &amp; SLIDE FRAMES · 6 PICKS · 81λ METAL ENGINE</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="display:flex; align-items:center; gap:5px; padding:5px 10px; border:1px solid var(--line); border-radius:6px; background:var(--rail);">
+            <span class="mono" style="font-size:9px; color:var(--ink-2); letter-spacing:0.08em;">DENSITY</span>
+            <span style="width:14px; height:2.5px; background:var(--ink);"></span>
+            <span style="width:14px; height:2.5px; background:var(--ink);"></span>
+            <span style="width:14px; height:2.5px; background:var(--line-strong);"></span>
+          </div>
+          <button class="pill" onclick="go('roll')">Lighting Groups</button>
+          <button class="cta-pill" onclick="go('roll')">Import Roll +</button>
+        </div>
+      </div>
+
+      <div class="cell-label" style="margin-bottom:14px;">
+        <span>01 / FILM ROLLS</span>
+        <span>CLICK ANY ROLL TO OPEN CONTACT SHEET</span>
+      </div>
+      <div class="rolls-grid" id="rollsGrid"></div>
+
+      <div class="singles-row">
+        <div class="cell-label" style="margin-bottom:0;">
+          <span>02 / RECENT SINGLES</span>
+          <span>4 FRAMES · DIRECT DARKROOM</span>
+        </div>
+        <div class="singles-grid" id="singlesGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 2: ROLL CONTACT SHEET
+       ===================================================================== -->
+  <section class="page" id="page-roll">
+    <div class="contact-scroll">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <span style="font-size:24px; font-weight:400; letter-spacing:-0.03em; color:#f3f2ee;">Big Sur Coast · Roll 01</span>
+            <span class="mono" style="font-size:9.5px; padding:4px 9px; border-radius:5px; background:#19191d; border:1px solid rgba(255,255,255,0.14); color:#f3f2ee;">PORTRA 400 · C-41</span>
+            <span class="mono" style="font-size:9.5px; padding:4px 9px; border-radius:5px; background:rgba(255,120,82,0.14); border:1px solid rgba(255,120,82,0.45); color:#ff9c7e;">1 OVERRIDE</span>
+          </div>
+          <div class="mono" style="font-size:9.5px; color:rgba(243,242,238,0.52); letter-spacing:0.09em; margin-top:5px;">
+            OCT 18 · 6 FRAMES · 4 PICKS · 2 LIGHTING GROUPS · CLICK CARD TO SELECT OR DOUBLE-CLICK FOR DARKROOM
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="pill" style="background:#18181c; color:#f3f2ee; border-color:rgba(255,255,255,0.16);" onclick="go('develop')">Open Active Frame ↗</button>
+          <button class="cta-pill" style="background:#f3f2ee; color:#0a0a0c;" onclick="go('export')">Batch Export ↗</button>
+        </div>
+      </div>
+
+      <div class="group-band">
+        <span><strong>LIGHTING GROUP 01 · GOLDEN COASTAL SUN</strong> · 5500K · 4 FRAMES</span>
+        <span>REFERENCE: FRAME 04A (PORTRA 400 · +0.50 EV)</span>
+      </div>
+      <div class="contact-grid" id="rollGroup1"></div>
+
+      <div class="group-band">
+        <span><strong>LIGHTING GROUP 02 · LATE OCEAN HAZE</strong> · 6100K · 2 FRAMES</span>
+        <span>+0.25 EV LAB COMPENSATION RECOMMENDED</span>
+      </div>
+      <div class="contact-grid" id="rollGroup2"></div>
+
+      <div class="batch-dock" id="batchDock">
+        <span class="batch-count" id="batchCountLbl">3 SELECTED</span>
+        <button class="batch-btn" onclick="go('develop')">Develop Primary</button>
+        <button class="batch-btn" onclick="go('proofs')">Copy Finish</button>
+        <button class="batch-btn" onclick="go('output')">Match Lighting</button>
+        <button class="batch-btn" onclick="go('stocklab')">Set Film</button>
+        <button class="batch-btn accent" onclick="go('export')">Batch Export ↗</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 3 & 5 & 6: DARKROOM (DEVELOP / OUTPUT / FINISH)
+       ===================================================================== -->
+  <section class="page" id="page-darkroom">
+    <div class="split-layout">
+      <!-- LEFT CALIBRATED PHOTO WELL -->
+      <main class="gallery-stage" id="dkGalleryStage">
+        <div class="photo-wrap" id="dkPhotoWrap">
+          <span class="fiducial fid-tl"></span><span class="fiducial fid-tr"></span>
+          <span class="fiducial fid-bl"></span><span class="fiducial fid-br"></span>
+          <img id="dkMainPhoto" src="plates/portra400_p05.jpg" alt="Active Photograph" />
+
+          <!-- MAGICAL LENS REVEAL GLASS SWEEP OVERLAY -->
+          <div class="lens-reveal-layer" id="dkLensReveal">
+            <img class="lens-reveal-prev" id="dkRevealPrev" src="plates/portra400_p05.jpg" alt="" />
+            <div class="lens-reveal-edge" id="dkRevealEdge"></div>
+          </div>
+
+          <!-- DRAGGABLE LINKED-CROP OPTICAL TARGETS [1] & [2] -->
+          <div class="crop-target" id="target1" style="left:43%; top:46%;">
+            <span class="ct-corner ct-tl"></span><span class="ct-corner ct-tr"></span>
+            <span class="ct-corner ct-bl"></span><span class="ct-corner ct-br"></span>
+            <span class="ct-num">1</span>
+          </div>
+          <div class="crop-target secondary" id="target2" style="left:66%; top:24%;">
+            <span class="ct-corner ct-tl"></span><span class="ct-corner ct-tr"></span>
+            <span class="ct-corner ct-bl"></span><span class="ct-corner ct-br"></span>
+            <span class="ct-num">2</span>
+          </div>
+        </div>
+
+        <!-- 4-OUTPUT PROOF MATRIX (Output stage 4x mode) -->
+        <div class="quad-grid" id="dkQuadGrid">
+          <div class="quad-tile selected" data-out="endura"><img src="plates/portra400_00.jpg" alt="Endura" /><div class="quad-label"><span><span class="quad-dot"></span>ENDURA · NATIVE</span><span>+0.20 EV</span></div></div>
+          <div class="quad-tile" data-out="ca2"><img src="plates/portra400_ca2.jpg" alt="CA II" /><div class="quad-label"><span>CRYSTAL ARCHIVE II</span><span>+0.20 EV</span></div></div>
+          <div class="quad-tile" data-out="2383"><img src="plates/portra400_2383.jpg" alt="2383" /><div class="quad-label"><span>KODAK 2383</span><span>+0.20 EV</span></div></div>
+          <div class="quad-tile" data-out="scanm"><img src="plates/portra400_scanm.jpg" alt="Scan M" /><div class="quad-label"><span>LAB SCAN M</span><span>+0.20 EV</span></div></div>
+        </div>
+
+        <!-- 5-FRAME LINKED-CROP AUDITION STRIP (True Zoomed Crops linked to [1] & optional [2]!) -->
+        <div class="linked-strip" id="dkLinkedStrip"></div>
+
+        <!-- 35MM ROLL FILMSTRIP TRAY (Toggled by 04 / 06 in top-left or ROLL button!) -->
+        <div class="roll-strip" id="dkRollStrip">
+          <div class="rs-sprockets" id="rsTopHoles"></div>
+          <div class="rs-frames" id="rsFrames"></div>
+          <div class="rs-sprockets" id="rsBotHoles"></div>
+        </div>
+
+        <div class="gallery-caption" id="dkCaption">
+          <strong>PORTRA 400</strong> · ENDURA · 36MM · FRAME 04A
+        </div>
+
+        <div class="gallery-dock" id="dkDock">
+          <button class="dock-btn active" id="btnFit" onclick="setTray('none')">
+            <svg class="ico" viewBox="0 0 16 16"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/></svg>FIT
+          </button>
+          <button class="dock-btn" id="btnStrip" onclick="setTray('strip')">
+            <svg class="ico" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8"/><path d="M5.5 4v8M10.5 4v8"/></svg>STRIP
+          </button>
+          <button class="dock-btn" id="btnRollStrip" onclick="setTray('roll')">
+            <svg class="ico" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10"/><path d="M4.5 3v10M11.5 3v10M1.5 6h3M1.5 10h3M11.5 6h3M11.5 10h3"/></svg>ROLL
+          </button>
+          <div class="dock-sep"></div>
+          <button class="dock-btn" id="btnQuad" onclick="toggleQuad()">
+            <svg class="ico" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>4×
+          </button>
+          <button class="dock-btn" onclick="go('crop')">
+            <svg class="ico" viewBox="0 0 16 16"><path d="M4 1v11h11M1 4h11v11"/></svg>CROP
+          </button>
+          <button class="dock-btn" onclick="go('proofs')">
+            <svg class="ico" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10"/><path d="M8 1v14"/></svg>PIN
+          </button>
+        </div>
+      </main>
+
+      <!-- RIGHT 432PX OPTICAL INSTRUMENT RAIL (Develop / Output / Finish) -->
+      <aside class="rail" id="dkRail">
+        <!-- CELL 1: HERO READOUT + CIRCULAR RETICLE -->
+        <section class="cell" style="padding:18px 24px 16px;">
+          <div class="cell-label">
+            <span id="dkHeroTag">01 / FILM EXPOSURE</span>
+            <span id="dkHeroRange">−1.5 … +1.5 EV</span>
+          </div>
+          <div class="hero-split">
+            <div style="display:flex; flex-direction:column; gap:12px; flex:1;">
+              <div style="display:flex; align-items:baseline; gap:6px;">
+                <span class="hero-value" id="dkHeroVal">+0.50</span>
+                <span class="hero-unit" id="dkHeroUnit">EV</span>
+              </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;" id="dkAxisPills">
+                <button class="pill active" data-axis="ev">Film EV</button>
+                <button class="pill" data-axis="warmth">Warmth</button>
+                <button class="pill" data-axis="tint">Tint</button>
+              </div>
+              <div style="display:none; gap:5px;" id="dkFinSubTabs">
+                <button class="pill active" data-ftab="tone">Tone</button>
+                <button class="pill" data-ftab="color">Color</button>
+                <button class="pill" data-ftab="scopes">Scopes</button>
+              </div>
+            </div>
+            <div style="width:146px; height:146px; flex-shrink:0; cursor:grab;" id="dkReticleWrap">
+              <canvas id="dkReticle" width="292" height="292" style="width:146px; height:146px; display:block;"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- CELL 2: VERNIER / OUTPUT / FINISH SLIDERS -->
+        <section class="cell" style="padding:14px 24px 15px;">
+          <div class="seg-bar" id="dkOutBar" style="display:none; grid-template-columns:repeat(4,1fr); margin-bottom:12px;">
+            <button class="seg-btn active" data-out="endura">Endura</button>
+            <button class="seg-btn" data-out="ca2">CA II</button>
+            <button class="seg-btn" data-out="2383">2383</button>
+            <button class="seg-btn" data-out="scanm">Scan M</button>
+          </div>
+          <div id="dkVernierWrap" style="height:54px; cursor:ew-resize;">
+            <canvas id="dkVernier" width="768" height="108" style="width:100%; height:54px; display:block;"></canvas>
+          </div>
+          <div id="dkFinSliders" style="display:none; flex-direction:column; gap:8px;">
+            <div style="display:flex; gap:5px; margin-bottom:3px;">
+              <button class="pill active" style="flex:1; padding:4px 0;">Neutral</button>
+              <button class="pill" style="flex:1; padding:4px 0;">Open Shd</button>
+              <button class="pill" style="flex:1; padding:4px 0;">Rich Print</button>
+            </div>
+            <div><div class="caliper-head"><span>Digital Exposure</span><span id="fEvV">+0.15 EV</span></div><canvas class="caliper-track" data-fk="ev" width="768" height="32"></canvas></div>
+            <div><div class="caliper-head"><span>Contrast</span><span id="fConV">+18</span></div><canvas class="caliper-track" data-fk="contrast" width="768" height="32"></canvas></div>
+            <div><div class="caliper-head"><span>Shadows</span><span id="fShdV">+12</span></div><canvas class="caliper-track" data-fk="shadows" width="768" height="32"></canvas></div>
+            <div><div class="caliper-head"><span>Highlights</span><span id="fHltV">−14</span></div><canvas class="caliper-track" data-fk="highlights" width="768" height="32"></canvas></div>
+          </div>
+        </section>
+
+        <!-- CELL 3: EMULSION + 81λ DATASHEET + PHYSICAL MINIATURE FILTER RINGS -->
+        <section class="cell" style="flex:1; display:flex; flex-direction:column; justify-content:space-between; padding:15px 24px 14px; overflow:hidden;">
+          <div>
+            <div class="cell-label">
+              <span>02 / EMULSION &amp; OPTICS</span>
+              <span style="cursor:pointer; color:var(--ink);" onclick="go('stocklab')">STOCK LAB ↗</span>
+            </div>
+            <div style="display:flex; gap:14px; align-items:stretch;">
+              <div class="rebate-badge">
+                <div class="sprockets"><span class="sprocket"></span><span class="sprocket"></span><span class="sprocket"></span><span class="sprocket"></span><span class="sprocket"></span></div>
+                <div style="padding:4px 0;">
+                  <div class="mono" style="font-size:8px; color:var(--ink-2); display:flex; justify-content:space-between;"><span>C-41</span><span>5500K</span></div>
+                  <div style="font-size:25px; font-weight:500; letter-spacing:-0.04em; line-height:1;">400</div>
+                </div>
+                <div class="sprockets"><span class="sprocket"></span><span class="sprocket"></span><span class="sprocket"></span><span class="sprocket"></span><span class="sprocket"></span></div>
+              </div>
+              <div style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+                <div>
+                  <div style="font-size:18px; font-weight:500; letter-spacing:-0.025em;" id="dkStockName">Portra 400</div>
+                  <div class="mono" style="font-size:9px; color:var(--ink-2); letter-spacing:0.08em; margin-top:2px;">COLOR NEGATIVE · ENDURA</div>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:8px;">
+                  <button class="pill" style="padding:4px 0;">16mm</button>
+                  <button class="pill active" style="padding:4px 0;">36mm</button>
+                  <button class="pill" style="padding:4px 0;">56mm</button>
+                  <button class="pill" style="padding:4px 0;">90mm</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 81λ Spectral Sensitivity Datasheet -->
+            <div style="border:1px solid var(--line); border-radius:7px; background:var(--surface); padding:9px 11px 7px; margin-top:12px;">
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:8.5px; letter-spacing:0.1em; color:var(--ink-2); margin-bottom:5px;">
+                <span>81λ SPECTRAL SENSITIVITY</span>
+                <span id="dkSpecLbl">380 — 780 NM</span>
+              </div>
+              <canvas id="dkSpectral" width="728" height="128" style="width:100%; height:64px; display:block;"></canvas>
+              <div class="spectrum-rule"></div>
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:7.5px; color:var(--ink-3); margin-top:4px;"><span>400</span><span>500</span><span>600</span><span>700 NM</span></div>
+            </div>
+
+            <!-- PHYSICAL MULTI-COATED OPTICAL GLASS FILTER BAY (Click for LensReveal wipe, or Bayonet ↗) -->
+            <div style="margin-top:11px;">
+              <div class="cell-label" style="margin-bottom:6px;">
+                <span>OPTICAL GLASS FILTERS</span>
+                <span style="cursor:pointer; color:var(--ink);" onclick="go('filters')">BAYONET LAB ↗</span>
+              </div>
+              <div class="mini-filter-bay" id="miniFilterBay"></div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding-top:10px; border-top:1px solid var(--line); margin-top:8px;">
+            <div>
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:8.5px; color:var(--ink-2); margin-bottom:4px;"><span>GRAIN</span><span style="color:var(--ink);">1.00×</span></div>
+              <div style="height:2px; background:var(--line-strong); position:relative;"><div style="width:50%; height:2px; background:var(--ink);"></div></div>
+            </div>
+            <div>
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:8.5px; color:var(--ink-2); margin-bottom:4px;"><span>HALATION</span><span style="color:var(--ink);">1.00×</span></div>
+              <div style="height:2px; background:var(--line-strong); position:relative;"><div style="width:50%; height:2px; background:var(--ink);"></div></div>
+            </div>
+            <div>
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:8.5px; color:var(--ink-2); margin-bottom:4px;"><span>DIFFUSION</span><span style="color:var(--ink);">1.00×</span></div>
+              <div style="height:2px; background:var(--line-strong); position:relative;"><div style="width:50%; height:2px; background:var(--ink);"></div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CELL 4: LAB TECH + EXPORT / FINISH DRAFT COMMIT -->
+        <section class="cell" style="padding:14px 24px 16px; border-bottom:none; display:flex; flex-direction:column; gap:11px;">
+          <div id="dkLabBlock" style="display:flex; flex-direction:column; gap:11px;">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <div style="display:flex; align-items:center; gap:9px;">
+                <button class="meter-switch on" id="dkLabSwitch"></button>
+                <span style="font-size:13.5px; font-weight:500;">Lab Tech</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="pill" style="padding:3px 7px; font-size:8.5px;">AUTO</span>
+                <span class="mono" style="font-size:9px; color:var(--ink-2); letter-spacing:0.1em;">ACTIVE</span>
+              </div>
+            </div>
+            <div class="ledger">
+              <div><span>MANUAL</span><strong id="dkLedM">+0.50</strong></div>
+              <div><span>LAB</span><strong id="dkLedL">−0.10</strong></div>
+              <div><span>TOTAL</span><strong id="dkLedT">+0.40 EV</strong></div>
+            </div>
+            <button class="export-cta" onclick="go('export')">
+              Export 16-bit + Recipe
+              <svg class="ico" viewBox="0 0 16 16"><path d="M4 12L12 4M6 4h6v6"/></svg>
+            </button>
+          </div>
+          <div id="dkFinCommit" style="display:none; flex-direction:column; gap:10px;">
+            <div class="ledger">
+              <div><span>IN CLIP</span><strong>0.0%</strong></div>
+              <div><span>OUT CLIP</span><strong>0.4%</strong></div>
+              <div><span>SURROUND</span><strong>DARK</strong></div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:8px;">
+              <button class="pill" style="height:38px; font-size:10.5px;" onclick="go('develop')">Cancel Draft</button>
+              <button class="export-cta coral-bg" onclick="go('develop')">Apply Finish ✓</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 4: SPECTRAL FILTERS — MAGICAL BAYONET LENS MOUNT & DATASHEET
+       ===================================================================== -->
+  <section class="page" id="page-filters">
+    <div class="split-layout">
+      <div class="filter-stage">
+        <div class="filter-preview-zone">
+          <div class="filter-preview-wrap">
+            <span class="fiducial fid-tl"></span><span class="fiducial fid-tr"></span>
+            <span class="fiducial fid-bl"></span><span class="fiducial fid-br"></span>
+            <img id="fltPhoto" src="plates/portra400_p05.jpg" alt="Filtered Proof" />
+            <div class="lens-reveal-layer" id="fltLensReveal">
+              <img class="lens-reveal-prev" id="fltRevealPrev" src="plates/portra400_p05.jpg" alt="" />
+              <div class="lens-reveal-edge" id="fltRevealEdge"></div>
+            </div>
+            <div class="filter-status-pill">
+              <span style="width:7px; height:7px; border-radius:50%; background:var(--coral);" id="fltLiveDot"></span>
+              <span id="fltLiveLabel">WRATTEN 81C MOUNTED · +35 MIRED · +0.3 EV COMP</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PHYSICAL MACHINED BAYONET MOUNT + 5 MULTI-COATED KNURLED GLASS RINGS -->
+        <div class="bayonet-bench">
+          <div class="bayonet-interactive">
+            <canvas id="bayonetCanvas" width="1360" height="392"></canvas>
+          </div>
+          <div class="optical-path-card">
+            <div class="mono" style="display:flex; justify-content:space-between; font-size:8.5px; letter-spacing:0.11em; color:rgba(243,242,238,0.58);">
+              <span>OPTICAL PATH</span>
+              <span id="opTempLbl">5500K → 4620K</span>
+            </div>
+            <canvas id="opticalPathCanvas" width="520" height="216"></canvas>
+            <div class="mono" style="font-size:8px; color:rgba(243,242,238,0.45); letter-spacing:0.08em;">
+              DRAG OR CLICK ANY RING TO SCREW ONTO LENS BAYONET
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT 432PX FILTER TECHNICAL DATASHEET RAIL -->
+      <aside class="rail">
+        <section class="cell" style="padding:18px 24px 16px;">
+          <div class="cell-label">
+            <span>01 / OPTICAL GLASS SPEC</span>
+            <span id="fltCodeBadge">FC-OPT-81C</span>
+          </div>
+          <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px;">
+            <span class="hero-value" style="font-size:48px;" id="fltHeroCode">81C</span>
+            <div style="text-align:right;">
+              <div style="font-size:15px; font-weight:500;" id="fltHeroName">Warming Optical Glass</div>
+              <div class="mono" style="font-size:9.5px; color:var(--ink-2); margin-top:2px;" id="fltHeroSub">WRATTEN 2 · +35 MIRED</div>
+            </div>
+          </div>
+          <div class="ledger" style="margin-top:14px;">
+            <div><span>MIRED SHIFT</span><strong id="fltMired">+35</strong></div>
+            <div><span>FILTER FACTOR</span><strong id="fltComp">+0.3 EV</strong></div>
+            <div><span>OUT TEMP</span><strong id="fltKelvin">4620 K</strong></div>
+          </div>
+        </section>
+
+        <section class="cell" style="flex:1; display:flex; flex-direction:column; justify-content:space-between; padding:16px 24px;">
+          <div>
+            <div class="cell-label">
+              <span>02 / SPECTRAL TRANSMITTANCE</span>
+              <span id="fltProbeReadout" style="color:var(--coral);">450 NM · 61% T</span>
+            </div>
+            <div style="border:1px solid var(--line); border-radius:8px; background:var(--surface); padding:12px 12px 10px;">
+              <canvas id="fltPlotCanvas" width="728" height="430" style="width:100%; height:215px; display:block; cursor:ew-resize;"></canvas>
+              <div class="spectrum-rule"></div>
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:8px; color:var(--ink-3); margin-top:5px;">
+                <span>380</span><span>480</span><span>580</span><span>680</span><span>780 NM</span>
+              </div>
+            </div>
+            <div style="display:flex; gap:6px; margin-top:12px;">
+              <button class="pill active" id="fltModeT" style="flex:1;">Transmittance %T</button>
+              <button class="pill" id="fltModeOD" style="flex:1;">Density (OD)</button>
+              <button class="pill" id="fltCmpAll" style="flex:1;">Compare All</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="cell-label" style="margin-bottom:7px;">
+              <span>03 / EMULSION LAYER ATTENUATION</span>
+              <span>PORTRA 400</span>
+            </div>
+            <div class="ledger">
+              <div><span style="color:#5ebdff;">BLUE 440NM</span><strong id="attB">−0.42 EV</strong></div>
+              <div><span style="color:#74e7bf;">GREEN 545NM</span><strong id="attG">−0.16 EV</strong></div>
+              <div><span style="color:#ff8a66;">RED 640NM</span><strong id="attR">−0.04 EV</strong></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="cell" style="border-bottom:none; padding:14px 24px 18px; display:flex; flex-direction:column; gap:10px;">
+          <div class="mono" style="font-size:9px; color:var(--ink-2); line-height:1.5;">
+            Lab Tech meters before filtration. Optical exposure compensation is automatically preserved when glass seats onto the bayonet.
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1.35fr; gap:8px;">
+            <button class="pill" style="height:38px;" onclick="mountFilter('none')">Remove Glass</button>
+            <button class="export-cta" onclick="go('develop')">Return to Darkroom</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 7: STOCK LAB (Isometric 3-Layer Silver-Halide Emulsion Lab)
+       ===================================================================== -->
+  <section class="page" id="page-stocklab">
+    <div class="split-layout">
+      <div class="stocklab-stage">
+        <div class="stack-viewport">
+          <canvas id="emulsionStackCanvas" width="1600" height="1060"></canvas>
+        </div>
+        <div class="probe-console">
+          <div style="display:flex; align-items:center; gap:14px;">
+            <span class="mono" style="font-size:9.5px; letter-spacing:0.1em; color:rgba(243,242,238,0.58);">FILM + BASE TRANSMISSION</span>
+            <div style="flex:1; height:3px; background:rgba(255,255,255,0.12); border-radius:2px; overflow:hidden;">
+              <div id="slTransBar" style="width:24%; height:100%; background:#ffcf7a;"></div>
+            </div>
+            <span class="mono" id="slTransLbl" style="font-size:10px; color:#f3f2ee;">14.82% TRANSMITTED</span>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 220px; gap:24px; align-items:center;">
+            <div>
+              <div class="mono" style="display:flex; justify-content:space-between; font-size:9px; color:rgba(243,242,238,0.68); margin-bottom:6px;">
+                <span>MONOCHROMATIC WAVELENGTH PROBE</span>
+                <span id="slWaveLbl" style="color:#ff8a66;">640 NM · RED</span>
+              </div>
+              <canvas id="slWaveTrack" width="1100" height="36" style="width:100%; height:18px; display:block; cursor:ew-resize;"></canvas>
+              <div class="spectrum-rule" style="margin-top:3px;"></div>
+            </div>
+            <div style="border-left:1px solid rgba(255,255,255,0.10); padding-left:20px;">
+              <div class="mono" style="font-size:8.5px; color:rgba(243,242,238,0.55); letter-spacing:0.1em; margin-bottom:6px;">GRAY EXPOSURE</div>
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <button class="pill" style="background:#1a1a1f; color:#f3f2ee; border-color:rgba(255,255,255,0.16);" onclick="stepSlGray(-0.5)">−</button>
+                <span class="mono" id="slGrayLbl" style="font-size:13px; font-weight:500; color:#f3f2ee;">+0.0 EV</span>
+                <button class="pill" style="background:#1a1a1f; color:#f3f2ee; border-color:rgba(255,255,255,0.16);" onclick="stepSlGray(0.5)">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT 432PX STOCK LAB INSPECTOR RAIL -->
+      <aside class="rail">
+        <section class="cell" style="padding:18px 24px 14px;">
+          <div class="cell-label">
+            <span>01 / ACTIVE EMULSION LAYER</span>
+            <span>CLICK LAYER OR PLOT</span>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between;">
+            <div>
+              <div style="font-size:18px; font-weight:500; letter-spacing:-0.02em;" id="slRecTitle">Red-sensitive record</div>
+              <div class="mono" style="font-size:9.5px; color:var(--ink-2); margin-top:3px;" id="slRecSub">RED LIGHT → CYAN DYE COUPLER</div>
+            </div>
+            <div style="display:flex; gap:5px;">
+              <button class="pill" data-rec="0" style="padding:4px 8px;">B</button>
+              <button class="pill" data-rec="1" style="padding:4px 8px;">G</button>
+              <button class="pill active" data-rec="2" style="padding:4px 8px;">R</button>
+            </div>
+          </div>
+          <div style="border:1px solid var(--line); border-radius:8px; background:var(--surface); padding:10px 11px 8px; margin-top:12px;">
+            <div class="mono" style="display:flex; justify-content:space-between; font-size:8.5px; color:var(--ink-2); margin-bottom:5px;">
+              <span id="slPlotTitle">DYE AMOUNT (H&amp;D LOG H)</span>
+              <span>DASHED: BASELINE · SOLID: DRAFT</span>
+            </div>
+            <canvas id="slPlotCanvas" width="728" height="240" style="width:100%; height:120px; display:block; cursor:ew-resize;"></canvas>
+          </div>
+        </section>
+
+        <section class="cell" style="flex:1; padding:12px 24px; display:flex; flex-direction:column; justify-content:space-between;">
+          <div id="slSections">
+            <div class="sl-row" data-sltab="0"><div style="display:flex; align-items:center;"><span class="sl-bar"></span><span class="mono" style="font-size:9px; color:var(--ink-3); margin-right:9px;">01</span><span style="font-size:13px;">Sensitivity</span></div><span class="mono" style="font-size:11px;">642 nm</span></div>
+            <div class="sl-row active" data-sltab="1"><div style="display:flex; align-items:center;"><span class="sl-bar"></span><span class="mono" style="font-size:9px; color:var(--ink-3); margin-right:9px;">02</span><span style="font-size:13px; font-weight:500;">Tone curve</span></div><span class="mono" style="font-size:11px; color:var(--coral);">γ 0.64 (+0.08)</span></div>
+            <div class="sl-row" data-sltab="2"><div style="display:flex; align-items:center;"><span class="sl-bar"></span><span class="mono" style="font-size:9px; color:var(--ink-3); margin-right:9px;">03</span><span style="font-size:13px;">Dye density</span></div><span class="mono" style="font-size:11px;">1.42 D</span></div>
+            <div class="sl-row" data-sltab="3" style="border-bottom:none;"><div style="display:flex; align-items:center;"><span class="sl-bar"></span><span class="mono" style="font-size:9px; color:var(--ink-3); margin-right:9px;">04</span><span style="font-size:13px;">Interlayer</span></div><span class="mono" style="font-size:11px;">1.00 → 1.18 EV</span></div>
+          </div>
+
+          <div style="border-top:1px solid var(--line); padding-top:12px;">
+            <div class="cell-label" style="margin-bottom:8px;">
+              <span>DYE STUDY · VIRTUAL COPY</span>
+              <span style="color:var(--coral);">EXPERIMENTAL</span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <div><div class="caliper-head"><span>Dye Saturation</span><span>+15</span></div><canvas class="caliper-track sl-cal" data-v="0.58" width="728" height="32"></canvas></div>
+              <div><div class="caliper-head"><span>Spectral Purity</span><span>+10</span></div><canvas class="caliper-track sl-cal" data-v="0.55" width="728" height="32"></canvas></div>
+              <div><div class="caliper-head"><span>Layer Overlap</span><span>−5</span></div><canvas class="caliper-track sl-cal" data-v="0.47" width="728" height="32"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="cell" style="border-bottom:none; padding:14px 24px 18px; display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button class="pill" style="height:38px;" onclick="go('develop')">Save New Stock…</button>
+          <button class="export-cta coral-bg" onclick="go('develop')">Apply Draft ✓</button>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 8: CROP & STRAIGHTEN OPTICAL EASEL
+       ===================================================================== -->
+  <section class="page" id="page-crop">
+    <div class="split-layout">
+      <div class="crop-stage">
+        <div class="crop-canvas-wrap">
+          <img class="crop-photo" id="cropPhoto" src="plates/portra400_p05.jpg" alt="Crop Preview" style="transform:rotate(-1.4deg) scale(1.06);" />
+          <div class="crop-mask">
+            <div class="crop-grid-lines"></div>
+            <span class="crop-h ch-tl"></span><span class="crop-h ch-tr"></span>
+            <span class="crop-h ch-bl"></span><span class="crop-h ch-br"></span>
+          </div>
+        </div>
+        <div class="gallery-caption"><strong>1462 × 975 PX</strong> · 3:2 FULL FRAME · −1.4° HORIZON</div>
+      </div>
+
+      <aside class="rail">
+        <section class="cell" style="padding:18px 24px 16px;">
+          <div class="cell-label"><span>01 / HORIZON STRAIGHTEN</span><span>−15° … +15°</span></div>
+          <div class="hero-split">
+            <div>
+              <div style="display:flex; align-items:baseline; gap:4px;">
+                <span class="hero-value" id="cropDegVal">−1.4</span>
+                <span class="hero-unit">DEG</span>
+              </div>
+              <div style="display:flex; gap:5px; margin-top:12px;">
+                <button class="pill active">Thirds</button>
+                <button class="pill">Golden</button>
+                <button class="pill">Center</button>
+              </div>
+            </div>
+            <canvas id="levelReticle" width="280" height="280" style="width:140px; height:140px; display:block;"></canvas>
+          </div>
+        </section>
+        <section class="cell" style="padding:14px 24px;">
+          <canvas id="cropVernier" width="768" height="104" style="width:100%; height:52px; display:block; cursor:ew-resize;"></canvas>
+        </section>
+        <section class="cell" style="flex:1; padding:16px 24px; display:flex; flex-direction:column; gap:16px;">
+          <div>
+            <div class="cell-label"><span>02 / FILM FORMAT GATE</span><span>ASPECT LOCK</span></div>
+            <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+              <button class="pill active" style="padding:9px 4px;">3:2 · 35MM</button>
+              <button class="pill" style="padding:9px 4px;">4:5 · 6×7</button>
+              <button class="pill" style="padding:9px 4px;">1:1 · 6×6</button>
+              <button class="pill" style="padding:9px 4px;">16:9 · CINE</button>
+              <button class="pill" style="padding:9px 4px;">65:24 XPAN</button>
+              <button class="pill" style="padding:9px 4px;">FREE</button>
+            </div>
+          </div>
+          <div>
+            <div class="cell-label"><span>03 / ORIENTATION</span><span>OPTICAL FLIP</span></div>
+            <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:6px;">
+              <button class="pill" style="padding:8px 0;">↺ 90°</button>
+              <button class="pill" style="padding:8px 0;">↻ 90°</button>
+              <button class="pill" style="padding:8px 0;">FLIP H</button>
+              <button class="pill" style="padding:8px 0;">FLIP V</button>
+            </div>
+          </div>
+          <div style="margin-top:auto;">
+            <div class="cell-label" style="margin-bottom:7px;"><span>04 / GATE TELEMETRY</span><span>NON-DESTRUCTIVE</span></div>
+            <div class="ledger">
+              <div><span>ORIGINAL</span><strong>1536×1024</strong></div>
+              <div><span>CROPPED</span><strong>1462×975</strong></div>
+              <div><span>RATIO</span><strong>3 : 2</strong></div>
+            </div>
+          </div>
+        </section>
+        <section class="cell" style="border-bottom:none; padding:14px 24px 18px; display:grid; grid-template-columns:1fr 1.4fr; gap:8px;">
+          <button class="pill" style="height:38px;" onclick="go('develop')">Cancel</button>
+          <button class="export-cta coral-bg" onclick="go('develop')">Apply Crop ✓</button>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 9: PROOFS, HISTORY & PIN-COMPARE
+       ===================================================================== -->
+  <section class="page" id="page-proofs">
+    <div class="split-layout">
+      <div class="proof-compare-stage">
+        <div class="pin-shell" id="pinShell">
+          <img src="plates/portra400_ca2.jpg" alt="Working Proof" />
+          <img id="pinLeftImg" src="plates/portra400_p05.jpg" alt="Pinned Proof" style="clip-path:inset(0 50% 0 0);" />
+          <div class="pin-divider" id="pinDivider"></div>
+          <div class="pin-tag" style="left:14px;"><span style="color:var(--coral);">●</span> PINNED · GOLDEN HOUR PRINT (ENDURA · +0.50 EV)</div>
+          <div class="pin-tag" style="right:14px;">WORKING · CRYSTAL ARCHIVE II (+0.20 EV)</div>
+        </div>
+        <div class="gallery-caption"><strong>DRAG CURTAIN</strong> · FROZEN PROOF SNAPSHOT VS LIVE WORKING EDIT</div>
+      </div>
+
+      <aside class="rail">
+        <section class="cell" style="padding:18px 24px 15px;">
+          <div class="cell-label"><span>01 / NAMED PROOFS &amp; HISTORY</span><span>4 SAVED</span></div>
+          <div style="display:flex; gap:7px;">
+            <input type="text" placeholder="Name this proof (e.g. Warm Print)…" style="flex:1; background:var(--surface); border:1px solid var(--line-strong); border-radius:6px; padding:8px 10px; color:var(--ink); font-family:var(--font-sans); font-size:12px; outline:none;" />
+            <button class="cta-pill">Save</button>
+          </div>
+          <div class="seg-bar" style="grid-template-columns:repeat(3,1fr); margin-top:12px;">
+            <button class="seg-btn active">Proofs (4)</button>
+            <button class="seg-btn">History (8)</button>
+            <button class="seg-btn">Roll Frames</button>
+          </div>
+        </section>
+
+        <section class="cell" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:9px; padding:14px 24px;">
+          <div class="proof-card pinned">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13.5px; font-weight:500;">Golden Hour Print</strong>
+              <span class="mono" style="font-size:8.5px; color:var(--coral); letter-spacing:0.1em;">● PINNED</span>
+            </div>
+            <div class="mono" style="font-size:9px; color:var(--ink-2);">PORTRA 400 · ENDURA · +0.50 EV · BARE LENS</div>
+            <div style="display:flex; gap:6px; margin-top:2px;">
+              <button class="pill active" style="padding:3px 9px; font-size:8.5px;">Comparing</button>
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Restore</button>
+            </div>
+          </div>
+
+          <div class="proof-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13.5px; font-weight:500;">Warm 81C Enlarger Study</strong>
+              <span class="mono" style="font-size:8.5px; color:var(--ink-3);">18:42</span>
+            </div>
+            <div class="mono" style="font-size:9px; color:var(--ink-2);">PORTRA 400 · ENDURA · +0.50 EV · WRATTEN 81C</div>
+            <div style="display:flex; gap:6px; margin-top:2px;">
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Pin</button>
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Restore</button>
+            </div>
+          </div>
+
+          <div class="proof-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13.5px; font-weight:500;">Cinema 2383 Test Print</strong>
+              <span class="mono" style="font-size:8.5px; color:var(--ink-3);">18:19</span>
+            </div>
+            <div class="mono" style="font-size:9px; color:var(--ink-2);">PORTRA 400 · KODAK 2383 · +0.20 EV · FINISH</div>
+            <div style="display:flex; gap:6px; margin-top:2px;">
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Pin</button>
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Restore</button>
+            </div>
+          </div>
+
+          <div class="proof-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13.5px; font-weight:500;">Ektachrome Slide Proof</strong>
+              <span class="mono" style="font-size:8.5px; color:var(--ink-3);">YESTERDAY</span>
+            </div>
+            <div class="mono" style="font-size:9px; color:var(--ink-2);">EKTACHROME 100 · LIGHTBOX · +0.25 EV · D50</div>
+            <div style="display:flex; gap:6px; margin-top:2px;">
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Pin</button>
+              <button class="pill" style="padding:3px 9px; font-size:8.5px;">Restore</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="cell" style="border-bottom:none; padding:14px 24px 18px;">
+          <button class="export-cta" onclick="go('develop')">Done · Return to Darkroom</button>
+        </section>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       PAGE 10: BATCH EXPORT PRINT ORDER
+       ===================================================================== -->
+  <section class="page" id="page-export">
+    <div class="split-layout">
+      <div class="export-queue-stage">
+        <div style="display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:18px;">
+          <div>
+            <div style="font-size:22px; font-weight:400; letter-spacing:-0.025em;">Frozen Export Queue · Roll 01</div>
+            <div class="mono" style="font-size:9.5px; color:var(--ink-2); letter-spacing:0.09em; margin-top:4px;">
+              ATOMIC PAIR-VALIDATED RENDER · SHA-256 SOURCE LOCKED · SIDECAR .FCRECIPE INCLUDED
+            </div>
+          </div>
+          <span class="mono" style="font-size:10px; color:var(--ink-2);">6 FRAMES · ~54 MB EST</span>
+        </div>
+
+        <div class="queue-table" id="exportQueueTable"></div>
+      </div>
+
+      <aside class="rail">
+        <section class="cell" style="padding:18px 24px 15px;">
+          <div class="cell-label"><span>01 / EXPORT SCOPE</span><span>FROZEN SNAPSHOT</span></div>
+          <div class="seg-bar" style="grid-template-columns:repeat(4,1fr);">
+            <button class="seg-btn">Current</button>
+            <button class="seg-btn">Selected</button>
+            <button class="seg-btn active">Roll (6)</button>
+            <button class="seg-btn">Picks (4)</button>
+          </div>
+        </section>
+
+        <section class="cell" style="flex:1; padding:16px 24px; display:flex; flex-direction:column; gap:16px;">
+          <div>
+            <div class="cell-label"><span>02 / FILE FORMAT</span><span>16-BIT ARCHIVAL</span></div>
+            <div class="seg-bar" style="grid-template-columns:repeat(3,1fr);">
+              <button class="seg-btn active">16-bit TIFF</button>
+              <button class="seg-btn">16-bit PNG</button>
+              <button class="seg-btn">JPEG Q95</button>
+            </div>
+          </div>
+          <div>
+            <div class="cell-label"><span>03 / COLOR PROFILE</span><span>EMBEDDED ICC</span></div>
+            <div class="seg-bar" style="grid-template-columns:repeat(3,1fr);">
+              <button class="seg-btn active">Display P3</button>
+              <button class="seg-btn">sRGB</button>
+              <button class="seg-btn">Adobe RGB</button>
+            </div>
+          </div>
+          <div>
+            <div class="cell-label"><span>04 / FILENAME TEMPLATE</span><span>LIVE PREVIEW</span></div>
+            <div class="mono" style="padding:9px 11px; border-radius:6px; background:var(--surface); border:1px solid var(--line); font-size:10.5px;">
+              {roll}_{frame}_{stock}_{output}
+              <div style="font-size:9px; color:var(--ink-2); margin-top:4px;">→ BIGSUR_04A_PORTRA400_ENDURA.tif</div>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:12.5px;">Write sidecar recipe (.fcrecipe)</span>
+              <button class="meter-switch on"></button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:12.5px;">Verify source SHA-256 checksum</span>
+              <button class="meter-switch on"></button>
+            </div>
+          </div>
+          <div>
+            <div class="cell-label"><span>05 / DESTINATION</span><span style="cursor:pointer; color:var(--ink);">CHANGE…</span></div>
+            <div class="mono" style="padding:8px 10px; border-radius:6px; background:var(--surface); border:1px solid var(--line); font-size:9.5px; color:var(--ink-2);">
+              ~/Pictures/Film Computer/Big Sur Roll 01/
+            </div>
+          </div>
+        </section>
+
+        <section class="cell" style="border-bottom:none; padding:14px 24px 18px; display:flex; flex-direction:column; gap:10px;">
+          <button class="export-cta coral-bg" onclick="go('roll')">
+            Export 6 Frames + Recipes ↗
+          </button>
+        </section>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<canvas id="histBuf" width="128" height="86" style="display:none;"></canvas>
+
+<script>
+(() => {
+  // =========================================================================
+  // SHARED PHOTOGRAPHIC DATA (Real Metal plates + Editorial 35mm Roll Frames)
+  // =========================================================================
+  const ROLL_FRAMES = [
+    { id: "01A", file: "BIGSUR_01A.RAW", title: "Highway 1 Cliffs", src: "plates/frames/hwy1_portra.jpg", stock: "PORTRA 400", out: "ENDURA", ev: "+0.25", pick: true, group: 1, sha: "a84c…29f1", status: "READY" },
+    { id: "02A", file: "BIGSUR_02A.RAW", title: "Pacific Sea Stacks", src: "plates/frames/seastacks_portra.jpg", stock: "PORTRA 400", out: "ENDURA", ev: "+0.00", pick: true, group: 1, sha: "f12d…80b4", status: "READY" },
+    { id: "03A", file: "BIGSUR_03A.RAW", title: "Single-Fin Fence", src: "plates/frames/surf_portra.jpg", stock: "PORTRA 400", out: "ENDURA", ev: "+0.50", pick: false, group: 1, sha: "c903…44e2", status: "READY" },
+    { id: "04A", file: "COAST_36MM.RAW", title: "Coastal Chevelle", src: "plates/portra400_p05.jpg", stock: "PORTRA 400", out: "ENDURA", ev: "+0.50", pick: true, primary: true, group: 1, sha: "7e91…11a8", status: "DONE" },
+    { id: "05A", file: "BIGSUR_05A.RAW", title: "Lifeguard Tower", src: "plates/frames/tower_portra.jpg", stock: "PORTRA 400", out: "ENDURA", ev: "+0.25", pick: true, protected: true, group: 2, sha: "3d77…6c05", status: "READY" },
+    { id: "06A", file: "BIGSUR_06A.RAW", title: "Coastal Canopy", src: "plates/frames/station_portra.jpg", stock: "EKTACHROME 100", out: "LIGHTBOX", ev: "+0.25", pick: false, override: true, group: 2, sha: "9b40…e319", status: "READY" }
+  ];
+
+  const ROLLS = [
+    { name: "Big Sur Coast · Roll 01", date: "OCT 18", frames: 6, picks: 4, stock: "PORTRA 400", chem: "C-41", color: "#ff7852",
+      imgs: ["plates/portra400_p05.jpg", "plates/frames/hwy1_portra.jpg", "plates/frames/seastacks_portra.jpg"] },
+    { name: "Shinjuku Midnight · Roll 02", date: "OCT 11", frames: 6, picks: 2, stock: "CINESTILL 800T", chem: "CS-41", color: "#5ebdff",
+      imgs: ["plates/frames/shinjuku_800t.jpg", "plates/frames/platform_800t.jpg", "plates/frames/tower_portra.jpg"] },
+    { name: "Alpine Lightbox · Roll 03", date: "SEP 29", frames: 4, picks: 3, stock: "EKTACHROME 100", chem: "E-6", color: "#74e7bf",
+      imgs: ["plates/frames/dolomites_e100.jpg", "plates/frames/seastacks_portra.jpg", "plates/frames/surf_portra.jpg"] },
+    { name: "Studio Studies · Roll 04", date: "SEP 14", frames: 4, picks: 2, stock: "KODACHROME 64", chem: "K-14", color: "#ffcf7a",
+      imgs: ["plates/frames/cafe_k64.jpg", "plates/frames/station_portra.jpg", "plates/frames/tower_portra.jpg"] }
+  ];
+
+  const FILTERS = [
+    { id: "81a", code: "81A", name: "Light Warming", mired: "+18", comp: "+0.2 EV", kelvin: "5010 K", glass: [246, 198, 128], att: ["−0.22 EV", "−0.08 EV", "−0.02 EV"], sepia: 0.08, hue: 0, warm: 0.08 },
+    { id: "81c", code: "81C", name: "Warming Optical Glass", mired: "+35", comp: "+0.3 EV", kelvin: "4620 K", glass: [242, 162, 78], att: ["−0.42 EV", "−0.16 EV", "−0.04 EV"], sepia: 0.16, hue: -2, warm: 0.16 },
+    { id: "85b", code: "85B", name: "Tungsten Conversion", mired: "+131", comp: "+0.7 EV", kelvin: "3200 K", glass: [232, 118, 44], att: ["−1.10 EV", "−0.46 EV", "−0.09 EV"], sepia: 0.28, hue: -6, warm: 0.28 },
+    { id: "80a", code: "80A", name: "Daylight Cooling", mired: "−131", comp: "+2.0 EV", kelvin: "7800 K", glass: [76, 154, 242], att: ["−0.14 EV", "−0.62 EV", "−1.38 EV"], sepia: 0, hue: -18, warm: -0.22 },
+    { id: "fld", code: "FL-D", name: "Fluorescent Magenta", mired: "−22 M", comp: "+1.0 EV", kelvin: "5300 K", glass: [212, 112, 192], att: ["−0.24 EV", "−0.78 EV", "−0.18 EV"], sepia: 0.04, hue: 14, warm: 0.02 }
+  ];
+
+  const STOP_PLATES = [
+    { ev: -1.0, src: "plates/portra400_m10.jpg" },
+    { ev: -0.5, src: "plates/portra400_m05.jpg" },
+    { ev:  0.0, src: "plates/portra400_00.jpg" },
+    { ev:  0.5, src: "plates/portra400_p05.jpg" },
+    { ev:  1.0, src: "plates/portra400_p10.jpg" }
+  ];
+
+  const PAGES = [
+    { id: "library",  label: "01 · Library & Rolls",     short: "LIBRARY" },
+    { id: "roll",     label: "02 · Roll Contact Sheet",  short: "ROLL 01" },
+    { id: "develop",  label: "03 · Darkroom · Develop",  short: "DEVELOP" },
+    { id: "filters",  label: "04 · Spectral Filters Bay",short: "FILTERS" },
+    { id: "output",   label: "05 · Darkroom · Output",   short: "OUTPUT" },
+    { id: "finish",   label: "06 · Darkroom · Finish",   short: "FINISH" },
+    { id: "stocklab", label: "07 · Stock Lab",           short: "STOCK LAB" },
+    { id: "crop",     label: "08 · Crop & Straighten",   short: "CROP" },
+    { id: "proofs",   label: "09 · Proofs & Pin Compare",short: "PROOFS" },
+    { id: "export",   label: "10 · Batch Export Order",  short: "EXPORT" }
+  ];
+
+  const state = {
+    mode: "darkroom",
+    page: "develop",
+    activeFrameIdx: 3,
+    selectedRollFrames: new Set(["01A", "02A", "04A"]),
+    tray: "none",       // none | strip | roll
+    quad: false,
+    axis: "ev",
+    ev: 0.50,
+    warmth: 0.14,
+    tint: -0.08,
+    printEv: 0.20,
+    output: "endura",
+    filter: "81c",
+    prevFilterStyle: "",
+    target1: { x: 0.48, y: 0.54 },
+    target2: { x: 0.72, y: 0.30 },
+    fin: { ev: 0.15, contrast: 18, shadows: 12, highlights: -14 },
+    finTab: "tone",
+    fltPlotMode: "T",
+    fltCmpAll: false,
+    fltProbeNm: 450,
+    slRec: 2,
+    slTab: 1,
+    slWave: 640,
+    slGray: 0.0,
+    slDraftDelta: 0.08,
+    cropDeg: -1.4,
+    atlasOpen: false,
+    histR: [], histG: [], histB: []
+  };
+
+  // Query string deep-linking for crisp deterministic Retina captures
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("mode") === "lighttable") state.mode = "lighttable";
+  if (qs.get("page") && PAGES.some(p => p.id === qs.get("page"))) state.page = qs.get("page");
+  if (qs.get("tray")) state.tray = qs.get("tray");
+  if (qs.get("quad") === "1") state.quad = true;
+  if (qs.get("filter")) state.filter = qs.get("filter");
+  if (qs.get("frame") !== null) state.activeFrameIdx = Math.max(0, Math.min(ROLL_FRAMES.length - 1, parseInt(qs.get("frame")) || 0));
+
+  const $ = id => document.getElementById(id);
+
+  // =========================================================================
+  // NAVIGATION & CONTEXTUAL TOP BAR
+  // =========================================================================
+  window.go = function(pageId) {
+    state.page = pageId;
+    state.atlasOpen = false;
+    if (pageId === "output" || pageId === "finish" || pageId === "develop") {
+      if (pageId !== "output") state.quad = false;
+    }
+    renderAll();
+  };
+
+  window.setTray = function(t) {
+    state.quad = false;
+    state.tray = state.tray === t && t !== "none" ? "none" : t;
+    renderAll();
+  };
+  window.toggleQuad = function() {
+    state.quad = !state.quad;
+    if (state.quad) state.tray = "none";
+    renderAll();
+  };
+  window.stepSlGray = function(d) {
+    state.slGray = Math.max(-6, Math.min(6, state.slGray + d));
+    renderAll();
+  };
+
+  function toggleMode() {
+    state.mode = state.mode === "darkroom" ? "lighttable" : "darkroom";
+    renderAll();
+  }
+
+  function renderTopBar() {
+    const tb = $("topBar");
+    const isFull = state.page === "library" || state.page === "roll";
+    tb.classList.toggle("full-width", isFull);
+
+    const left = $("leftContext");
+    const center = $("centerNav");
+    const right = $("rightContext");
+    const f = ROLL_FRAMES[state.activeFrameIdx];
+
+    if (state.page === "library") {
+      left.innerHTML = `<span class="mono" style="font-size:10px; color:var(--ink-2); letter-spacing:0.08em;">LIBRARY · 4 ROLLS</span>`;
+      center.innerHTML = `
+        <button class="c-tab active">Rolls</button>
+        <button class="c-tab" onclick="go('roll')">All Frames</button>
+        <button class="c-tab" onclick="go('roll')">Picks (6)</button>`;
+    } else if (state.page === "roll") {
+      left.innerHTML = `
+        <button class="icon-btn" onclick="go('library')">‹ Library</button>
+        <span class="mono" style="font-size:10px; color:var(--ink); letter-spacing:0.07em;">BIG SUR COAST · ROLL 01</span>`;
+      center.innerHTML = `
+        <button class="c-tab active">Contact Sheet</button>
+        <button class="c-tab" onclick="go('develop')">Darkroom</button>
+        <button class="c-tab" onclick="go('export')">Batch Export</button>`;
+    } else if (state.page === "develop" || state.page === "output" || state.page === "finish") {
+      left.innerHTML = `
+        <button class="icon-btn" onclick="go('roll')" title="Back to Roll Contact Sheet">
+          <svg class="ico" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>
+        </button>
+        <button class="icon-btn" onclick="stepFrame(-1)">‹</button>
+        <button class="frame-counter ${state.tray==='roll'?'active':''}" onclick="setTray('roll')" title="Toggle 35mm Roll Filmstrip">0${state.activeFrameIdx+1} / 0${ROLL_FRAMES.length}</button>
+        <button class="icon-btn" onclick="stepFrame(1)">›</button>
+        <span class="mono" style="font-size:9.5px; color:var(--ink-2); margin-left:4px;">${f.file}</span>`;
+      center.innerHTML = `
+        <button class="c-tab ${state.page==='develop'?'active':''}" onclick="go('develop')">Develop</button>
+        <button class="c-tab ${state.page==='output'?'active':''}" onclick="go('output')">Output</button>
+        <button class="c-tab ${state.page==='finish'?'active':''}" onclick="go('finish')">Finish</button>`;
+    } else if (state.page === "filters") {
+      left.innerHTML = `<button class="icon-btn" onclick="go('develop')">‹ Darkroom</button><span class="mono" style="font-size:10px; color:var(--ink);">SPECTRAL FILTERS</span>`;
+      center.innerHTML = `<button class="c-tab active">Bayonet &amp; Curve</button><button class="c-tab">Optical Path</button><button class="c-tab">Data Table</button>`;
+    } else if (state.page === "stocklab") {
+      left.innerHTML = `<button class="icon-btn" onclick="go('develop')">‹ Darkroom</button><span class="mono" style="font-size:10px; color:var(--ink);">STOCK LAB · PORTRA 400 (DRAFT)</span>`;
+      center.innerHTML = `<button class="c-tab active">Layers</button><button class="c-tab" onclick="go('develop')">Photo</button><button class="c-tab">Data Sheet</button><button class="c-tab" onclick="go('proofs')">Compare</button>`;
+    } else if (state.page === "crop") {
+      left.innerHTML = `<button class="icon-btn" onclick="go('develop')">‹ Darkroom</button><span class="mono" style="font-size:10px; color:var(--ink);">CROP &amp; STRAIGHTEN</span>`;
+      center.innerHTML = `<button class="c-tab active">Optical Easel</button><button class="c-tab">Aspect Gate</button>`;
+    } else if (state.page === "proofs") {
+      left.innerHTML = `<button class="icon-btn" onclick="go('develop')">‹ Darkroom</button><span class="mono" style="font-size:10px; color:var(--ink);">PROOFS &amp; PIN COMPARE</span>`;
+      center.innerHTML = `<button class="c-tab active">Split Compare</button><button class="c-tab">Timeline</button>`;
+    } else if (state.page === "export") {
+      left.innerHTML = `<button class="icon-btn" onclick="go('roll')">‹ Roll 01</button><span class="mono" style="font-size:10px; color:var(--ink);">BATCH EXPORT ORDER</span>`;
+      center.innerHTML = `<button class="c-tab active">Frozen Queue (6)</button><button class="c-tab" onclick="go('develop')">Darkroom</button>`;
+    }
+
+    const activePageObj = PAGES.find(p => p.id === state.page) || PAGES[0];
+    right.innerHTML = `
+      <button class="mode-btn" id="modeToggleBtn" title="Switch Darkroom / D50 Light Table">
+        <span class="mode-swatch"></span>
+        <span>${state.mode === "darkroom" ? "DARKROOM" : "LIGHT TABLE"}</span>
+      </button>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button class="icon-btn ${state.page==='filters'?'active':''}" onclick="go('filters')" title="Physical Glass Filter Bay">GLASS</button>
+        <button class="icon-btn ${state.page==='stocklab'?'active':''}" onclick="go('stocklab')" title="Stock Lab">LAB</button>
+        <div class="atlas-wrap">
+          <button class="icon-btn active" id="atlasBtn">${activePageObj.short} ▾</button>
+          <div class="atlas-menu ${state.atlasOpen ? 'open' : ''}" id="atlasMenu">
+            <div class="atlas-hdr">Film Computer v3 · 10-Page Atlas</div>
+            ${PAGES.map(p => `<button class="atlas-item ${p.id===state.page?'active':''}" onclick="go('${p.id}')"><span>${p.label}</span><span>↗</span></button>`).join("")}
+          </div>
+        </div>
+      </div>`;
+
+    $("modeToggleBtn").onclick = toggleMode;
+    $("atlasBtn").onclick = e => {
+      e.stopPropagation();
+      state.atlasOpen = !state.atlasOpen;
+      $("atlasMenu").classList.toggle("open", state.atlasOpen);
+    };
+  }
+
+  window.stepFrame = function(delta) {
+    state.activeFrameIdx = (state.activeFrameIdx + delta + ROLL_FRAMES.length) % ROLL_FRAMES.length;
+    renderAll();
+  };
+
+  // =========================================================================
+  // PAGE 1 & 2 RENDERERS (Library & Roll Contact Sheet)
+  // =========================================================================
+  function renderLibrary() {
+    $("rollsGrid").innerHTML = ROLLS.map((r, idx) => `
+      <article class="roll-card" onclick="go('roll')">
+        <div class="roll-triptych">
+          <img class="rt-main" src="${r.imgs[0]}" alt="${r.name}" />
+          <img src="${r.imgs[1]}" alt="" />
+          <img src="${r.imgs[2]}" alt="" />
+        </div>
+        <div class="roll-meta">
+          <div>
+            <div class="roll-name">${r.name}</div>
+            <div class="roll-info">${r.date} · ${r.frames} FRAMES · ${r.picks} PICKS</div>
+          </div>
+          <div class="roll-rebate">
+            <span class="stock-edge" style="background:${r.color};"></span>
+            <span>${r.stock}</span>
+          </div>
+        </div>
+      </article>`).join("");
+
+    const singles = [
+      { src: "plates/frames/cafe_k64.jpg", name: "STUDIO_01.RAW", stock: "K64" },
+      { src: "plates/frames/dolomites_e100.jpg", name: "ALPS_09.RAW", stock: "E100" },
+      { src: "plates/frames/shinjuku_800t.jpg", name: "TYO_14.RAW", stock: "800T" },
+      { src: "plates/frames/tower_portra.jpg", name: "COAST_11.RAW", stock: "P400" }
+    ];
+    $("singlesGrid").innerHTML = singles.map(s => `
+      <div class="single-card" onclick="go('develop')">
+        <img src="${s.src}" alt="${s.name}" />
+        <div class="single-meta"><span>${s.name}</span><span style="color:var(--ink);">${s.stock}</span></div>
+      </div>`).join("");
+  }
+
+  function renderRollSheet() {
+    const mkCard = (f, idx) => {
+      const sel = state.selectedRollFrames.has(f.id);
+      return `
+        <div class="contact-card ${sel ? 'selected' : ''}" data-fid="${f.id}" data-idx="${idx}">
+          <div class="contact-thumb">
+            <img src="${f.src}" alt="${f.title}" />
+            <div class="cc-badge-row">
+              <div style="display:flex; gap:5px;">
+                ${f.primary ? '<span class="cc-tag primary">PRIMARY</span>' : ''}
+                ${f.override ? '<span class="cc-tag override">OVERRIDE · E100</span>' : ''}
+                ${f.protected ? '<span class="cc-tag">LOCKED</span>' : ''}
+              </div>
+              <span class="cc-tag">${f.ev} EV</span>
+            </div>
+          </div>
+          <div class="cc-foot">
+            <span><strong>${f.id}</strong> · ${f.file}</span>
+            <span>${f.pick ? '<span class="cc-pick">⚑</span> ' : ''}${f.out}</span>
+          </div>
+        </div>`;
+    };
+    $("rollGroup1").innerHTML = ROLL_FRAMES.filter(f => f.group === 1).map((f, i) => mkCard(f, i)).join("");
+    $("rollGroup2").innerHTML = ROLL_FRAMES.filter(f => f.group === 2).map((f, i) => mkCard(f, i + 4)).join("");
+    $("batchCountLbl").textContent = `${state.selectedRollFrames.size} SELECTED`;
+    $("batchDock").style.display = state.selectedRollFrames.size ? "flex" : "none";
+
+    document.querySelectorAll(".contact-card").forEach(el => {
+      el.onclick = () => {
+        const fid = el.dataset.fid;
+        if (state.selectedRollFrames.has(fid)) state.selectedRollFrames.delete(fid);
+        else state.selectedRollFrames.add(fid);
+        renderRollSheet();
+      };
+      el.ondblclick = () => {
+        state.activeFrameIdx = parseInt(el.dataset.idx) || 3;
+        go("develop");
+      };
+    });
+  }
+
+  // =========================================================================
+  // PHYSICAL KNURLED OPTICAL GLASS FILTER RING RENDERER (SpectralFilters.swift)
+  // =========================================================================
+  function drawPhysicalFilterRing(ctx, cx, cy, outerR, flt, seated, lifting) {
+    const bezel = Math.max(3.6, outerR * 0.175);
+    const innerR = outerR - bezel;
+    const midR = (outerR + innerR) / 2;
+
+    // Physical cast shadow (ring-only when seated so live developed aperture photo stays unobstructed!)
+    ctx.save();
+    ctx.shadowColor = lifting ? "rgba(0,0,0,0.68)" : "rgba(0,0,0,0.52)";
+    ctx.shadowBlur = lifting ? 18 : 7;
+    ctx.shadowOffsetY = lifting ? 9 : 3;
+    if (seated) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, midR, 0, Math.PI * 2);
+      ctx.lineWidth = bezel;
+      ctx.strokeStyle = "#111114";
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.fillStyle = "#111114";
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Multi-coated optical glass (cleared when seated on the bayonet so real developed proof shines!)
+    if (!seated && flt) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.clip();
+      const [r, g, b] = flt.glass;
+      ctx.fillStyle = `rgba(${r},${g},${b},0.82)`;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+      // Edge-thickness absorption radial gradient
+      const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, innerR);
+      rg.addColorStop(0, "rgba(0,0,0,0)");
+      rg.addColorStop(0.68, "rgba(0,0,0,0.06)");
+      rg.addColorStop(1, "rgba(0,0,0,0.34)");
+      ctx.fillStyle = rg;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+      // Curved anti-reflective meniscus highlight (upper-left)
+      ctx.save();
+      ctx.translate(cx - innerR * 0.18, cy - innerR * 0.28);
+      ctx.rotate(-28 * Math.PI / 180);
+      const mg = ctx.createLinearGradient(0, -innerR * 0.35, 0, innerR * 0.35);
+      mg.addColorStop(0, "rgba(255,255,255,0.44)");
+      mg.addColorStop(0.55, "rgba(255,255,255,0.10)");
+      mg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, innerR * 0.78, innerR * 0.36, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Whisper-soft lower-right internal bounce
+      const bg = ctx.createRadialGradient(cx + innerR * 0.42, cy + innerR * 0.42, 0, cx + innerR * 0.42, cy + innerR * 0.42, innerR * 0.55);
+      bg.addColorStop(0, "rgba(255,255,255,0.22)");
+      bg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = bg;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+      ctx.restore();
+    } else if (!seated && !flt) {
+      // Bare optical clear glass
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Satin black anodized aluminum barrel
+    const lg = ctx.createLinearGradient(cx - outerR, cy - outerR, cx + outerR, cy + outerR);
+    lg.addColorStop(0, "#3b3b40");
+    lg.addColorStop(0.5, "#1d1d21");
+    lg.addColorStop(1, "#0d0d10");
+    ctx.beginPath();
+    ctx.arc(cx, cy, midR, 0, Math.PI * 2);
+    ctx.lineWidth = bezel;
+    ctx.strokeStyle = lg;
+    ctx.stroke();
+
+    // Radial micro-knurling ticks on outer shoulder
+    const ticks = Math.max(32, Math.min(72, Math.round(outerR * 1.15)));
+    for (let i = 0; i < ticks; i++) {
+      const a = (i / ticks) * Math.PI * 2;
+      const k0 = midR + bezel * 0.04, k1 = outerR - 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * k0, cy + Math.sin(a) * k0);
+      ctx.lineTo(cx + Math.cos(a) * k1, cy + Math.sin(a) * k1);
+      ctx.strokeStyle = i % 2 === 0 ? "rgba(0,0,0,0.48)" : "rgba(255,255,255,0.11)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    // Outer chamfer highlight
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR - 0.5, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.stroke();
+
+    // Inner glass-edge refraction catch along lip
+    if (flt) {
+      const [r, g, b] = flt.glass;
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR + 0.6, 0, Math.PI * 2);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = `rgba(${r},${g},${b},${seated ? 0.65 : 0.45})`;
+      ctx.stroke();
+    }
+
+    // 12-o'clock engraved alignment tick (glows Optical Coral when seated!)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((seated ? 0 : -28) * Math.PI / 180);
+    ctx.fillStyle = seated ? "#ff7852" : "rgba(255,255,255,0.72)";
+    if (seated) { ctx.shadowColor = "rgba(255,120,82,0.7)"; ctx.shadowBlur = 5; }
+    ctx.fillRect(-1.4, -(outerR - bezel * 0.16), 2.8, Math.max(4, bezel * 0.56));
+    ctx.restore();
+  }
+
+  // MAGICAL LENS REVEAL GLASS SWEEP ANIMATION (480ms smooth angled glass meniscus!)
+  function triggerLensReveal(prevStyle) {
+    const layers = [
+      { box: $("dkLensReveal"), prev: $("dkRevealPrev"), edge: $("dkRevealEdge"), main: $("dkMainPhoto") },
+      { box: $("fltLensReveal"), prev: $("fltRevealPrev"), edge: $("fltRevealEdge"), main: $("fltPhoto") }
+    ];
+    layers.forEach(l => {
+      if (!l.box || !l.main) return;
+      l.prev.src = l.main.src;
+      l.prev.style.filter = prevStyle;
+      l.box.classList.add("animating");
+      const start = performance.now();
+      const dur = 480;
+      function frame(now) {
+        const t = Math.min(1, (now - start) / dur);
+        const s = t * t * (3 - 2 * t);
+        const pct = s * 106;
+        l.prev.style.clipPath = `inset(0 0 0 ${Math.min(100, pct)}%)`;
+        l.edge.style.left = `${pct - 4}%`;
+        if (t < 1) requestAnimationFrame(frame);
+        else l.box.classList.remove("animating");
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  function filterCssFor(id) {
+    const f = FILTERS.find(x => x.id === id);
+    if (!f) return "brightness(1) contrast(1) sepia(0) hue-rotate(0deg)";
+    return `brightness(1.01) contrast(1.01) sepia(${f.sepia}) hue-rotate(${f.hue}deg)`;
+  }
+
+  window.mountFilter = function(id) {
+    const prev = filterCssFor(state.filter);
+    state.filter = state.filter === id ? "none" : id;
+    renderAll();
+    triggerLensReveal(prev);
+  };
+
+  // =========================================================================
+  // BAYONET MOUNT & SPRING PHYSICS ANIMATION (Page 4: Spectral Filters)
+  // =========================================================================
+  const bayImg = new Image();
+  bayImg.src = "plates/portra400_p05.jpg";
+  let bayAnim = {}; // id -> { x, y, r, rot }
+  let bayDrag = null;
+
+  function bayonetLayout(W, H) {
+    const barrel = { x: 168, y: H / 2, r: 126 };
+    const startX = 420;
+    const pitch = (W - startX - 60) / FILTERS.length;
+    const wells = FILTERS.map((f, i) => ({
+      id: f.id, flt: f, x: startX + (i + 0.5) * pitch, y: H / 2 - 8, r: 58
+    }));
+    return { barrel, wells };
+  }
+
+  function drawBayonetBench() {
+    const cv = $("bayonetCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    const { barrel, wells } = bayonetLayout(W, H);
+
+    // 1. Machined Satin-Black Anodized Lens Barrel
+    const bx = barrel.x, by = barrel.y, br = barrel.r;
+    const bg = ctx.createLinearGradient(bx - br, by - br, bx + br, by + br);
+    bg.addColorStop(0, "#242429"); bg.addColorStop(0.5, "#111114"); bg.addColorStop(1, "#070709");
+    ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fillStyle = bg; ctx.fill();
+    [br - 6, br - 13, br - 20].forEach((rr, k) => {
+      ctx.beginPath(); ctx.arc(bx, by, rr, 0, Math.PI * 2);
+      ctx.strokeStyle = k === 2 ? "rgba(0,0,0,0.88)" : "rgba(255,255,255,0.09)";
+      ctx.lineWidth = 1.4; ctx.stroke();
+    });
+    // Live developed photograph aperture inside barrel!
+    const apR = br - 26;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(bx, by, apR, 0, Math.PI * 2); ctx.clip();
+    if (bayImg.complete && bayImg.naturalWidth) {
+      ctx.drawImage(bayImg, bx - apR * 1.4, by - apR, apR * 2.8, apR * 2);
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(bx, by, apR, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.lineWidth = 2; ctx.stroke();
+
+    // Outer barrel chamfer & label
+    ctx.beginPath(); ctx.arc(bx, by, br - 1, 0, Math.PI * 2);
+    ctx.strokeStyle = bayDrag && Math.hypot(bayDrag.x - bx, bayDrag.y - by) < br * 1.15 ? "#ff7852" : "rgba(255,255,255,0.22)";
+    ctx.lineWidth = bayDrag && Math.hypot(bayDrag.x - bx, bayDrag.y - by) < br * 1.15 ? 3 : 1.4;
+    ctx.stroke();
+
+    ctx.font = `500 18px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = "rgba(243,242,238,0.52)";
+    ctx.textAlign = "center";
+    ctx.fillText("LENS BAYONET", bx, H - 18);
+
+    // 2. Recessed Darkroom Wells
+    wells.forEach(w => {
+      const seated = state.filter === w.id;
+      ctx.beginPath(); ctx.arc(w.x, w.y, w.r + 4, 0, Math.PI * 2);
+      ctx.fillStyle = "#08080a"; ctx.fill();
+      ctx.strokeStyle = seated ? "rgba(255,120,82,0.72)" : "rgba(255,255,255,0.12)";
+      ctx.lineWidth = seated ? 2 : 1.4; ctx.stroke();
+
+      if (seated) {
+        ctx.font = `600 22px "IBM Plex Mono", monospace`;
+        ctx.fillStyle = "#ff7852"; ctx.textAlign = "center";
+        ctx.fillText("✓", w.x, w.y + 8);
+      }
+      ctx.font = `${seated ? 600 : 500} 19px "IBM Plex Mono", monospace`;
+      ctx.fillStyle = seated ? "#ff7852" : "rgba(243,242,238,0.68)";
+      ctx.textAlign = "center";
+      ctx.fillText(w.flt.code, w.x, w.y + w.r + 36);
+    });
+
+    // 3. Physical Knurled Filter Rings (animated or dragged!)
+    wells.forEach(w => {
+      const seated = state.filter === w.id && (!bayDrag || bayDrag.id !== w.id);
+      const isDragged = bayDrag && bayDrag.id === w.id;
+      const tx = isDragged ? bayDrag.x : (seated ? bx : w.x);
+      const ty = isDragged ? bayDrag.y : (seated ? by : w.y);
+      const tr = isDragged ? 76 : (seated ? br - 8 : w.r);
+
+      if (!bayAnim[w.id]) bayAnim[w.id] = { x: tx, y: ty, r: tr };
+      const cur = bayAnim[w.id];
+      cur.x += (tx - cur.x) * (isDragged ? 1 : 0.25);
+      cur.y += (ty - cur.y) * (isDragged ? 1 : 0.25);
+      cur.r += (tr - cur.r) * (isDragged ? 1 : 0.25);
+
+      drawPhysicalFilterRing(ctx, cur.x, cur.y, cur.r, w.flt, seated, isDragged);
+    });
+  }
+
+  function drawOpticalPath() {
+    const cv = $("opticalPathCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    const flt = FILTERS.find(x => x.id === state.filter);
+    const [gr, gg, gb] = flt ? flt.glass : [240, 240, 245];
+
+    // Incident white/spectral rays from left -> optical glass slab -> emulsion layers
+    const rays = [
+      { y: 44, c: "#5ebdff", a: flt && flt.id === "85b" ? 0.28 : 0.85 },
+      { y: 108, c: "#74e7bf", a: flt && flt.id === "fld" ? 0.35 : 0.85 },
+      { y: 172, c: "#ff8a66", a: flt && flt.id === "80a" ? 0.28 : 0.88 }
+    ];
+    rays.forEach(r => {
+      ctx.strokeStyle = r.c; ctx.lineWidth = 2.6;
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath(); ctx.moveTo(22, r.y); ctx.lineTo(220, r.y); ctx.stroke();
+      ctx.globalAlpha = r.a;
+      ctx.beginPath(); ctx.moveTo(260, r.y); ctx.lineTo(440, r.y); ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+
+    // Optical glass filter element in center
+    ctx.fillStyle = flt ? `rgba(${gr},${gg},${gb},0.38)` : "rgba(255,255,255,0.08)";
+    ctx.strokeStyle = flt ? `rgba(${gr},${gg},${gb},0.92)` : "rgba(255,255,255,0.35)";
+    ctx.lineWidth = 2;
+    ctx.fillRect(222, 18, 36, H - 36);
+    ctx.strokeRect(222, 18, 36, H - 36);
+
+    // 3-layer emulsion stack on right
+    ["#5ebdff", "#74e7bf", "#ff8a66"].forEach((c, i) => {
+      ctx.fillStyle = c; ctx.globalAlpha = 0.28;
+      ctx.fillRect(444 + i * 16, 22, 11, H - 44);
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = c; ctx.lineWidth = 1.4;
+      ctx.strokeRect(444 + i * 16, 22, 11, H - 44);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFilterPlot() {
+    const cv = $("fltPlotCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const isLight = state.mode === "lighttable";
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = isLight ? "rgba(21,21,23,0.09)" : "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 8; i++) { ctx.beginPath(); ctx.moveTo(i * W / 8, 8); ctx.lineTo(i * W / 8, H - 8); ctx.stroke(); }
+    for (let j = 1; j < 4; j++) { ctx.beginPath(); ctx.moveTo(0, j * H / 4); ctx.lineTo(W, j * H / 4); ctx.stroke(); }
+
+    // Underlying Portra 400 B/G/R sensitivity curves (soft)
+    const peaks = [
+      { c: 0.20, w: 0.09, h: 0.72, col: "rgba(94,189,255,0.35)" },
+      { c: 0.48, w: 0.10, h: 0.78, col: "rgba(116,231,191,0.35)" },
+      { c: 0.74, w: 0.09, h: 0.84, col: "rgba(255,134,96,0.38)" }
+    ];
+    peaks.forEach(p => {
+      ctx.beginPath();
+      for (let s = 0; s <= 80; s++) {
+        const t = s / 80, z = (t - p.c) / p.w;
+        const v = p.h * Math.exp(-0.5 * z * z);
+        const px = t * W, py = H - 10 - v * (H - 28);
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = p.col; ctx.lineWidth = 1.6; ctx.stroke();
+    });
+
+    function transAt(id, t) {
+      if (id === "81a") return 0.62 + 0.34 * Math.pow(t, 0.7);
+      if (id === "81c") return 0.44 + 0.52 * Math.pow(t, 0.85);
+      if (id === "85b") return 0.12 + 0.84 * (1 / (1 + Math.exp(-9 * (t - 0.38))));
+      if (id === "80a") return 0.90 - 0.70 * Math.pow(t, 1.3);
+      if (id === "fld") return 0.88 - 0.56 * Math.exp(-Math.pow((t - 0.46) / 0.14, 2));
+      return 0.96;
+    }
+
+    const activeF = FILTERS.find(x => x.id === state.filter) || FILTERS[1];
+    const toPlot = state.fltCmpAll ? FILTERS : [activeF];
+    toPlot.forEach(f => {
+      const [r, g, b] = f.glass;
+      const isMain = f.id === activeF.id;
+      ctx.beginPath();
+      for (let s = 0; s <= 80; s++) {
+        const t = s / 80;
+        let val = transAt(f.id, t);
+        if (state.fltPlotMode === "OD") val = Math.min(1, -Math.log10(Math.max(0.05, val)) / 1.2);
+        const px = t * W, py = H - 12 - val * (H - 32);
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = isMain ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},0.35)`;
+      ctx.lineWidth = isMain ? 3.2 : 1.5;
+      ctx.stroke();
+    });
+
+    // Wavelength probe crosshair
+    const pt = (state.fltProbeNm - 380) / 400;
+    const px = pt * W;
+    const trVal = transAt(activeF.id, pt);
+    const py = H - 12 - (state.fltPlotMode === "OD" ? Math.min(1, -Math.log10(Math.max(0.05, trVal)) / 1.2) : trVal) * (H - 32);
+    ctx.strokeStyle = "rgba(255,120,82,0.55)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(px, 8); ctx.lineTo(px, H - 8); ctx.stroke();
+    ctx.fillStyle = "#ff7852"; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.stroke();
+
+    $("fltProbeReadout").textContent = `${Math.round(state.fltProbeNm)} NM · ${Math.round(trVal * 100)}% T`;
+  }
+
+  // =========================================================================
+  // DARKROOM RENDERERS (Develop / Output / Finish + Both Filmstrips!)
+  // =========================================================================
+  function renderDarkroom() {
+    const isOut = state.page === "output";
+    const isFin = state.page === "finish";
+    const f = ROLL_FRAMES[state.activeFrameIdx];
+
+    // Photo source & filter
+    let src = f.src;
+    if (f.id === "04A") {
+      if (isOut) {
+        src = { endura: "plates/portra400_00.jpg", ca2: "plates/portra400_ca2.jpg", "2383": "plates/portra400_2383.jpg", scanm: "plates/portra400_scanm.jpg" }[state.output];
+      } else {
+        let best = STOP_PLATES[3];
+        STOP_PLATES.forEach(s => { if (Math.abs(s.ev - state.ev) < Math.abs(best.ev - state.ev)) best = s; });
+        src = best.src;
+      }
+    }
+    if ($("dkMainPhoto").getAttribute("src") !== src) $("dkMainPhoto").setAttribute("src", src);
+    $("dkMainPhoto").style.filter = filterCssFor(state.filter);
+
+    // Stage toggles
+    $("dkOutBar").style.display = isOut ? "grid" : "none";
+    $("dkVernierWrap").style.display = isFin ? "none" : "block";
+    $("dkFinSliders").style.display = isFin ? "flex" : "none";
+    $("dkAxisPills").style.display = isFin ? "none" : "flex";
+    $("dkFinSubTabs").style.display = isFin ? "flex" : "none";
+    $("dkLabBlock").style.display = isFin ? "none" : "flex";
+    $("dkFinCommit").style.display = isFin ? "flex" : "none";
+
+    $("dkHeroTag").textContent = isFin ? "01 / DIGITAL FINISH" : (isOut ? "01 / PRINT EXPOSURE" : "01 / FILM EXPOSURE");
+    $("dkHeroRange").textContent = isFin ? "−2.0 … +2.0 EV" : "−1.5 … +1.5 EV";
+    const heroVal = isFin ? state.fin.ev : (isOut ? state.printEv : state.ev);
+    $("dkHeroVal").textContent = (heroVal >= 0 ? "+" : "−") + Math.abs(heroVal).toFixed(2);
+    $("dkCaption").innerHTML = `<strong>${f.stock}</strong> · ${f.out} · 36MM · FRAME ${f.id}`;
+
+    // Gallery view modes
+    const showTray = !state.quad && state.tray !== "none";
+    $("dkGalleryStage").classList.toggle("has-tray", showTray);
+    $("dkPhotoWrap").style.display = state.quad ? "none" : "inline-block";
+    $("dkPhotoWrap").classList.toggle("tray-open", showTray);
+    const evPill = document.querySelector('#dkAxisPills [data-axis="ev"]');
+    if (evPill) evPill.textContent = isOut ? "Print EV" : "Film EV";
+    $("dkQuadGrid").classList.toggle("visible", state.quad);
+    $("dkLinkedStrip").classList.toggle("visible", !state.quad && state.tray === "strip");
+    $("dkRollStrip").classList.toggle("visible", !state.quad && state.tray === "roll");
+    $("target1").classList.toggle("visible", !state.quad && state.tray === "strip");
+    $("target2").classList.toggle("visible", !state.quad && state.tray === "strip" && isFin);
+    $("target1").style.left = `${(state.target1.x - 0.07) * 100}%`;
+    $("target1").style.top = `${(state.target1.y - 0.08) * 100}%`;
+
+    $("btnFit").classList.toggle("active", !state.quad && state.tray === "none");
+    $("btnStrip").classList.toggle("active", !state.quad && state.tray === "strip");
+    $("btnRollStrip").classList.toggle("active", !state.quad && state.tray === "roll");
+    $("btnQuad").classList.toggle("active", state.quad);
+
+    // Render 5-Frame TRUE LINKED-CROP EXPOSURE STRIP!
+    const bx1 = Math.max(0, Math.min(100, state.target1.x * 100));
+    const by1 = Math.max(0, Math.min(100, state.target1.y * 100));
+    const bx2 = Math.max(0, Math.min(100, state.target2.x * 100));
+    const by2 = Math.max(0, Math.min(100, state.target2.y * 100));
+    $("dkLinkedStrip").innerHTML = STOP_PLATES.map(s => {
+      const act = Math.abs(s.ev - state.ev) < 0.25;
+      const bgSrc = f.id === "04A" ? s.src : f.src;
+      const extraB = f.id === "04A" ? 1 : Math.pow(2, s.ev * 0.36);
+      const lbl = (s.ev > 0 ? "+" : s.ev < 0 ? "−" : "") + Math.abs(s.ev).toFixed(1);
+      if (isFin) {
+        return `<div class="ls-tile ${act ? 'active' : ''}" onclick="setEv(${s.ev})">
+          <div class="ls-dual">
+            <div style="background-image:url(${bgSrc}); background-position:${bx1}% ${by1}%; filter:brightness(${extraB});"></div>
+            <div style="background-image:url(${bgSrc}); background-position:${bx2}% ${by2}%; filter:brightness(${extraB});"></div>
+          </div>
+          <span class="ls-stop">${lbl}</span>
+        </div>`;
+      }
+      return `<div class="ls-tile ${act ? 'active' : ''}" onclick="setEv(${s.ev})">
+        <div class="ls-crop" style="background-image:url(${bgSrc}); background-position:${bx1}% ${by1}%; filter:brightness(${extraB});"></div>
+        <span class="ls-stop">${lbl}</span>
+      </div>`;
+    }).join("");
+
+    // Render 35mm Roll Filmstrip Tray
+    const holes = Array.from({ length: 24 }, () => `<span class="rs-hole"></span>`).join("");
+    $("rsTopHoles").innerHTML = holes; $("rsBotHoles").innerHTML = holes;
+    $("rsFrames").innerHTML = ROLL_FRAMES.map((rf, i) => `
+      <div class="rs-item ${i === state.activeFrameIdx ? 'active' : ''}" onclick="pickFrame(${i})">
+        <img src="${rf.src}" alt="${rf.id}" />
+        <span class="rs-num">${rf.id}</span>
+        ${rf.pick ? '<span class="rs-flag">⚑</span>' : ''}
+      </div>`).join("");
+
+    // Render Inline Physical Anodized Filter Rings in Develop Rail
+    const bay = $("miniFilterBay");
+    const slots = [{ id: "none", code: "Bare", flt: null }, ...FILTERS.slice(0, 4).map(x => ({ id: x.id, code: x.code, flt: x }))];
+    bay.innerHTML = slots.map(s => `
+      <button class="mf-slot ${state.filter === s.id ? 'active' : ''}" onclick="mountFilter('${s.id}')">
+        <canvas width="64" height="64" data-mf="${s.id}"></canvas>
+        <span>${s.code}</span>
+      </button>`).join("");
+    bay.querySelectorAll("canvas").forEach(cv => {
+      const ctx = cv.getContext("2d");
+      const flt = FILTERS.find(x => x.id === cv.dataset.mf) || null;
+      const isAct = state.filter === cv.dataset.mf && cv.dataset.mf !== "none";
+      drawPhysicalFilterRing(ctx, 32, 32, 26, flt, false, false);
+      if (isAct) {
+        ctx.fillStyle = "#ff7852";
+        ctx.fillRect(30.8, 6.2, 2.4, 5.2);
+      }
+    });
+
+    const labDelta = isOut ? -0.10 : -0.10;
+    $("dkLedM").textContent = (heroVal >= 0 ? "+" : "−") + Math.abs(heroVal).toFixed(2);
+    $("dkLedL").textContent = "−0.10";
+    $("dkLedT").textContent = (heroVal + labDelta >= 0 ? "+" : "−") + Math.abs(heroVal + labDelta).toFixed(2) + " EV";
+
+    drawDarkroomReticle();
+    drawDarkroomVernier();
+    drawDarkroomSpectral();
+    drawFinishCalipers();
+  }
+
+  window.setEv = function(v) { state.ev = v; renderAll(); };
+  window.pickFrame = function(i) { state.activeFrameIdx = i; renderAll(); };
+
+  function drawDarkroomReticle() {
+    const cv = $("dkReticle");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
+    const isLight = state.mode === "lighttable";
+    const coral = isLight ? "#e8623c" : "#ff7852";
+    ctx.clearRect(0, 0, W, H);
+    const hR = W * 0.47;
+    if (isLight) {
+      ctx.beginPath(); ctx.arc(cx, cy, hR + 2.5, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(21,21,23,0.16)"; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, hR, 0, Math.PI * 2);
+    ctx.fillStyle = isLight ? "#121215" : "#070709"; ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 2; ctx.stroke();
+
+    const rOut = W * 0.44;
+    for (let i = 0; i <= 48; i++) {
+      const a = (-135 + (i / 48) * 270 - 90) * Math.PI / 180;
+      const maj = i % 8 === 0;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
+      ctx.lineTo(cx + Math.cos(a) * (rOut - (maj ? 9 : 4)), cy + Math.sin(a) * (rOut - (maj ? 9 : 4)));
+      ctx.strokeStyle = i === 24 ? "rgba(255,255,255,0.8)" : (maj ? "rgba(255,255,255,0.4)" : "rgba(255,255,255,0.14)");
+      ctx.lineWidth = maj ? 1.5 : 1; ctx.stroke();
+    }
+
+    const val = state.page === "finish" ? state.fin.ev : (state.page === "output" ? state.printEv : state.ev);
+    const norm = Math.max(0, Math.min(1, (val + 1.5) / 3.0));
+    const na = (-135 + norm * 270 - 90) * Math.PI / 180;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(na + Math.PI / 2);
+    ctx.fillStyle = coral;
+    ctx.beginPath(); ctx.moveTo(-4, -rOut); ctx.lineTo(4, -rOut); ctx.lineTo(0, -rOut + 11); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    const iR = W * 0.35;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, iR, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.clip();
+
+    if (state.page === "develop") {
+      const x0 = cx - iR + 16, x1 = cx + iR - 16, y0 = cy + iR - 28, y1 = cy - iR + 20;
+      const shift = state.ev / 6;
+      [
+        { c: "rgba(94,189,255,0.75)", o: -0.045, s: 6.6 },
+        { c: "rgba(116,231,191,0.75)", o: 0, s: 7.0 },
+        { c: "rgba(255,138,102,0.82)", o: 0.045, s: 7.4 }
+      ].forEach(ch => {
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const t = i / 40, d = 1 / (1 + Math.exp(-ch.s * (t - 0.5 + ch.o - shift * 0.45)));
+          const px = x0 + t * (x1 - x0), py = y0 - d * (y0 - y1);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = ch.c; ctx.lineWidth = 1.9; ctx.stroke();
+      });
+      const u = Math.max(0.12, Math.min(0.88, 0.5 + state.ev / 4.2));
+      const d = 1 / (1 + Math.exp(-7 * (u - 0.5 - shift * 0.45)));
+      const mx = x0 + u * (x1 - x0), my = y0 - d * (y0 - y1);
+      ctx.strokeStyle = "rgba(255,120,82,0.45)"; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(mx, cy - iR); ctx.lineTo(mx, cy + iR); ctx.stroke();
+      ctx.fillStyle = coral; ctx.beginPath(); ctx.arc(mx, my, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(mx, my, 8.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.font = `500 12px "IBM Plex Mono", monospace`; ctx.fillStyle = "rgba(255,255,255,0.48)"; ctx.textAlign = "center";
+      ctx.fillText("H&D CURVE", cx, cy + iR - 10);
+    } else if (state.page === "output") {
+      [0.36, 0.70].forEach(f => { ctx.beginPath(); ctx.arc(cx, cy, iR * f, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.11)"; ctx.stroke(); });
+      ctx.font = `600 13px "IBM Plex Mono", monospace`; ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(94,189,255,0.78)"; ctx.fillText("C", cx - iR + 16, cy + 4);
+      ctx.fillStyle = "rgba(255,207,122,0.82)"; ctx.fillText("W", cx + iR - 16, cy + 4);
+      ctx.fillStyle = "rgba(116,231,191,0.78)"; ctx.fillText("G", cx, cy - iR + 20);
+      ctx.fillStyle = "rgba(220,126,214,0.78)"; ctx.fillText("M", cx, cy + iR - 10);
+      const bx = cx + (state.warmth / 0.6) * (iR * 0.66), by = cy - (state.tint / 0.45) * (iR * 0.66);
+      ctx.strokeStyle = "rgba(255,255,255,0.42)"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.fillStyle = coral; ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      const x0 = cx - iR * 0.78, x1 = cx + iR * 0.78, y0 = cy + iR * 0.44, y1 = cy - iR * 0.56;
+      const bins = 40;
+      [
+        { off: 0.28, col: "rgba(94,189,255,0.76)", fill: "rgba(94,189,255,0.14)" },
+        { off: 0.50, col: "rgba(116,231,191,0.76)", fill: "rgba(116,231,191,0.14)" },
+        { off: 0.70, col: "rgba(255,138,102,0.82)", fill: "rgba(255,138,102,0.16)" }
+      ].forEach(c => {
+        ctx.beginPath(); ctx.moveTo(x0, y0);
+        for (let i = 0; i < bins; i++) {
+          const t = i / (bins - 1);
+          const v = Math.min(1, 0.18 + 0.62 * Math.exp(-Math.pow((t - c.off) * 3.8, 2)) + 0.44 * Math.exp(-Math.pow((t - 0.14) * 6.5, 2)));
+          ctx.lineTo(x0 + t * (x1 - x0), y0 - v * (y0 - y1) * 0.85);
+        }
+        ctx.lineTo(x1, y0); ctx.closePath(); ctx.fillStyle = c.fill; ctx.fill();
+      });
+      ctx.strokeStyle = "#f3f2ee"; ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i <= 32; i++) {
+        const t = i / 32, s = t - 0.5;
+        const y = Math.max(0, Math.min(1, t + 0.18 * s * (1 - 4 * s * s)));
+        const px = x0 + t * (x1 - x0), py = y0 - y * (y0 - y1);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.font = `500 12px "IBM Plex Mono", monospace`; ctx.fillStyle = "rgba(255,255,255,0.48)"; ctx.textAlign = "center";
+      ctx.fillText("TONE LOUPE", cx, cy + iR - 16);
+    }
+    ctx.restore();
+  }
+
+  function drawVernierOn(cv, val, min, max, step, dec) {
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const isLight = state.mode === "lighttable";
+    const ink = isLight ? [21, 21, 23] : [243, 242, 238];
+    const coral = isLight ? "#e8623c" : "#ff7852";
+    ctx.clearRect(0, 0, W, H);
+    const midX = W / 2, stepPx = 152, minorStep = step / 10;
+    const halfSpan = (midX / stepPx) * step;
+    const kMin = Math.ceil((Math.max(min, val - halfSpan) - 1e-6) / minorStep);
+    const kMax = Math.floor((Math.min(max, val + halfSpan) + 1e-6) / minorStep);
+    for (let k = kMin; k <= kMax; k++) {
+      const v = k * minorStep;
+      const x = Math.round(midX + ((v - val) / step) * stepPx) + 0.5;
+      const fade = Math.max(0, Math.min(1, Math.min(x, W - x) / 68));
+      const maj = k % 10 === 0, half = !maj && k % 5 === 0;
+      const h = maj ? 26 : (half ? 17 : 9);
+      ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${(maj ? 0.9 : half ? 0.48 : 0.24) * fade})`;
+      ctx.fillRect(x - 0.8, 18, maj ? 1.8 : 1.2, h);
+      if (maj && fade > 0.2) {
+        ctx.font = `${Math.abs(v - val) < step * 0.14 ? 600 : 400} 18px "IBM Plex Mono", monospace`;
+        ctx.textAlign = "center";
+        ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${(Math.abs(v - val) < step * 0.14 ? 0.96 : 0.46) * fade})`;
+        const lbl = Math.abs(v) < 0.005 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(dec).replace(/\.0$/, "");
+        ctx.fillText(lbl, x, 72);
+      }
+    }
+    ctx.fillStyle = coral;
+    ctx.beginPath(); ctx.moveTo(midX - 7, 2); ctx.lineTo(midX + 7, 2); ctx.lineTo(midX, 12); ctx.closePath(); ctx.fill();
+    ctx.fillRect(midX - 1.2, 10, 2.4, 36);
+    const railY = 94, inset = 12, rw = W - inset * 2;
+    ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},0.14)`; ctx.fillRect(inset, railY, rw, 2);
+    const vx = inset + ((val - min) / (max - min)) * rw;
+    const zx = inset + ((0 - min) / (max - min)) * rw;
+    ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},0.42)`; ctx.fillRect(zx - 1, railY - 4, 2, 10);
+    ctx.fillStyle = coral; ctx.fillRect(vx - 2, railY - 5, 4, 12);
+  }
+
+  function drawDarkroomVernier() {
+    drawVernierOn($("dkVernier"), state.page === "output" ? state.printEv : state.ev, -1.5, 1.5, 0.5, 1);
+  }
+
+  function drawDarkroomSpectral() {
+    const cv = $("dkSpectral");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const isLight = state.mode === "lighttable";
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = isLight ? "rgba(21,21,23,0.08)" : "rgba(255,255,255,0.07)";
+    for (let i = 1; i < 8; i++) { ctx.beginPath(); ctx.moveTo(i * W / 8, 4); ctx.lineTo(i * W / 8, H - 4); ctx.stroke(); }
+    const peaks = [
+      { c: 0.20, w: 0.09, h: 0.78, s: isLight ? "rgba(38,114,210,0.88)" : "rgba(94,189,255,0.88)", f: "rgba(94,189,255,0.12)" },
+      { c: 0.48, w: 0.10, h: 0.84, s: isLight ? "rgba(32,152,108,0.88)" : "rgba(116,231,191,0.88)", f: "rgba(116,231,191,0.12)" },
+      { c: 0.74, w: 0.09, h: 0.90, s: isLight ? "rgba(214,78,52,0.90)" : "rgba(255,134,96,0.90)", f: "rgba(255,134,96,0.13)" }
+    ];
+    peaks.forEach(p => {
+      ctx.beginPath(); ctx.moveTo(0, H - 4);
+      for (let s = 0; s <= 80; s++) {
+        const t = s / 80, z = (t - p.c) / p.w, v = p.h * Math.exp(-0.5 * z * z);
+        ctx.lineTo(t * W, H - 6 - v * (H - 14));
+      }
+      ctx.lineTo(W, H - 4); ctx.closePath(); ctx.fillStyle = p.f; ctx.fill();
+      ctx.beginPath();
+      for (let s = 0; s <= 80; s++) {
+        const t = s / 80, z = (t - p.c) / p.w, v = p.h * Math.exp(-0.5 * z * z);
+        const px = t * W, py = H - 6 - v * (H - 14);
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = p.s; ctx.lineWidth = 1.9; ctx.stroke();
+    });
+
+    if (state.filter !== "none") {
+      ctx.save(); ctx.setLineDash([6, 4]); ctx.beginPath();
+      for (let s = 0; s <= 80; s++) {
+        const t = s / 80;
+        let tr = 0.44 + 0.52 * Math.pow(t, 0.85);
+        if (state.filter === "81a") tr = 0.62 + 0.34 * Math.pow(t, 0.7);
+        else if (state.filter === "85b") tr = 0.12 + 0.84 * (1 / (1 + Math.exp(-9 * (t - 0.38))));
+        else if (state.filter === "80a") tr = 0.90 - 0.70 * Math.pow(t, 1.3);
+        const px = t * W, py = H - 6 - tr * (H - 14);
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = isLight ? "rgba(21,21,23,0.78)" : "rgba(243,242,238,0.85)";
+      ctx.lineWidth = 1.8; ctx.stroke(); ctx.restore();
+      $("dkSpecLbl").textContent = `380 — 780 NM · ${state.filter.toUpperCase()} CURVE`;
+    } else {
+      $("dkSpecLbl").textContent = "380 — 780 NM";
+    }
+  }
+
+  function drawCaliper(cv, norm, focused) {
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const isLight = state.mode === "lighttable";
+    const ink = isLight ? [21, 21, 23] : [243, 242, 238];
+    const coral = isLight ? "#e8623c" : "#ff7852";
+    ctx.clearRect(0, 0, W, H);
+    const pad = 10, ticks = 40;
+    for (let i = 0; i <= ticks; i++) {
+      const t = i / ticks, x = pad + t * (W - pad * 2);
+      const maj = i % 10 === 0, mid = !maj && i % 5 === 0;
+      const h = maj ? 14 : (mid ? 10 : 5);
+      const inSpan = t >= Math.min(0.5, norm) - 0.005 && t <= Math.max(0.5, norm) + 0.005;
+      ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${inSpan ? 0.85 : (maj ? 0.42 : 0.22)})`;
+      ctx.fillRect(x - 0.75, H / 2 - h / 2, 1.5, h);
+    }
+    const cx = pad + norm * (W - pad * 2);
+    ctx.fillStyle = focused ? coral : `rgba(${ink[0]},${ink[1]},${ink[2]},0.95)`;
+    ctx.beginPath(); ctx.moveTo(cx - 4.5, 1); ctx.lineTo(cx + 4.5, 1); ctx.lineTo(cx, 8); ctx.closePath(); ctx.fill();
+    ctx.fillRect(cx - 1.1, 7, 2.2, 20);
+  }
+
+  function drawFinishCalipers() {
+    const map = { ev: (state.fin.ev + 2) / 4, contrast: (state.fin.contrast + 100) / 200, shadows: (state.fin.shadows + 100) / 200, highlights: (state.fin.highlights + 100) / 200 };
+    document.querySelectorAll("#dkFinSliders .caliper-track").forEach(cv => {
+      drawCaliper(cv, map[cv.dataset.fk], cv.dataset.fk === "ev");
+    });
+  }
+
+  // =========================================================================
+  // PAGE 7: STOCK LAB ISOMETRIC 3-LAYER EMULSION STACK + PLOT
+  // =========================================================================
+  function waveColor(nm) {
+    if (nm < 450) return "#7c68ff";
+    if (nm < 500) return "#5ebdff";
+    if (nm < 565) return "#74e7bf";
+    if (nm < 605) return "#ffcf7a";
+    return "#ff7852";
+  }
+  function waveName(nm) {
+    if (nm < 450) return "VIOLET";
+    if (nm < 500) return "BLUE";
+    if (nm < 565) return "GREEN";
+    if (nm < 605) return "AMBER";
+    return "RED";
+  }
+
+  function drawStockLab() {
+    const cv = $("emulsionStackCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+
+    const cx = W * 0.44, baseY = H * 0.78;
+    const rx = 290, ry = 88;
+    const layers = [
+      { id: 3, name: "ORANGE MASK FILM BASE", sub: "ESTAR SUPPORT · 125 μm", dy: 0, fill: "rgba(242,158,76,0.16)", stroke: "rgba(242,158,76,0.62)", rec: -1 },
+      { id: 2, name: "RED-SENSITIVE RECORD", sub: "→ CYAN DYE COUPLER", dy: -145, fill: "rgba(94,189,255,0.15)", stroke: "#5ebdff", rec: 2 },
+      { id: 1, name: "GREEN-SENSITIVE RECORD", sub: "→ MAGENTA DYE COUPLER", dy: -290, fill: "rgba(224,118,210,0.15)", stroke: "#e076d2", rec: 1 },
+      { id: 0, name: "BLUE-SENSITIVE RECORD", sub: "→ YELLOW DYE COUPLER", dy: -435, fill: "rgba(255,207,122,0.16)", stroke: "#ffcf7a", rec: 0 }
+    ];
+
+    // Draw isometric translucent emulsion plates bottom -> top
+    layers.forEach(l => {
+      const y = baseY + l.dy;
+      const active = l.rec === state.slRec;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cx, y - ry);
+      ctx.lineTo(cx + rx, y);
+      ctx.lineTo(cx, y + ry);
+      ctx.lineTo(cx - rx, y);
+      ctx.closePath();
+      ctx.fillStyle = active ? l.fill.replace("0.15", "0.30").replace("0.16", "0.32") : l.fill;
+      ctx.fill();
+      ctx.strokeStyle = active ? "#f3f2ee" : l.stroke;
+      ctx.lineWidth = active ? 2.8 : 1.6;
+      ctx.stroke();
+
+      // Subtle architectural micro-grid on active plate
+      if (active) {
+        ctx.strokeStyle = "rgba(255,255,255,0.09)"; ctx.lineWidth = 1;
+        for (let k = -2; k <= 2; k++) {
+          const f = k * 0.28;
+          ctx.beginPath();
+          ctx.moveTo(cx + f * rx, y - (1 - Math.abs(f)) * ry);
+          ctx.lineTo(cx + (f > 0 ? rx : -rx) * (1 - Math.abs(f)), y + f * ry);
+          ctx.stroke();
+        }
+      }
+
+      // Crisp 1px right-side architectural leader callout
+      const lx = cx + rx + 18, lx2 = cx + rx + 82;
+      ctx.strokeStyle = active ? "#ff7852" : "rgba(255,255,255,0.22)";
+      ctx.lineWidth = active ? 2 : 1.2;
+      ctx.beginPath(); ctx.moveTo(cx + rx + 6, y); ctx.lineTo(lx2, y); ctx.stroke();
+      ctx.fillStyle = active ? "#ff7852" : l.stroke;
+      ctx.beginPath(); ctx.arc(cx + rx + 6, y, active ? 5 : 3.5, 0, Math.PI * 2); ctx.fill();
+
+      ctx.textAlign = "left";
+      ctx.font = `${active ? 600 : 500} 21px "IBM Plex Mono", monospace`;
+      ctx.fillStyle = active ? "#f3f2ee" : "rgba(243,242,238,0.68)";
+      ctx.fillText(l.name, lx2 + 16, y - 4);
+      ctx.font = `400 17px "IBM Plex Mono", monospace`;
+      ctx.fillStyle = active ? "#ff7852" : "rgba(243,242,238,0.40)";
+      ctx.fillText(l.sub, lx2 + 16, y + 22);
+      ctx.restore();
+    });
+
+    // Live Monochromatic Optical Probe Beam descending from top!
+    const bc = waveColor(state.slWave);
+    const targetY = baseY + (state.slRec === 0 ? -435 : state.slRec === 1 ? -290 : -145);
+    const grad = ctx.createLinearGradient(cx, 38, cx, targetY);
+    grad.addColorStop(0, bc);
+    grad.addColorStop(1, "rgba(255,255,255,0.9)");
+    ctx.strokeStyle = grad; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx, 44); ctx.lineTo(cx, targetY); ctx.stroke();
+    ctx.fillStyle = bc;
+    ctx.beginPath(); ctx.arc(cx, targetY, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, targetY, 17, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.font = `600 19px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = bc; ctx.textAlign = "center";
+    ctx.fillText(`λ = ${Math.round(state.slWave)} NM INCIDENT PROBE`, cx, 32);
+
+    // Wavelength track
+    const wt = $("slWaveTrack");
+    const wctx = wt.getContext("2d");
+    wctx.clearRect(0, 0, wt.width, wt.height);
+    for (let i = 0; i <= 40; i++) {
+      const x = 10 + (i / 40) * (wt.width - 20);
+      const maj = i % 10 === 0;
+      wctx.fillStyle = maj ? "rgba(243,242,238,0.65)" : "rgba(243,242,238,0.22)";
+      wctx.fillRect(x, maj ? 6 : 14, 1.5, maj ? 24 : 14);
+    }
+    const px = 10 + ((state.slWave - 380) / 400) * (wt.width - 20);
+    wctx.fillStyle = "#ff7852";
+    wctx.beginPath(); wctx.moveTo(px - 6, 0); wctx.lineTo(px + 6, 0); wctx.lineTo(px, 10); ctx.closePath(); wctx.fill();
+    wctx.fillRect(px - 1.5, 8, 3, 28);
+
+    $("slWaveLbl").textContent = `${Math.round(state.slWave)} NM · ${waveName(state.slWave)}`;
+    $("slWaveLbl").style.color = bc;
+    $("slGrayLbl").textContent = (state.slGray >= 0 ? "+" : "−") + Math.abs(state.slGray).toFixed(1) + " EV";
+    const trans = Math.max(0.4, Math.min(82, 14.82 * Math.pow(2, -state.slGray * 0.45)));
+    $("slTransBar").style.width = `${Math.min(100, trans * 1.4)}%`;
+    $("slTransLbl").textContent = `${trans.toFixed(2)}% TRANSMITTED`;
+
+    // Stock Lab Baseline vs Draft Plot
+    const pc = $("slPlotCanvas");
+    const pctx = pc.getContext("2d");
+    const pW = pc.width, pH = pc.height;
+    const isLight = state.mode === "lighttable";
+    pctx.clearRect(0, 0, pW, pH);
+    pctx.strokeStyle = isLight ? "rgba(21,21,23,0.08)" : "rgba(255,255,255,0.08)";
+    for (let i = 1; i < 6; i++) { pctx.beginPath(); pctx.moveTo(i * pW / 6, 8); pctx.lineTo(i * pW / 6, pH - 8); pctx.stroke(); }
+    for (let j = 1; j < 4; j++) { pctx.beginPath(); pctx.moveTo(0, j * pH / 4); pctx.lineTo(pW, j * pH / 4); pctx.stroke(); }
+
+    const recCol = ["#ffcf7a", "#e076d2", "#5ebdff"][state.slRec];
+    // Dashed Baseline H&D curve
+    pctx.save(); pctx.setLineDash([7, 5]); pctx.beginPath();
+    for (let i = 0; i <= 50; i++) {
+      const t = i / 50, d = 1 / (1 + Math.exp(-6.2 * (t - 0.5)));
+      const x = 18 + t * (pW - 36), y = pH - 18 - d * (pH - 36);
+      if (i === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
+    }
+    pctx.strokeStyle = isLight ? "rgba(21,21,23,0.40)" : "rgba(243,242,238,0.42)";
+    pctx.lineWidth = 2; pctx.stroke(); pctx.restore();
+
+    // Solid Draft H&D curve
+    pctx.beginPath();
+    for (let i = 0; i <= 50; i++) {
+      const t = i / 50, d = 1 / (1 + Math.exp(-(6.2 + state.slDraftDelta * 18) * (t - 0.46)));
+      const x = 18 + t * (pW - 36), y = pH - 18 - d * (pH - 36);
+      if (i === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
+    }
+    pctx.strokeStyle = recCol; pctx.lineWidth = 3; pctx.stroke();
+
+    document.querySelectorAll(".sl-cal").forEach((c, idx) => drawCaliper(c, parseFloat(c.dataset.v), idx === 0));
+  }
+
+  // =========================================================================
+  // PAGE 8: CROP & STRAIGHTEN RETICLE + VERNIER
+  // =========================================================================
+  function drawCrop() {
+    $("cropPhoto").style.transform = `rotate(${state.cropDeg}deg) scale(${1.05 + Math.abs(state.cropDeg) * 0.015})`;
+    $("cropDegVal").textContent = (state.cropDeg > 0 ? "+" : state.cropDeg < 0 ? "−" : "") + Math.abs(state.cropDeg).toFixed(1);
+    drawVernierOn($("cropVernier"), state.cropDeg, -15, 15, 5, 0);
+
+    const cv = $("levelReticle");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, r = W * 0.45;
+    ctx.clearRect(0, 0, W, H);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = "#08080a"; ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 2; ctx.stroke();
+    // Reference horizontal
+    ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(cx - r * 0.72, cy); ctx.lineTo(cx + r * 0.72, cy); ctx.stroke();
+    // Tilted horizon bar
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(state.cropDeg * Math.PI / 180);
+    ctx.strokeStyle = "#ff7852"; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(-r * 0.65, 0); ctx.lineTo(r * 0.65, 0); ctx.stroke();
+    ctx.fillStyle = "#ff7852"; ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.font = `500 12px "IBM Plex Mono", monospace`; ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.textAlign = "center";
+    ctx.fillText("HORIZON LEVEL", cx, cy + r - 24);
+  }
+
+  // =========================================================================
+  // PAGE 10: BATCH EXPORT QUEUE
+  // =========================================================================
+  function renderExportQueue() {
+    $("exportQueueTable").innerHTML = `
+      <div class="q-head"><span>FRAME</span><span>OUTPUT FILENAME</span><span>RECIPE</span><span>SOURCE LOCK</span><span>STATUS</span></div>
+      ${ROLL_FRAMES.map(f => `
+        <div class="q-row">
+          <img class="q-thumb" src="${f.src}" alt="${f.id}" />
+          <div>
+            <div class="mono" style="font-size:11px; color:var(--ink); font-weight:500;">BIGSUR_${f.id}_${f.stock.replace(/\s+/g,"")}_${f.out}.tif</div>
+            <div class="mono" style="font-size:9px; color:var(--ink-2); margin-top:2px;">${f.file} · 1536×1024 · 16-BIT + .FCRECIPE</div>
+          </div>
+          <div class="mono" style="font-size:9.5px; color:var(--ink-2);">${f.stock} · ${f.ev} EV</div>
+          <div class="q-sha">✓ ${f.sha}</div>
+          <div class="q-status ${f.status==='DONE'?'done':''}">${f.status}</div>
+        </div>`).join("")}`;
+  }
+
+  // =========================================================================
+  // MASTER RENDER
+  // =========================================================================
+  function renderAll() {
+    document.documentElement.setAttribute("data-mode", state.mode);
+    document.documentElement.setAttribute("data-page", state.page);
+    renderTopBar();
+
+    const activeDom = (state.page === "develop" || state.page === "output" || state.page === "finish") ? "darkroom" : state.page;
+    document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === `page-${activeDom}`));
+
+    if (state.page === "library") renderLibrary();
+    if (state.page === "roll") renderRollSheet();
+    if (activeDom === "darkroom") renderDarkroom();
+    if (state.page === "filters") {
+      const flt = FILTERS.find(x => x.id === state.filter);
+      $("fltPhoto").style.filter = filterCssFor(state.filter);
+      $("fltHeroCode").textContent = flt ? flt.code : "BARE";
+      $("fltCodeBadge").textContent = flt ? `FC-OPT-${flt.code}` : "FC-OPT-BARE";
+      $("fltHeroName").textContent = flt ? flt.name : "Bare Multi-Coated Lens";
+      $("fltHeroSub").textContent = flt ? `WRATTEN 2 · ${flt.mired} MIRED` : "UNFILTERED APERTURE";
+      $("fltMired").textContent = flt ? flt.mired : "0";
+      $("fltComp").textContent = flt ? flt.comp : "0.0 EV";
+      $("fltKelvin").textContent = flt ? flt.kelvin : "5500 K";
+      $("opTempLbl").textContent = `5500K → ${flt ? flt.kelvin : "5500K"}`;
+      $("fltLiveLabel").textContent = flt ? `WRATTEN ${flt.code} MOUNTED · ${flt.mired} MIRED · ${flt.comp} COMP` : "BARE LENS · NO FILTRATION";
+      if (flt) { $("attB").textContent = flt.att[0]; $("attG").textContent = flt.att[1]; $("attR").textContent = flt.att[2]; }
+      drawBayonetBench();
+      drawOpticalPath();
+      drawFilterPlot();
+    }
+    if (state.page === "stocklab") drawStockLab();
+    if (state.page === "crop") drawCrop();
+    if (state.page === "export") renderExportQueue();
+  }
+
+  // =========================================================================
+  // INTERACTIVE BINDINGS (Drag-and-Seat Bayonet, Linked Target, Vernier, Split!)
+  // =========================================================================
+  document.addEventListener("click", () => {
+    if (state.atlasOpen) { state.atlasOpen = false; const m = $("atlasMenu"); if (m) m.classList.remove("open"); }
+  });
+
+  // Darkroom Output / Vernier / Reticle interactions
+  document.querySelectorAll("#dkOutBar .seg-btn, #dkQuadGrid .quad-tile").forEach(el => {
+    el.addEventListener("click", () => {
+      state.output = el.dataset.out;
+      document.querySelectorAll("#dkOutBar .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.out === state.output));
+      document.querySelectorAll("#dkQuadGrid .quad-tile").forEach(b => b.classList.toggle("selected", b.dataset.out === state.output));
+      renderAll();
+    });
+  });
+
+  let vDrag = null;
+  $("dkVernierWrap").addEventListener("mousedown", e => { vDrag = { x: e.clientX, start: state.page === "output" ? state.printEv : state.ev }; });
+  window.addEventListener("mousemove", e => {
+    if (!vDrag) return;
+    const next = Math.max(-1.5, Math.min(1.5, Math.round((vDrag.start - (e.clientX - vDrag.x) / 150) * 20) / 20));
+    if (state.page === "output") state.printEv = next; else state.ev = next;
+    renderAll();
+  });
+  window.addEventListener("mouseup", () => { vDrag = null; });
+
+  // Draggable Linked-Crop Reticle [1] pans all 5 crop strip tiles in real time!
+  let t1Drag = false;
+  $("target1").addEventListener("mousedown", e => { e.stopPropagation(); t1Drag = true; });
+  window.addEventListener("mousemove", e => {
+    if (!t1Drag) return;
+    const r = $("dkMainPhoto").getBoundingClientRect();
+    state.target1.x = Math.max(0.08, Math.min(0.92, (e.clientX - r.left) / r.width));
+    state.target1.y = Math.max(0.10, Math.min(0.90, (e.clientY - r.top) / r.height));
+    renderDarkroom();
+  });
+  window.addEventListener("mouseup", () => { t1Drag = false; });
+
+  // Bayonet Canvas Click OR Drag-and-Seat Physics!
+  const bayCv = $("bayonetCanvas");
+  bayCv.addEventListener("mousedown", e => {
+    const r = bayCv.getBoundingClientRect();
+    const x = (e.clientX - r.left) * (bayCv.width / r.width);
+    const y = (e.clientY - r.top) * (bayCv.height / r.height);
+    const { barrel, wells } = bayonetLayout(bayCv.width, bayCv.height);
+    if (Math.hypot(x - barrel.x, y - barrel.y) < barrel.r && state.filter !== "none") {
+      mountFilter("none"); return;
+    }
+    const hit = wells.find(w => Math.hypot(x - w.x, y - w.y) < w.r + 14);
+    if (hit) bayDrag = { id: hit.id, x, y, sx: x, sy: y, moved: false };
+  });
+  window.addEventListener("mousemove", e => {
+    if (!bayDrag) return;
+    const r = bayCv.getBoundingClientRect();
+    bayDrag.x = (e.clientX - r.left) * (bayCv.width / r.width);
+    bayDrag.y = (e.clientY - r.top) * (bayCv.height / r.height);
+    if (Math.hypot(bayDrag.x - bayDrag.sx, bayDrag.y - bayDrag.sy) > 8) bayDrag.moved = true;
+    drawBayonetBench();
+  });
+  window.addEventListener("mouseup", () => {
+    if (!bayDrag) return;
+    const { barrel } = bayonetLayout(bayCv.width, bayCv.height);
+    const overBarrel = Math.hypot(bayDrag.x - barrel.x, bayDrag.y - barrel.y) < barrel.r * 1.25;
+    const id = bayDrag.id;
+    const moved = bayDrag.moved;
+    bayDrag = null;
+    if (!moved || overBarrel) mountFilter(id);
+    else drawBayonetBench();
+  });
+  // Smooth continuous bayonet spring animation loop when filters page active
+  function bayTick() {
+    if (state.page === "filters") drawBayonetBench();
+    requestAnimationFrame(bayTick);
+  }
+  requestAnimationFrame(bayTick);
+
+  // Filter plot interactions
+  $("fltModeT").onclick = () => { state.fltPlotMode = "T"; $("fltModeT").classList.add("active"); $("fltModeOD").classList.remove("active"); drawFilterPlot(); };
+  $("fltModeOD").onclick = () => { state.fltPlotMode = "OD"; $("fltModeOD").classList.add("active"); $("fltModeT").classList.remove("active"); drawFilterPlot(); };
+  $("fltCmpAll").onclick = () => { state.fltCmpAll = !state.fltCmpAll; $("fltCmpAll").classList.toggle("active", state.fltCmpAll); drawFilterPlot(); };
+  $("fltPlotCanvas").addEventListener("mousemove", e => {
+    if (e.buttons !== 1) return;
+    const r = e.target.getBoundingClientRect();
+    state.fltProbeNm = Math.max(380, Math.min(780, 380 + ((e.clientX - r.left) / r.width) * 400));
+    drawFilterPlot();
+  });
+
+  // Stock Lab interactions
+  document.querySelectorAll("[data-rec]").forEach(b => b.addEventListener("click", () => {
+    state.slRec = parseInt(b.dataset.rec);
+    document.querySelectorAll("[data-rec]").forEach(x => x.classList.toggle("active", parseInt(x.dataset.rec) === state.slRec));
+    const names = ["Blue-sensitive record", "Green-sensitive record", "Red-sensitive record"];
+    const subs = ["BLUE LIGHT → YELLOW DYE COUPLER", "GREEN LIGHT → MAGENTA DYE COUPLER", "RED LIGHT → CYAN DYE COUPLER"];
+    const wvs = [445, 545, 640];
+    $("slRecTitle").textContent = names[state.slRec];
+    $("slRecSub").textContent = subs[state.slRec];
+    state.slWave = wvs[state.slRec];
+    drawStockLab();
+  }));
+  $("slWaveTrack").addEventListener("mousemove", e => {
+    if (e.buttons !== 1) return;
+    const r = e.target.getBoundingClientRect();
+    state.slWave = Math.max(380, Math.min(780, 380 + ((e.clientX - r.left) / r.width) * 400));
+    drawStockLab();
+  });
+
+  // Crop Vernier drag
+  let cDrag = null;
+  $("cropVernier").addEventListener("mousedown", e => { cDrag = { x: e.clientX, start: state.cropDeg }; });
+  window.addEventListener("mousemove", e => {
+    if (!cDrag) return;
+    state.cropDeg = Math.max(-15, Math.min(15, Math.round((cDrag.start - (e.clientX - cDrag.x) / 30) * 10) / 10));
+    drawCrop();
+  });
+  window.addEventListener("mouseup", () => { cDrag = null; });
+
+  // Proofs split curtain drag
+  $("pinShell").addEventListener("mousemove", e => {
+    if (e.buttons !== 1) return;
+    const r = $("pinShell").getBoundingClientRect();
+    const pct = Math.max(5, Math.min(95, ((e.clientX - r.left) / r.width) * 100));
+    $("pinLeftImg").style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+    $("pinDivider").style.left = `${pct}%`;
+  });
+
+  // Keyboard shortcuts 1..9,0 for rapid page flipping!
+  window.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    const idx = e.key === "0" ? 9 : parseInt(e.key) - 1;
+    if (idx >= 0 && idx < PAGES.length) go(PAGES[idx].id);
+  });
+
+  bayImg.onload = () => { if (state.page === "filters") drawBayonetBench(); };
+  renderAll();
+})();
+</script>
+</body>
+</html>

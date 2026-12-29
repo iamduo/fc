@@ -3,7 +3,8 @@
 Interactive, offline-capable high-fidelity art-direction prototype mockups built in an isolated git worktree (`prototype/art-direction`). All mockups run 100% offline in any browser with locally bundled webfonts (`Space Grotesk`, `IBM Plex Mono`, `Doto`), 100% custom `1px` architectural SVG iconography (zero SF Symbols), and 19 real Metal-rendered photochemical film plates from Film Computer's native core.
 
 - **Side-by-side split-curtain showcase:** [index.html](index.html)
-- **Film Computer v3 — "Optical Instrument" (ownable design center, interactive):** [v2/filmcomputer.html](v2/filmcomputer.html)
+- **Film Computer v3 — Full 10-Page Interactive Suite (Library, Roll Sheet, Darkroom + Both Filmstrips, Spectral Filters Bayonet Lab, Output, Finish, Stock Lab, Crop, Proofs, Batch Export):** [v2/filmcomputer-suite.html](v2/filmcomputer-suite.html)
+- **Film Computer v3 — Standalone Darkroom Study:** [v2/filmcomputer.html](v2/filmcomputer.html)
 - **Nothing v2 — `FILM COMPUTER (1)` (interactive):** [v2/nothing.html](v2/nothing.html)
 - **Teenage Engineering v2 — `OP–FC` (interactive):** [v2/te.html](v2/te.html)
 
