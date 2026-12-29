@@ -1462,13 +1462,29 @@ struct Inspection {
         return tile
     }
 
+    private final class CancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+        func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    }
+
     func requestFrames(_ payload: Object) async throws -> (Object, [Data]) {
         let transport = engine, id = UUID().uuidString
+        let flag = CancelFlag()
         func send(_ message: Object) async throws -> (Object, [Data]) {
-            try await withCheckedThrowingContinuation { continuation in
-                queue.async {
-                    continuation.resume(with: Result { try transport.call(message) })
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    queue.async {
+                        if flag.isCancelled {
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
+                        continuation.resume(with: Result { try transport.call(message) })
+                    }
                 }
+            } onCancel: {
+                flag.cancel()
             }
         }
         try Task.checkCancellation()
@@ -1485,6 +1501,7 @@ struct Inspection {
             try Task.checkCancellation()
             return result
         } catch {
+            flag.cancel()
             if Task.isCancelled {
                 queue.async { _ = try? transport.call(["mode": "cancel", "job": id]) }
             }

@@ -131,34 +131,37 @@ struct ScanScopesPanel: View {
     let scopes: ScanScopesData?
     let finish: ScanFinish
     @Binding var selectedKind: ScanScopeKind
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
                 ForEach(ScanScopeKind.allCases) { kind in
                     let sel = selectedKind == kind
                     Button { selectedKind = kind } label: {
                         Text(kind.shortTitle)
-                            .font(.system(size: 10, weight: sel ? .semibold : .regular))
+                            .font(.system(size: 10, weight: sel ? .semibold : .medium, design: .monospaced))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(sel ? .black : Color.white.opacity(0.75))
-                            .padding(.horizontal, 7).padding(.vertical, 3.5)
-                            .background(sel ? FilmIdentity.signal : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(sel ? p.invInk : p.inkSecondary)
+                            .padding(.horizontal, 7).padding(.vertical, 4)
+                            .background(sel ? p.invBg : p.elevated, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }.buttonStyle(.plain)
                         .accessibilityLabel(kind.rawValue)
                 }
             }
 
             HStack(spacing: 6) {
-                Text(selectedKind.rawValue)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.84))
+                Text(selectedKind.rawValue.uppercased())
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .tracking(0.8)
+                    .foregroundStyle(p.ink)
                 Spacer(minLength: 4)
                 if let s = scopes {
                     Text("\(s.inputLabel) · \(s.scopeLabel) · \(s.statusLabel)")
-                        .font(.system(size: 9)).monospacedDigit().lineLimit(1)
-                        .foregroundStyle(Color.white.opacity(0.55))
+                        .font(.system(size: 9, design: .monospaced)).monospacedDigit().lineLimit(1)
+                        .foregroundStyle(p.inkSecondary)
                 }
             }
 
@@ -177,11 +180,12 @@ struct ScanScopesPanel: View {
                 }
             }
             .frame(height: 126)
-            .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .background(p.reticleWell, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.lineStrong, lineWidth: 0.8))
         }
         .padding(10)
-        .background(Color(red: 0.08, green: 0.08, blue: 0.09), in: RoundedRectangle(cornerRadius: 8))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
     }
 
     private var histogramCanvas: some View {

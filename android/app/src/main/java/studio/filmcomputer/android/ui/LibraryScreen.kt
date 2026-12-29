@@ -55,7 +55,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -294,7 +293,7 @@ fun LibraryScreen(vm: AppViewModel) {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("New roll", color = palette.ink) },
-                                    leadingIcon = { Icon(Icons.Default.Add, null, tint = palette.coral) },
+                                    leadingIcon = { Icon(Icons.Default.Add, null, tint = palette.signal) },
                                     onClick = {
                                         showImportMenu = false
                                         showNewRollDialog = true
@@ -312,7 +311,7 @@ fun LibraryScreen(vm: AppViewModel) {
                                 }
                                 DropdownMenuItem(
                                     text = { Text("Storage & Edit Backup", color = palette.ink) },
-                                    leadingIcon = { Icon(Icons.Default.CloudDone, null, tint = palette.coral) },
+                                    leadingIcon = { Icon(Icons.Default.CloudDone, null, tint = palette.signal) },
                                     onClick = {
                                         showImportMenu = false
                                         showBackupDialog = true
@@ -358,7 +357,7 @@ fun LibraryScreen(vm: AppViewModel) {
                         .background(palette.elev)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Text(msg, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                    Text(msg, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
                 }
             }
 
@@ -382,7 +381,7 @@ fun LibraryScreen(vm: AppViewModel) {
                         onClick = { triggerRestorePhotos() },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.coral)
+                        Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.signal)
                     }
                     IconButton(onClick = { vm.dismissRecoveryBanner() }, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = palette.ink3, modifier = Modifier.size(16.dp))
@@ -411,7 +410,7 @@ fun LibraryScreen(vm: AppViewModel) {
                         onClick = { docsFolderPicker.launch(vm.editBackup.initialDocumentsPickerUri()) },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text("Recover edits", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.coral)
+                        Text("Recover edits", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.signal)
                     }
                     IconButton(onClick = { vm.dismissDocumentsSidecarRecovery() }, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = palette.ink3, modifier = Modifier.size(16.dp))
@@ -624,7 +623,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     TextButton(onClick = {
                         vm.updateEdit(frame) { frame.freshEdit(catalog) }
                         contextFrame = null
-                    }) { Text("Reset edits", color = palette.coral) }
+                    }) { Text("Reset edits", color = palette.signal) }
                     TextButton(onClick = {
                         confirmDeleteIds = setOf(frame.id)
                         contextFrame = null
@@ -668,7 +667,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     selecting = false
                     selectedIds = emptySet()
                     vm.showMessage("Created ${roll.name}")
-                }) { Text("New roll", color = palette.coral) }
+                }) { Text("New roll", color = palette.signal) }
             },
             dismissButton = { TextButton(onClick = { addToRollTargetIds = null }) { Text("Cancel", color = palette.ink2) } },
         )
@@ -734,7 +733,7 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
     val catalog = vm.catalog ?: return
     val stock = catalog.stockById(roll.stockId)
     val stockName = stock?.name ?: roll.stockId
-    val rebateMeta = remember(stock?.id) { stockRebateMeta(stock) }
+    val rebateMeta = remember(stock?.id, palette.mode) { stockRebateMeta(stock, palette) }
     var picksOnly by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -811,7 +810,7 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
-                    Text("SHOOT", color = palette.coral, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                    Text("SHOOT", color = palette.signal, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
                 }
                 IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.Add, contentDescription = "Add", tint = palette.ink)
@@ -928,7 +927,7 @@ private fun RollTriptychCard(
     val palette = LocalOpticalPalette.current
     val stock = vm.catalog?.stockById(roll.stockId)
     val stockName = stock?.name ?: roll.stockId
-    val meta = remember(stock?.id) { stockRebateMeta(stock) }
+    val meta = remember(stock?.id, palette.mode) { stockRebateMeta(stock, palette) }
     val coverFrames = remember(roll.frames, vm.frames) {
         roll.frames.take(3).mapNotNull { vm.frameById(it) }
     }
@@ -1139,7 +1138,7 @@ private fun ContactProofCard(
                     Icon(
                         Icons.Default.Flag,
                         contentDescription = "Pick",
-                        tint = palette.coral,
+                        tint = palette.wellSignal,
                         modifier = Modifier.size(11.dp),
                     )
                 }
@@ -1151,7 +1150,7 @@ private fun ContactProofCard(
                         .padding(6.dp)
                         .size(17.dp)
                         .clip(CircleShape)
-                        .background(if (selected) palette.coral else Color(0x8809090B))
+                        .background(if (selected) palette.wellSignal else Color(0x8809090B))
                         .border(1.2.dp, Color.White, CircleShape),
                 )
             }
@@ -1231,13 +1230,13 @@ private fun EmptyLibraryState(
                 .height(44.dp)
                 .clip(shape)
                 .background(if (hasRecovery) palette.elev else palette.surface)
-                .border(1.dp, if (hasRecovery) palette.coral.copy(alpha = 0.7f) else palette.lineStrong, shape)
+                .border(1.dp, if (hasRecovery) palette.signal.copy(alpha = 0.7f) else palette.lineStrong, shape)
                 .clickable(onClick = onRestore)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Default.CloudDone, contentDescription = null, tint = if (hasRecovery) palette.coral else palette.ink2, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.CloudDone, contentDescription = null, tint = if (hasRecovery) palette.signal else palette.ink2, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 if (hasRecovery) "Restore $recoverableCount previous photo(s)" else "Restore from Film Computer folder",
@@ -1277,38 +1276,83 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.rail,
-        title = { Text("New roll", color = palette.ink) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                OpticalSectionHeader("01", "New archival roll", "ASSIGN EMULSION")
+                Text("New roll", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Roll name") }, singleLine = true)
-                SectionCaption("Starting stock")
-                Column(modifier = Modifier.height(210.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Roll name") },
+                    singleLine = true,
+                    colors = opticalTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SectionCaption("Starting emulsion")
+                Column(
+                    modifier = Modifier.height(230.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    @Composable
+                    fun RollStockOption(s: studio.filmcomputer.android.core.Stock) {
+                        val active = s.id == stockId
+                        val rowShape = RoundedCornerShape(7.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .background(if (active) palette.elev else palette.surface)
+                                .border(if (active) 1.2.dp else 1.dp, if (active) palette.invBg else palette.line, rowShape)
+                                .clickable { stockId = s.id }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            ArchivalRebateBadge(stock = s, compact = true, highlighted = active)
+                            Text(
+                                s.name,
+                                fontSize = 13.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (active) Box(Modifier.size(6.dp).clip(CircleShape).background(palette.signal))
+                        }
+                    }
                     catalog.groupedStocks().forEach { (title, entries) ->
                         if (title == "Under Review") {
                             SectionCaption("$title (${entries.size})", Modifier.padding(top = 6.dp, bottom = 2.dp))
                             catalog.underReviewSubgroups().forEach { (cat, sub) ->
                                 Text(
                                     "${cat.title.uppercase()} (${sub.size})",
-                                    fontSize = 9.sp,
+                                    fontSize = 8.5.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = palette.ink3,
                                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                                 )
-                                sub.forEach { (_, s) ->
-                                    PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
-                                }
+                                sub.forEach { (_, s) -> RollStockOption(s) }
                             }
                         } else {
                             SectionCaption(title, Modifier.padding(top = 6.dp, bottom = 2.dp))
-                            entries.forEach { (_, s) ->
-                                PanelOption(s.name, s.id == stockId, Modifier.fillMaxWidth()) { stockId = s.id }
-                            }
+                            entries.forEach { (_, s) -> RollStockOption(s) }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name, stockId) }) { Text("Create", color = palette.coral) } },
+        confirmButton = {
+            Button(
+                onClick = { onCreate(name, stockId) },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                shape = RoundedCornerShape(7.dp),
+            ) { Text("Create", fontWeight = FontWeight.SemiBold) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.ink2) } },
     )
 }
@@ -1328,7 +1372,12 @@ private fun BackupSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.rail,
-        title = { Text("Storage & Edit Backup", color = palette.ink) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                OpticalSectionHeader("01", "Archival storage", "SIDECARS & SYNC")
+                Text("Storage & Edit Backup", color = palette.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1340,7 +1389,7 @@ private fun BackupSettingsDialog(
                         .fillMaxWidth()
                         .clip(shape)
                         .background(palette.surface)
-                        .border(1.dp, if (linked != null) palette.coral else palette.line, shape)
+                        .border(1.dp, if (linked != null) palette.signal else palette.line, shape)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -1349,7 +1398,7 @@ private fun BackupSettingsDialog(
                         else "Automatic mirror: ${FilmStoragePaths.DOCS_ROOT}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (linked != null) palette.coral else palette.ink,
+                        color = if (linked != null) palette.signal else palette.ink,
                     )
                     Text(
                         if (linked != null) {
@@ -1376,48 +1425,40 @@ private fun BackupSettingsDialog(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                    OpticalPill(
+                        text = "Restore photos",
+                        active = false,
                         onClick = { onDismiss(); onRestorePhotos() },
-                        shape = shape,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Restore photos", fontSize = 11.sp, color = palette.ink)
-                    }
+                        modifier = Modifier.weight(1f).height(36.dp),
+                    )
                     if (linked != null) {
-                        OutlinedButton(
+                        OpticalPill(
+                            text = "Unlink",
+                            active = false,
                             onClick = { vm.unlinkBackupFolder() },
-                            shape = shape,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Unlink", fontSize = 11.sp, color = palette.ink2)
-                        }
+                            modifier = Modifier.weight(1f).height(36.dp),
+                        )
                     }
                 }
 
-                OutlinedButton(
+                OpticalPill(
+                    text = if (linkedDocs != null) "Re-apply .film.json edits ($linkedDocs)"
+                    else "Recover .film.json edits from Documents",
+                    active = false,
                     onClick = {
                         onDismiss()
                         if (linkedDocs != null) vm.recoverSidecarsFromBackup()
                         else onRecoverDocsEdits()
                     },
-                    shape = shape,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        if (linkedDocs != null) "Re-apply .film.json edits ($linkedDocs)"
-                        else "Recover .film.json edits from Documents/Film Computer/",
-                        fontSize = 11.sp,
-                        color = palette.ink,
-                    )
-                }
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                )
 
-                OutlinedButton(
+                OpticalPill(
+                    text = "Sync all RAWs & edits now",
+                    active = false,
                     onClick = { vm.syncLibraryRawsToExternal(); onDismiss() },
-                    shape = shape,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Sync all RAWs & edits now", fontSize = 12.sp, color = palette.ink)
-                }
+                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                )
 
                 HairlineDivider()
                 SectionCaption("Active Folders")
@@ -1433,7 +1474,13 @@ private fun BackupSettingsDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = palette.coral) } },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                shape = shape,
+            ) { Text("Done", fontWeight = FontWeight.SemiBold) }
+        },
     )
 }
 
@@ -1445,8 +1492,22 @@ private fun RenameRollDialog(initial: String, onDismiss: () -> Unit, onRename: (
         onDismissRequest = onDismiss,
         containerColor = palette.rail,
         title = { Text("Rename roll", color = palette.ink) },
-        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { onRename(name) }) { Text("Save", color = palette.coral) } },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                colors = opticalTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onRename(name) },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                shape = RoundedCornerShape(7.dp),
+            ) { Text("Save", fontWeight = FontWeight.SemiBold) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.ink2) } },
     )
 }

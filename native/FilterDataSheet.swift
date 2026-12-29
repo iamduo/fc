@@ -258,6 +258,15 @@ private struct FilterSpec {
 struct FilterDataSheet: View {
     @Binding var mounted: LensFilter?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
+    private var activeAccent: Color {
+        #if FIELD
+        return Field.orange
+        #else
+        return p.signal
+        #endif
+    }
 
     @ViewState private var selected: LensFilter
     @ViewState private var view = 0
@@ -299,29 +308,29 @@ struct FilterDataSheet: View {
                         case 1: pathSection(narrow: narrow)
                         default: dataSection(narrow: narrow)
                         }
-                        Hairline()
+                        OpticalHairline()
                         HStack {
                             Text("FC-OPT-\(selected.rawValue)  ·  \(spec.series)")
                             Spacer()
                             Text("Modeled · Wratten 2 reference")
                         }
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(sheetSilver)
+                        .foregroundStyle(p.inkSecondary)
                     }
                     .padding(narrow ? 16 : 22)
                 }
             }
         }
-        .background(sheetGround)
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
         .buttonStyle(.plain)
-        .tint(sheetAccent)
-        .preferredColorScheme(.dark)
+        .tint(activeAccent)
+        .preferredColorScheme(lightTable ? .light : .dark)
         #if os(macOS)
         .frame(minWidth: 620, idealWidth: 720, minHeight: 560, idealHeight: 700)
         #else
         .presentationDragIndicator(.visible)
-        .presentationBackground(sheetGround)
+        .presentationBackground(p.bg)
         #endif
     }
 
@@ -332,7 +341,7 @@ struct FilterDataSheet: View {
             ForEach(0..<3, id: \.self) { i in
                 Button { view = i } label: {
                     Text(["Curve", "Optical path", "Data"][i])
-                        .foregroundStyle(view == i ? .white : sheetSilver)
+                        .foregroundStyle(view == i ? p.ink : p.inkSecondary)
                         .fontWeight(view == i ? .semibold : .regular)
                         .frame(height: 44).contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
@@ -349,12 +358,14 @@ struct FilterDataSheet: View {
             HStack(spacing: 14) {
                 Button { dismiss() } label: {
                     Label("Done", systemImage: "chevron.left")
+                        .foregroundStyle(p.inkSecondary)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .keyboardShortcut(.cancelAction)
 
                 Text("Spectral filters")
                     .font(.system(size: narrow ? 16 : 17, weight: .semibold))
+                    .foregroundStyle(p.ink)
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
@@ -364,24 +375,17 @@ struct FilterDataSheet: View {
                     Spacer(minLength: 8)
                 }
 
-                Button {
-                    mounted = isMounted ? nil : selected
-                } label: {
-                    if isMounted {
-                        Text("Remove")
-                            .fontWeight(.medium)
-                            .foregroundStyle(sheetAccent)
-                            .padding(.horizontal, 10).frame(minHeight: 34)
-                    } else {
-                        Text("Mount")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 14).frame(minHeight: 32)
-                            .background(sheetAccent, in: RoundedRectangle(cornerRadius: 6))
+                if isMounted {
+                    OpticalSecondaryButton(title: "Remove", active: true, height: 32) {
+                        mounted = nil
                     }
+                    .help("Remove filter from lens")
+                } else {
+                    OpticalPrimaryButton(title: "Mount", height: 32) {
+                        mounted = selected
+                    }
+                    .help("Mount \(selected.rawValue) on lens")
                 }
-                .frame(minHeight: 44).contentShape(Rectangle())
-                .help(isMounted ? "Remove filter from lens" : "Mount \(selected.rawValue) on lens")
             }
             .padding(.horizontal, narrow ? 16 : 22)
             .frame(height: 54)
@@ -392,7 +396,7 @@ struct FilterDataSheet: View {
         .font(.system(size: 14))
     }
 
-    // MARK: - Flat Filter Selector & Spec Strip (matches PanelOption & StockLab Data sheet)
+    // MARK: - Flat Filter Selector & Spec Strip
 
     private var selectorStrip: some View {
         HStack(spacing: 6) {
@@ -407,28 +411,28 @@ struct FilterDataSheet: View {
                                 .rotationEffect(.degrees(on ? 0 : -24))
                             if isMounted {
                                 Capsule(style: .continuous)
-                                    .fill(sheetAccent)
+                                    .fill(activeAccent)
                                     .frame(width: 2.4, height: 5)
-                                    .shadow(color: sheetAccent.opacity(0.75), radius: 2.5)
+                                    .shadow(color: activeAccent.opacity(0.75), radius: 2.5)
                                     .offset(y: -14.2)
                             }
                         }
                         Text(lens.rawValue)
                             .font(.system(size: 11, weight: on ? .semibold : .medium, design: .monospaced))
-                            .foregroundStyle(on ? .white : sheetSilver)
+                            .foregroundStyle(on ? p.ink : p.inkSecondary)
                         Text(lens.compensation)
                             .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(isMounted ? sheetAccent : sheetSilver.opacity(0.75))
+                            .foregroundStyle(isMounted ? activeAccent : p.inkSecondary.opacity(0.75))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(
-                        (on ? FilmIdentity.elevated : FilmIdentity.surface),
+                        (on ? p.elevated : p.surface),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(on ? Color.white.opacity(0.85) : sheetRule, lineWidth: on ? 1.1 : 0.7)
+                            .strokeBorder(on ? p.ink.opacity(0.75) : p.line, lineWidth: on ? 1.1 : 0.7)
                     )
                     .contentShape(Rectangle())
                 }
@@ -447,13 +451,14 @@ struct FilterDataSheet: View {
                         Text(selected.rawValue)
                             .font(.system(size: 36, weight: .light).monospacedDigit())
                             .tracking(-1.4)
+                            .foregroundStyle(p.ink)
                         Text(selected.finish.name)
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(p.ink.opacity(0.90))
                     }
                     Text(spec.summary)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(sheetSilver)
+                        .foregroundStyle(p.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -467,8 +472,8 @@ struct FilterDataSheet: View {
                     metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
                 }
                 .padding(12)
-                .background(FilmIdentity.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(sheetRule, lineWidth: 0.8))
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
             } else {
                 HStack(alignment: .top, spacing: 18) {
                     metricColumn("COMPENSATION", selected.compensation, String(format: "%.2f× · applied once", spec.factor))
@@ -477,8 +482,8 @@ struct FilterDataSheet: View {
                     metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .background(FilmIdentity.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(sheetRule, lineWidth: 0.8))
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
             }
         }
     }
@@ -486,16 +491,17 @@ struct FilterDataSheet: View {
     private func metricColumn(_ caption: String, _ value: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(caption)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .tracking(0.8)
-                .foregroundStyle(sheetSilver)
+                .foregroundStyle(p.inkSecondary)
             Text(value)
                 .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                .foregroundStyle(p.ink)
                 .monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.85)
             Text(detail)
                 .font(.system(size: 12))
-                .foregroundStyle(sheetSilver)
+                .foregroundStyle(p.inkSecondary)
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -572,9 +578,8 @@ struct FilterDataSheet: View {
                 Text(showDensity ? "Diffuse density (D) · nm" : "Spectral transmittance (%) · nm")
                     .fontWeight(.medium)
                 Spacer()
-                Text(String(format: "%d nm · %@ · %.1f%% · %.3f D",
-                            nm, OpticalInk.waveName(nm), spec.rawT(probeIndex), spec.rawD(probeIndex)))
-                    .foregroundStyle(sheetSilver)
+                Text("\(nm) nm · \(OpticalInk.waveName(nm)) · \(String(format: "%.1f%%", spec.rawT(probeIndex))) · \(String(format: "%.3f D", spec.rawD(probeIndex)))")
+                    .foregroundStyle(p.inkSecondary)
                     .monospacedDigit()
             }
             .font(.system(size: 13))
@@ -750,8 +755,7 @@ struct FilterDataSheet: View {
                     "Incoming RGB pixels are reconstructed onto an 81-band spectrum (380–780 nm at 5 nm) under the smooth D55 prior. Lab Tech meters the unfiltered stock here before the glass is applied so the filter’s intentional warmth or cooling is preserved.")
         case 1:
             return ("\(selected.rawValue) optical glass · \(selected.compensation)", "Stage 2 of 6",
-                    String(format: "Each 5 nm band is multiplied by T(λ) = 10^(−D(λ)) (%.1f%% D55 luminous transmittance, %.2f EV raw loss), then multiplied once by %.2f× (2^(%d/3)). The exposure denominator keeps %@’s unfiltered %@ reference white (D55 for daylight stocks, 3200 K for CineStill 800T).",
-                           spec.lumT, spec.lumStops, spec.factor, spec.thirds, activeStock.rawValue, activeStock.referenceWhite))
+                    "Each 5 nm band is multiplied by T(λ) = 10^(−D(λ)) (\(String(format: "%.1f%%", spec.lumT)) D55 luminous transmittance, \(String(format: "%.2f", spec.lumStops)) EV raw loss), then multiplied once by \(String(format: "%.2f×", spec.factor)) (2^(\(spec.thirds)/3)). The exposure denominator keeps \(activeStock.rawValue)’s unfiltered \(activeStock.referenceWhite) reference white (D55 for daylight stocks, 3200 K for CineStill 800T).")
         case 2:
             return ("Blue-sensitive record · Yellow dye", "Stage 3 of 6",
                     "Filtered light integrates against \(activeStock.rawValue)’s blue sensitivity curve. Under D55 with compensation, \(selected.rawValue) shifts this layer by \(OpticalInk.signed(sh[2])) EV before development.")

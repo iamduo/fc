@@ -223,7 +223,12 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
             color = palette.rail,
             contentColor = palette.ink,
         ) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OpticalSectionHeader(
+                    index = "01",
+                    title = if (proofs) "Proof ledger" else "Preset vault",
+                    trailing = "${rows.size} SAVED",
+                )
                 PanelHeading(
                     when (action) {
                         SavedAction.LIST -> if (proofs) "Proofs" else "Finish presets"
@@ -237,7 +242,7 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
                         Text(if (action == SavedAction.LIST) "Done" else "Cancel", color = palette.ink2)
                     }
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = palette.coral)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = palette.signal)
                 error?.let { Text(it, color = palette.danger, fontSize = 12.5.sp) }
                 if (action == SavedAction.LIST) {
                     LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
@@ -268,7 +273,7 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
                                     modifier = Modifier.testTag("scan-save-$noun"),
                                 ) { Text("Save $noun", fontWeight = FontWeight.SemiBold) }
                                 if (proofs && state.pinned != null) {
-                                    TextButton(onClick = { state.unpinProof() }) { Text("Unpin", color = palette.coral) }
+                                    TextButton(onClick = { state.unpinProof() }) { Text("UNPIN", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = palette.signal) }
                                 }
                             }
                             if (rows.isEmpty() && !busy && error == null) {
@@ -284,22 +289,22 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
                             val proof = row.proof
                             val usable = proof != null || row.preset != null
                             val isPinned = proofs && state.pinned != null && row.name == state.pinName
-                            val cardShape = RoundedCornerShape(7.dp)
+                            val cardShape = RoundedCornerShape(8.dp)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
                                     .clip(cardShape)
-                                    .background(palette.surface)
-                                    .border(1.dp, if (isPinned) palette.coral else palette.line, cardShape)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .background(if (isPinned) palette.elev else palette.surface)
+                                    .border(if (isPinned) 1.3.dp else 1.dp, if (isPinned) palette.signal else palette.line, cardShape)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = palette.ink)
                                             if (isPinned) {
-                                                Text("● PINNED", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                                                Text("● PINNED", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
                                             }
                                         }
                                         val label = when {
@@ -380,6 +385,7 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
                                     label = { Text("Name") },
                                     enabled = !busy,
                                     isError = duplicate,
+                                    colors = opticalTextFieldColors(),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { if (ready) update() }),
                                     modifier = Modifier.fillMaxWidth().testTag("scan-saved-name"),
@@ -388,7 +394,7 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
                                 Button(
                                     onClick = ::update,
                                     enabled = ready,
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                                     shape = RoundedCornerShape(7.dp),
                                 ) {
                                     Text(if (action == SavedAction.SAVE) "Save" else "Rename", fontWeight = FontWeight.SemiBold)
@@ -452,7 +458,7 @@ private fun PresetStrength(target: ScanFinish, state: ScanState) {
             state.select(ScanMode.ADJUSTED)
             state.panel = null
         },
-        colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
         shape = RoundedCornerShape(7.dp),
         modifier = Modifier.fillMaxWidth(),
     ) { Text("Apply preset ✓", fontWeight = FontWeight.SemiBold) }

@@ -746,15 +746,23 @@ final class ScanSession: ObservableObject {
 extension ScanSession {
     /// Canvas modes are mutually exclusive. A hidden grid or tile must never
     /// intercept a comparison, eyedropper click, or mask preview.
-    func showFrame(_ mode: ScanComparisonMode = .adjusted) {
+    func showFrame(_ mode: ScanComparisonMode = .adjusted, studio: Studio? = nil) {
         comparison = mode
         showOutputsGrid = false
         showPinnedComparison = false
-        inspecting1to1 = false
+        if inspecting1to1 {
+            detailTask?.cancel()
+            detailTask = nil
+            detailImage = nil
+            inspecting1to1 = false
+        }
         samplingNeutral = false
         maskPreviewZone = nil
         hoveredStop = nil
         if mode != .adjusted { loupeActive = false }
+        if let studio, mainImage == nil {
+            refreshMain(studio: studio)
+        }
     }
 
     var showsFrame: Bool { !showOutputsGrid && !showPinnedComparison && !inspecting1to1 }
@@ -766,11 +774,25 @@ extension ScanSession {
         showOutputsGrid = open
     }
 
-    func toggleDetail() {
-        let open = !inspecting1to1
-        showFrame()
-        loupeActive = false
-        inspecting1to1 = open
+    func setInspecting1to1(_ on: Bool, studio: Studio? = nil) {
+        guard inspecting1to1 != on || showOutputsGrid || showPinnedComparison else { return }
+        if on {
+            comparison = .adjusted
+            showOutputsGrid = false
+            showPinnedComparison = false
+            samplingNeutral = false
+            maskPreviewZone = nil
+            hoveredStop = nil
+            loupeActive = false
+            clippingHeld = false
+            inspecting1to1 = true
+        } else {
+            showFrame(.adjusted, studio: studio)
+        }
+    }
+
+    func toggleDetail(studio: Studio? = nil) {
+        setInspecting1to1(!inspecting1to1, studio: studio)
     }
 }
 
@@ -778,12 +800,14 @@ struct ScanStudio: View {
     @ObservedObject var m: Studio
     let titleInset: CGFloat
     @StateObject private var s: ScanSession
+    @AppStorage("opticalLightTable") private var lightTable = false
     @Environment(\.displayScale) private var displayScale
     @ViewState private var numericControl: ScanControl?
     @ViewState private var numericText = ""
     @ViewState private var canvasPixels = CGSize(width: 1024, height: 768)
     @ViewState private var showRanges = false
     @ViewState private var confirmDiscard = false
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     init(m: Studio, titleInset: CGFloat, initialDraft: ScanFinish? = nil, initialSecondary: CGPoint? = nil,
          initialAdvanced: Bool = false, initialTab: ScanTab = .tone, initialScopes: Bool = false,
@@ -880,13 +904,13 @@ struct ScanStudio: View {
             } message: {
                 Text("Changes to all outputs in this draft will be discarded. Saved proofs will stay in Proofs.")
             }
-            .sheet(isPresented: $s.showSuggestSheet) { suggestedBalanceSheet }
-            .sheet(isPresented: $s.showPresetsSheet) { ScanPresetsSheet(m: m, s: s) }
-            .sheet(isPresented: $m.showProofsSheet) { ProofsHistorySheet(m: m, scan: s) }
+            .sheet(isPresented: $s.showSuggestSheet) { suggestedBalanceSheet.environment(\.opticalLightTable, lightTable) }
+            .sheet(isPresented: $s.showPresetsSheet) { ScanPresetsSheet(m: m, s: s).environment(\.opticalLightTable, lightTable) }
+            .sheet(isPresented: $m.showProofsSheet) { ProofsHistorySheet(m: m, scan: s).environment(\.opticalLightTable, lightTable) }
     }
 
     private func refreshTile() {
-        if s.inspecting1to1 { s.refreshDetail(studio: m, point: primaryPoint, viewport: canvasPixels) }
+        s.refreshDetail(studio: m, point: primaryPoint, viewport: canvasPixels)
     }
 
     private func changeTab(_ next: ScanTab) {
@@ -925,18 +949,21 @@ struct ScanStudio: View {
                         Text(s.error).lineLimit(2).help(s.error)
                         Spacer()
                         Button("Dismiss") { s.error = "" }
-                    }.padding(10).background(accent.opacity(0.14))
+                    }.padding(10).background(p.signal.opacity(0.14))
                 }
                 HStack(spacing: 0) {
                     stage
-                    Rectangle().fill(hairline).frame(width: 1)
+                    OpticalHairline(vertical: true)
                     inspector.frame(width: width)
                 }
             }
         }
         .frame(minWidth: 1000, minHeight: 680)
-        .font(.system(size: 12)).foregroundStyle(.white)
-        .background(graphite).tint(accent).preferredColorScheme(.dark).ignoresSafeArea()
+        .font(.system(size: 12)).foregroundStyle(p.ink)
+        .background(p.bg).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
+        .ignoresSafeArea()
         .onChange(of: StripRequest(axis: s.activeControl, stops: s.activeStops, finish: s.draft,
                                    visible: showsStrip)) { old, next in
             if old.axis != next.axis || old.stops != next.stops || !next.visible { s.hoveredStop = nil }
@@ -947,26 +974,32 @@ struct ScanStudio: View {
         .onChange(of: primaryPoint) { _, _ in refreshTile() }
     }
 
-    private var divider: some View { Rectangle().fill(hairline).frame(height: 1) }
+    private var divider: some View { OpticalHairline() }
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Text(EditingStage.finish.rawValue).font(.system(size: 16, weight: .semibold))
-                .fixedSize().help("Adjust the digital image after film and output processing.")
+            HStack(spacing: 8) {
+                Text(EditingStage.finish.rawValue).font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(p.ink)
+                    .fixedSize().help("Adjust the digital image after film and output processing.")
+                OpticalTag(text: "DIGITAL", highlighted: true)
+            }
             if s.isNegative {
                 Menu(s.outputLabel) {
                     ForEach(NegativeOutputCode.allCases) { output in
                         Button(output.title) { s.selectNegativeOutput(output.rawValue, studio: m) }
                     }
-                }.menuStyle(.borderlessButton).tint(silver).lineLimit(1).frame(maxWidth: 240, alignment: .leading)
+                }.menuStyle(.borderlessButton).tint(p.inkSecondary).lineLimit(1).frame(maxWidth: 220, alignment: .leading)
                     .help("Each output keeps its own finish. Choose Apply to save changes.")
             } else {
-                Text(s.outputLabel).foregroundStyle(silver).lineLimit(1).truncationMode(.middle).help(s.outputLabel)
+                Text(s.outputLabel).foregroundStyle(p.inkSecondary).lineLimit(1).truncationMode(.middle).help(s.outputLabel)
             }
             ProgressView().controlSize(.small).opacity(s.busy ? 1 : 0).accessibilityHidden(!s.busy)
                 .accessibilityLabel("Updating preview")
             Spacer(minLength: 0)
-            HStack(spacing: 16) {
+            HStack(spacing: 13) {
+                OpticalModeToggle(lightTable: $lightTable)
+                OpticalHairline(vertical: true).frame(height: 18)
                 Button {
                     let guide = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "ScanGuide")
                         ?? root.appendingPathComponent("docs/ScanGuide/index.html")
@@ -976,39 +1009,38 @@ struct ScanStudio: View {
                 Button { s.showPresetsSheet = true } label: {
                     Label(s.isActivePresetModified ? "Presets •" : "Presets", systemImage: "slider.horizontal.3")
                 }
-                .foregroundStyle(s.activePreset == nil ? silver : accent)
+                .foregroundStyle(s.activePreset == nil ? p.inkSecondary : p.signal)
                 Button { m.showProofsSheet = true } label: {
                     Label("Proofs", systemImage: m.pinnedProof == nil ? "clock.arrow.circlepath" : "pin.fill")
                 }
                 .help("Named proofs, history and pinned comparisons")
-                Rectangle().fill(hairline).frame(width: 1, height: 18)
-                HStack(spacing: 3) {
-                    Button { s.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 28, height: 28) }
+                OpticalHairline(vertical: true).frame(height: 18)
+                HStack(spacing: 2) {
+                    Button { s.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 26, height: 26) }
                         .disabled(!s.canUndo).keyboardShortcut("z").help("Undo Finish edit (⌘Z)").accessibilityLabel("Undo Finish edit")
-                    Button { s.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 28, height: 28) }
+                    Button { s.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 26, height: 26) }
                         .disabled(!s.canRedo).keyboardShortcut("z", modifiers: [.command, .shift])
                         .help("Redo Finish edit (⇧⌘Z)").accessibilityLabel("Redo Finish edit")
                 }
                 Button("Reset") { s.resetAll() }.disabled(s.draft == .identity && s.activePreset == nil)
                     .help("Reset this output’s digital adjustments")
-                Rectangle().fill(hairline).frame(width: 1, height: 18)
+                OpticalHairline(vertical: true).frame(height: 18)
                 Button("Cancel") {
                     if s.isDirty { confirmDiscard = true } else { cancelAndClose() }
                 }.keyboardShortcut(.cancelAction)
                     .help("Close Finish without applying this draft")
-                Button { applyAndClose() } label: {
-                    Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
-                        .frame(width: 74, height: 29).background(accent, in: RoundedRectangle(cornerRadius: 6))
-                }.keyboardShortcut(.defaultAction)
-                    .disabled(!m.canCommitScan(outputPaper: s.draftOutputCode))
-                    .opacity(m.canCommitScan(outputPaper: s.draftOutputCode) ? 1 : 0.45)
-                    .help(s.isReversal ? "Use Lab Scan and apply this finish. Lightbox stays unchanged."
-                        : "Apply the selected output and all draft finishes as one undoable edit.")
+                OpticalPrimaryButton(title: "Apply", disabled: !m.canCommitScan(outputPaper: s.draftOutputCode), height: 29) {
+                    applyAndClose()
+                }
+                .keyboardShortcut(.defaultAction)
+                .help(s.isReversal ? "Use Lab Scan and apply this finish. Lightbox stays unchanged."
+                    : "Apply the selected output and all draft finishes as one undoable edit.")
             }
-            .foregroundStyle(silver).fixedSize()
+            .foregroundStyle(p.inkSecondary).fixedSize()
         }
-        .padding(.leading, titleInset).padding(.trailing, 18)
+        .padding(.leading, titleInset).padding(.trailing, 16)
         .buttonStyle(.plain).frame(height: 54)
+        .background(p.rail)
     }
 
     private var stage: some View {
@@ -1018,12 +1050,17 @@ struct ScanStudio: View {
             let cropHeight = s.secondaryPoint == nil ? stripHeight : (stripHeight + 16) / 2
             let cropAspect = max(1, (geo.size.width - 2 * 18 - 4 * 2) / 5 / cropHeight)
             VStack(spacing: 0) {
-                comparisonBar(compact: compact).frame(height: 48)
+                comparisonBar(compact: compact).frame(height: 46)
+                    .background(p.rail)
+                OpticalHairline()
                 canvasArea(cropAspect: cropAspect)
-                    .background(s.surround.backgroundColor)
+                    .background(s.surround == .dark ? p.photoWell : s.surround.backgroundColor)
+                    .contentShape(Rectangle())
                     .clipped()
                 if showsStrip {
+                    OpticalHairline()
                     previewStrip(height: cropHeight)
+                        .background(p.bg)
                 }
             }
         }
@@ -1032,7 +1069,7 @@ struct ScanStudio: View {
     private func modeButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).fontWeight(selected ? .semibold : .regular)
-                .foregroundStyle(selected ? .white : silver).lineLimit(1)
+                .foregroundStyle(selected ? p.ink : p.inkSecondary).lineLimit(1)
                 .frame(height: 32)
                 .overlay(alignment: .bottom) { if selected { NavigationRule() } }
                 .padding(.horizontal, 9).contentShape(Rectangle())
@@ -1042,7 +1079,9 @@ struct ScanStudio: View {
     private func comparisonBar(compact: Bool) -> some View {
         HStack(spacing: 3) {
             ForEach(s.isReversal ? ScanComparisonMode.allCases : [.adjusted, .original, .wipe]) { mode in
-                modeButton(mode.rawValue, selected: s.showsFrame && s.comparison == mode) { s.showFrame(mode) }
+                modeButton(mode.rawValue, selected: s.showsFrame && s.comparison == mode) {
+                    s.showFrame(mode, studio: m)
+                }
             }
             if s.isNegative {
                 modeButton("4 Outputs", selected: s.showOutputsGrid) { s.showGrid() }
@@ -1051,39 +1090,77 @@ struct ScanStudio: View {
             if m.pinnedProof != nil {
                 modeButton("Pinned", selected: s.showPinnedComparison) {
                     let show = !s.showPinnedComparison
-                    s.showFrame()
+                    s.showFrame(.adjusted, studio: m)
                     s.loupeActive = false
                     s.showPinnedComparison = show
                 }
             }
             Spacer(minLength: 0)
-            modeButton(s.inspecting1to1 ? "Fit" : "1:1", selected: s.inspecting1to1) { s.toggleDetail() }
-                .keyboardShortcut("1").help("Inspect the selected detail at native resolution (⌘1)")
-            if !s.showOutputsGrid && !s.showPinnedComparison {
-                if !s.inspecting1to1 {
-                    holdButton("Clipping", icon: "exclamationmark.triangle", compact: compact, state: $s.clippingHeld)
-                        .help("Hold to see clipped pixels in the adjusted image")
+            // Stable non-shifting Fit / 1:1 / Clipping / Bypass controls so buttons never jump under the pointer.
+            HStack(spacing: 4) {
+                Button {
+                    s.setInspecting1to1(false, studio: m)
+                } label: {
+                    Text("Fit")
+                        .font(.system(size: 10.5, weight: !s.inspecting1to1 ? .semibold : .medium, design: .monospaced))
+                        .foregroundStyle(!s.inspecting1to1 ? p.invInk : p.inkSecondary)
+                        .padding(.horizontal, 9).frame(height: 26)
+                        .background(!s.inspecting1to1 ? p.invBg : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .contentShape(Rectangle())
                 }
-                holdButton("Bypass", icon: "eye", compact: compact, state: $s.bypassHeld)
-                    .help("Hold to show this output without digital adjustments")
+                .keyboardShortcut("0")
+                .help("Fit photograph to frame (⌘0)")
+                .accessibilityAddTraits(!s.inspecting1to1 ? .isSelected : [])
+
+                Button {
+                    s.setInspecting1to1(true, studio: m)
+                } label: {
+                    Text("1:1")
+                        .font(.system(size: 10.5, weight: s.inspecting1to1 ? .semibold : .medium, design: .monospaced))
+                        .foregroundStyle(s.inspecting1to1 ? p.invInk : p.inkSecondary)
+                        .padding(.horizontal, 9).frame(height: 26)
+                        .background(s.inspecting1to1 ? p.invBg : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .keyboardShortcut("1")
+                .help("Inspect the selected detail at native 1:1 resolution (⌘1)")
+                .accessibilityAddTraits(s.inspecting1to1 ? .isSelected : [])
+            }
+            .padding(2)
+            .background(p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.7))
+
+            if !s.showOutputsGrid && !s.showPinnedComparison {
+                OpticalHairline(vertical: true).frame(height: 16).padding(.horizontal, 4)
+                toggleInspectButton("Clipping", icon: "exclamationmark.triangle", compact: compact, active: s.clippingHeld, disabled: s.inspecting1to1) {
+                    s.clippingHeld.toggle()
+                }
+                .help("Toggle clipped pixels overlay in the adjusted image")
+                toggleInspectButton("Bypass", icon: "eye", compact: compact, active: s.bypassHeld, disabled: false) {
+                    s.bypassHeld.toggle()
+                }
+                .help("Toggle unadjusted output preview without digital Finish edits")
             }
         }
         .buttonStyle(.plain).padding(.horizontal, 12)
     }
 
-    private func holdButton(_ title: String, icon: String, compact: Bool, state: Binding<Bool>) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon)
-            if !compact { Text(title) }
+    private func toggleInspectButton(_ title: String, icon: String, compact: Bool, active: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11))
+                if !compact { Text(title).font(.system(size: 11, weight: active ? .semibold : .medium)) }
+            }
+            .foregroundStyle(active ? p.signal : p.inkSecondary)
+            .padding(.horizontal, 8).frame(height: 26)
+            .background(active ? p.signal.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(active ? p.signal.opacity(0.55) : Color.clear, lineWidth: 0.8))
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(state.wrappedValue ? accent : silver)
-        .padding(.horizontal, 8).frame(height: 27).contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { _ in
-            if !state.wrappedValue { state.wrappedValue = true }
-        }.onEnded { _ in state.wrappedValue = false })
-        .onDisappear { state.wrappedValue = false }
-        .accessibilityLabel("Hold for \(title)").accessibilityAddTraits(.isButton)
-        .accessibilityAction { state.wrappedValue.toggle() }
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel("Toggle \(title)")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func canvasArea(cropAspect: CGFloat) -> some View {
@@ -1133,8 +1210,12 @@ struct ScanStudio: View {
     }
 
     private func statusTag(_ text: String) -> some View {
-        Text(text).fontWeight(.medium).padding(.horizontal, 10).padding(.vertical, 5)
-            .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 6))
+        Text(text)
+            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Color(red: 0.06, green: 0.06, blue: 0.075).opacity(0.86), in: Capsule(style: .continuous))
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
             .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .allowsHitTesting(false)
     }
@@ -1226,22 +1307,22 @@ struct ScanStudio: View {
         let stops = s.activeStops
         return VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Text(axis.title).fontWeight(.semibold)
-                Text(axis.format(value)).foregroundStyle(accent).monospacedDigit()
+                Text(axis.title).fontWeight(.semibold).foregroundStyle(p.ink)
+                Text(axis.format(value)).foregroundStyle(p.signal).monospacedDigit()
                 Spacer()
                 if let ends = axis.axisEndLabels {
-                    Text("\(ends.0) → \(ends.1)").foregroundStyle(silver)
+                    Text("\(ends.0) → \(ends.1)").foregroundStyle(p.inkSecondary)
                 }
                 Button {
                     if s.secondaryPoint != nil { s.secondaryPoint = nil }
                     else {
-                        s.showFrame()
+                        s.showFrame(.adjusted, studio: m)
                         let delta: CGFloat = primaryPoint.x > 0.6 ? -0.23 : 0.23
                         s.secondaryPoint = CGPoint(x: primaryPoint.x + delta, y: min(0.90, primaryPoint.y + 0.12))
                     }
                 } label: {
                     Label(s.secondaryPoint == nil ? "Second detail" : "Remove second detail", systemImage: "viewfinder")
-                        .foregroundStyle(s.secondaryPoint == nil ? silver : accent)
+                        .foregroundStyle(s.secondaryPoint == nil ? p.inkSecondary : p.signal)
                         .padding(.leading, 10).frame(height: 22)
                 }.help("Show two linked crops at every setting. Drag either marker on the photo.")
             }
@@ -1249,7 +1330,7 @@ struct ScanStudio: View {
                 ForEach(0..<5, id: \.self) { i in
                     let selected = abs(stops[i] - value) < axis.fineStep * 0.5
                     Button {
-                        if !s.inspecting1to1 { s.showFrame() }
+                        if !s.inspecting1to1 { s.showFrame(.adjusted, studio: m) }
                         s.adoptStop(i)
                     } label: {
                         VStack(spacing: 4) {
@@ -1265,7 +1346,7 @@ struct ScanStudio: View {
                                 }
                             }
                             Text(axis.format(stops[i], compact: true)).fontWeight(selected ? .semibold : .regular)
-                                .monospacedDigit().foregroundStyle(selected ? accent : silver)
+                                .monospacedDigit().foregroundStyle(selected ? p.signal : p.inkSecondary)
                         }.contentShape(Rectangle())
                     }
                     .accessibilityLabel("\(axis.title) \(axis.format(stops[i]))")
@@ -1286,7 +1367,7 @@ struct ScanStudio: View {
         if s.stripItems.indices.contains(i) {
             LinkedCrop(image: s.stripItems[i].image, point: point).opacity(s.stripReady ? 1 : 0.4)
         } else {
-            Rectangle().fill(Color.white.opacity(0.06))
+            Rectangle().fill(p.surface)
         }
     }
 
@@ -1297,57 +1378,94 @@ struct ScanStudio: View {
                 ForEach(ScanTab.allCases) { tab in
                     let current = s.tab == tab
                     Button { s.tab = tab } label: {
-                        Text(tab.rawValue).font(.system(size: 13, weight: current ? .semibold : .regular))
-                            .foregroundStyle(current ? .white : silver)
+                        Text(tab.rawValue).font(.system(size: 12.5, weight: current ? .semibold : .regular))
+                            .foregroundStyle(current ? p.ink : p.inkSecondary)
                             .frame(height: 32)
                             .overlay(alignment: .bottom) { if current { NavigationRule() } }
-                            .frame(maxWidth: .infinity).frame(height: 47).contentShape(Rectangle())
+                            .frame(maxWidth: .infinity).frame(height: 46).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(current ? .isSelected : [])
                 }
             }
             divider
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // Optical Instrument v3 Finish Hero: Tabular Exposure Readout + Live Circular Tone Loupe Reticle
+                VStack(alignment: .leading, spacing: 14) {
+                    // Optical Instrument v3 Finish Hero: Tabular Readout + Live Circular Reticle
                     VStack(alignment: .leading, spacing: 8) {
-                        OpticalSectionHeader(title: "01 / DIGITAL FINISH", detail: "DRAFT")
+                        OpticalSectionHeader(title: s.tab == .color ? "01 / COLOR HEAD" : "01 / DIGITAL FINISH", detail: "DRAFT")
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                    Text(String(format: s.draft.exposure >= 0 ? "%+.2f" : "%.2f", abs(s.draft.exposure) < 0.005 ? 0 : s.draft.exposure))
-                                        .font(.system(size: 38, weight: .light).monospacedDigit())
-                                        .tracking(-1.6)
-                                        .foregroundStyle(.white)
-                                    Text("EV")
-                                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(silver)
+                                if s.tab == .color {
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                        Text(String(format: "%+.2f", abs(s.draft.warmth) < 0.005 ? 0 : s.draft.warmth))
+                                            .font(.system(size: 34, weight: .light).monospacedDigit())
+                                            .tracking(-1.4)
+                                            .foregroundStyle(p.ink)
+                                        Text("W")
+                                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                            .foregroundStyle(p.inkSecondary)
+                                    }
+                                    Text(String(format: "TINT %+.2f  ·  SAT %+.0f%%", abs(s.draft.tint) < 0.005 ? 0 : s.draft.tint, s.draft.saturation))
+                                        .font(.system(size: 8.5, design: .monospaced))
+                                        .tracking(0.8)
+                                        .foregroundStyle(p.inkSecondary)
+                                        .lineLimit(1)
+                                } else {
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                        Text(String(format: s.draft.exposure >= 0 ? "%+.2f" : "%.2f", abs(s.draft.exposure) < 0.005 ? 0 : s.draft.exposure))
+                                            .font(.system(size: 38, weight: .light).monospacedDigit())
+                                            .tracking(-1.6)
+                                            .foregroundStyle(p.ink)
+                                        Text("EV")
+                                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                            .foregroundStyle(p.inkSecondary)
+                                    }
+                                    Text(s.outputLabel.uppercased())
+                                        .font(.system(size: 8.5, design: .monospaced))
+                                        .tracking(0.8)
+                                        .foregroundStyle(p.inkSecondary)
+                                        .lineLimit(1)
                                 }
-                                Text(s.outputLabel.uppercased())
-                                    .font(.system(size: 8.5, design: .monospaced))
-                                    .tracking(0.8)
-                                    .foregroundStyle(silver)
-                                    .lineLimit(1)
                             }
                             Spacer(minLength: 4)
-                            OpticalReticleView(
-                                mode: .toneLoupe(
-                                    ev: s.draft.exposure,
-                                    contrast: s.draft.contrast,
-                                    shadows: s.draft.shadows,
-                                    highlights: s.draft.highlights
-                                ),
-                                size: 108
-                            )
+                            if s.tab == .color {
+                                OpticalReticleView(
+                                    mode: .colorHead(
+                                        warmth: s.draft.warmth,
+                                        tint: s.draft.tint,
+                                        value: s.draft.warmth,
+                                        domain: -0.6...0.6
+                                    ),
+                                    size: 108,
+                                    onColorDrag: { w, t in
+                                        selectControl(.warmth)
+                                        s.setValue(ScanControl.warmth.clamp(w), for: .warmth, grouped: true)
+                                        s.setValue(ScanControl.tint.clamp(t), for: .tint, grouped: true)
+                                    },
+                                    onCommit: { s.endDrag() }
+                                )
+                            } else {
+                                OpticalReticleView(
+                                    mode: .toneLoupe(
+                                        ev: s.draft.exposure,
+                                        contrast: s.draft.contrast,
+                                        shadows: s.draft.shadows,
+                                        highlights: s.draft.highlights
+                                    ),
+                                    size: 108
+                                )
+                            }
                         }
                     }
                     .padding(.bottom, 4)
                     OpticalHairline()
                     if let name = s.personalDefaultNotice {
                         HStack {
-                            Text("Default · \(name)").lineLimit(1)
+                            Text("Default · \(name)").lineLimit(1).foregroundStyle(p.inkSecondary)
                             Spacer()
-                            Button("Clear") { s.clearActivePreset() }
+                            Button("Clear") { s.clearActivePreset() }.foregroundStyle(p.signal)
                         }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
                     }
                     switch s.tab {
                     case .tone: tonePanel
@@ -1361,7 +1479,7 @@ struct ScanStudio: View {
                             s.showScopes.toggle()
                         } label: {
                             Label(s.showScopes ? "Hide scopes" : "Show scopes", systemImage: "waveform.path.ecg")
-                                .foregroundStyle(s.showScopes ? accent : silver)
+                                .foregroundStyle(s.showScopes ? p.signal : p.inkSecondary)
                         }.buttonStyle(.plain)
                     }
                     if s.tab == .inspect || s.showScopes {
@@ -1371,16 +1489,21 @@ struct ScanStudio: View {
                 .controlSize(.small).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
             }.id(s.tab)
-        }.background(FilmIdentity.panel)
+        }.background(p.rail)
     }
 
     private func groupTitle(_ title: String, reset: ScanTab? = nil) -> some View {
         HStack {
-            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(title.uppercased())
+                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                .tracking(1.0)
+                .foregroundStyle(p.inkSecondary)
             Spacer()
             if let reset {
                 Button("Reset \(reset.rawValue)") { s.resetGroup(reset) }
-                    .buttonStyle(.plain).foregroundStyle(silver)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(p.signal)
             }
         }
     }
@@ -1388,28 +1511,28 @@ struct ScanStudio: View {
     private func selectControl(_ control: ScanControl) {
         if s.activeControl != control { s.activeControl = control }
         if !s.inspecting1to1 && !s.showOutputsGrid && !s.showPinnedComparison && s.comparison != .adjusted && s.comparison != .wipe {
-            s.showFrame()
+            s.showFrame(.adjusted, studio: m)
         }
     }
 
     private func controls(_ axes: [ScanControl]) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 9) {
             ForEach(axes) { control in
                 let current = s.draft.value(for: control)
                 let selected = s.activeControl == control
                 let changed = abs(current - control.resetValue) > 1e-6
-                VStack(spacing: 1) {
+                VStack(spacing: 2) {
                     HStack(spacing: 6) {
                         Button {
                             selectControl(control)
                         } label: {
                             HStack(spacing: 7) {
-                                Circle().fill(selected ? accent : Color.clear).frame(width: 5, height: 5)
+                                Circle().fill(selected ? p.signal : Color.clear).frame(width: 5, height: 5)
                                 Text(control.title).fontWeight(selected ? .semibold : .regular)
-                                    .foregroundStyle(selected ? .white : silver)
+                                    .foregroundStyle(selected ? p.ink : p.inkSecondary)
                                 Spacer(minLength: 0)
                             }
-                            .frame(height: 23).contentShape(Rectangle())
+                            .frame(height: 22).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                             .help(control == .exposure
                                 ? "Adjust brightness after output. Positive EV brightens the digital image."
@@ -1418,32 +1541,43 @@ struct ScanStudio: View {
                             selectControl(control)
                             s.resetControl(control)
                         } label: { Image(systemName: "arrow.counterclockwise").frame(width: 20, height: 20) }
-                            .foregroundStyle(silver).buttonStyle(.plain).opacity(changed ? 1 : 0).disabled(!changed)
+                            .foregroundStyle(p.inkSecondary).buttonStyle(.plain).opacity(changed ? 1 : 0).disabled(!changed)
                             .accessibilityLabel("Reset \(control.title)").help("Reset \(control.title)")
                         Button {
                             selectControl(control)
                             numericText = control.format(current, compact: true)
                             numericControl = control
                         } label: {
-                            Text(control.format(current)).font(.system(size: 12, weight: .medium)).monospacedDigit()
-                                .foregroundStyle(changed ? accent : .white)
-                                .frame(width: 73, height: 23)
-                                .background(Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 5))
+                            Text(control.format(current))
+                                .font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
+                                .foregroundStyle(changed ? p.signal : p.ink)
+                                .frame(width: 73, height: 22)
+                                .background(p.surface, in: RoundedRectangle(cornerRadius: 5))
+                                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(changed ? p.signal.opacity(0.45) : p.line, lineWidth: 0.7))
                         }.buttonStyle(.plain).help("Enter an exact value")
                             .accessibilityLabel("Enter \(control.accessibilityText(for: current))")
                             .popover(isPresented: Binding(
                                 get: { numericControl == control },
                                 set: { if !$0 { numericControl = nil } }
-                            )) { numericPopover(control) }
+                            )) { numericPopover(control).environment(\.opticalLightTable, lightTable) }
                     }
-                    Slider(value: Binding(get: { s.draft.value(for: control) }, set: {
-                        selectControl(control)
-                        s.setValue($0, for: control, grouped: true)
-                    }), in: control.low...control.high, onEditingChanged: { editing in
-                        if editing { selectControl(control) } else { s.endDrag() }
-                    })
-                    .accessibilityLabel(control.title).accessibilityValue(control.format(current))
-                    .tint(selected ? accent : Color(white: 0.61))
+                    CalibratedScale(
+                        value: current,
+                        range: control.low...control.high,
+                        defaultValue: control.resetValue,
+                        step: control.fineStep,
+                        majorCount: 4,
+                        minorPerMajor: 5,
+                        height: 22,
+                        focused: selected,
+                        onPreview: { next in
+                            selectControl(control)
+                            s.setValue(next, for: control, grouped: true)
+                        },
+                        onCommit: { s.endDrag() }
+                    )
+                    .accessibilityLabel(control.title)
+                    .accessibilityValue(control.format(current))
                 }
             }
         }
@@ -1453,39 +1587,61 @@ struct ScanStudio: View {
         let value = Double(numericText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "."))
         let valid = value.map { $0.isFinite && (control.low...control.high).contains($0) } ?? false
         return VStack(alignment: .leading, spacing: 10) {
-            Text(control.title).font(.headline)
+            OpticalSectionHeader(title: "EXACT ENTRY", detail: control.title)
             if control == .exposure {
                 Text("Positive EV brightens the digital image. Film exposure and lab settings stay fixed.")
-                    .font(.caption).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            TextField("Value", text: $numericText).textFieldStyle(.roundedBorder)
+            TextField("Value", text: $numericText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 16, weight: .medium, design: .monospaced))
+                .foregroundStyle(p.ink)
+                .padding(.horizontal, 10).frame(height: 34)
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.lineStrong, lineWidth: 0.8))
             Text("\(control.format(control.low)) to \(control.format(control.high))")
-                .foregroundStyle(valid ? silver : accent)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(valid ? p.inkSecondary : p.signal)
             HStack {
-                Button("Reset") { s.resetControl(control); numericControl = nil }
+                OpticalSecondaryButton(title: "Reset", height: 28) { s.resetControl(control); numericControl = nil }
                 Spacer()
-                Button("Set") {
+                OpticalPrimaryButton(title: "Set", disabled: !valid, height: 28) {
                     guard let value, valid else { return }
                     s.setValue(value, for: control)
                     numericControl = nil
-                }.keyboardShortcut(.defaultAction).disabled(!valid)
+                }.keyboardShortcut(.defaultAction)
             }
-        }.padding(14).frame(width: 220)
+        }
+        .padding(14).frame(width: 240)
+        .background(p.rail).foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
     }
 
     private func amount(_ title: String, _ value: Double, range: ClosedRange<Double> = 0...100,
                         set: @escaping (Double) -> Void) -> some View {
-        HStack {
-            Text(title).foregroundStyle(silver)
-            Slider(value: Binding(get: { value }, set: set), in: range,
-                   onEditingChanged: { if !$0 { s.endDrag() } }).accessibilityLabel(title)
-            Text("\(Int(value.rounded()))%").monospacedDigit().frame(width: 43, alignment: .trailing)
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle(p.inkSecondary).frame(width: 64, alignment: .leading)
+            CalibratedScale(
+                value: value,
+                range: range,
+                defaultValue: range.lowerBound < 0 ? 0 : 100,
+                step: 1,
+                majorCount: 4,
+                minorPerMajor: 5,
+                height: 22,
+                focused: true,
+                onPreview: set,
+                onCommit: { s.endDrag() }
+            ).accessibilityLabel(title)
+            Text("\(Int(value.rounded()))%")
+                .font(.system(size: 11, design: .monospaced)).monospacedDigit()
+                .foregroundStyle(p.ink).frame(width: 40, alignment: .trailing)
         }
     }
 
     @ViewBuilder private var tonePanel: some View {
         HStack {
-            Text("Profile").foregroundStyle(silver)
+            Text("Profile").foregroundStyle(p.inkSecondary)
             Spacer()
             Menu(s.selectedProfile?.title ?? "Choose profile") {
                 ForEach(ScanToneProfile.allCases) { profile in
@@ -1526,21 +1682,25 @@ struct ScanStudio: View {
                 Text("Input · low / high")
                 Spacer()
                 Text(String(format: "%.1f%% / %.1f%%", stats.input_low_pct, stats.input_high_pct))
-                    .foregroundStyle(stats.hasInputDiscard ? accent : silver)
+                    .foregroundStyle(stats.hasInputDiscard ? p.signal : p.inkSecondary)
             }
             HStack {
                 Text("Output · low / high")
                 Spacer()
                 Text(String(format: "%.1f%% / %.1f%%", stats.output_low_pct, stats.output_high_pct))
-                    .foregroundStyle(stats.hasOutputClipping ? accent : silver)
+                    .foregroundStyle(stats.hasOutputClipping ? p.signal : p.inkSecondary)
             }
             Text(String(format: "RGB highs   %.1f%%   %.1f%%   %.1f%%", stats.r_high_pct, stats.g_high_pct, stats.b_high_pct))
-        }.monospacedDigit().foregroundStyle(silver)
+        }
+        .font(.system(size: 10.5, design: .monospaced)).monospacedDigit().foregroundStyle(p.inkSecondary)
+        .padding(10)
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
     }
 
     @ViewBuilder private var colorPanel: some View {
         HStack {
-            Text("Treatment").foregroundStyle(silver)
+            Text("Treatment").foregroundStyle(p.inkSecondary)
             Spacer()
             Menu(s.selectedColorTreatment?.title ?? "Choose treatment") {
                 ForEach(ScanColorTreatment.allCases) { treatment in
@@ -1600,7 +1760,7 @@ struct ScanStudio: View {
         let linked = ScanMath.linkedColorReadouts(warmth: s.draft.value(for: tonal ? zone.warmthControl : .warmth),
                                                   tint: s.draft.value(for: tonal ? zone.tintControl : .tint))
         return Text(String(format: "R–C %+.2f   G–M %+.2f   B–Y %+.2f", linked.redCyan, linked.greenMagenta, linked.blueYellow))
-            .monospacedDigit().foregroundStyle(silver).help(tonal ? zone.title : "Global color")
+            .font(.system(size: 10.5, design: .monospaced)).monospacedDigit().foregroundStyle(p.inkSecondary).help(tonal ? zone.title : "Global color")
     }
 
     private func sampleActions(_ sample: ScanNeutralSample) -> some View {
@@ -1619,10 +1779,13 @@ struct ScanStudio: View {
                     }.help(String(format: "Warmth %+.2f · Tint %+.2f", sample.fullWarmth, sample.fullTint))
                 }
             } else {
-                Text(sample.reason).foregroundStyle(accent).fixedSize(horizontal: false, vertical: true)
-                Button("Dismiss") { s.neutralSample = nil }
+                Text(sample.reason).foregroundStyle(p.signal).fixedSize(horizontal: false, vertical: true)
+                OpticalSecondaryButton(title: "Dismiss", height: 24) { s.neutralSample = nil }
             }
-        }.padding(10).background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .padding(10)
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.line, lineWidth: 0.7))
     }
 
     @ViewBuilder private var detailPanel: some View {
@@ -1633,7 +1796,7 @@ struct ScanStudio: View {
             }
         }.controlSize(.regular)
         Text(s.inspecting1to1 ? "You’re viewing native pixels." : "Choose 1:1 above the photo to judge sharpening and grain at native size.")
-            .foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
         divider
         controls(ScanControl.detailControls)
     }
@@ -1644,19 +1807,19 @@ struct ScanStudio: View {
             ForEach(ScanSurround.allCases) { option in Text(option.rawValue).tag(option) }
         }.labelsHidden().pickerStyle(.segmented).controlSize(.regular)
         Text("The surround, loupe and scopes only affect the preview. Scopes measure the adjusted output.")
-            .foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
         divider
         Toggle("Native loupe", isOn: Binding(get: { s.loupeActive }, set: { on in
             if on { s.showFrame() }
             s.loupeActive = on
         })).toggleStyle(.switch).fontWeight(.medium)
         if s.loupeActive {
-            Text("Drag on the photo to inspect a different area.").foregroundStyle(silver)
+            Text("Drag on the photo to inspect a different area.").foregroundStyle(p.inkSecondary)
             ZStack {
                 if let image = s.loupeImage { nativeImage(image) }
                 if s.loupeLoading { ProgressView().controlSize(.small) }
             }.frame(maxWidth: .infinity, minHeight: 240 / displayScale)
-                .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+                .background(p.photoWell, in: RoundedRectangle(cornerRadius: 6))
                 .clipped()
         }
         clippingReadout
@@ -1665,17 +1828,15 @@ struct ScanStudio: View {
 
     private var suggestedBalanceSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Suggested Balance").font(.headline)
-                Spacer()
-                Button("Close") { s.showSuggestSheet = false }
+            OpticalSheetHeader(code: "01 / COLOR CALIBRATION", title: "Suggested Balance") {
+                OpticalSecondaryButton(title: "Close", height: 30) { s.showSuggestSheet = false }
             }
             if let sug = s.balanceSuggestion {
                 if sug.withheld {
-                    Text(sug.reason).font(.system(size: 12)).foregroundStyle(accent)
+                    Text(sug.reason).font(.system(size: 12)).foregroundStyle(p.signal)
                 } else {
                     Text("Select a starting balance proof (confidence \(Int((sug.confidence * 100).rounded()))%).")
-                        .font(.system(size: 12)).foregroundStyle(silver)
+                        .font(.system(size: 12)).foregroundStyle(p.inkSecondary)
                 }
                 HStack(spacing: 12) {
                     ForEach(Array(sug.candidates.enumerated()), id: \.element.id) { idx, cand in
@@ -1692,13 +1853,14 @@ struct ScanStudio: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 6))
                                 }
                                 Text(cand.title).font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(cand.available ? .white : silver.opacity(0.45))
+                                    .foregroundStyle(cand.available ? p.ink : p.inkTertiary)
                                 Text(cand.available ? String(format: "W %+.2f · T %+.2f", cand.warmth, cand.tint) : "Withheld")
-                                    .font(.system(size: 10)).monospacedDigit()
-                                    .foregroundStyle(cand.available ? silver : accent)
+                                    .font(.system(size: 10, design: .monospaced)).monospacedDigit()
+                                    .foregroundStyle(cand.available ? p.inkSecondary : p.signal)
                             }
                             .padding(8)
-                            .background(Color.white.opacity(cand.available ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: 8))
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
                         }
                         .buttonStyle(.plain)
                         .disabled(!cand.available)
@@ -1706,7 +1868,9 @@ struct ScanStudio: View {
                 }
             }
         }
-        .padding(18).frame(width: 720).background(graphite).foregroundStyle(.white)
+        .padding(18).frame(width: 720)
+        .background(p.bg).foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
     }
 
     private var negativeOutputsGrid: some View {
@@ -1734,9 +1898,9 @@ struct ScanStudio: View {
             Text(s.outputCompareMode == .same
                  ? "The same finish is previewed on all four outputs. Select a tile to edit its own finish."
                  : "Each output shows its own finish. Select a tile and choose Apply to keep it or Adjusted to edit it.")
-                .foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16).background(graphite)
+        .padding(16).background(p.bg)
     }
 
     private func outputCell(_ index: Int, size: CGSize) -> some View {
@@ -1749,27 +1913,31 @@ struct ScanStudio: View {
         } label: {
             VStack(spacing: 6) {
                 ZStack {
+                    p.photoWell
                     if available {
                         if s.outputLinkedDetail { LinkedCrop(image: s.outputImages[index], point: primaryPoint) }
                         else { Image(nsImage: s.outputImages[index]).resizable().scaledToFit() }
                     } else { ProgressView().controlSize(.small) }
                 }
-                .frame(width: size.width - 12, height: max(1, size.height - 45)).clipped()
+                .frame(width: size.width - 12, height: max(1, size.height - 45))
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 HStack(spacing: 5) {
-                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
-                    Text(output.title).fontWeight(.medium)
-                    if output.rawValue == s.nativeOutputCode { Text("Native").font(.caption).foregroundStyle(silver) }
-                    if edited { Image(systemName: "slider.horizontal.3").foregroundStyle(accent).help("Has Finish edits") }
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(p.signal) }
+                    Text(output.title).fontWeight(.medium).foregroundStyle(p.ink)
+                    if output.rawValue == s.nativeOutputCode { Text("Native").font(.caption).foregroundStyle(p.inkSecondary) }
+                    if edited { Image(systemName: "slider.horizontal.3").foregroundStyle(p.signal).help("Has Finish edits") }
                     Spacer(minLength: 1)
                     if s.outputMeta.indices.contains(index), let ev = s.outputMeta[index]["print_ev"] as? Double {
-                        Text(String(format: "%+.2f EV", ev)).monospacedDigit().foregroundStyle(silver)
+                        Text(String(format: "%+.2f EV", ev))
+                            .font(.system(size: 10.5, design: .monospaced)).monospacedDigit()
+                            .foregroundStyle(p.inkSecondary)
                             .help("\(EditingStage.outputExposureTitle(output.rawValue)) · \(EditingStage.outputExposureHelp(output.rawValue))")
                     }
                 }.lineLimit(1).padding(.horizontal, 10)
             }
-            .frame(width: size.width, height: size.height).background(FilmIdentity.panel)
+            .frame(width: size.width, height: size.height).background(p.surface)
             .clipShape(RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? accent : hairline, lineWidth: selected ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? p.signal : p.line, lineWidth: selected ? 1.5 : 0.8))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(!available)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1837,8 +2005,10 @@ private struct ScanFineRuler: View {
     let onChange: (Double) -> Void
     let onEnd: () -> Void
     let onStep: (Double) -> Void
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let lo = stops.first ?? control.low
         let hi = stops.last ?? control.high
         let span = max(hi - lo, 1e-6)
@@ -1849,7 +2019,7 @@ private struct ScanFineRuler: View {
             HStack(spacing: 0) {
                 Button { onStep(-control.fineStep) } label: {
                     Image(systemName: "chevron.left").frame(width: 22, height: 24)
-                }.foregroundStyle(silver).accessibilityLabel("Decrease \(control.title)")
+                }.foregroundStyle(p.inkSecondary).accessibilityLabel("Decrease \(control.title)")
                     .frame(width: inset, alignment: .leading)
                 GeometryReader { g in
                     Canvas { ctx, size in
@@ -1860,10 +2030,10 @@ private struct ScanFineRuler: View {
                             let h: CGFloat = major ? 12 : 6
                             let y = (size.height - h) * 0.5
                             ctx.fill(Path(CGRect(x: x - 0.5, y: y, width: 1, height: h)),
-                                     with: .color(major ? .white.opacity(0.55) : .white.opacity(0.22)))
+                                     with: .color(p.ink.opacity(major ? 0.55 : 0.22)))
                         }
                         let px = CGFloat(frac) * size.width
-                        FilmIdentity.drawIndex(in: &ctx, x: px)
+                        FilmIdentity.drawIndex(in: &ctx, x: px, color: p.signal)
                     }
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
@@ -1875,7 +2045,7 @@ private struct ScanFineRuler: View {
                 }
                 Button { onStep(control.fineStep) } label: {
                     Image(systemName: "chevron.right").frame(width: 22, height: 24)
-                }.foregroundStyle(silver).accessibilityLabel("Increase \(control.title)")
+                }.foregroundStyle(p.inkSecondary).accessibilityLabel("Increase \(control.title)")
                     .frame(width: inset, alignment: .trailing)
             }
         }.frame(height: 24)

@@ -101,7 +101,7 @@ import kotlin.math.sin
  *   glint + soft lower-right internal bounce), cleared when seated on the bayonet
  * - Colored glass-edge refraction lip
  * - Physical drop shadow when loose or lifting (ring-only when seated!)
- * - Recessed 12-o'clock engraved alignment tick glowing Optical Coral when seated
+ * - Recessed 12-o'clock engraved alignment tick glowing Rebate Gold when seated
  */
 @Composable
 fun MachinedFilterRing(
@@ -113,7 +113,7 @@ fun MachinedFilterRing(
 ) {
     val palette = LocalOpticalPalette.current
     val glassColor = filter?.let { Color(0xFF000000.toInt() or it.rgbHex) }
-    val coral = palette.coral
+    val signal = palette.wellSignal
 
     Canvas(modifier = modifier.size(size)) {
         val side = this.size.minDimension
@@ -323,14 +323,14 @@ fun MachinedFilterRing(
             )
         }
 
-        // Recessed 12-o'clock engraved alignment tick (glows Optical Coral with soft halo when seated!)
+        // Recessed 12-o'clock engraved alignment tick (glows crisp Rebate Gold with soft halo when seated!)
         val tickW = max(2.2f, side * 0.036f)
         val tickH = max(3.5f, bezel * 0.56f)
         val tickTopLeft = Offset(center.x - tickW / 2f, center.y - radius + bezel * 0.20f)
         if (seated) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    0.0f to coral.copy(alpha = 0.55f),
+                    0.0f to signal.copy(alpha = 0.58f),
                     1.0f to Color.Transparent,
                     center = Offset(center.x, tickTopLeft.y + tickH / 2f),
                     radius = max(tickH * 1.4f, 6.dp.toPx()),
@@ -340,7 +340,7 @@ fun MachinedFilterRing(
             )
         }
         drawRoundRect(
-            color = if (seated) coral else Color.White.copy(alpha = if (lifting) 0.94f else 0.74f),
+            color = if (seated) signal else Color.White.copy(alpha = if (lifting) 0.94f else 0.74f),
             topLeft = tickTopLeft,
             size = Size(tickW, tickH),
             cornerRadius = CornerRadius(tickW / 2f, tickW / 2f),
@@ -442,7 +442,7 @@ fun SpectralFiltersMount(
                         style = Stroke(0.9.dp.toPx()),
                     )
                     if (targeted) {
-                        drawCircle(palette.coral, radius = r - 1f, center = c, style = Stroke(2.dp.toPx()))
+                        drawCircle(palette.wellSignal, radius = r - 1f, center = c, style = Stroke(2.dp.toPx()))
                     }
                 }
 
@@ -523,7 +523,7 @@ fun SpectralFiltersMount(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp,
-                                color = palette.coral,
+                                color = palette.signal,
                                 modifier = Modifier
                                     .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -602,13 +602,13 @@ fun SpectralFiltersMount(
                             radius = r,
                         )
                         drawCircle(
-                            color = if (on) palette.coral.copy(0.85f) else palette.lineStrong,
+                            color = if (on) palette.signal.copy(0.85f) else palette.lineStrong,
                             radius = r - 0.5f,
                             style = Stroke(if (on) 1.3.dp.toPx() else 0.8.dp.toPx()),
                         )
                     }
                     if (on) {
-                        Icon(Icons.Default.Check, null, tint = palette.coral, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Check, null, tint = palette.signal, modifier = Modifier.size(14.dp))
                     }
                 }
                 Spacer(Modifier.height(5.dp))
@@ -617,7 +617,7 @@ fun SpectralFiltersMount(
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (on) palette.coral else palette.ink2,
+                    color = if (on) palette.signal else palette.ink2,
                 )
             }
 
@@ -724,7 +724,7 @@ fun OpticalFilterBayInline(
                                     .padding(top = 1.dp)
                                     .size(width = 2.5.dp, height = 5.dp)
                                     .clip(RoundedCornerShape(1.dp))
-                                    .background(palette.coral),
+                                    .background(palette.wellSignal),
                             )
                         }
                     }
@@ -808,7 +808,7 @@ fun OpticalPathDiagram(
                 fontSize = 8.5.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                color = palette.coral,
+                color = palette.wellSignal,
             )
         }
 
@@ -1111,8 +1111,8 @@ fun FilterDataSheetContent(
                 val ptX = ((probeNm - 380f) / 400f).coerceIn(0f, 1f) * w
                 val ptNormY = ((probeVal - minY) / ySpan).coerceIn(0.0, 1.0)
                 val ptY = h - 10f - (ptNormY * (h - 24f)).toFloat()
-                drawLine(palette.coral.copy(alpha = 0.56f), Offset(ptX, 6f), Offset(ptX, h - 6f), 1.2.dp.toPx())
-                drawCircle(palette.coral, radius = 4.5.dp.toPx(), center = Offset(ptX, ptY))
+                drawLine(palette.signal.copy(alpha = 0.56f), Offset(ptX, 6f), Offset(ptX, h - 6f), 1.2.dp.toPx())
+                drawCircle(palette.signal, radius = 4.5.dp.toPx(), center = Offset(ptX, ptY))
                 drawCircle(Color.White, radius = 8.dp.toPx(), center = Offset(ptX, ptY), style = Stroke(1.3.dp.toPx()))
             }
 

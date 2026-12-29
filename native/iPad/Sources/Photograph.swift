@@ -1,13 +1,6 @@
 import SwiftUI
 import UIKit
 
-extension Color {
-    static let surround = FilmIdentity.surround
-    static let marker = FilmIdentity.signal
-    static let silver = FilmIdentity.silver
-    static let rule = FilmIdentity.rule
-}
-
 private struct RenderedSurface: Equatable {
     let base: CGImage
     let tileRect: CGRect?
@@ -157,7 +150,7 @@ struct PrintView: View {
             if let error {
                 Text(error).font(.caption).padding().background(.black.opacity(0.8))
             } else if image == nil {
-                ProgressView().tint(.marker).controlSize(.small)
+                ProgressView().tint(FilmIdentity.signal).controlSize(.small)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -543,7 +536,7 @@ private struct DetailView: View {
             ForEach(stops, id: \.self) { stop in
                 let selected = abs(level - CGFloat(stop)) < 0.05
                 Button { power = CGFloat(stop) } label: {
-                    Text("\(stop)×").foregroundStyle(selected ? Color.marker : Color.white.opacity(0.68))
+                    Text("\(stop)×").foregroundStyle(selected ? FilmIdentity.signal : Color.white.opacity(0.68))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("detail-\(stop)")
@@ -623,7 +616,7 @@ private struct ZoomCanvas: View, Animatable {
                         Brackets(crop: crop.relative(to: region))
                         if let box = Framing(session.edit.crop).visible(session.edit.subject, sourceSize: session.frame.size, geometry: session.edit.geometry), session.edit.assisted {
                             let subject = box.relative(to: region)
-                            Rectangle().stroke(Color.marker, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                            Rectangle().stroke(FilmIdentity.signal, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                                 .frame(width: visible.width * subject.width, height: visible.height * subject.height)
                                 .position(x: visible.width * subject.midX, y: visible.height * subject.midY)
                         }

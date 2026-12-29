@@ -488,7 +488,8 @@ private struct OpticalInstrumentRail: View {
                         }
                         .buttonStyle(.plain)
                         .popover(isPresented: $showPrecise, arrowEdge: .leading) {
-                            Parameter(axis: axis, m: m, scale: scale, size: 14).editor
+                            ParameterEditorPopover(axis: axis, m: m, scale: scale) { showPrecise = false }
+                                .environment(\.opticalLightTable, lightTable)
                         }
                         .help("Click for precise numeric entry, Auto RAW exposure, or lock")
 
@@ -606,15 +607,8 @@ private struct OpticalInstrumentRail: View {
                         }
                         .buttonStyle(.plain)
                         .popover(isPresented: $showStockPopover, arrowEdge: .leading) {
-                            let ctrl = FilmControl(m: m, layout: layout)
-                            HStack(alignment: .top, spacing: 0) {
-                                ctrl.contact.padding(20)
-                                Hairline(vertical: true)
-                                ctrl.options
-                            }
-                            .fixedSize()
-                            .background(FilmIdentity.panel)
-                            .preferredColorScheme(.dark)
+                            FilmControlPopover(m: m, layout: layout) { showStockPopover = false }
+                                .environment(\.opticalLightTable, lightTable)
                         }
                     }
 
@@ -681,7 +675,8 @@ private struct OpticalInstrumentRail: View {
                     }
                     .buttonStyle(.plain)
                     .popover(isPresented: $showLabPopover, arrowEdge: .leading) {
-                        LabReadout(m: m, scale: scale, axis: axis, layout: layout).details
+                        LabReadoutPopover(m: m, scale: scale, axis: axis) { showLabPopover = false }
+                            .environment(\.opticalLightTable, lightTable)
                     }
 
                     Spacer()
@@ -948,8 +943,10 @@ struct Desktop: View {
         Group {
             if m.inStockLab {
                 StockLab(m: m, titleInset: titleInset)
+                    .environment(\.opticalLightTable, lightTable)
             } else if m.inScan {
                 ScanStudio(m: m, titleInset: titleInset, initialGrid: m.compareOutputsOnOpen)
+                    .environment(\.opticalLightTable, lightTable)
             } else {
                 Group {
                     if m.browsing { Gallery(m: m, inset: titleInset) }
@@ -966,9 +963,11 @@ struct Desktop: View {
                 } isTargeted: { m.over = $0 }
                 .sheet(isPresented: $m.showProofsSheet) {
                     ProofsHistorySheet(m: m, scan: nil)
+                        .environment(\.opticalLightTable, lightTable)
                 }
                 .sheet(isPresented: $m.showBatchExportSheet) {
                     MacBatchExportSheet(m: m, defaultScope: .current, repeatLast: m.batchExportRepeatLast)
+                        .environment(\.opticalLightTable, lightTable)
                 }
             }
         }
@@ -1104,6 +1103,7 @@ struct Desktop: View {
                     .sheet(isPresented: $cropping) {
                         CropEditor(size: m.originalSize, current: m.edit.crop, currentGeometry: m.edit.geometry,
                                    load: m.cropProof, apply: m.setCrop)
+                            .environment(\.opticalLightTable, lightTable)
                             .frame(width: 780, height: 660)
                     }
 

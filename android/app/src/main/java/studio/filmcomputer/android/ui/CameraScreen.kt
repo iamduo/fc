@@ -10,6 +10,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
 import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
 import android.view.OrientationEventListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,14 +52,16 @@ import androidx.compose.material.icons.filled.GridOff
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -92,6 +96,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,6 +120,7 @@ import studio.filmcomputer.android.core.FilmStoragePaths
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.PrintSaveDestination
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -195,6 +201,9 @@ private fun CameraScreenContent(vm: AppViewModel) {
     var showFilterData by remember { mutableStateOf<LensFilter?>(null) }
     var showSensorDialog by remember { mutableStateOf(false) }
     var glViewRef by remember { mutableStateOf<GLSurfaceView?>(null) }
+    var liveExposureNs by remember { mutableStateOf<Long?>(null) }
+    var liveIso by remember { mutableStateOf<Int?>(null) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     LaunchedEffect(flashAlphaTarget) {
         if (flashAlphaTarget > 0f) {
@@ -248,6 +257,12 @@ private fun CameraScreenContent(vm: AppViewModel) {
 
     LaunchedEffect(controller, renderer) {
         controller.setFrameCalibrationListener { cal -> renderer.submitFrameCalibration(cal) }
+        controller.setExposureTelemetryListener { expNs, iso ->
+            mainHandler.post {
+                liveExposureNs = expNs
+                liveIso = iso
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -342,6 +357,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
         orientListener.enable()
         onDispose {
             orientListener.disable()
+            controller.setExposureTelemetryListener(null)
             controller.stopThread()
             renderer.release()
         }
@@ -369,7 +385,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                 Spacer(Modifier.height(22.dp))
                 Button(
                     onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                     shape = RoundedCornerShape(7.dp),
                 ) { Text("Allow camera", fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.height(8.dp))
@@ -424,7 +440,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (vm.cameraLiveFx) palette.coral else palette.ink3.copy(0.45f)),
+                                .background(if (vm.cameraLiveFx) palette.signal else palette.ink3.copy(0.45f)),
                         )
                         Text(
                             "G+H",
@@ -494,12 +510,12 @@ private fun CameraScreenContent(vm: AppViewModel) {
                     }
                     drawPath(mask, Color(0xC7070709))
 
-                    drawRect(Color.White.copy(alpha = 0.24f), Offset(fx, fy), Size(frameW, frameH), style = Stroke(0.8.dp.toPx()))
+                    drawRect(Color.White.copy(alpha = 0.22f), Offset(fx, fy), Size(frameW, frameH), style = Stroke(1f))
 
-                    // Brightline rangefinder L-brackets
-                    val arm = 12.dp.toPx()
-                    val bs = 1.6.dp.toPx()
-                    val bc = Color(0xE8F3F2EE)
+                    // Precision 1px optical corner gate fiducials + edge registration hairlines
+                    val arm = 14.dp.toPx()
+                    val bs = 1.5.dp.toPx()
+                    val bc = Color(0xF0F3F2EE)
                     drawLine(bc, Offset(fx, fy), Offset(fx + arm, fy), bs)
                     drawLine(bc, Offset(fx, fy), Offset(fx, fy + arm), bs)
                     drawLine(bc, Offset(fx + frameW, fy), Offset(fx + frameW - arm, fy), bs)
@@ -508,6 +524,14 @@ private fun CameraScreenContent(vm: AppViewModel) {
                     drawLine(bc, Offset(fx, fy + frameH), Offset(fx, fy + frameH - arm), bs)
                     drawLine(bc, Offset(fx + frameW, fy + frameH), Offset(fx + frameW - arm, fy + frameH), bs)
                     drawLine(bc, Offset(fx + frameW, fy + frameH), Offset(fx + frameW, fy + frameH - arm), bs)
+
+                    // Subtle 1px center gate registration ticks along all 4 edges
+                    val tick = 5.dp.toPx()
+                    val tickCol = Color.White.copy(alpha = 0.34f)
+                    drawLine(tickCol, Offset(fx + frameW * 0.5f, fy), Offset(fx + frameW * 0.5f, fy + tick), 1f)
+                    drawLine(tickCol, Offset(fx + frameW * 0.5f, fy + frameH), Offset(fx + frameW * 0.5f, fy + frameH - tick), 1f)
+                    drawLine(tickCol, Offset(fx, fy + frameH * 0.5f), Offset(fx + tick, fy + frameH * 0.5f), 1f)
+                    drawLine(tickCol, Offset(fx + frameW, fy + frameH * 0.5f), Offset(fx + frameW - tick, fy + frameH * 0.5f), 1f)
 
                     if (vm.cameraShowGrid) {
                         for (i in 1..2) {
@@ -518,12 +542,12 @@ private fun CameraScreenContent(vm: AppViewModel) {
                         }
                     }
 
-                    // Minimal electronic horizon level
+                    // Minimal electronic horizon level (Rebate Gold when level within ±1.2°)
                     if (abs(tiltDegrees) < 25f) {
                         val cx = fx + frameW * 0.5f
                         val cy = fy + frameH * 0.5f
                         val isLevel = abs(tiltDegrees) <= 1.2f
-                        val lvlColor = if (isLevel) palette.coral else Color.White.copy(alpha = 0.42f)
+                        val lvlColor = if (isLevel) palette.signal else Color.White.copy(alpha = 0.42f)
                         val rad = Math.toRadians((if (sideways) 90.0 else 0.0) - tiltDegrees)
                         val halfLen = 22.dp.toPx()
                         val gap = 6.dp.toPx()
@@ -539,59 +563,133 @@ private fun CameraScreenContent(vm: AppViewModel) {
                         drawLine(Color.White.copy(0.26f), center + inner, center + outer, 1.dp.toPx())
                     }
 
-                    // Focus reticle
+                    // Calibrated Rebate Gold tap-to-focus optical reticle
                     focusPoint?.let { fp ->
                         val h = 24.dp.toPx()
                         val a = 7.dp.toPx()
-                        val s = 1.8.dp.toPx()
-                        drawLine(palette.coral, Offset(fp.x - h, fp.y - h), Offset(fp.x - h + a, fp.y - h), s)
-                        drawLine(palette.coral, Offset(fp.x - h, fp.y - h), Offset(fp.x - h, fp.y - h + a), s)
-                        drawLine(palette.coral, Offset(fp.x + h, fp.y - h), Offset(fp.x + h - a, fp.y - h), s)
-                        drawLine(palette.coral, Offset(fp.x + h, fp.y - h), Offset(fp.x + h, fp.y - h + a), s)
-                        drawLine(palette.coral, Offset(fp.x - h, fp.y + h), Offset(fp.x - h + a, fp.y + h), s)
-                        drawLine(palette.coral, Offset(fp.x - h, fp.y + h), Offset(fp.x - h, fp.y + h - a), s)
-                        drawLine(palette.coral, Offset(fp.x + h, fp.y + h), Offset(fp.x + h - a, fp.y + h), s)
-                        drawLine(palette.coral, Offset(fp.x + h, fp.y + h), Offset(fp.x + h, fp.y + h - a), s)
+                        val s = 1.6.dp.toPx()
+                        drawLine(palette.signal, Offset(fp.x - h, fp.y - h), Offset(fp.x - h + a, fp.y - h), s)
+                        drawLine(palette.signal, Offset(fp.x - h, fp.y - h), Offset(fp.x - h, fp.y - h + a), s)
+                        drawLine(palette.signal, Offset(fp.x + h, fp.y - h), Offset(fp.x + h - a, fp.y - h), s)
+                        drawLine(palette.signal, Offset(fp.x + h, fp.y - h), Offset(fp.x + h, fp.y - h + a), s)
+                        drawLine(palette.signal, Offset(fp.x - h, fp.y + h), Offset(fp.x - h + a, fp.y + h), s)
+                        drawLine(palette.signal, Offset(fp.x - h, fp.y + h), Offset(fp.x - h, fp.y + h - a), s)
+                        drawLine(palette.signal, Offset(fp.x + h, fp.y + h), Offset(fp.x + h - a, fp.y + h), s)
+                        drawLine(palette.signal, Offset(fp.x + h, fp.y + h), Offset(fp.x + h, fp.y + h - a), s)
+                        drawCircle(palette.signal, radius = 2.dp.toPx(), center = fp)
                     }
                 }
 
-                // Smoked-glass HUD status pill (stock · gate · mounted filter · roll)
+                // Top-left smoked-glass viewfinder status badges (emulsion + physical filter ring badge)
+                val activeStock = catalog.stocks.getOrElse(vm.cameraEdit.index) { catalog.stocks.first() }
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .clip(CircleShape)
-                        .background(palette.glass)
-                        .border(1.dp, palette.glassLine, CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val activeStock = catalog.stocks.getOrElse(vm.cameraEdit.index) { catalog.stocks.first() }
-                    Text(
-                        "${activeStock.name.uppercase()} · ${vm.cameraEdit.finish.gateMm.toInt()}MM",
-                        fontSize = 8.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.9.sp,
-                        color = palette.ink,
-                    )
-                    vm.cameraEdit.lens?.let { lf ->
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.glass)
+                            .border(1.dp, palette.glassLine, CircleShape)
+                            .clickable { showFinishSheet = true }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(5.5.dp).clip(CircleShape).background(palette.signal))
                         Text(
-                            "${lf.code} ${lf.compensation}",
+                            "${activeStock.name.uppercase()} · ${vm.cameraEdit.finish.gateMm.toInt()}MM",
                             fontSize = 8.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            letterSpacing = 0.6.sp,
-                            color = palette.coral,
+                            letterSpacing = 0.85.sp,
+                            color = palette.ink,
                         )
+                        val roll = vm.cameraActiveRollId?.let { id -> vm.index.rolls.firstOrNull { it.id == id } }
+                        if (roll != null) {
+                            Text(
+                                "· ${roll.name.uppercase()}",
+                                fontSize = 8.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.6.sp,
+                                color = palette.ink2,
+                            )
+                        }
                     }
-                    val roll = vm.cameraActiveRollId?.let { id -> vm.index.rolls.firstOrNull { it.id == id } }
-                    if (roll != null) {
-                        Text(
-                            roll.name.uppercase(),
-                            fontSize = 8.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 0.7.sp,
-                            color = palette.ink2,
+
+                    // Physical knurled filter ring badge for mounted spectral filter
+                    vm.cameraEdit.lens?.let { lf ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(palette.glass)
+                                .border(1.dp, palette.signal.copy(alpha = 0.55f), CircleShape)
+                                .clickable { showFilterData = lf }
+                                .padding(start = 4.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MachinedFilterRing(filter = lf, seated = true, size = 18.dp)
+                            Text(
+                                "${lf.code} ${lf.compensation.uppercase()}",
+                                fontSize = 8.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.6.sp,
+                                color = palette.signal,
+                            )
+                        }
+                    }
+                }
+
+                // Top-right engraved focal & aspect spec badge
+                activeLens?.let { lens ->
+                    Text(
+                        text = "${vm.cameraAspect.label} · ${lens.eq35Mm}MM",
+                        fontSize = 8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.85.sp,
+                        color = Color(0xCCF3F2EE),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clip(CircleShape)
+                            .background(palette.glass)
+                            .border(1.dp, palette.glassLine, CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+
+                // Engraved monospaced Shutter / ISO / EV / Stock optical telemetry ledger
+                if (!showFilterTray) {
+                    val shutterText = formatShutterSpeed(liveExposureNs)
+                    val isoText = liveIso?.let { "$it" } ?: "AUTO"
+                    val evText = String.format(Locale.US, "%+.1f", evSlider)
+                    val meta = remember(activeStock.id) { stockRebateMeta(activeStock, palette) }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(palette.glass)
+                            .border(1.dp, palette.glassLine, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ViewfinderTelemetryCell("SHUTTER", shutterText)
+                        TelemetryPipe()
+                        ViewfinderTelemetryCell("ISO", isoText)
+                        TelemetryPipe()
+                        ViewfinderTelemetryCell("EV", evText, accented = abs(evSlider) > 0.05f)
+                        TelemetryPipe()
+                        ViewfinderTelemetryCell(
+                            label = meta.chemistry,
+                            value = meta.speed,
+                            accented = true,
+                            onClick = { showFinishSheet = true },
                         )
                     }
                 }
@@ -628,7 +726,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                     size = 34.dp,
                                     modifier = Modifier.border(
                                         width = if (noneSelected) 1.5.dp else 0.dp,
-                                        color = if (noneSelected) palette.coral else Color.Transparent,
+                                        color = if (noneSelected) palette.signal else Color.Transparent,
                                         shape = CircleShape,
                                     ),
                                 )
@@ -637,7 +735,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                     "Bare",
                                     fontSize = 8.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = if (noneSelected) palette.coral else palette.ink2,
+                                    color = if (noneSelected) palette.signal else palette.ink2,
                                 )
                             }
 
@@ -655,7 +753,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                 ) {
                                     MachinedFilterRing(
                                         filter = lf,
-                                        seated = false,
+                                        seated = seated,
                                         size = 34.dp,
                                         modifier = Modifier.graphicsLayer {
                                             rotationZ = ringRot
@@ -669,7 +767,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                         fontSize = 8.5.sp,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = if (seated) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (seated) palette.coral else palette.ink2,
+                                        color = if (seated) palette.signal else palette.ink2,
                                     )
                                 }
                             }
@@ -722,17 +820,17 @@ private fun CameraScreenContent(vm: AppViewModel) {
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(if (mounted != null || showFilterTray) palette.elev else palette.surface)
-                                .border(1.dp, if (mounted != null || showFilterTray) palette.coral else palette.line, RoundedCornerShape(6.dp))
+                                .border(1.dp, if (mounted != null || showFilterTray) palette.signal else palette.line, RoundedCornerShape(6.dp))
                                 .clickable { showFilterTray = !showFilterTray }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
-                            MachinedFilterRing(filter = mounted, seated = false, size = 18.dp)
+                            MachinedFilterRing(filter = mounted, seated = mounted != null, size = 18.dp)
                             Text(
                                 mounted?.code ?: "FILTER",
                                 fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = if (mounted != null || showFilterTray) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (mounted != null || showFilterTray) palette.coral else palette.ink2,
+                                color = if (mounted != null || showFilterTray) palette.signal else palette.ink2,
                             )
                         }
                     }
@@ -776,7 +874,7 @@ private fun CameraScreenContent(vm: AppViewModel) {
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (abs(evSlider) > 0.05f) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (abs(evSlider) > 0.05f) palette.coral else palette.ink2,
+                        color = if (abs(evSlider) > 0.05f) palette.signal else palette.ink2,
                         modifier = Modifier
                             .width(38.dp)
                             .clickable {
@@ -879,12 +977,12 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                 modifier = Modifier.fillMaxSize().background(Color.Black.copy(0.55f)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(color = palette.coral, strokeWidth = 1.8.dp, modifier = Modifier.size(18.dp))
+                                CircularProgressIndicator(color = palette.signal, strokeWidth = 1.8.dp, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
 
-                    // Machined shutter release with satin-silver cap & threaded cable-release coral socket
+                    // Precision machined shutter release ring with radial knurling & Rebate Gold index pip
                     Box(
                         modifier = Modifier
                             .size(76.dp)
@@ -908,21 +1006,41 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                 radius = r,
                                 center = c,
                             )
+                            // Radial machined collar knurling ticks
+                            val knurlIn = r * 0.85f
+                            val knurlOut = r - 1.5f
+                            for (i in 0 until 48) {
+                                val a = (i / 48.0) * PI * 2.0
+                                val ca = cos(a).toFloat()
+                                val sa = sin(a).toFloat()
+                                drawLine(
+                                    color = if (i % 2 == 0) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f),
+                                    start = Offset(c.x + ca * knurlIn, c.y + sa * knurlIn),
+                                    end = Offset(c.x + ca * knurlOut, c.y + sa * knurlOut),
+                                    strokeWidth = 0.9f,
+                                )
+                            }
                             drawCircle(
-                                color = if (isCapturing) palette.coral else Color.White.copy(alpha = 0.28f),
+                                color = if (isCapturing) palette.signal else Color.White.copy(alpha = 0.30f),
                                 radius = r - 0.8f,
                                 center = c,
                                 style = Stroke(width = if (isCapturing) 2.2f else 1.2f),
                             )
-                            drawCircle(color = Color(0xFF08080A), radius = r * 0.84f, center = c)
-                            val capR = r * 0.75f
+                            // Engraved 12-o'clock Rebate Gold index pip on outer machined collar
+                            drawCircle(
+                                color = palette.signal,
+                                radius = 2.1.dp.toPx(),
+                                center = Offset(c.x, c.y - r * 0.91f),
+                            )
+                            drawCircle(color = Color(0xFF08080A), radius = r * 0.82f, center = c)
+                            val capR = r * 0.73f
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = if (isCapturing) {
                                         listOf(
-                                            lerp(palette.coral, Color.White, 0.2f),
-                                            palette.coral,
-                                            lerp(palette.coral, Color.Black, 0.22f),
+                                            lerp(palette.signal, Color.White, 0.22f),
+                                            palette.signal,
+                                            lerp(palette.signal, Color.Black, 0.22f),
                                         )
                                     } else {
                                         listOf(Color(0xFFFCFBF7), Color(0xFFE7E6E0), Color(0xFFC5C4BE))
@@ -939,8 +1057,9 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                 center = c,
                                 style = Stroke(width = 1f),
                             )
+                            // Machined Rebate Gold threaded cable-release center pip
                             drawCircle(
-                                color = if (isCapturing) Color(0xFF141414) else palette.coral,
+                                color = if (isCapturing) Color(0xFF0A0A0C) else palette.signal,
                                 radius = r * 0.145f,
                                 center = c,
                             )
@@ -1002,198 +1121,298 @@ private fun CameraScreenContent(vm: AppViewModel) {
     }
 
     if (showSensorDialog) {
-        AlertDialog(
-            onDismissRequest = { showSensorDialog = false },
-            containerColor = palette.rail,
-            title = { Text("Camera & Backup Settings", color = palette.ink) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionCaption("Capture format")
-                    CaptureCombo.entries.forEach { combo ->
-                        val sel = vm.cameraCombo == combo
-                        val shape = RoundedCornerShape(6.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(if (sel) palette.elev else palette.surface)
-                                .border(1.dp, if (sel) palette.invBg else palette.line, shape)
-                                .clickable { vm.setCameraComboMode(combo) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(modifier = Modifier.width(2.5.dp).height(24.dp).background(if (sel) palette.coral else Color.Transparent))
-                            Column {
-                                Text(combo.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) palette.ink else palette.ink2)
-                                Text(combo.detail, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
-                            }
-                        }
+        CameraSettingsSheet(
+            vm = vm,
+            lenses = lenses,
+            onLinkBackupFolder = {
+                showSensorDialog = false
+                backupFolderPicker.launch(vm.editBackup.initialPickerUri())
+            },
+            onDismiss = { showSensorDialog = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CameraSettingsSheet(
+    vm: AppViewModel,
+    lenses: List<CameraLensInfo>,
+    onLinkBackupFolder: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            PanelHeading(
+                title = "Camera & RAW Settings",
+                caption = "SPECTRAL VIEWFINDER · ARCHIVAL STORAGE",
+                trailing = {
+                    TextButton(onClick = onDismiss) {
+                        Text("DONE", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
                     }
+                },
+            )
 
-                    HairlineDivider()
-
-                    SectionCaption("Camera developed (HEIC / JPEG)")
-                    PrintSaveDestination.entries.forEach { dest ->
-                        val sel = vm.cameraPrintDestination == dest
-                        val shape = RoundedCornerShape(6.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(if (vm.cameraCombo.saveCompanion) 1f else 0.45f)
-                                .clip(shape)
-                                .background(if (sel) palette.elev else palette.surface)
-                                .border(1.dp, if (sel) palette.invBg else palette.line, shape)
-                                .clickable { vm.setCameraPrintDest(dest) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(modifier = Modifier.width(2.5.dp).height(24.dp).background(if (sel) palette.coral else Color.Transparent))
-                            Column {
-                                Text(dest.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) palette.ink else palette.ink2)
-                                Text(dest.detail, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
-                            }
-                        }
+            OpticalSectionHeader("01", "Capture format", vm.cameraCombo.shortLabel)
+            CaptureCombo.entries.forEach { combo ->
+                val sel = vm.cameraCombo == combo
+                val shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(if (sel) palette.elev else palette.surface)
+                        .border(if (sel) 1.3.dp else 1.dp, if (sel) palette.invBg else palette.line, shape)
+                        .clickable { vm.setCameraComboMode(combo) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(modifier = Modifier.width(3.dp).height(26.dp).clip(CircleShape).background(if (sel) palette.signal else palette.lineStrong))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(combo.label, fontSize = 13.5.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, color = if (sel) palette.ink else palette.ink2)
+                        Text(combo.detail, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
                     }
+                    if (sel) Box(Modifier.size(6.dp).clip(CircleShape).background(palette.signal))
+                }
+            }
 
-                    HairlineDivider()
+            HairlineDivider()
 
-                    SectionCaption("Camera RAW (.dng)")
-                    if (!vm.cameraCombo.keepRaw) {
-                        Text(
-                            "Skipped in HEIC only mode — temporary RAW is discarded after spectral development.",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.coral,
-                        )
+            OpticalSectionHeader("02", "Save destinations", "ARCHIVE PATHS")
+            Text("CAMERA DEVELOPED (HEIC / JPEG)", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = palette.ink3)
+            PrintSaveDestination.entries.forEach { dest ->
+                val sel = vm.cameraPrintDestination == dest
+                val shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (vm.cameraCombo.saveCompanion) 1f else 0.45f)
+                        .clip(shape)
+                        .background(if (sel) palette.elev else palette.surface)
+                        .border(if (sel) 1.2.dp else 1.dp, if (sel) palette.invBg else palette.line, shape)
+                        .clickable { vm.setCameraPrintDest(dest) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(modifier = Modifier.width(2.5.dp).height(24.dp).clip(CircleShape).background(if (sel) palette.signal else Color.Transparent))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dest.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) palette.ink else palette.ink2)
+                        Text(dest.detail, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
                     }
-                    DngSaveDestination.entries.forEach { dest ->
-                        val sel = vm.cameraDngDestination == dest
-                        val shape = RoundedCornerShape(6.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(if (vm.cameraCombo.keepRaw) 1f else 0.45f)
-                                .clip(shape)
-                                .background(if (sel) palette.elev else palette.surface)
-                                .border(1.dp, if (sel) palette.invBg else palette.line, shape)
-                                .clickable { vm.setCameraDngDest(dest) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(modifier = Modifier.width(2.5.dp).height(24.dp).background(if (sel) palette.coral else Color.Transparent))
-                            Column {
-                                Text(dest.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) palette.ink else palette.ink2)
-                                Text(dest.detail, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
-                            }
-                        }
+                }
+            }
+
+            Text("CAMERA RAW (.DNG)", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = palette.ink3, modifier = Modifier.padding(top = 2.dp))
+            if (!vm.cameraCombo.keepRaw) {
+                Text(
+                    "Skipped in HEIC only mode — temporary RAW is discarded after spectral development.",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.signal,
+                )
+            }
+            DngSaveDestination.entries.forEach { dest ->
+                val sel = vm.cameraDngDestination == dest
+                val shape = RoundedCornerShape(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (vm.cameraCombo.keepRaw) 1f else 0.45f)
+                        .clip(shape)
+                        .background(if (sel) palette.elev else palette.surface)
+                        .border(if (sel) 1.2.dp else 1.dp, if (sel) palette.invBg else palette.line, shape)
+                        .clickable { vm.setCameraDngDest(dest) }
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(modifier = Modifier.width(2.5.dp).height(24.dp).clip(CircleShape).background(if (sel) palette.signal else Color.Transparent))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(dest.label, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, color = if (sel) palette.ink else palette.ink2)
+                        Text(dest.detail, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
                     }
+                }
+            }
 
-                    HairlineDivider()
+            val linkedPath = vm.linkedFolderPath
+            val linkShape = RoundedCornerShape(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(linkShape)
+                    .background(palette.surface)
+                    .border(1.dp, if (linkedPath != null) palette.signal else palette.line, linkShape)
+                    .clickable(onClick = onLinkBackupFolder)
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    if (linkedPath != null) "Side-by-side linked: $linkedPath"
+                    else "Link Pictures/Film Computer/ for side-by-side .film.json",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (linkedPath != null) palette.signal else palette.ink,
+                )
+                Text(
+                    if (linkedPath != null) "Tap to change · live edits saved next to every RAW"
+                    else "Currently auto-mirroring edits to ${FilmStoragePaths.DOCS_ROOT}",
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.ink3,
+                )
+            }
 
-                    SectionCaption("RAW Edit Backup (.film.json)")
-                    val linkedPath = vm.linkedFolderPath
-                    val linkShape = RoundedCornerShape(6.dp)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(linkShape)
-                            .background(palette.surface)
-                            .border(1.dp, if (linkedPath != null) palette.coral else palette.line, linkShape)
-                            .clickable {
-                                showSensorDialog = false
-                                backupFolderPicker.launch(vm.editBackup.initialPickerUri())
-                            }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            if (linkedPath != null) "Side-by-side: $linkedPath"
-                            else "Link Pictures/Film Computer/ for side-by-side .film.json",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (linkedPath != null) palette.coral else palette.ink,
-                        )
-                        Text(
-                            if (linkedPath != null) "Tap to change · live edits saved next to every RAW"
-                            else "Currently auto-mirroring edits to ${FilmStoragePaths.DOCS_ROOT}",
-                            fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = palette.ink3,
-                        )
+            OpticalPill(
+                text = "Sync all RAWs & edits now",
+                active = false,
+                onClick = { vm.syncLibraryRawsToExternal(); onDismiss() },
+                modifier = Modifier.fillMaxWidth().height(36.dp),
+            )
+
+            HairlineDivider()
+
+            OpticalSectionHeader("03", "Viewfinder & lab", "LIVE PIPELINE")
+            val toggleCardShape = RoundedCornerShape(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(toggleCardShape)
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, toggleCardShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Lab Tech auto-assist", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                        Text("Off by default for WYSIWYG viewfinder prints", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
                     }
-
-                    TextButton(
-                        onClick = { vm.syncLibraryRawsToExternal(); showSensorDialog = false },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Sync all RAWs & edits now", fontSize = 11.sp, color = palette.coral)
+                    OpticalMeterSwitch(checked = vm.cameraLabTech, onCheckedChange = { vm.setCameraLabTechEnabled(it) })
+                }
+                HairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Live grain & halation", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                        Text("Real-time GPU spectral shader effects", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
                     }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Lab Tech auto-assist", fontSize = 13.sp, color = palette.ink)
-                            Text("Off by default for WYSIWYG viewfinder prints", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
-                        }
-                        OpticalMeterSwitch(
-                            checked = vm.cameraLabTech,
-                            onCheckedChange = { vm.setCameraLabTechEnabled(it) },
-                        )
+                    OpticalMeterSwitch(checked = vm.cameraLiveFx, onCheckedChange = { vm.setCameraLiveFxEnabled(it) })
+                }
+                HairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Export .film.json sidecar", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                        Text("Write portable recipe beside captured frames", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
                     }
+                    OpticalMeterSwitch(checked = vm.cameraSaveSidecar, onCheckedChange = { vm.setCameraSidecar(it) })
+                }
+            }
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Live grain & halation", fontSize = 13.sp, color = palette.ink)
-                        OpticalMeterSwitch(
-                            checked = vm.cameraLiveFx,
-                            onCheckedChange = { vm.setCameraLiveFxEnabled(it) },
-                        )
-                    }
+            HairlineDivider()
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Export .film.json sidecar", fontSize = 13.sp, color = palette.ink)
-                        OpticalMeterSwitch(
-                            checked = vm.cameraSaveSidecar,
-                            onCheckedChange = { vm.setCameraSidecar(it) },
-                        )
-                    }
-
-                    HairlineDivider()
-                    SectionCaption("Detected back lenses")
-                    lenses.forEach { l ->
-                        val shape = RoundedCornerShape(6.dp)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(palette.surface)
-                                .border(1.dp, palette.line, shape)
-                                .padding(8.dp),
-                        ) {
+            OpticalSectionHeader("04", "Detected back lenses", "${lenses.size} SENSORS")
+            lenses.forEach { l ->
+                val shape = RoundedCornerShape(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.line, shape)
+                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        "${l.zoomLabel} · ${l.eq35Mm} mm eq · ID ${l.physicalCameraId ?: l.openCameraId}",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.ink,
+                    )
+                    if (l.rawSizes.isEmpty()) {
+                        Text("RAW_SENSOR: not exposed", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
+                    } else {
+                        l.rawSizes.forEach { opt ->
                             Text(
-                                "${l.zoomLabel} (${l.eq35Mm} mm eq · id ${l.physicalCameraId ?: l.openCameraId})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.ink,
+                                "RAW ${opt.size.width}×${opt.size.height} (${opt.label})",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = palette.ink2,
                             )
-                            if (l.rawSizes.isEmpty()) {
-                                Text("RAW_SENSOR: not exposed", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
-                            } else {
-                                l.rawSizes.forEach { opt ->
-                                    Text(
-                                        "  RAW ${opt.size.width}×${opt.size.height} (${opt.label})",
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = palette.ink2,
-                                    )
-                                }
-                            }
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showSensorDialog = false }) { Text("Done", color = palette.coral) } },
+            }
+        }
+    }
+}
+
+private fun formatShutterSpeed(exposureNs: Long?): String {
+    if (exposureNs == null || exposureNs <= 0L) return "AUTO"
+    val secs = exposureNs / 1_000_000_000.0
+    return if (secs >= 0.45) {
+        String.format(Locale.US, "%.1fs", secs)
+    } else {
+        val denom = (1.0 / secs).roundToInt().coerceAtLeast(2)
+        "1/${denom}s"
+    }
+}
+
+@Composable
+private fun ViewfinderTelemetryCell(
+    label: String,
+    value: String,
+    accented: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val palette = LocalOpticalPalette.current
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
+        Text(
+            text = label,
+            fontSize = 7.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.9.sp,
+            color = palette.ink3,
+            maxLines = 1,
+        )
+        Text(
+            text = value,
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp,
+            color = if (accented) palette.signal else palette.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1243,7 +1462,7 @@ private fun TelemetryTap(text: String, highlight: Boolean, onClick: () -> Unit) 
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
         letterSpacing = 0.6.sp,
-        color = if (highlight) palette.coral else palette.ink,
+        color = if (highlight) palette.signal else palette.ink,
         modifier = Modifier
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),

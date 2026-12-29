@@ -171,7 +171,7 @@ private fun Action(title: String, onClick: () -> Unit) {
             fontFamily = FontFamily.Monospace,
             letterSpacing = 0.8.sp,
             fontWeight = FontWeight.Medium,
-            color = palette.coral,
+            color = palette.signal,
         )
     }
 }
@@ -248,7 +248,7 @@ private fun Disclosure(title: String, expanded: Boolean, onToggle: () -> Unit) {
 
 /**
  * Optical Instrument v3 41-tick caliper control row for Finish sliders.
- * Uses Optical Coral needle ONLY when `active == true`; crisp ink on secondary tracks.
+ * Uses Rebate Gold needle ONLY when `active == true`; crisp ink on secondary tracks.
  */
 @Composable
 private fun ScaleRow(
@@ -303,7 +303,7 @@ private fun ScaleRow(
                 Text(
                     display,
                     fontSize = 10.sp,
-                    color = if (active) palette.coral else palette.ink,
+                    color = if (active) palette.signal else palette.ink,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                 )
@@ -486,6 +486,98 @@ private fun ToneInspector(state: ScanState, tools: ScanInspectorTools) {
 @Composable
 private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
     val palette = LocalOpticalPalette.current
+    // 01 / Interactive 2D Color Head Reticle (Warmth × Tint)
+    OpticalSectionHeader("01", "Color head", "WARMTH × TINT")
+    Spacer(Modifier.height(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        state.active = WARMTH
+                        state.numeric = WARMTH
+                    }
+                    .padding(end = 4.dp),
+            ) {
+                Text(
+                    text = "W",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.ink2,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Text(
+                    text = WARMTH.format(state.finish.warmth),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-0.9).sp,
+                    lineHeight = 25.sp,
+                    color = if (abs(state.finish.warmth) > 0.005) palette.signal else palette.ink,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        state.active = TINT
+                        state.numeric = TINT
+                    }
+                    .padding(end = 4.dp),
+            ) {
+                Text(
+                    text = "T",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.ink2,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Text(
+                    text = TINT.format(state.finish.tint),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-0.9).sp,
+                    lineHeight = 25.sp,
+                    color = if (abs(state.finish.tint) > 0.005) palette.signal else palette.ink,
+                )
+            }
+            Text(
+                text = "DRAG RETICLE · COOL↔WARM · G↔M",
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.6.sp,
+                color = palette.ink3,
+            )
+        }
+        OpticalReticle(
+            mode = ReticleMode.ColorHead(
+                warmth = state.finish.warmth,
+                tint = state.finish.tint,
+                maxWarmth = WARMTH.high,
+                maxTint = TINT.high,
+                onPreview = { w, t ->
+                    state.active = WARMTH
+                    state.preview(state.committed.with(WARMTH, w).with(TINT, t))
+                },
+                onCommit = { w, t ->
+                    state.active = WARMTH
+                    state.commit(state.committed.with(WARMTH, w).with(TINT, t))
+                },
+            ),
+            size = 96.dp,
+        )
+    }
+
+    OpticalSectionHeader("02", "Neutral sampling", if (state.sampling) "TAP PHOTO" else "AUTO / SPOT", trailingAccent = state.sampling)
+    Spacer(Modifier.height(4.dp))
     Options(
         listOf(if (state.sampling) "Cancel sample" else "Sample neutral", "Suggested balance"),
         when {
@@ -514,16 +606,21 @@ private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
     HairlineDivider(Modifier.padding(top = 10.dp))
     val zone = tools.zone
     val masked = state.maskZone >= 0
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        SectionCaption("Color by tone", Modifier.weight(1f))
-        Action(if (masked) "Hide mask" else "Show mask") {
+    Spacer(Modifier.height(6.dp))
+    OpticalSectionHeader(
+        index = "03",
+        title = "Color by tone",
+        trailing = if (masked) "HIDE MASK" else "SHOW MASK",
+        trailingAccent = masked,
+        onTrailingClick = {
             state.ensureCanvas()
             state.sampling = false
             state.clipping = false
             state.actualPixels = false
             state.maskZone = if (masked) -1 else zone.ordinal
-        }
-    }
+        },
+    )
+    Spacer(Modifier.height(4.dp))
     Options(ScanColorZone.entries.map { it.title }, zone.ordinal) { i ->
         val next = ScanColorZone.entries[i]
         tools.zone = next
@@ -548,7 +645,7 @@ private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
                 .border(1.dp, palette.line, RoundedCornerShape(7.dp))
                 .padding(6.dp),
         ) {
-            val colors = listOf(palette.curveBlue, Color(0xFFF3F2EE), palette.curveAmber)
+            val colors = listOf(DarkroomPalette.curveBlue, Color(0xFFF3F2EE), DarkroomPalette.curveAmber)
             val lines = List(3) { Path() }
             repeat(97) { step ->
                 val t = step / 96.0
@@ -599,12 +696,17 @@ private fun ZoomOptions(state: ScanState) {
 
 @Composable
 private fun DetailInspector(state: ScanState) {
+    OpticalSectionHeader("01", "Magnification & presets", "1:1 CHECK")
+    Spacer(Modifier.height(4.dp))
     ZoomOptions(state)
     Note("Check a sharp edge and smooth grain at 1:1 before exporting.")
     val presets = ScanDetailPreset.entries
     Options(presets.map { it.title }, presets.indexOfFirst { state.finish.matches(it.apply(state.finish), ScanControl.detailControls) }) { i ->
         state.commit(presets[i].apply(state.committed))
     }
+    HairlineDivider(Modifier.padding(vertical = 6.dp))
+    OpticalSectionHeader("02", "Edge & grain", "MICROMETERS")
+    Spacer(Modifier.height(4.dp))
     Controls(state, ScanControl.detailControls)
 }
 
@@ -618,6 +720,8 @@ internal enum class ScanScopeKind(val title: String, val caption: String) {
 
 @Composable
 private fun Inspection(state: ScanState, tools: ScanInspectorTools) {
+    OpticalSectionHeader("01", "Inspection & clipping", if (state.clipping) "OVERLAY ON" else "CLEAN", trailingAccent = state.clipping)
+    Spacer(Modifier.height(4.dp))
     ZoomOptions(state)
     Row(verticalAlignment = Alignment.CenterVertically) {
         SectionCaption("Clipping", Modifier.weight(1f))
@@ -629,9 +733,13 @@ private fun Inspection(state: ScanState, tools: ScanInspectorTools) {
     }
     ClippingSummary(state, channels = true)
     HairlineDivider(Modifier.padding(vertical = 8.dp))
+    OpticalSectionHeader("02", "Optical scopes", tools.scope.title)
+    Spacer(Modifier.height(4.dp))
     Options(ScanScopeKind.entries.map { it.title }, tools.scope.ordinal) { tools.scope = ScanScopeKind.entries[it] }
     ScopeChart(tools.scope, state)
-    SectionCaption("Surround", Modifier.padding(top = 12.dp))
+    HairlineDivider(Modifier.padding(vertical = 8.dp))
+    OpticalSectionHeader("03", "Viewing surround", "CALIBRATED")
+    Spacer(Modifier.height(4.dp))
     val surrounds = listOf(DarkroomPalette.well, Color(0xFF808080), Color(0xFFDADADA))
     Options(listOf("Dark", "Mid-gray", "Light"), surrounds.indexOf(state.surround).coerceAtLeast(0)) {
         state.surround = surrounds[it]
@@ -665,7 +773,7 @@ private fun ClippingSummary(state: ScanState, channels: Boolean = false) {
                         String.format(Locale.US, "%s %.2f%%", end, v),
                         fontSize = 10.sp,
                         textAlign = TextAlign.End,
-                        color = if (v > 0.05f) palette.coral else palette.ink,
+                        color = if (v > 0.05f) palette.signal else palette.ink,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.weight(1f),
                     )
@@ -715,7 +823,7 @@ private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
                 val position = Offset(w * x.toFloat(), h * (1f - y.toFloat()))
                 if (step == 0) path.moveTo(position.x, position.y) else path.lineTo(position.x, position.y)
             }
-            drawPath(path, palette.coral, style = Stroke(1.8.dp.toPx()))
+            drawPath(path, palette.wellSignal, style = Stroke(1.8.dp.toPx()))
             return@Canvas
         }
         val s = scopes ?: return@Canvas
@@ -737,7 +845,7 @@ private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
                 drawCircle(rule, h / 4, style = Stroke(1.dp.toPx()))
                 drawLine(rule, Offset(center.x, 0f), Offset(center.x, h))
                 drawLine(rule, Offset(center.x - h / 2, center.y), Offset(center.x + h / 2, center.y))
-                density(s.vectorscope, 40, 40, (w - h) / 2, h, palette.coral)
+                density(s.vectorscope, 40, 40, (w - h) / 2, h, palette.wellSignal)
             }
             ScanScopeKind.CURVE -> Unit
         }

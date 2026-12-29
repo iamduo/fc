@@ -1144,8 +1144,12 @@ struct ScanDeck: View {
                 },
                 onReset: { resetControl(control) }
             )
+            .environment(\.opticalLightTable, lightTable)
         }
-        .sheet(isPresented: $showingGuide) { ScanGuide() }
+        .sheet(isPresented: $showingGuide) {
+            ScanGuide()
+                .environment(\.opticalLightTable, lightTable)
+        }
         .onChange(of: session.pinnedProof?.id) { _, id in
             if id != nil { selectDisplay(.pinned) }
             else if display == .pinned { selectDisplay(.single(.adjusted)) }
@@ -1174,6 +1178,7 @@ struct ScanDeck: View {
                 onUpdateActive: { updateActivePreset() },
                 onSaveAsActive: { name, group in saveAsActivePreset(name: name, group: group) }
             )
+            .environment(\.opticalLightTable, lightTable)
         }
         .sheet(isPresented: $showingProofs) {
             ProofsHistorySheet(
@@ -1183,6 +1188,7 @@ struct ScanDeck: View {
                 draftDecision: frozenDecision ?? session.stock.decision,
                 onRestored: { dismiss() }
             )
+            .environment(\.opticalLightTable, lightTable)
         }
         .onChange(of: presetStore.presets) { _, updated in
             if let active = activePreset {
@@ -1308,10 +1314,10 @@ struct ScanDeck: View {
                 Button { applyAndDismiss() } label: {
                     Text("Apply")
                         .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(p.invInk)
                         .padding(.horizontal, compact ? 12 : 16)
                         .frame(height: 36)
-                        .background(p.coral, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(p.invBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -1328,15 +1334,15 @@ struct ScanDeck: View {
     private func clippingButton(compact: Bool) -> some View {
         let p = OpticalPalette(lightTable: lightTable)
         let warns = clippingStats.hasOutputClipping || clippingStats.hasInputDiscard
-        let tint: Color = showingClipping ? p.coral : (warns ? Color.orange : p.ink)
+        let tint: Color = showingClipping ? p.signal : (warns ? p.redRay : p.ink)
         let iconName = (showingClipping || warns) ? "exclamationmark.triangle.fill" : "exclamationmark.triangle"
-        let dotColor: Color = clippingStats.output_high_pct >= clippingStats.output_low_pct ? p.coral : Color.blue
+        let dotColor: Color = clippingStats.output_high_pct >= clippingStats.output_low_pct ? p.signal : p.blueRay
         let bgColor: Color = showingClipping
-            ? p.coral.opacity(0.22)
-            : (warns ? Color.orange.opacity(0.14) : p.surface)
+            ? p.signal.opacity(0.20)
+            : (warns ? p.redRay.opacity(0.14) : p.surface)
         let borderColor: Color = showingClipping
-            ? p.coral
-            : (warns ? Color.orange.opacity(0.6) : p.line)
+            ? p.signal
+            : (warns ? p.redRay.opacity(0.6) : p.line)
         let summaryText = String(
             format: "Output low %.1f percent, high %.1f percent. Input discard low %.1f percent, high %.1f percent.",
             clippingStats.output_low_pct, clippingStats.output_high_pct,
@@ -1414,13 +1420,13 @@ struct ScanDeck: View {
                         .font(.system(size: 13, weight: hasActive ? .semibold : .medium))
                 }
             }
-            .foregroundStyle(modified ? Color.orange : (hasActive ? p.coral : p.ink))
+            .foregroundStyle(modified ? p.redRay : (hasActive ? p.signal : p.ink))
             .padding(.horizontal, compact ? 9 : 11)
             .frame(height: 36)
-            .background(hasActive ? p.coral.opacity(0.14) : p.surface,
+            .background(hasActive ? p.signal.opacity(0.14) : p.surface,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(modified ? Color.orange.opacity(0.7) : (hasActive ? p.coral.opacity(0.6) : p.line),
+                .strokeBorder(modified ? p.redRay.opacity(0.7) : (hasActive ? p.signal.opacity(0.6) : p.line),
                               lineWidth: 0.75))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -1604,6 +1610,11 @@ struct ScanDeck: View {
     private var outputsGridSection: some View {
         let tileByCode = Dictionary(uniqueKeysWithValues: outputTiles.map { ($0.code, $0) })
         let defaultEV = frozenPrintEV
+        let gold = FilmIdentity.signal
+        let invWhite = Color(red: 0.953, green: 0.949, blue: 0.933)
+        let invInk = Color(red: 0.047, green: 0.047, blue: 0.055)
+        let dim = Color.white.opacity(0.62)
+        let line = Color.white.opacity(0.14)
         return GeometryReader { geo in
             let compactGrid = geo.size.width < 580
             VStack(spacing: 10) {
@@ -1616,11 +1627,11 @@ struct ScanDeck: View {
                             Button { outputCompareMode = mode } label: {
                                 Text(mode.title)
                                     .font(.system(size: compactGrid ? 11.5 : 12.5, weight: selected ? .semibold : .regular))
-                                    .foregroundStyle(selected ? .black : Color.silver)
+                                    .foregroundStyle(selected ? invInk : dim)
                                     .padding(.horizontal, compactGrid ? 8 : 11)
                                     .frame(height: 30)
-                                    .background(selected ? Color.marker : Color.clear,
-                                                in: RoundedRectangle(cornerRadius: 6))
+                                    .background(selected ? invWhite : Color.clear,
+                                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     .contentShape(Rectangle())
                             }
                             .accessibilityIdentifier("scan-outputs-compare-\(mode.rawValue)")
@@ -1628,19 +1639,19 @@ struct ScanDeck: View {
                         }
                     }
                     .padding(2)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(line, lineWidth: 0.7))
 
                     // Full frame vs Linked detail toggle
                     HStack(spacing: 2) {
                         Button { outputLinkedDetail = false } label: {
                             Text("Full frame")
                                 .font(.system(size: compactGrid ? 11.5 : 12.5, weight: !outputLinkedDetail ? .semibold : .regular))
-                                .foregroundStyle(!outputLinkedDetail ? .white : Color.silver)
+                                .foregroundStyle(!outputLinkedDetail ? .white : dim)
                                 .padding(.horizontal, compactGrid ? 8 : 10)
                                 .frame(height: 30)
                                 .background(!outputLinkedDetail ? Color.white.opacity(0.14) : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: 6))
+                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("scan-outputs-full-frame")
@@ -1649,19 +1660,19 @@ struct ScanDeck: View {
                         Button { outputLinkedDetail = true } label: {
                             Text("Linked detail")
                                 .font(.system(size: compactGrid ? 11.5 : 12.5, weight: outputLinkedDetail ? .semibold : .regular))
-                                .foregroundStyle(outputLinkedDetail ? .white : Color.silver)
+                                .foregroundStyle(outputLinkedDetail ? .white : dim)
                                 .padding(.horizontal, compactGrid ? 8 : 10)
                                 .frame(height: 30)
                                 .background(outputLinkedDetail ? Color.white.opacity(0.14) : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: 6))
+                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("scan-outputs-linked-detail")
                         .accessibilityAddTraits(outputLinkedDetail ? .isSelected : [])
                     }
                     .padding(2)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(line, lineWidth: 0.7))
 
                     Spacer(minLength: 4)
 
@@ -1671,7 +1682,7 @@ struct ScanDeck: View {
                             Text("Fixed dev · grain · crop · Lab Tech")
                                 .font(.system(size: 11))
                         }
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(dim)
                         .lineLimit(1)
                     }
                 }
@@ -1679,7 +1690,7 @@ struct ScanDeck: View {
                 if let outputsError {
                     Text(outputsError)
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(gold)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
@@ -1709,10 +1720,10 @@ struct ScanDeck: View {
                     HStack(spacing: 6) {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 10.5))
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(gold)
                         Text("Apply switches to \(outputTitle) while holding Lab Tech totals. You can re-evaluate Lab Tech afterward.")
                             .font(.system(size: 11))
-                            .foregroundStyle(Color.silver)
+                            .foregroundStyle(dim)
                             .lineLimit(1).minimumScaleFactor(0.85)
                         Spacer()
                     }
@@ -1730,6 +1741,11 @@ struct ScanDeck: View {
         let ev = tile?.printEV ?? fallbackEV
         let level = String(format: "%+.2f EV", abs(ev) < 0.005 ? 0.0 : ev)
         let evText = EditingStage.outputExposureTitle(code.rawValue) + " " + level
+        let gold = FilmIdentity.signal
+        let invWhite = Color(red: 0.953, green: 0.949, blue: 0.933)
+        let invInk = Color(red: 0.047, green: 0.047, blue: 0.055)
+        let dim = Color.white.opacity(0.62)
+        let line = Color.white.opacity(0.14)
 
         return Button {
             selectNegativeOutput(code)
@@ -1745,41 +1761,41 @@ struct ScanDeck: View {
                             clippingOverlay: showingClipping
                         )
                     } else {
-                        ProgressView().tint(.marker).controlSize(.small)
+                        ProgressView().tint(gold).controlSize(.small)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(isActive ? Color.marker : Color.rule.opacity(0.85),
+                    .strokeBorder(isActive ? gold : line,
                                   lineWidth: isActive ? 2.0 : 0.75))
 
                 HStack(spacing: 5) {
                     Text(code.title)
                         .font(.system(size: compact ? 11.5 : 13, weight: isActive ? .semibold : .medium))
-                        .foregroundStyle(isActive ? .white : Color.silver)
+                        .foregroundStyle(isActive ? .white : dim)
                         .lineLimit(1).minimumScaleFactor(0.8)
 
                     if isNative {
-                        Text("Native")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white)
+                        Text("NATIVE")
+                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.88))
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
                             .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                     }
                     if isActive {
-                        Text("Active")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.black)
+                        Text("ACTIVE")
+                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(invInk)
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.marker, in: RoundedRectangle(cornerRadius: 4))
+                            .background(invWhite, in: RoundedRectangle(cornerRadius: 4))
                     }
                     if let status {
-                        Text(status.label)
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(status.isDraft ? Color.marker : Color.silver)
+                        Text(status.label.uppercased())
+                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(status.isDraft ? gold : dim)
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(status.isDraft ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
+                            .background(status.isDraft ? gold.opacity(0.16) : Color.white.opacity(0.08),
                                         in: RoundedRectangle(cornerRadius: 4))
                             .lineLimit(1)
                     }
@@ -1788,14 +1804,14 @@ struct ScanDeck: View {
 
                     Text(compact ? level : evText)
                         .font(.system(size: compact ? 9.5 : 10.5, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(dim)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
             }
             .padding(8)
-            .background(Color.white.opacity(isActive ? 0.065 : 0.025), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(isActive ? Color.marker.opacity(0.55) : Color.rule.opacity(0.45), lineWidth: 0.75))
+            .background(Color.white.opacity(isActive ? 0.065 : 0.025), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(isActive ? gold.opacity(0.55) : line, lineWidth: 0.75))
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("scan-output-tile-\(code.rawValue)")
@@ -2013,23 +2029,23 @@ struct ScanDeck: View {
                         .tracking(-1.2)
                         .foregroundStyle(p.ink)
                         .lineLimit(1).minimumScaleFactor(0.75)
-                    Text("W \(String(format: "%+.0f", liveDraft.warmth)) · T \(String(format: "%+.0f", liveDraft.tint))")
-                        .font(.system(size: 10, design: .monospaced))
+                    Text(String(format: "W %+.2f · T %+.2f", liveDraft.warmth, liveDraft.tint))
+                        .font(.system(size: 10, design: .monospaced).monospacedDigit())
                         .foregroundStyle(p.inkSecondary)
                 }
                 Spacer(minLength: 4)
                 OpticalReticleView(
                     mode: .colorHead(
-                        warmth: liveDraft.warmth / 100.0 * 0.6,
-                        tint: liveDraft.tint / 100.0 * 0.45,
+                        warmth: liveDraft.warmth,
+                        tint: liveDraft.tint,
                         value: liveDraft.warmth,
-                        domain: -100...100
+                        domain: ScanControl.warmth.low...ScanControl.warmth.high
                     ),
                     size: 92,
                     onColorDrag: { w, t in
                         var next = draft
-                        next.set(ScanControl.warmth.clamp(w / 0.6 * 100.0), for: .warmth)
-                        next.set(ScanControl.tint.clamp(t / 0.45 * 100.0), for: .tint)
+                        next.set(ScanControl.warmth.clamp(w), for: .warmth)
+                        next.set(ScanControl.tint.clamp(t), for: .tint)
                         macroAudition = next
                     },
                     onCommit: {
@@ -2083,99 +2099,104 @@ struct ScanDeck: View {
 
     @ViewBuilder
     private func activeFinishPresetBanner(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let def = personalDefaultApplied {
-                HStack(spacing: 6) {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Color.marker)
-                    Text("Personal default · \(def.name)")
+        let p = OpticalPalette(lightTable: lightTable)
+        OpticalCard(highlighted: true, padding: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let def = personalDefaultApplied {
+                    HStack(spacing: 6) {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(p.signal)
+                        Text("Personal default · \(def.name)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("Use neutral") {
+                            resetAllScan()
+                        }
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Spacer()
-                    Button("Use neutral") {
-                        resetAllScan()
+                        .foregroundStyle(p.signal)
+                        .accessibilityIdentifier("scan-clear-personal-default")
                     }
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Color.marker)
-                    .accessibilityIdentifier("scan-clear-personal-default")
-                }
-            }
-
-            if let preset = activePreset {
-                let modified = isActivePresetModified
-                HStack(spacing: 6) {
-                    Text("Finish preset: \(preset.name)")
-                        .font(.system(size: compact ? 12 : 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    if modified {
-                        Text("Modified")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
-                            .accessibilityIdentifier("scan-active-preset-modified")
-                    }
-                    Spacer()
-                    Text("\(Int((activePresetStrength * 100).rounded()))%")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.marker)
                 }
 
-                Slider(
-                    value: Binding(
-                        get: { activePresetStrength },
-                        set: { previewActivePresetStrength($0) }
-                    ),
-                    in: 0.0...1.0,
-                    step: 0.01,
-                    onEditingChanged: { editing in
-                        if !editing { commitActivePresetStrength() }
+                if let preset = activePreset {
+                    let modified = isActivePresetModified
+                    HStack(spacing: 6) {
+                        Text("Finish preset: \(preset.name)")
+                            .font(.system(size: compact ? 12 : 12.5, weight: .semibold))
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1)
+                        if modified {
+                            Text("MODIFIED")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(p.redRay)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(p.redRay.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                                .accessibilityIdentifier("scan-active-preset-modified")
+                        }
+                        Spacer()
+                        Text("\(Int((activePresetStrength * 100).rounded()))%")
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(p.signal)
                     }
-                )
-                .accessibilityIdentifier("scan-active-preset-strength")
-                .accessibilityLabel("Finish preset strength")
 
-                HStack(spacing: 6) {
-                    Button("Reload") { reloadActivePreset() }
+                    Slider(
+                        value: Binding(
+                            get: { activePresetStrength },
+                            set: { previewActivePresetStrength($0) }
+                        ),
+                        in: 0.0...1.0,
+                        step: 0.01,
+                        onEditingChanged: { editing in
+                            if !editing { commitActivePresetStrength() }
+                        }
+                    )
+                    .tint(p.signal)
+                    .accessibilityIdentifier("scan-active-preset-strength")
+                    .accessibilityLabel("Finish preset strength")
+
+                    HStack(spacing: 6) {
+                        Button("Reload") { reloadActivePreset() }
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(p.ink)
+                            .padding(.horizontal, 8).frame(height: 26)
+                            .background(p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.7))
+                            .accessibilityIdentifier("scan-preset-reload")
+
+                        Button("Update") { updateActivePreset() }
+                            .font(.system(size: 11.5, weight: modified ? .semibold : .medium))
+                            .foregroundStyle(modified ? p.invInk : p.ink)
+                            .padding(.horizontal, 8).frame(height: 26)
+                            .background(modified ? p.invBg : p.elevated,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(modified ? p.invBg : p.line, lineWidth: 0.7))
+                            .accessibilityIdentifier("scan-preset-update")
+
+                        Button("Save As…") {
+                            inlineSaveAsName = "\(preset.name) Copy"
+                            inlineSaveAsGroup = preset.group
+                            showingInlineSaveAs = true
+                        }
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(p.ink)
                         .padding(.horizontal, 8).frame(height: 26)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityIdentifier("scan-preset-reload")
+                        .background(p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.7))
+                        .accessibilityIdentifier("scan-preset-save-as")
 
-                    Button("Update") { updateActivePreset() }
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(modified ? .black : .white)
-                        .padding(.horizontal, 8).frame(height: 26)
-                        .background(modified ? Color.marker : Color.white.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityIdentifier("scan-preset-update")
+                        Spacer()
 
-                    Button("Save As…") {
-                        inlineSaveAsName = "\(preset.name) Copy"
-                        inlineSaveAsGroup = preset.group
-                        showingInlineSaveAs = true
+                        Button("Presets…") { showingPresets = true }
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(p.signal)
                     }
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8).frame(height: 26)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityIdentifier("scan-preset-save-as")
-
-                    Spacer()
-
-                    Button("Presets…") { showingPresets = true }
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.marker)
                 }
             }
         }
-        .padding(10)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.65))
     }
 
     // MARK: - Primary 5-Control Visual Scale
@@ -2203,6 +2224,7 @@ struct ScanDeck: View {
     // MARK: - Live Tone Curve & Per-Channel Clipping Readout
 
     private func toneCurveAndClippingSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let stats = clippingStats
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -2216,86 +2238,78 @@ struct ScanDeck: View {
                         if stats.hasInputDiscard {
                             Text("INPUT CLIP")
                                 .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(p.redRay)
                                 .padding(.horizontal, 5).padding(.vertical, 2)
-                                .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
+                                .background(p.redRay.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                         } else if stats.hasOutputClipping {
-                            Text("OUT CLIP")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5).padding(.vertical, 2)
-                                .background(Color.marker.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
+                            OpticalTag(text: "OUT CLIP", highlighted: true)
                         } else {
-                            Text("CLEAR")
-                                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.silver)
-                                .padding(.horizontal, 5).padding(.vertical, 2)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                            OpticalTag(text: "CLEAR")
                         }
                     }
 
                     // Separate Input vs Output clipping rows
                     HStack(spacing: 8) {
-                        Text("Input").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.silver)
+                        Text("Input").font(.system(size: 11, weight: .medium)).foregroundStyle(p.inkSecondary)
                             .frame(width: 44, alignment: .leading)
-                        clipPill(label: "Lo", pct: stats.input_low_pct, tint: .blue, warn: stats.input_low_pct > 0.05)
-                        clipPill(label: "Hi", pct: stats.input_high_pct, tint: .orange, warn: stats.input_high_pct > 0.05)
+                        clipPill(label: "Lo", pct: stats.input_low_pct, tint: p.blueRay, warn: stats.input_low_pct > 0.05, palette: p)
+                        clipPill(label: "Hi", pct: stats.input_high_pct, tint: p.redRay, warn: stats.input_high_pct > 0.05, palette: p)
                     }
                     HStack(spacing: 8) {
-                        Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.silver)
+                        Text("Output").font(.system(size: 11, weight: .medium)).foregroundStyle(p.inkSecondary)
                             .frame(width: 44, alignment: .leading)
-                        clipPill(label: "Lo", pct: stats.output_low_pct, tint: .blue, warn: stats.output_low_pct > 0.05)
-                        clipPill(label: "Hi", pct: stats.output_high_pct, tint: Color.marker, warn: stats.output_high_pct > 0.05)
+                        clipPill(label: "Lo", pct: stats.output_low_pct, tint: p.blueRay, warn: stats.output_low_pct > 0.05, palette: p)
+                        clipPill(label: "Hi", pct: stats.output_high_pct, tint: p.signal, warn: stats.output_high_pct > 0.05, palette: p)
                     }
 
                     Text(String(format: "Floor %.1f%% · Ceiling %.1f%%", liveDraft.blacks, liveDraft.whites))
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .lineLimit(1)
                 }
             }
 
             // Per-channel R / G / B low & high readout with text badges for accessibility
             HStack(spacing: 6) {
-                channelClippingCard(channel: "R", swatch: Color(red: 0.95, green: 0.34, blue: 0.32),
-                                    low: stats.r_low_pct, high: stats.r_high_pct)
-                channelClippingCard(channel: "G", swatch: Color(red: 0.36, green: 0.84, blue: 0.48),
-                                    low: stats.g_low_pct, high: stats.g_high_pct)
-                channelClippingCard(channel: "B", swatch: Color(red: 0.36, green: 0.62, blue: 0.98),
-                                    low: stats.b_low_pct, high: stats.b_high_pct)
+                channelClippingCard(channel: "R", swatch: p.redRay,
+                                    low: stats.r_low_pct, high: stats.r_high_pct, palette: p)
+                channelClippingCard(channel: "G", swatch: p.greenRay,
+                                    low: stats.g_low_pct, high: stats.g_high_pct, palette: p)
+                channelClippingCard(channel: "B", swatch: p.blueRay,
+                                    low: stats.b_low_pct, high: stats.b_high_pct, palette: p)
             }
             .accessibilityIdentifier("scan-clipping-channels")
         }
     }
 
-    private func clipPill(label: String, pct: Double, tint: Color, warn: Bool) -> some View {
+    private func clipPill(label: String, pct: Double, tint: Color, warn: Bool, palette p: OpticalPalette) -> some View {
         HStack(spacing: 3) {
             Text(label).font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(warn ? tint : Color.silver)
+                .foregroundStyle(warn ? tint : p.inkSecondary)
             Text(String(format: "%.1f%%", pct))
-                .font(.system(size: 10.5, weight: warn ? .semibold : .regular, design: .monospaced))
-                .foregroundStyle(warn ? .white : Color.silver)
+                .font(.system(size: 10.5, weight: warn ? .semibold : .regular, design: .monospaced).monospacedDigit())
+                .foregroundStyle(warn ? p.ink : p.inkSecondary)
         }
         .padding(.horizontal, 6).padding(.vertical, 2.5)
-        .background(warn ? tint.opacity(0.18) : Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(warn ? tint.opacity(0.55) : Color.rule.opacity(0.5), lineWidth: 0.5))
+        .background(warn ? tint.opacity(0.16) : p.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(warn ? tint.opacity(0.55) : p.line, lineWidth: 0.6))
     }
 
-    private func channelClippingCard(channel: String, swatch: Color, low: Double, high: Double) -> some View {
+    private func channelClippingCard(channel: String, swatch: Color, low: Double, high: Double, palette p: OpticalPalette) -> some View {
         let lowWarn = low > 0.05
         let highWarn = high > 0.05
         let badgeText = (highWarn && lowWarn) ? "L/H" : (highWarn ? "HI" : "LO")
-        let badgeColor: Color = highWarn ? Color.marker : Color.blue
-        let lowColor: Color = lowWarn ? Color(red: 0.45, green: 0.72, blue: 1.0) : Color.silver
-        let highColor: Color = highWarn ? Color.marker : Color.silver
-        let bgColor: Color = (lowWarn || highWarn) ? Color.white.opacity(0.07) : Color.white.opacity(0.035)
+        let badgeColor: Color = highWarn ? p.signal : p.blueRay
+        let lowColor: Color = lowWarn ? p.blueRay : p.inkSecondary
+        let highColor: Color = highWarn ? p.signal : p.inkSecondary
+        let bgColor: Color = (lowWarn || highWarn) ? p.elevated : p.surface
         let borderColor: Color = highWarn
-            ? Color.marker.opacity(0.45)
-            : (lowWarn ? Color.blue.opacity(0.45) : Color.rule.opacity(0.6))
+            ? p.signal.opacity(0.5)
+            : (lowWarn ? p.blueRay.opacity(0.5) : p.line)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Circle().fill(swatch).frame(width: 6, height: 6)
-                Text(channel).font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text(channel).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(p.ink)
                 Spacer(minLength: 2)
                 if lowWarn || highWarn {
                     Text(badgeText)
@@ -2304,24 +2318,24 @@ struct ScanDeck: View {
                 }
             }
             HStack(spacing: 4) {
-                Text("Lo").font(.system(size: 9.5)).foregroundStyle(Color.silver)
+                Text("Lo").font(.system(size: 9.5)).foregroundStyle(p.inkSecondary)
                 Spacer(minLength: 0)
                 Text(String(format: "%.1f%%", low))
-                    .font(.system(size: 10, weight: lowWarn ? .semibold : .regular, design: .monospaced))
+                    .font(.system(size: 10, weight: lowWarn ? .semibold : .regular, design: .monospaced).monospacedDigit())
                     .foregroundStyle(lowColor)
             }
             HStack(spacing: 4) {
-                Text("Hi").font(.system(size: 9.5)).foregroundStyle(Color.silver)
+                Text("Hi").font(.system(size: 9.5)).foregroundStyle(p.inkSecondary)
                 Spacer(minLength: 0)
                 Text(String(format: "%.1f%%", high))
-                    .font(.system(size: 10, weight: highWarn ? .semibold : .regular, design: .monospaced))
+                    .font(.system(size: 10, weight: highWarn ? .semibold : .regular, design: .monospaced).monospacedDigit())
                     .foregroundStyle(highColor)
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity)
-        .background(bgColor, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(borderColor, lineWidth: 0.6))
+        .background(bgColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(borderColor, lineWidth: 0.7))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(channel) channel clipping")
         .accessibilityValue(String(format: "Low %.1f percent, High %.1f percent", low, high))
@@ -2330,6 +2344,7 @@ struct ScanDeck: View {
     // MARK: - Tone Profiles (6 profiles + 0-100% Strength relative to profileEntry)
 
     private func toneProfileSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -2338,7 +2353,7 @@ struct ScanDeck: View {
                     if let selectedProfile {
                         Text(profileRefined ? "\(selectedProfile.title) · Refined" : selectedProfile.title)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(p.signal)
                             .lineLimit(1)
                     }
                 }
@@ -2346,7 +2361,7 @@ struct ScanDeck: View {
                 if selectedProfile != nil && profileEntry != nil {
                     Button("Reset profile") { resetToneProfile() }
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.signal)
                         .accessibilityIdentifier("scan-profile-reset")
                         .accessibilityHint("Restore tone controls before applying this profile without resetting the film")
                 }
@@ -2358,15 +2373,15 @@ struct ScanDeck: View {
                     Button { selectToneProfile(profile) } label: {
                         Text(profile.title)
                             .font(.system(size: compact ? 11.5 : 12, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? .white : Color.silver)
+                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity)
                             .frame(height: 34)
                             .padding(.horizontal, 6)
-                            .background(active ? Color.marker.opacity(0.20) : Color.white.opacity(0.05),
-                                        in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                .strokeBorder(active ? Color.marker : Color.rule, lineWidth: active ? 1.1 : 0.6))
+                            .background(active ? p.invBg : p.surface,
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.0 : 0.7))
                     }
                     .accessibilityIdentifier("scan-profile-\(profile.rawValue)")
                     .accessibilityAddTraits(active ? .isSelected : [])
@@ -2374,46 +2389,46 @@ struct ScanDeck: View {
             }
 
             if let selectedProfile {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Profile strength")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Text("\(Int((profileStrength * 100).rounded()))%")
-                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.marker)
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { profileStrength },
-                            set: { previewProfileStrength($0) }
-                        ),
-                        in: 0.0...1.0,
-                        step: 0.01,
-                        onEditingChanged: { editing in
-                            if !editing { commitProfileStrength() }
+                OpticalCard(padding: 10) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Profile strength")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(p.ink)
+                            Spacer()
+                            Text("\(Int((profileStrength * 100).rounded()))%")
+                                .font(.system(size: 12.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(p.signal)
                         }
-                    )
-                    .accessibilityIdentifier("scan-profile-strength")
-                    .accessibilityLabel("Tone profile strength")
-                    .accessibilityValue("\(Int((profileStrength * 100).rounded())) percent")
+                        Slider(
+                            value: Binding(
+                                get: { profileStrength },
+                                set: { previewProfileStrength($0) }
+                            ),
+                            in: 0.0...1.0,
+                            step: 0.01,
+                            onEditingChanged: { editing in
+                                if !editing { commitProfileStrength() }
+                            }
+                        )
+                        .tint(p.signal)
+                        .accessibilityIdentifier("scan-profile-strength")
+                        .accessibilityLabel("Tone profile strength")
+                        .accessibilityValue("\(Int((profileStrength * 100).rounded())) percent")
 
-                    // Affected controls summary
-                    let affected = profileAffectedControls(for: selectedProfile)
-                    if affected.isEmpty {
-                        Text("Linear neutral curve · 0% restores your starting tone edit.")
-                            .font(.system(size: 11)).foregroundStyle(Color.silver)
-                    } else {
-                        Text(affected.map { "\($0.shortTitle) \($0.format(liveDraft.value(for: $0), compact: true))" }.joined(separator: "  ·  "))
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(Color.silver)
-                            .fixedSize(horizontal: false, vertical: true)
+                        // Affected controls summary
+                        let affected = profileAffectedControls(for: selectedProfile)
+                        if affected.isEmpty {
+                            Text("Linear neutral curve · 0% restores your starting tone edit.")
+                                .font(.system(size: 11)).foregroundStyle(p.inkSecondary)
+                        } else {
+                            Text(affected.map { "\($0.shortTitle) \($0.format(liveDraft.value(for: $0), compact: true))" }.joined(separator: "  ·  "))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(p.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
-                .padding(10)
-                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.7), lineWidth: 0.5))
             }
         }
     }
@@ -2430,6 +2445,7 @@ struct ScanDeck: View {
     // MARK: - Linked Fade & Glow Macro Controls
 
     private func fadeGlowSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let fadeActive = abs(fadeValue) > 0.5
         let glowActive = abs(glowValue) > 0.5
         let anyActive = fadeActive || glowActive
@@ -2440,7 +2456,7 @@ struct ScanDeck: View {
                 if anyActive {
                     Button("Reset") { resetFadeGlow() }
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.signal)
                         .accessibilityIdentifier("scan-fadeglow-reset")
                 }
             }
@@ -2454,6 +2470,7 @@ struct ScanDeck: View {
                         ? linkedSummary(for: [.blacks, .shadowRolloff, .blackClip])
                         : "Drives Blacks, Shadow roll-off & Black clip",
                     active: fadeActive,
+                    palette: p,
                     onChange: { previewFadeGlow(fade: $0, glow: glowValue) },
                     onEnd: { commitFadeGlow() }
                 )
@@ -2466,6 +2483,7 @@ struct ScanDeck: View {
                         ? linkedSummary(for: [.whites, .highlightRolloff, .highlights])
                         : "Drives Whites, Highlight roll-off & Highlights",
                     active: glowActive,
+                    palette: p,
                     onChange: { previewFadeGlow(fade: fadeValue, glow: $0) },
                     onEnd: { commitFadeGlow() }
                 )
@@ -2480,40 +2498,40 @@ struct ScanDeck: View {
         return "→ " + list.map { "\($0.title) \($0.format(liveDraft.value(for: $0)))" }.joined(separator: " · ")
     }
 
-    private func macroRow(title: String, id: String, value: Double, caption: String, active: Bool,
+    private func macroRow(title: String, id: String, value: Double, caption: String, active: Bool, palette p: OpticalPalette,
                           onChange: @escaping (Double) -> Void, onEnd: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title).font(.system(size: 13, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? .white : Color.silver)
-                Spacer()
-                Text(String(format: "%+.0f", abs(value) < 0.5 ? 0.0 : value))
-                    .font(.system(size: 12.5, weight: active ? .semibold : .regular, design: .monospaced))
-                    .foregroundStyle(active ? Color.marker : Color.silver)
+        OpticalCard(highlighted: active, padding: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(title).font(.system(size: 13, weight: active ? .semibold : .medium))
+                        .foregroundStyle(active ? p.ink : p.inkSecondary)
+                    Spacer()
+                    Text(String(format: "%+.0f", abs(value) < 0.5 ? 0.0 : value))
+                        .font(.system(size: 12.5, weight: active ? .semibold : .regular, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(active ? p.signal : p.inkSecondary)
+                }
+                Slider(
+                    value: Binding(get: { value }, set: { onChange($0) }),
+                    in: -100.0...100.0,
+                    step: 1.0,
+                    onEditingChanged: { editing in if !editing { onEnd() } }
+                )
+                .tint(p.signal)
+                .accessibilityIdentifier(id)
+                .accessibilityLabel(title)
+                .accessibilityValue(String(format: "%+.0f", value))
+                Text(caption)
+                    .font(.system(size: 10.5, design: active ? .monospaced : .default))
+                    .foregroundStyle(active ? p.signal : p.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Slider(
-                value: Binding(get: { value }, set: { onChange($0) }),
-                in: -100.0...100.0,
-                step: 1.0,
-                onEditingChanged: { editing in if !editing { onEnd() } }
-            )
-            .accessibilityIdentifier(id)
-            .accessibilityLabel(title)
-            .accessibilityValue(String(format: "%+.0f", value))
-            Text(caption)
-                .font(.system(size: 10.5, design: active ? .monospaced : .default))
-                .foregroundStyle(active ? Color.marker.opacity(0.95) : Color.silver.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Color.white.opacity(active ? 0.06 : 0.03), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(active ? Color.marker.opacity(0.45) : Color.rule.opacity(0.5), lineWidth: 0.6))
     }
 
     // MARK: - Advanced Tone Collapsible Disclosure
 
     private func advancedToneSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let modifiedCount = ScanControl.toneAdvancedControls.filter {
             abs(liveDraft.value(for: $0) - $0.resetValue) > 1e-6
         }.count
@@ -2529,24 +2547,20 @@ struct ScanDeck: View {
                 HStack(spacing: 8) {
                     Image(systemName: showAdvancedTone ? "chevron.down" : "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .frame(width: 14)
                     SectionCaption("Advanced Tone")
                     if modifiedCount > 0 {
-                        Text("\(modifiedCount)")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.marker, in: Capsule())
+                        OpticalTag(text: "\(modifiedCount)", highlighted: true)
                     }
                     if inputThresholdsDiscard {
-                        Text("Input clip")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.orange)
+                        Text("INPUT CLIP")
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(p.redRay)
                     }
                     Spacer()
                     Text(showAdvancedTone ? "Hide" : "Levels & Roll-off")
-                        .font(.system(size: 11.5)).foregroundStyle(Color.silver)
+                        .font(.system(size: 11.5)).foregroundStyle(p.inkSecondary)
                 }
                 .frame(minHeight: 34)
                 .contentShape(Rectangle())
@@ -2555,75 +2569,81 @@ struct ScanDeck: View {
             .accessibilityLabel(showAdvancedTone ? "Collapse Advanced Tone" : "Expand Advanced Tone")
 
             if showAdvancedTone {
-                VStack(alignment: .leading, spacing: 10) {
-                    // 1. Input Clipping (discarding thresholds)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("INPUT CLIPPING (PRE-CURVE)")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.silver)
-                            Spacer()
-                            Text(String(format: "Lo %.1f%% · Hi %.1f%%",
-                                        clippingStats.input_low_pct, clippingStats.input_high_pct))
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(clippingStats.hasInputDiscard ? Color.orange : Color.silver)
-                        }
+                OpticalCard(padding: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        // 1. Input Clipping (discarding thresholds)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("INPUT CLIPPING (PRE-CURVE)")
+                                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                    .tracking(0.8)
+                                    .foregroundStyle(p.inkSecondary)
+                                Spacer()
+                                Text(String(format: "Lo %.1f%% · Hi %.1f%%",
+                                            clippingStats.input_low_pct, clippingStats.input_high_pct))
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(clippingStats.hasInputDiscard ? p.redRay : p.inkSecondary)
+                            }
 
-                        toneSliderRow(.blackClip)
-                        toneSliderRow(.whiteClip)
+                            toneSliderRow(.blackClip)
+                            toneSliderRow(.whiteClip)
 
-                        if inputThresholdsDiscard {
-                            HStack(alignment: .top, spacing: 7) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.orange)
-                                    .padding(.top, 1)
-                                Text(inputDiscardMessage)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.orange)
+                            if inputThresholdsDiscard {
+                                HStack(alignment: .top, spacing: 7) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(p.redRay)
+                                        .padding(.top, 1)
+                                    Text(inputDiscardMessage)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(p.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(p.redRay.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.redRay.opacity(0.45), lineWidth: 0.7))
+                                .accessibilityIdentifier("scan-input-clip-warning")
+                            } else if recoveringHeadroom {
+                                Text("White clip above 100% pulls linear highlight headroom back into range before shaping.")
+                                    .font(.system(size: 11)).foregroundStyle(p.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.6))
-                            .accessibilityIdentifier("scan-input-clip-warning")
-                        } else if recoveringHeadroom {
-                            Text("White clip above 100% pulls linear highlight headroom back into range before shaping.")
-                                .font(.system(size: 11)).foregroundStyle(Color.silver)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
-                    }
 
-                    // 2. Output Floor & Ceiling (non-destructive mapping)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("OUTPUT LEVELS (FLOOR / CEILING)")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.silver)
-                            Spacer()
-                            Text(String(format: "%.1f%% – %.1f%%", liveDraft.blacks, liveDraft.whites))
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(Color.silver)
+                        OpticalHairline()
+
+                        // 2. Output Floor & Ceiling (non-destructive mapping)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("OUTPUT LEVELS (FLOOR / CEILING)")
+                                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                    .tracking(0.8)
+                                    .foregroundStyle(p.inkSecondary)
+                                Spacer()
+                                Text(String(format: "%.1f%% – %.1f%%", liveDraft.blacks, liveDraft.whites))
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(p.inkSecondary)
+                            }
+                            toneSliderRow(.blacks)
+                            toneSliderRow(.whites)
+                            Text("Maps the output range without merging bright or dark detail.")
+                                .font(.system(size: 10.5)).foregroundStyle(p.inkSecondary)
                         }
-                        toneSliderRow(.blacks)
-                        toneSliderRow(.whites)
-                        Text("Maps the output range without merging bright or dark detail.")
-                            .font(.system(size: 10.5)).foregroundStyle(Color.silver.opacity(0.85))
-                    }
 
-                    // 3. Toe & Shoulder Roll-off
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("TOE & SHOULDER ROLL-OFF")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.silver)
-                        toneSliderRow(.shadowRolloff)
-                        toneSliderRow(.highlightRolloff)
+                        OpticalHairline()
+
+                        // 3. Toe & Shoulder Roll-off
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("TOE & SHOULDER ROLL-OFF")
+                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .tracking(0.8)
+                                .foregroundStyle(p.inkSecondary)
+                            toneSliderRow(.shadowRolloff)
+                            toneSliderRow(.highlightRolloff)
+                        }
                     }
                 }
-                .padding(10)
-                .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.6), lineWidth: 0.5))
             }
         }
     }
@@ -2720,6 +2740,7 @@ struct ScanDeck: View {
     // MARK: - Milestone 3: Color Treatments (4 treatments + independent 0-100% Strength)
 
     private func colorTreatmentsSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -2728,7 +2749,7 @@ struct ScanDeck: View {
                     if let selectedColorTreatment {
                         Text(colorTreatmentRefined ? "\(selectedColorTreatment.title) · Refined" : selectedColorTreatment.title)
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(p.signal)
                             .lineLimit(1)
                     }
                 }
@@ -2736,7 +2757,7 @@ struct ScanDeck: View {
                 if selectedColorTreatment != nil && colorEntry != nil {
                     Button("Reset color treatment") { resetColorTreatment() }
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.signal)
                         .accessibilityIdentifier("scan-color-treatment-reset")
                         .accessibilityHint("Restore color controls before applying this treatment without changing tone")
                 }
@@ -2748,15 +2769,15 @@ struct ScanDeck: View {
                     Button { selectColorTreatment(treatment) } label: {
                         Text(treatment.title)
                             .font(.system(size: compact ? 11.5 : 12, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? .white : Color.silver)
+                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
                             .lineLimit(1).minimumScaleFactor(0.85)
                             .frame(maxWidth: .infinity)
                             .frame(height: 34)
                             .padding(.horizontal, 8)
-                            .background(active ? Color.marker.opacity(0.20) : Color.white.opacity(0.05),
-                                        in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                .strokeBorder(active ? Color.marker : Color.rule, lineWidth: active ? 1.1 : 0.6))
+                            .background(active ? p.invBg : p.surface,
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.0 : 0.7))
                     }
                     .accessibilityIdentifier("scan-color-treatment-\(treatment.rawValue)")
                     .accessibilityAddTraits(active ? .isSelected : [])
@@ -2764,45 +2785,45 @@ struct ScanDeck: View {
             }
 
             if let selectedColorTreatment {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Color treatment strength")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Text("\(Int((colorTreatmentStrength * 100).rounded()))%")
-                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.marker)
-                    }
-                    Slider(
-                        value: Binding(
-                            get: { colorTreatmentStrength },
-                            set: { previewColorTreatmentStrength($0) }
-                        ),
-                        in: 0.0...1.0,
-                        step: 0.01,
-                        onEditingChanged: { editing in
-                            if !editing { commitColorTreatmentStrength() }
+                OpticalCard(padding: 10) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Color treatment strength")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(p.ink)
+                            Spacer()
+                            Text("\(Int((colorTreatmentStrength * 100).rounded()))%")
+                                .font(.system(size: 12.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(p.signal)
                         }
-                    )
-                    .accessibilityIdentifier("scan-color-treatment-strength")
-                    .accessibilityLabel("Color treatment strength")
-                    .accessibilityValue("\(Int((colorTreatmentStrength * 100).rounded())) percent")
+                        Slider(
+                            value: Binding(
+                                get: { colorTreatmentStrength },
+                                set: { previewColorTreatmentStrength($0) }
+                            ),
+                            in: 0.0...1.0,
+                            step: 0.01,
+                            onEditingChanged: { editing in
+                                if !editing { commitColorTreatmentStrength() }
+                            }
+                        )
+                        .tint(p.signal)
+                        .accessibilityIdentifier("scan-color-treatment-strength")
+                        .accessibilityLabel("Color treatment strength")
+                        .accessibilityValue("\(Int((colorTreatmentStrength * 100).rounded())) percent")
 
-                    let affected = colorTreatmentAffectedControls(for: selectedColorTreatment)
-                    if affected.isEmpty {
-                        Text("Original neutral color · 0% restores your starting color edit without affecting tone.")
-                            .font(.system(size: 11)).foregroundStyle(Color.silver)
-                    } else {
-                        Text(affected.map { "\($0.shortTitle) \($0.format(liveDraft.value(for: $0), compact: true))" }.joined(separator: "  ·  "))
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(Color.silver)
-                            .fixedSize(horizontal: false, vertical: true)
+                        let affected = colorTreatmentAffectedControls(for: selectedColorTreatment)
+                        if affected.isEmpty {
+                            Text("Original neutral color · 0% restores your starting color edit without affecting tone.")
+                                .font(.system(size: 11)).foregroundStyle(p.inkSecondary)
+                        } else {
+                            Text(affected.map { "\($0.shortTitle) \($0.format(liveDraft.value(for: $0), compact: true))" }.joined(separator: "  ·  "))
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(p.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
-                .padding(10)
-                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.7), lineWidth: 0.5))
             }
         }
     }
@@ -2818,7 +2839,8 @@ struct ScanDeck: View {
     // MARK: - Milestone 3: Global Balance, Neutral Sampling, Suggested Balance & Saturation
 
     private func globalColorSection(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionCaption("Global Balance & Saturation")
                 Spacer()
@@ -2831,7 +2853,7 @@ struct ScanDeck: View {
                         commit(next, recenter: false, source: .manual(.warmth))
                     }
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(p.inkSecondary)
                     .accessibilityIdentifier("scan-reset-global-color")
                 }
             }
@@ -2841,21 +2863,22 @@ struct ScanDeck: View {
                 Button { toggleNeutralSampler() } label: {
                     HStack(spacing: 6) {
                         if samplingBusy {
-                            ProgressView().controlSize(.mini).tint(Color.marker)
+                            ProgressView().controlSize(.mini).tint(samplingNeutral ? p.invInk : p.signal)
                         } else {
                             Image(systemName: samplingNeutral ? "eyedropper.full" : "eyedropper")
                                 .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(samplingNeutral ? p.signal : p.ink)
                         }
                         Text(samplingNeutral ? "Cancel Sample" : "Sample Neutral")
                             .font(.system(size: compact ? 12 : 12.5, weight: .medium))
                     }
-                    .foregroundStyle(samplingNeutral ? .black : .white)
+                    .foregroundStyle(samplingNeutral ? p.invInk : p.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
-                    .background(samplingNeutral ? Color.marker : Color.white.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(samplingNeutral ? Color.marker : Color.rule, lineWidth: 0.75))
+                    .background(samplingNeutral ? p.invBg : p.surface,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(samplingNeutral ? p.signal : p.line, lineWidth: samplingNeutral ? 1.1 : 0.75))
                 }
                 .accessibilityIdentifier("scan-sample-neutral")
                 .accessibilityHint("Tap then tap a neutral area on the photograph to compute white balance")
@@ -2863,7 +2886,7 @@ struct ScanDeck: View {
                 Button { requestBalanceSuggestion() } label: {
                     HStack(spacing: 6) {
                         if suggestingBalance {
-                            ProgressView().controlSize(.mini).tint(Color.marker)
+                            ProgressView().controlSize(.mini).tint(p.signal)
                         } else {
                             Image(systemName: "square.grid.2x2")
                                 .font(.system(size: 12.5, weight: .medium))
@@ -2871,13 +2894,13 @@ struct ScanDeck: View {
                         Text("Suggested Balance")
                             .font(.system(size: compact ? 12 : 12.5, weight: .medium))
                     }
-                    .foregroundStyle(showBalanceProofs ? Color.marker : .white)
+                    .foregroundStyle(showBalanceProofs ? p.signal : p.ink)
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
-                    .background(showBalanceProofs ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(showBalanceProofs ? Color.marker : Color.rule, lineWidth: 0.75))
+                    .background(showBalanceProofs ? p.elevated : p.surface,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(showBalanceProofs ? p.signal.opacity(0.75) : p.line, lineWidth: 0.75))
                 }
                 .disabled(suggestingBalance)
                 .accessibilityIdentifier("scan-suggest-balance")
@@ -2888,25 +2911,25 @@ struct ScanDeck: View {
                 HStack(spacing: 8) {
                     Image(systemName: "scope")
                         .font(.system(size: 13))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.signal)
                     Text("Tap a midtone neutral surface on the photograph to sample balance.")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(p.ink)
                     Spacer()
                 }
                 .padding(9)
-                .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.55), lineWidth: 0.75))
+                .background(p.signal.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.signal.opacity(0.55), lineWidth: 0.75))
                 .accessibilityIdentifier("scan-sample-armed-banner")
             }
 
             if let sampleError {
                 Text(sampleError)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(p.redRay)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                    .background(p.redRay.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
 
             if let sample = neutralSample {
@@ -2916,10 +2939,10 @@ struct ScanDeck: View {
             if let suggestError {
                 Text(suggestError)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(p.redRay)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                    .background(p.redRay.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
 
             if showBalanceProofs, let suggestion = balanceSuggestion {
@@ -2939,215 +2962,218 @@ struct ScanDeck: View {
     }
 
     private func neutralSamplerCard(_ sample: ScanNeutralSample) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let baseW = neutralBase?.warmth ?? draft.warmth
         let baseT = neutralBase?.tint ?? draft.tint
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: sample.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(sample.ok ? (sample.limited ? Color.orange : Color.green) : Color.orange)
-                    Text(sample.ok ? "Neutral Sample" : "Sample Rejected")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                Spacer()
-                Button("Resample") { toggleNeutralSampler() }
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.silver)
-                Button("Cancel") { cancelNeutralSampler() }
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color.marker)
-                    .accessibilityIdentifier("scan-neutral-cancel")
-            }
-
-            if !sample.ok {
-                Text(sample.reason)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("scan-neutral-rejected")
-            } else {
-                Text(String(format: "Solved cast: Warmth %+.2f · Tint %+.2f",
-                            sample.requestedWarmth, sample.requestedTint))
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Color.silver)
-
-                if sample.limited {
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.orange)
-                            .padding(.top, 1)
-                        Text(sample.reason)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityIdentifier("scan-neutral-limited")
-                }
-
-                HStack(spacing: 6) {
-                    neutralChoiceButton(
-                        id: "current", title: "Current",
-                        subtitle: String(format: "%+.2f / %+.2f", baseW, baseT),
-                        selected: neutralChoice == "current"
-                    )
-                    neutralChoiceButton(
-                        id: "half", title: "Half",
-                        subtitle: String(format: "%+.2f / %+.2f", sample.halfWarmth, sample.halfTint),
-                        selected: neutralChoice == "half"
-                    )
-                    neutralChoiceButton(
-                        id: "full", title: "Full",
-                        subtitle: String(format: "%+.2f / %+.2f", sample.fullWarmth, sample.fullTint),
-                        selected: neutralChoice == "full"
-                    )
-                }
-
+        return OpticalCard(highlighted: sample.ok, padding: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Compares unadjusted, 50%, and full correction on pre-gamut output.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Color.silver.opacity(0.85))
+                    HStack(spacing: 6) {
+                        Image(systemName: sample.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(sample.ok ? (sample.limited ? p.redRay : p.greenRay) : p.redRay)
+                        Text(sample.ok ? "Neutral Sample" : "Sample Rejected")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(p.ink)
+                    }
                     Spacer()
-                    Button("Done") { finishNeutralSampler() }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.marker)
-                        .accessibilityIdentifier("scan-neutral-done")
+                    Button("Resample") { toggleNeutralSampler() }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.inkSecondary)
+                    Button("Cancel") { cancelNeutralSampler() }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.signal)
+                        .accessibilityIdentifier("scan-neutral-cancel")
+                }
+
+                if !sample.ok {
+                    Text(sample.reason)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(p.redRay)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("scan-neutral-rejected")
+                } else {
+                    Text(String(format: "Solved cast: Warmth %+.2f · Tint %+.2f",
+                                sample.requestedWarmth, sample.requestedTint))
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(p.inkSecondary)
+
+                    if sample.limited {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(p.redRay)
+                                .padding(.top, 1)
+                            Text(sample.reason)
+                                .font(.system(size: 11))
+                                .foregroundStyle(p.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(p.redRay.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityIdentifier("scan-neutral-limited")
+                    }
+
+                    HStack(spacing: 6) {
+                        neutralChoiceButton(
+                            id: "current", title: "Current",
+                            subtitle: String(format: "%+.2f / %+.2f", baseW, baseT),
+                            selected: neutralChoice == "current"
+                        )
+                        neutralChoiceButton(
+                            id: "half", title: "Half",
+                            subtitle: String(format: "%+.2f / %+.2f", sample.halfWarmth, sample.halfTint),
+                            selected: neutralChoice == "half"
+                        )
+                        neutralChoiceButton(
+                            id: "full", title: "Full",
+                            subtitle: String(format: "%+.2f / %+.2f", sample.fullWarmth, sample.fullTint),
+                            selected: neutralChoice == "full"
+                        )
+                    }
+
+                    HStack {
+                        Text("Compares unadjusted, 50%, and full correction on pre-gamut output.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(p.inkSecondary)
+                        Spacer()
+                        Button("Done") { finishNeutralSampler() }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(p.signal)
+                            .accessibilityIdentifier("scan-neutral-done")
+                    }
                 }
             }
         }
-        .padding(10)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(sample.ok ? Color.marker.opacity(0.5) : Color.orange.opacity(0.6), lineWidth: 0.75))
     }
 
     private func neutralChoiceButton(id: String, title: String, subtitle: String, selected: Bool) -> some View {
-        Button { applyNeutralChoice(id) } label: {
+        let p = OpticalPalette(lightTable: lightTable)
+        return Button { applyNeutralChoice(id) } label: {
             VStack(spacing: 2) {
                 Text(title)
                     .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? .black : .white)
+                    .foregroundStyle(selected ? p.invInk : p.ink)
                 Text(subtitle)
-                    .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(selected ? .black.opacity(0.8) : Color.silver)
+                    .font(.system(size: 9.5, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(selected ? p.invInk.opacity(0.8) : p.inkSecondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6).padding(.horizontal, 4)
-            .background(selected ? Color.marker : Color.white.opacity(0.07),
-                        in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(selected ? Color.marker : Color.rule, lineWidth: 0.6))
+            .background(selected ? p.invBg : p.elevated,
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(selected ? p.invBg : p.line, lineWidth: 0.7))
         }
         .accessibilityIdentifier("scan-neutral-\(id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func suggestedBalanceProofsCard(_ suggestion: ScanBalanceSuggestion, compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 2)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                HStack(spacing: 6) {
-                    Text("Suggested Balance Proofs")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                    if !suggestion.withheld {
-                        Text("\(Int((suggestion.confidence * 100).rounded()))%")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 5).padding(.vertical, 1.5)
-                            .background(Color.green.opacity(0.85), in: Capsule())
+        return OpticalCard(padding: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    HStack(spacing: 6) {
+                        Text("Suggested Balance Proofs")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(p.ink)
+                        if !suggestion.withheld {
+                            Text("\(Int((suggestion.confidence * 100).rounded()))%")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(p.greenRay)
+                                .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                .background(p.greenRay.opacity(0.14), in: Capsule())
+                        }
                     }
+                    Spacer()
+                    Button("Close") { showBalanceProofs = false }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(p.inkSecondary)
+                        .accessibilityIdentifier("scan-suggest-close")
                 }
-                Spacer()
-                Button("Close") { showBalanceProofs = false }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.silver)
-                    .accessibilityIdentifier("scan-suggest-close")
-            }
 
-            if suggestion.withheld {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.orange)
-                        .padding(.top, 1)
-                    Text(suggestion.reason)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                if suggestion.withheld {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(p.redRay)
+                            .padding(.top, 1)
+                        Text(suggestion.reason)
+                            .font(.system(size: 11))
+                            .foregroundStyle(p.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(p.redRay.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.redRay.opacity(0.45), lineWidth: 0.7))
+                    .accessibilityIdentifier("scan-suggest-withheld")
                 }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.6))
-                .accessibilityIdentifier("scan-suggest-withheld")
-            }
 
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(suggestion.candidates) { candidate in
-                    let candidateScan = draft
-                        .with(candidate.warmth, for: .warmth)
-                        .with(candidate.tint, for: .tint)
-                    let applied = candidate.available
-                        && abs(liveDraft.warmth - candidate.warmth) < 0.005
-                        && abs(liveDraft.tint - candidate.tint) < 0.005
-                    Button { applyBalanceCandidate(candidate) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ZStack {
-                                PrintView(frame: session.frame, edit: editFor(scan: candidateScan),
-                                          resolution: .proof, secondary: true)
-                                    .frame(height: compact ? 64 : 76)
-                                    .frame(maxWidth: .infinity)
-                                    .clipped()
-                                    .opacity(candidate.available ? 1.0 : 0.35)
-                                if !candidate.available {
-                                    Text("Withheld")
-                                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(.orange)
-                                        .padding(.horizontal, 7).padding(.vertical, 3)
-                                        .background(.black.opacity(0.75), in: Capsule())
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(suggestion.candidates) { candidate in
+                        let candidateScan = draft
+                            .with(candidate.warmth, for: .warmth)
+                            .with(candidate.tint, for: .tint)
+                        let applied = candidate.available
+                            && abs(liveDraft.warmth - candidate.warmth) < 0.005
+                            && abs(liveDraft.tint - candidate.tint) < 0.005
+                        Button { applyBalanceCandidate(candidate) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ZStack {
+                                    PrintView(frame: session.frame, edit: editFor(scan: candidateScan),
+                                              resolution: .proof, secondary: true)
+                                        .frame(height: compact ? 64 : 76)
+                                        .frame(maxWidth: .infinity)
+                                        .clipped()
+                                        .opacity(candidate.available ? 1.0 : 0.35)
+                                    if !candidate.available {
+                                        Text("Withheld")
+                                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(p.redRay)
+                                            .padding(.horizontal, 7).padding(.vertical, 3)
+                                            .background(.black.opacity(0.75), in: Capsule())
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                                .overlay(RoundedRectangle(cornerRadius: 5)
+                                    .strokeBorder(applied ? p.signal : p.line,
+                                                  lineWidth: applied ? 1.5 : 0.7))
+
+                                HStack(spacing: 4) {
+                                    Text(candidate.title)
+                                        .font(.system(size: 11.5, weight: applied ? .semibold : .medium))
+                                        .foregroundStyle(candidate.available ? p.ink : p.inkTertiary)
+                                    Spacer(minLength: 2)
+                                    Text(String(format: "W%+.2f T%+.2f", candidate.warmth, candidate.tint))
+                                        .font(.system(size: 9.5, design: .monospaced).monospacedDigit())
+                                        .foregroundStyle(applied ? p.signal : p.inkSecondary)
+                                        .lineLimit(1).minimumScaleFactor(0.8)
                                 }
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                            .overlay(RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(applied ? Color.marker : Color.rule.opacity(0.8),
-                                              lineWidth: applied ? 1.5 : 0.6))
-
-                            HStack(spacing: 4) {
-                                Text(candidate.title)
-                                    .font(.system(size: 11.5, weight: applied ? .semibold : .medium))
-                                    .foregroundStyle(candidate.available ? .white : Color.silver.opacity(0.55))
-                                Spacer(minLength: 2)
-                                Text(String(format: "W%+.2f T%+.2f", candidate.warmth, candidate.tint))
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .foregroundStyle(applied ? Color.marker : Color.silver)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
-                            }
+                            .padding(6)
+                            .background(applied ? p.elevated : p.bg.opacity(0.45), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(applied ? p.signal.opacity(0.5) : p.line, lineWidth: 0.7))
                         }
-                        .padding(6)
-                        .background(Color.white.opacity(applied ? 0.09 : 0.04), in: RoundedRectangle(cornerRadius: 7))
+                        .disabled(!candidate.available)
+                        .accessibilityIdentifier("scan-suggest-\(candidate.id)")
+                        .accessibilityLabel("\(candidate.title) balance proof, warmth \(String(format: "%+.2f", candidate.warmth)), tint \(String(format: "%+.2f", candidate.tint))")
+                        .accessibilityAddTraits(applied ? .isSelected : [])
                     }
-                    .disabled(!candidate.available)
-                    .accessibilityIdentifier("scan-suggest-\(candidate.id)")
-                    .accessibilityLabel("\(candidate.title) balance proof, warmth \(String(format: "%+.2f", candidate.warmth)), tint \(String(format: "%+.2f", candidate.tint))")
-                    .accessibilityAddTraits(applied ? .isSelected : [])
                 }
             }
         }
-        .padding(10)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
     }
 
     // MARK: - Milestone 3: Three-Way Color by Tone + Ranges/Feather + Mask Preview
 
     private func colorByToneSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let zoneW = liveDraft.value(for: selectedColorZone.warmthControl)
         let zoneT = liveDraft.value(for: selectedColorZone.tintControl)
         let zoneModified = abs(draft.value(for: selectedColorZone.warmthControl)) > 1e-6
@@ -3161,22 +3187,23 @@ struct ScanDeck: View {
                 if zoneModified {
                     Button("Reset \(selectedColorZone.title)") { resetColorZone(selectedColorZone) }
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .accessibilityIdentifier("scan-reset-zone-\(selectedColorZone.rawValue)")
                 }
                 Button { toggleTonalMaskPreview() } label: {
                     HStack(spacing: 4) {
                         Image(systemName: maskActive ? "circle.lefthalf.filled" : "circle.dashed")
                             .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(maskActive ? p.signal : p.inkSecondary)
                         Text("Mask preview")
                             .font(.system(size: 11.5, weight: .medium))
                     }
-                    .foregroundStyle(maskActive ? .black : .white)
+                    .foregroundStyle(maskActive ? p.invInk : p.ink)
                     .padding(.horizontal, 9).frame(height: 28)
-                    .background(maskActive ? Color.marker : Color.white.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(maskActive ? Color.marker : Color.rule, lineWidth: 0.7))
+                    .background(maskActive ? p.invBg : p.surface,
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(maskActive ? p.signal : p.line, lineWidth: 0.75))
                 }
                 .accessibilityIdentifier("scan-tonal-mask-toggle")
                 .accessibilityAddTraits(maskActive ? .isSelected : [])
@@ -3189,10 +3216,12 @@ struct ScanDeck: View {
                         Button { tonalMaskZone = code } label: {
                             Text(label)
                                 .font(.system(size: 11, weight: sel ? .semibold : .regular))
-                                .foregroundStyle(sel ? .black : Color.silver)
+                                .foregroundStyle(sel ? p.invInk : p.inkSecondary)
                                 .frame(maxWidth: .infinity).frame(height: 26)
-                                .background(sel ? Color.marker : Color.white.opacity(0.06),
-                                            in: RoundedRectangle(cornerRadius: 5))
+                                .background(sel ? p.invBg : p.surface,
+                                            in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(sel ? p.invBg : p.line, lineWidth: 0.65))
                         }
                         .accessibilityIdentifier("scan-tonal-mask-\(code)")
                         .accessibilityAddTraits(sel ? .isSelected : [])
@@ -3207,26 +3236,25 @@ struct ScanDeck: View {
                     let hasEdit = abs(liveDraft.value(for: zone.warmthControl)) > 1e-6
                         || abs(liveDraft.value(for: zone.tintControl)) > 1e-6
                     let swatch: Color = (zone == .shadows)
-                        ? Color(red: 0.25, green: 0.56, blue: 0.98)
-                        : (zone == .midtones ? Color(red: 0.24, green: 0.80, blue: 0.48)
-                                             : Color(red: 0.98, green: 0.65, blue: 0.20))
+                        ? p.blueRay
+                        : (zone == .midtones ? p.greenRay : p.signal)
                     Button { selectColorZone(zone) } label: {
                         HStack(spacing: 5) {
                             Circle().fill(swatch).frame(width: 6, height: 6)
                             Text(zone.title)
                                 .font(.system(size: compact ? 12 : 12.5, weight: selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? .white : Color.silver)
+                                .foregroundStyle(selected ? p.ink : p.inkSecondary)
                             if hasEdit {
-                                Circle().fill(Color.marker).frame(width: 4.5, height: 4.5)
+                                Circle().fill(p.signal).frame(width: 4.5, height: 4.5)
                             }
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 34)
-                        .background(selected ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
-                                    in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(selected ? swatch.opacity(0.9) : Color.rule.opacity(0.7),
-                                          lineWidth: selected ? 1.1 : 0.6))
+                        .background(selected ? p.elevated : p.surface,
+                                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(selected ? swatch.opacity(0.9) : p.line,
+                                          lineWidth: selected ? 1.1 : 0.7))
                     }
                     .accessibilityIdentifier("scan-zone-\(zone.rawValue)")
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -3243,37 +3271,38 @@ struct ScanDeck: View {
             linkedBalanceReadoutBar(warmth: zoneW, tint: zoneT, idPrefix: "scan-zone-\(selectedColorZone.rawValue)")
 
             // Tonal zone weight curve + Shadow end / Highlight start / Feather sliders
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("TONAL RANGES & FEATHER")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.silver)
-                    Spacer()
-                    Text(String(format: "Sh %.2f · Hi %.2f · Fth %.2f",
-                                liveDraft.shadow_end, liveDraft.highlight_start, liveDraft.feather))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Color.silver)
-                }
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("TONAL RANGES & FEATHER")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(p.inkSecondary)
+                        Spacer()
+                        Text(String(format: "Sh %.2f · Hi %.2f · Fth %.2f",
+                                    liveDraft.shadow_end, liveDraft.highlight_start, liveDraft.feather))
+                            .font(.system(size: 10, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(p.inkSecondary)
+                    }
 
-                ScanTonalWeightPlot(finish: liveDraft, activeZone: selectedColorZone)
-                    .frame(height: compact ? 42 : 48)
+                    ScanTonalWeightPlot(finish: liveDraft, activeZone: selectedColorZone)
+                        .frame(height: compact ? 42 : 48)
 
-                ForEach(ScanControl.colorRangeControls) { control in
-                    colorSliderRow(control)
+                    ForEach(ScanControl.colorRangeControls) { control in
+                        colorSliderRow(control)
+                    }
                 }
             }
-            .padding(10)
-            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.6), lineWidth: 0.5))
         }
     }
 
     private func linkedBalanceReadoutBar(warmth: Double, tint: Double, idPrefix: String) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let r = ScanMath.linkedColorReadouts(warmth: warmth, tint: tint)
         let items: [(String, Double, Color)] = [
-            ("R–C", r.redCyan, Color(red: 0.96, green: 0.38, blue: 0.36)),
-            ("G–M", r.greenMagenta, Color(red: 0.36, green: 0.84, blue: 0.48)),
-            ("B–Y", r.blueYellow, Color(red: 0.38, green: 0.64, blue: 0.98)),
+            ("R–C", r.redCyan, p.redRay),
+            ("G–M", r.greenMagenta, p.greenRay),
+            ("B–Y", r.blueYellow, p.blueRay),
         ]
         return HStack(spacing: 6) {
             ForEach(items, id: \.0) { label, val, swatch in
@@ -3282,17 +3311,17 @@ struct ScanDeck: View {
                     Circle().fill(swatch).frame(width: 5.5, height: 5.5)
                     Text(label)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                     Spacer(minLength: 2)
                     Text(String(format: "%+.2f", abs(val) < 0.0005 ? 0.0 : val))
-                        .font(.system(size: 10.5, weight: active ? .semibold : .regular, design: .monospaced))
-                        .foregroundStyle(active ? .white : Color.silver)
+                        .font(.system(size: 10.5, weight: active ? .semibold : .regular, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(active ? p.ink : p.inkSecondary)
                 }
                 .padding(.horizontal, 7).padding(.vertical, 5)
                 .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(active ? 0.065 : 0.035), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(active ? swatch.opacity(0.45) : Color.rule.opacity(0.5), lineWidth: 0.5))
+                .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(active ? swatch.opacity(0.55) : p.line, lineWidth: 0.7))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -3391,6 +3420,7 @@ struct ScanDeck: View {
     // MARK: - Milestone 5: Manual Scanner Detail Tab
 
     private func detailSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let activePreset = matchedDetailPreset
         let isNativeMain = zoom.showingPixels
         let badgeText = isNativeMain ? "Native 1:1" : (loupeEnabled ? "Preview · Loupe 1:1" : "Preview")
@@ -3403,68 +3433,72 @@ struct ScanDeck: View {
             }
             return "Main canvas is scaled preview. Zoom to 1:1 or turn on the Native Loupe to judge fine detail accurately."
         }()
+        let badgeColor: Color = (isNativeMain || loupeEnabled) ? p.signal : p.redRay
 
         return VStack(alignment: .leading, spacing: 12) {
             // Clear Preview vs Native 1:1 banner + quick zoom / loupe actions
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill((isNativeMain || loupeEnabled) ? Color.marker : Color.orange)
-                            .frame(width: 6.5, height: 6.5)
-                        Text(badgeText)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle((isNativeMain || loupeEnabled) ? Color.marker : .white)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 3.5)
-                    .background(((isNativeMain || loupeEnabled) ? Color.marker : Color.orange).opacity(0.16),
-                                in: Capsule())
-                    .overlay(Capsule().strokeBorder(((isNativeMain || loupeEnabled) ? Color.marker : Color.orange).opacity(0.55), lineWidth: 0.7))
-                    .accessibilityIdentifier("scan-detail-resolution-badge")
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                            if zoom.showingPixels {
-                                zoom = Zoom()
-                            } else { showActualPixels() }
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(badgeColor)
+                                .frame(width: 6.5, height: 6.5)
+                            Text(badgeText)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(badgeColor)
                         }
-                    } label: {
-                        Text(isNativeMain ? "Fit" : "1:1")
-                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(isNativeMain ? .black : .white)
+                        .padding(.horizontal, 8).padding(.vertical, 3.5)
+                        .background(badgeColor.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().strokeBorder(badgeColor.opacity(0.5), lineWidth: 0.7))
+                        .accessibilityIdentifier("scan-detail-resolution-badge")
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                                if zoom.showingPixels {
+                                    zoom = Zoom()
+                                } else { showActualPixels() }
+                            }
+                        } label: {
+                            Text(isNativeMain ? "Fit" : "1:1")
+                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(isNativeMain ? p.invInk : p.ink)
+                                .padding(.horizontal, 9).frame(height: 28)
+                                .background(isNativeMain ? p.invBg : p.elevated,
+                                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(isNativeMain ? p.invBg : p.line, lineWidth: 0.7))
+                        }
+                        .accessibilityIdentifier("scan-detail-toggle-1to1")
+
+                        Button {
+                            loupeEnabled.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(loupeEnabled ? p.signal : p.ink)
+                                Text("Loupe")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundStyle(loupeEnabled ? p.invInk : p.ink)
                             .padding(.horizontal, 9).frame(height: 28)
-                            .background(isNativeMain ? Color.marker : Color.white.opacity(0.10),
-                                        in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .accessibilityIdentifier("scan-detail-toggle-1to1")
-
-                    Button {
-                        loupeEnabled.toggle()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("Loupe")
-                                .font(.system(size: 11.5, weight: .semibold))
+                            .background(loupeEnabled ? p.invBg : p.elevated,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(loupeEnabled ? p.signal : p.line, lineWidth: 0.7))
                         }
-                        .foregroundStyle(loupeEnabled ? .black : .white)
-                        .padding(.horizontal, 9).frame(height: 28)
-                        .background(loupeEnabled ? Color.marker : Color.white.opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityIdentifier("scan-detail-toggle-loupe")
                     }
-                    .accessibilityIdentifier("scan-detail-toggle-loupe")
-                }
 
-                Text(badgeCaption)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.silver)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(badgeCaption)
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(10)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.7), lineWidth: 0.6))
 
             // Editable Detail presets: Off | Gentle | Crisp
             VStack(alignment: .leading, spacing: 8) {
@@ -3473,13 +3507,13 @@ struct ScanDeck: View {
                         SectionCaption("Detail Presets")
                         Text(activePreset?.title ?? "Custom")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(activePreset == .off ? Color.silver : Color.marker)
+                            .foregroundStyle(activePreset == .off ? p.inkSecondary : p.signal)
                     }
                     Spacer()
                     if hasAnyDetailDeviation {
                         Button("Reset Detail") { resetDetailGroup() }
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(p.signal)
                             .accessibilityIdentifier("scan-detail-reset-inline")
                     }
                 }
@@ -3490,13 +3524,13 @@ struct ScanDeck: View {
                         Button { applyDetailPreset(preset) } label: {
                             Text(preset.title)
                                 .font(.system(size: compact ? 12 : 12.5, weight: selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? .black : .white)
+                                .foregroundStyle(selected ? p.invInk : p.inkSecondary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 34)
-                                .background(selected ? Color.marker : Color.white.opacity(0.06),
-                                            in: RoundedRectangle(cornerRadius: 7))
-                                .overlay(RoundedRectangle(cornerRadius: 7)
-                                    .strokeBorder(selected ? Color.marker : Color.rule, lineWidth: selected ? 1.0 : 0.6))
+                                .background(selected ? p.invBg : p.surface,
+                                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(selected ? p.invBg : p.line, lineWidth: selected ? 1.0 : 0.7))
                         }
                         .accessibilityIdentifier("scan-detail-preset-\(preset.rawValue)")
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -3505,41 +3539,41 @@ struct ScanDeck: View {
             }
 
             // Edge sharpening group (Amount, Radius px, Threshold)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("EDGE SHARPENING")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.silver)
-                    Spacer()
-                    if liveDraft.sharpen_amount > 0 {
-                        Text(String(format: "%.0f · %.1f px", liveDraft.sharpen_amount, liveDraft.sharpen_radius))
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(Color.marker)
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("EDGE SHARPENING")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(p.inkSecondary)
+                        Spacer()
+                        if liveDraft.sharpen_amount > 0 {
+                            Text(String(format: "%.0f · %.1f px", liveDraft.sharpen_amount, liveDraft.sharpen_radius))
+                                .font(.system(size: 10, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(p.signal)
+                        }
                     }
+                    detailSliderRow(.sharpenAmount, labelOverride: "Amount")
+                    detailSliderRow(.sharpenRadius, labelOverride: "Radius (px)")
+                    detailSliderRow(.sharpenThreshold, labelOverride: "Threshold")
                 }
-                detailSliderRow(.sharpenAmount, labelOverride: "Amount")
-                detailSliderRow(.sharpenRadius, labelOverride: "Radius (px)")
-                detailSliderRow(.sharpenThreshold, labelOverride: "Threshold")
             }
-            .padding(10)
-            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.6), lineWidth: 0.5))
 
             // Grain smoothing & Chroma smoothing
-            VStack(alignment: .leading, spacing: 8) {
-                Text("NOISE & GRAIN SMOOTHING")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.silver)
-                detailSliderRow(.grainSmooth)
-                detailSliderRow(.chromaSmooth)
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("NOISE & GRAIN SMOOTHING")
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(p.inkSecondary)
+                    detailSliderRow(.grainSmooth)
+                    detailSliderRow(.chromaSmooth)
+                }
             }
-            .padding(10)
-            .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.6), lineWidth: 0.5))
 
             Text("Check edges at 1:1. Sharpening and smoothing leave film development and the grain seed unchanged.")
                 .font(.system(size: 11))
-                .foregroundStyle(Color.silver.opacity(0.85))
+                .foregroundStyle(p.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -3623,182 +3657,183 @@ struct ScanDeck: View {
     // MARK: - Milestone 5: Inspect Tab (Scopes, Neutral Surround, Movable Native Loupe)
 
     private func inspectSection(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let scopeTag = baseEdit.crop == nil ? "Frame" : "Crop"
         let statusTag = scopesData?.statusLabel ?? (isAdjusting ? "Draft" : "Settled")
 
         return VStack(alignment: .leading, spacing: 12) {
             // 1. Live Scopes toggle + quick kind selector
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
-                    SectionCaption("Scopes")
-                    Spacer()
-                    Button { toggleScopes() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: showScopes ? "chart.bar.fill" : "chart.bar")
-                                .font(.system(size: 11.5, weight: .semibold))
-                            Text(showScopes ? "Visible" : "Show Scopes")
-                                .font(.system(size: 12, weight: .semibold))
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 8) {
+                        SectionCaption("Scopes")
+                        Spacer()
+                        Button { toggleScopes() } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: showScopes ? "chart.bar.fill" : "chart.bar")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(showScopes ? p.signal : p.inkSecondary)
+                                Text(showScopes ? "Visible" : "Show Scopes")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(showScopes ? p.invInk : p.ink)
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .background(showScopes ? p.invBg : p.elevated,
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(showScopes ? p.signal : p.line, lineWidth: 0.75))
                         }
-                        .foregroundStyle(showScopes ? .black : .white)
-                        .padding(.horizontal, 10).frame(height: 30)
-                        .background(showScopes ? Color.marker : Color.white.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(showScopes ? Color.marker : Color.rule, lineWidth: 0.7))
+                        .accessibilityIdentifier("scan-scopes-toggle")
+                        .accessibilityAddTraits(showScopes ? .isSelected : [])
                     }
-                    .accessibilityIdentifier("scan-scopes-toggle")
-                    .accessibilityAddTraits(showScopes ? .isSelected : [])
-                }
 
-                Text("Output · sRGB · \(scopeTag) · \(statusTag)")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(Color.silver)
+                    Text("Output · sRGB · \(scopeTag) · \(statusTag)")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(p.inkSecondary)
 
-                if showScopes && !showingOutputs { scopesPanel }
+                    if showScopes && !showingOutputs { scopesPanel }
 
-                if let s = scopesData, showScopes {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("COLOR BY BRIGHTNESS (Cb / Cr)")
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color.silver.opacity(0.85))
-                        HStack(spacing: 6) {
-                            scopeZoneBadge("Sh", cb: s.shadowCast.cb, cr: s.shadowCast.cr)
-                            scopeZoneBadge("Mid", cb: s.midtoneCast.cb, cr: s.midtoneCast.cr)
-                            scopeZoneBadge("Hi", cb: s.highlightCast.cb, cr: s.highlightCast.cr)
+                    if let s = scopesData, showScopes {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("COLOR BY BRIGHTNESS (Cb / Cr)")
+                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(p.inkSecondary)
+                            HStack(spacing: 6) {
+                                scopeZoneBadge("Sh", cb: s.shadowCast.cb, cr: s.shadowCast.cr, palette: p)
+                                scopeZoneBadge("Mid", cb: s.midtoneCast.cb, cr: s.midtoneCast.cr, palette: p)
+                                scopeZoneBadge("Hi", cb: s.highlightCast.cb, cr: s.highlightCast.cr, palette: p)
+                            }
                         }
+                        .padding(.top, 2)
                     }
-                    .padding(.top, 2)
                 }
             }
-            .padding(10)
-            .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.65), lineWidth: 0.6))
 
             // 2. Neutral Surround selector (Dark | Mid-gray | Light)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    SectionCaption("Surround")
-                    Spacer()
-                    Text("Viewing matte only")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Color.silver)
-                }
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        SectionCaption("Surround")
+                        Spacer()
+                        Text("Viewing matte only")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(p.inkSecondary)
+                    }
 
-                HStack(spacing: 6) {
-                    ForEach(ScanSurround.allCases) { option in
-                        let selected = surround == option
-                        Button { surround = option } label: {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(option.backgroundColor)
-                                    .frame(width: 14, height: 14)
-                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8))
-                                Text(option.rawValue)
-                                    .font(.system(size: compact ? 11.5 : 12, weight: selected ? .semibold : .regular))
-                                    .foregroundStyle(selected ? .white : Color.silver)
-                                    .lineLimit(1).minimumScaleFactor(0.85)
+                    HStack(spacing: 6) {
+                        ForEach(ScanSurround.allCases) { option in
+                            let selected = surround == option
+                            Button { surround = option } label: {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(option.backgroundColor)
+                                        .frame(width: 14, height: 14)
+                                        .overlay(Circle().strokeBorder(p.lineStrong, lineWidth: 0.9))
+                                    Text(option.rawValue)
+                                        .font(.system(size: compact ? 11.5 : 12, weight: selected ? .semibold : .regular))
+                                        .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                        .lineLimit(1).minimumScaleFactor(0.85)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .padding(.horizontal, 6)
+                                .background(selected ? p.elevated : p.bg.opacity(0.45),
+                                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(selected ? p.signal : p.line,
+                                                  lineWidth: selected ? 1.2 : 0.7))
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .padding(.horizontal, 6)
-                            .background(selected ? Color.white.opacity(0.13) : Color.white.opacity(0.04),
-                                        in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                .strokeBorder(selected ? Color.marker : Color.rule.opacity(0.7),
-                                              lineWidth: selected ? 1.2 : 0.6))
+                            .accessibilityIdentifier("scan-surround-\(option.rawValue.lowercased())")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
-                        .accessibilityIdentifier("scan-surround-\(option.rawValue.lowercased())")
-                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
-            .padding(10)
-            .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.65), lineWidth: 0.6))
 
             // 3. Movable Native Loupe toggle & controls
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    SectionCaption("Movable Native Loupe")
-                    Spacer()
-                    Button { loupeEnabled.toggle() } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: loupeEnabled ? "magnifyingglass.circle.fill" : "magnifyingglass.circle")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text(loupeEnabled ? "Active" : "Enable")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(loupeEnabled ? .black : .white)
-                        .padding(.horizontal, 10).frame(height: 30)
-                        .background(loupeEnabled ? Color.marker : Color.white.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(loupeEnabled ? Color.marker : Color.rule, lineWidth: 0.7))
-                    }
-                    .accessibilityIdentifier("scan-loupe-toggle")
-                    .accessibilityAddTraits(loupeEnabled ? .isSelected : [])
-                }
-
-                if loupeEnabled {
+            OpticalCard(padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        HStack(spacing: 3) {
-                            ForEach([(CGFloat(1.0), "1:1"), (CGFloat(2.0), "2×")], id: \.1) { factor, title in
-                                let sel = abs(loupePower - factor) < 0.05
-                                Button { loupePower = factor } label: {
-                                    Text(title)
-                                        .font(.system(size: 11.5, weight: sel ? .semibold : .regular, design: .monospaced))
-                                        .foregroundStyle(sel ? .black : Color.silver)
-                                        .padding(.horizontal, 10).frame(height: 28)
-                                        .background(sel ? Color.marker : Color.clear,
-                                                    in: RoundedRectangle(cornerRadius: 5))
-                                }
-                                .accessibilityIdentifier("scan-loupe-power-\(title)")
-                            }
-                        }
-                        .padding(2)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-
-                        Text(String(format: "X %.0f%% · Y %.0f%%", loupePoint.x * 100, loupePoint.y * 100))
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(Color.silver)
-
+                        SectionCaption("Movable Native Loupe")
                         Spacer()
-
-                        Button("Center") {
-                            loupePoint = CGPoint(x: 0.5, y: 0.5)
+                        Button { loupeEnabled.toggle() } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: loupeEnabled ? "magnifyingglass.circle.fill" : "magnifyingglass.circle")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(loupeEnabled ? p.signal : p.inkSecondary)
+                                Text(loupeEnabled ? "Active" : "Enable")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(loupeEnabled ? p.invInk : p.ink)
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .background(loupeEnabled ? p.invBg : p.elevated,
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(loupeEnabled ? p.signal : p.line, lineWidth: 0.75))
                         }
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.silver)
-                        .accessibilityIdentifier("scan-loupe-center")
+                        .accessibilityIdentifier("scan-loupe-toggle")
+                        .accessibilityAddTraits(loupeEnabled ? .isSelected : [])
                     }
+
+                    if loupeEnabled {
+                        HStack(spacing: 8) {
+                            HStack(spacing: 3) {
+                                ForEach([(CGFloat(1.0), "1:1"), (CGFloat(2.0), "2×")], id: \.1) { factor, title in
+                                    let sel = abs(loupePower - factor) < 0.05
+                                    Button { loupePower = factor } label: {
+                                        Text(title)
+                                            .font(.system(size: 11.5, weight: sel ? .semibold : .regular, design: .monospaced))
+                                            .foregroundStyle(sel ? p.invInk : p.inkSecondary)
+                                            .padding(.horizontal, 10).frame(height: 28)
+                                            .background(sel ? p.invBg : Color.clear,
+                                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    }
+                                    .accessibilityIdentifier("scan-loupe-power-\(title)")
+                                }
+                            }
+                            .padding(2)
+                            .background(p.elevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.65))
+
+                            Text(String(format: "X %.0f%% · Y %.0f%%", loupePoint.x * 100, loupePoint.y * 100))
+                                .font(.system(size: 10.5, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(p.inkSecondary)
+
+                            Spacer()
+
+                            Button("Center") {
+                                loupePoint = CGPoint(x: 0.5, y: 0.5)
+                            }
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(p.inkSecondary)
+                            .accessibilityIdentifier("scan-loupe-center")
+                        }
+                    }
+
+                    Text("Drag the loupe across the photograph for native 1:1 detail. Retains position across edits and never affects exports.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Text("Drag the loupe across the photograph for native 1:1 detail. Retains position across edits and never affects exports.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.silver.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(10)
-            .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.65), lineWidth: 0.6))
-
         }
     }
 
-    private func scopeZoneBadge(_ label: String, cb: Double, cr: Double) -> some View {
+    private func scopeZoneBadge(_ label: String, cb: Double, cr: Double, palette p: OpticalPalette) -> some View {
         let shifted = hypot(cb, cr) > 0.025
         return VStack(alignment: .leading, spacing: 1.5) {
             Text(label)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(shifted ? Color.marker : Color.silver)
+                .foregroundStyle(shifted ? p.signal : p.inkSecondary)
             Text(String(format: "%+.2f / %+.2f", cb, cr))
-                .font(.system(size: 9.5, design: .monospaced))
-                .foregroundStyle(shifted ? .white : Color.silver)
+                .font(.system(size: 9.5, design: .monospaced).monospacedDigit())
+                .foregroundStyle(shifted ? p.ink : p.inkSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 6).padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 5))
+        .background(p.elevated, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(p.line, lineWidth: 0.6))
     }
 }
 
@@ -3807,18 +3842,20 @@ struct ScanDeck: View {
 private struct ScanTonalWeightPlot: View {
     let finish: ScanFinish
     let activeZone: ScanColorZone
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
         Canvas { ctx, size in
+            let p = OpticalPalette(lightTable: lightTable)
             let inset: CGFloat = 5
             let w = max(1, size.width - inset * 2)
             let h = max(1, size.height - inset * 2)
             let rect = CGRect(x: inset, y: inset, width: w, height: h)
 
             ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 6),
-                     with: .color(Color.white.opacity(0.04)))
+                     with: .color(p.elevated))
             ctx.stroke(Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6),
-                       with: .color(Color.rule.opacity(0.65)), lineWidth: 0.5)
+                       with: .color(p.line), lineWidth: 0.7)
 
             let steps = 64
             var pSh = Path(), pMid = Path(), pHi = Path()
@@ -3836,14 +3873,14 @@ private struct ScanTonalWeightPlot: View {
                     pSh.addLine(to: ptSh); pMid.addLine(to: ptMid); pHi.addLine(to: ptHi)
                 }
             }
-            let blue = Color(red: 0.25, green: 0.56, blue: 0.98)
-            let green = Color(red: 0.24, green: 0.80, blue: 0.48)
-            let amber = Color(red: 0.98, green: 0.65, blue: 0.20)
+            let blue = p.blueRay
+            let green = p.greenRay
+            let gold = p.signal
             ctx.stroke(pSh, with: .color(blue.opacity(activeZone == .shadows ? 1.0 : 0.45)),
                        lineWidth: activeZone == .shadows ? 1.8 : 1.0)
             ctx.stroke(pMid, with: .color(green.opacity(activeZone == .midtones ? 1.0 : 0.45)),
                        lineWidth: activeZone == .midtones ? 1.8 : 1.0)
-            ctx.stroke(pHi, with: .color(amber.opacity(activeZone == .highlights ? 1.0 : 0.45)),
+            ctx.stroke(pHi, with: .color(gold.opacity(activeZone == .highlights ? 1.0 : 0.45)),
                        lineWidth: activeZone == .highlights ? 1.8 : 1.0)
 
             // Vertical markers for shadow_end and highlight_start
@@ -3851,8 +3888,8 @@ private struct ScanTonalWeightPlot: View {
             let hx = rect.minX + w * CGFloat(finish.highlight_start)
             var m1 = Path(); m1.move(to: CGPoint(x: sx, y: rect.minY)); m1.addLine(to: CGPoint(x: sx, y: rect.maxY))
             var m2 = Path(); m2.move(to: CGPoint(x: hx, y: rect.minY)); m2.addLine(to: CGPoint(x: hx, y: rect.maxY))
-            ctx.stroke(m1, with: .color(blue.opacity(0.5)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
-            ctx.stroke(m2, with: .color(amber.opacity(0.5)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+            ctx.stroke(m1, with: .color(blue.opacity(0.55)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+            ctx.stroke(m2, with: .color(gold.opacity(0.55)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tonal color zone weights")
@@ -3865,18 +3902,20 @@ private struct ScanTonalWeightPlot: View {
 
 private struct ScanToneCurvePlot: View {
     let finish: ScanFinish
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
         Canvas { ctx, size in
+            let p = OpticalPalette(lightTable: lightTable)
             let inset: CGFloat = 6
             let w = max(1, size.width - inset * 2)
             let h = max(1, size.height - inset * 2)
             let rect = CGRect(x: inset, y: inset, width: w, height: h)
 
             ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 7),
-                     with: .color(Color.white.opacity(0.045)))
+                     with: .color(p.surface))
             ctx.stroke(Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 7),
-                       with: .color(Color.rule.opacity(0.75)), lineWidth: 0.6)
+                       with: .color(p.line), lineWidth: 0.75)
 
             // Quarter grid
             for q in [0.25, 0.5, 0.75] {
@@ -3885,49 +3924,49 @@ private struct ScanToneCurvePlot: View {
                 var v = Path()
                 v.move(to: CGPoint(x: gx, y: rect.minY))
                 v.addLine(to: CGPoint(x: gx, y: rect.maxY))
-                ctx.stroke(v, with: .color(.white.opacity(0.08)), lineWidth: 0.5)
+                ctx.stroke(v, with: .color(p.line), lineWidth: 0.55)
                 var hz = Path()
                 hz.move(to: CGPoint(x: rect.minX, y: gy))
                 hz.addLine(to: CGPoint(x: rect.maxX, y: gy))
-                ctx.stroke(hz, with: .color(.white.opacity(0.08)), lineWidth: 0.5)
+                ctx.stroke(hz, with: .color(p.line), lineWidth: 0.55)
             }
 
             // Diagonal identity line
             var diag = Path()
             diag.move(to: CGPoint(x: rect.minX, y: rect.maxY))
             diag.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-            ctx.stroke(diag, with: .color(.white.opacity(0.20)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 3]))
+            ctx.stroke(diag, with: .color(p.ink.opacity(0.22)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 3]))
 
             // Input clipping markers (vertical)
             if finish.black_clip > 0 {
                 let bx = rect.minX + w * CGFloat(min(1.0, finish.black_clip * 0.01))
-                var p = Path()
-                p.move(to: CGPoint(x: bx, y: rect.minY))
-                p.addLine(to: CGPoint(x: bx, y: rect.maxY))
-                ctx.stroke(p, with: .color(.blue.opacity(0.7)), lineWidth: 0.8)
+                var bp = Path()
+                bp.move(to: CGPoint(x: bx, y: rect.minY))
+                bp.addLine(to: CGPoint(x: bx, y: rect.maxY))
+                ctx.stroke(bp, with: .color(p.blueRay.opacity(0.8)), lineWidth: 0.85)
             }
             if finish.white_clip < 100 {
                 let wx = rect.minX + w * CGFloat(min(1.0, finish.white_clip * 0.01))
-                var p = Path()
-                p.move(to: CGPoint(x: wx, y: rect.minY))
-                p.addLine(to: CGPoint(x: wx, y: rect.maxY))
-                ctx.stroke(p, with: .color(.orange.opacity(0.8)), lineWidth: 0.8)
+                var wp = Path()
+                wp.move(to: CGPoint(x: wx, y: rect.minY))
+                wp.addLine(to: CGPoint(x: wx, y: rect.maxY))
+                ctx.stroke(wp, with: .color(p.redRay.opacity(0.85)), lineWidth: 0.85)
             }
 
             // Output floor / ceiling markers (horizontal)
             if finish.blacks > 0 {
                 let by = rect.maxY - h * CGFloat(min(1.0, finish.blacks * 0.01))
-                var p = Path()
-                p.move(to: CGPoint(x: rect.minX, y: by))
-                p.addLine(to: CGPoint(x: rect.maxX, y: by))
-                ctx.stroke(p, with: .color(.white.opacity(0.32)), style: StrokeStyle(lineWidth: 0.7, dash: [2, 2]))
+                var fp = Path()
+                fp.move(to: CGPoint(x: rect.minX, y: by))
+                fp.addLine(to: CGPoint(x: rect.maxX, y: by))
+                ctx.stroke(fp, with: .color(p.ink.opacity(0.32)), style: StrokeStyle(lineWidth: 0.7, dash: [2, 2]))
             }
             if finish.whites < 100 {
                 let wy = rect.maxY - h * CGFloat(min(1.0, finish.whites * 0.01))
-                var p = Path()
-                p.move(to: CGPoint(x: rect.minX, y: wy))
-                p.addLine(to: CGPoint(x: rect.maxX, y: wy))
-                ctx.stroke(p, with: .color(.white.opacity(0.32)), style: StrokeStyle(lineWidth: 0.7, dash: [2, 2]))
+                var cp = Path()
+                cp.move(to: CGPoint(x: rect.minX, y: wy))
+                cp.addLine(to: CGPoint(x: rect.maxX, y: wy))
+                ctx.stroke(cp, with: .color(p.ink.opacity(0.32)), style: StrokeStyle(lineWidth: 0.7, dash: [2, 2]))
             }
 
             // Evaluated tone curve (65 samples in [0, 1])
@@ -3939,13 +3978,13 @@ private struct ScanToneCurvePlot: View {
                 let pt = CGPoint(x: rect.minX + w * CGFloat(x), y: rect.maxY - h * CGFloat(y))
                 if i == 0 { curve.move(to: pt) } else { curve.addLine(to: pt) }
             }
-            ctx.stroke(curve, with: .color(finish.hasToneCurve ? Color.marker : .white.opacity(0.85)), lineWidth: 1.7)
+            ctx.stroke(curve, with: .color(finish.hasToneCurve ? p.signal : p.ink.opacity(0.85)), lineWidth: 1.7)
 
             // 18% gray contrast pivot indicator
             let py = min(1.0, max(0.0, ScanMath.evalToneCurve(0.18, finish)))
             let pivotPt = CGPoint(x: rect.minX + w * 0.18, y: rect.maxY - h * CGFloat(py))
             ctx.fill(Path(ellipseIn: CGRect(x: pivotPt.x - 2.5, y: pivotPt.y - 2.5, width: 5, height: 5)),
-                     with: .color(.white))
+                     with: .color(p.ink))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Finish tone curve")
@@ -4106,7 +4145,7 @@ private struct ScanVisualScale: View {
                                 .overlay(alignment: .topTrailing) {
                                     Text("2").font(.system(size: 8, weight: .bold, design: .monospaced))
                                         .padding(.horizontal, 3).padding(.vertical, 1)
-                                        .background(.black.opacity(0.65)).foregroundStyle(Color.marker)
+                                        .background(.black.opacity(0.65)).foregroundStyle(FilmIdentity.signal)
                                 }
                         }
                     } else {
@@ -4142,6 +4181,7 @@ private struct ScanVisualScale: View {
     }
 
     private func chevronStep(_ direction: Double) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let next = activeControl.clamp(currentValue + direction * activeControl.stripStep)
         let enabled = abs(next - currentValue) > 1e-6
         return Button {
@@ -4149,7 +4189,7 @@ private struct ScanVisualScale: View {
         } label: {
             Image(systemName: direction > 0 ? "chevron.right" : "chevron.left")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(enabled ? Color.silver : Color.silver.opacity(0.28))
+                .foregroundStyle(enabled ? p.inkSecondary : p.inkTertiary.opacity(0.45))
                 .frame(width: min(40, tileWidth * 0.38), height: 40)
                 .contentShape(Rectangle())
         }
@@ -4208,7 +4248,7 @@ private struct ScanVisualScale: View {
                     ctx.draw(text, at: CGPoint(x: pos, y: 31))
                 }
             }
-            FilmIdentity.drawIndex(in: &ctx, x: x)
+            FilmIdentity.drawIndex(in: &ctx, x: x, color: p.signal)
         }
         .frame(height: 40)
         .contentShape(Rectangle())
@@ -4305,6 +4345,7 @@ private struct ScanPrecisionPopover: View {
     let onReset: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var entry = ""
     @State private var edited = false
 
@@ -4327,26 +4368,25 @@ private struct ScanPrecisionPopover: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         ToolPanel(width: 360) {
             VStack(spacing: 12) {
                 HStack {
                     PanelHeading(title: control.title,
                                  caption: control.unit.isEmpty ? "Post-development \(control.group.lowercased())"
                                                                : "Post-development (\(control.unit))")
-                    Button("Apply") { apply() }
+                    OpticalPrimaryButton(title: "Apply", disabled: numeric == nil, height: 34) { apply() }
                         .accessibilityIdentifier("scan-precision-apply")
-                        .font(.body.weight(.semibold)).foregroundStyle(Color.marker)
-                        .frame(minWidth: 56, minHeight: 44)
-                        .disabled(numeric == nil)
                 }
                 HStack {
-                    stepButton(-1)
+                    stepButton(-1, palette: p)
                     TextField("Value", text: Binding(get: { entry }, set: { edited = true; entry = $0 }))
                         .font(.system(size: 32, weight: .medium, design: .monospaced))
+                        .foregroundStyle(p.ink)
                         .multilineTextAlignment(.center)
                         .keyboardType(.numbersAndPunctuation)
                         .submitLabel(.done).onSubmit { apply() }
-                    stepButton(1)
+                    stepButton(1, palette: p)
                 }.padding(.vertical, 4)
                 HStack(spacing: 0) {
                     ForEach(Array(quickStops.enumerated()), id: \.offset) { _, stop in
@@ -4358,19 +4398,19 @@ private struct ScanPrecisionPopover: View {
                 }
                 if numeric == nil {
                     Text("Enter a value from \(control.format(control.low)) to \(control.format(control.high)).")
-                        .font(.footnote).foregroundStyle(Color.marker)
+                        .font(.footnote).foregroundStyle(p.signal)
                 }
                 HStack {
                     Button("Reset") {
                         onReset()
                         dismiss()
                     }
-                    .foregroundStyle(Color.marker)
+                    .foregroundStyle(p.signal)
                     .frame(minHeight: 44)
                     .disabled(abs(committed - control.resetValue) < 1e-6)
                     Spacer()
                     Text("Step  \(control.format(control.fineStep, compact: true))")
-                        .monospacedDigit().foregroundStyle(Color.silver)
+                        .monospacedDigit().foregroundStyle(p.inkSecondary)
                 }.font(.system(size: 14))
             }.padding(20)
         }
@@ -4400,13 +4440,15 @@ private struct ScanPrecisionPopover: View {
         dismiss()
     }
 
-    private func stepButton(_ direction: Double) -> some View {
+    private func stepButton(_ direction: Double, palette p: OpticalPalette) -> some View {
         Button {
             set((numeric ?? committed) + direction * control.fineStep)
         } label: {
             Image(systemName: direction > 0 ? "plus" : "minus")
+                .foregroundStyle(p.ink)
                 .frame(width: 48, height: 48)
-                .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
         }
         .accessibilityIdentifier(direction > 0 ? "scan-precision-increase" : "scan-precision-decrease")
         .accessibilityLabel(direction > 0 ? "Increase \(control.title)" : "Decrease \(control.title)")
@@ -4690,17 +4732,17 @@ private struct ScanCanvas: View {
         HStack(spacing: 8) {
             Image(systemName: "eyedropper")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Color.marker)
+                .foregroundStyle(FilmIdentity.signal)
             Text("Tap neutral surface")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white)
             Button("Cancel") { onCancelSampling() }
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Color.marker)
+                .foregroundStyle(FilmIdentity.signal)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(.black.opacity(0.80), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.marker, lineWidth: 0.9))
+        .overlay(Capsule().strokeBorder(FilmIdentity.signal, lineWidth: 0.9))
     }
 
     private func tonalMaskLegendPill(_ zone: String) -> some View {
@@ -4722,17 +4764,17 @@ private struct ScanCanvas: View {
             }
             if zone == "all" || zone == "highlights" {
                 HStack(spacing: 3) {
-                    Circle().fill(Color(red: 0.98, green: 0.65, blue: 0.20)).frame(width: 6.5, height: 6.5)
+                    Circle().fill(FilmIdentity.signal).frame(width: 6.5, height: 6.5)
                     Text("Hi").font(.system(size: 10.5)).foregroundStyle(.white)
                 }
             }
             Button("Hide") { onClearTonalMask() }
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.marker)
+                .foregroundStyle(FilmIdentity.signal)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(.black.opacity(0.76), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.marker.opacity(0.6), lineWidth: 0.75))
+        .overlay(Capsule().strokeBorder(FilmIdentity.signal.opacity(0.6), lineWidth: 0.75))
     }
 
     private var clippingLegendPill: some View {
@@ -4751,16 +4793,16 @@ private struct ScanCanvas: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(.black.opacity(0.76), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.marker.opacity(0.6), lineWidth: 0.75))
+        .overlay(Capsule().strokeBorder(FilmIdentity.signal.opacity(0.6), lineWidth: 0.75))
     }
 
     private func pill(_ title: String, accent: Bool) -> some View {
         Text(title)
             .font(.system(size: 12, weight: .semibold, design: .monospaced))
-            .foregroundStyle(accent ? Color.marker : .white)
+            .foregroundStyle(accent ? FilmIdentity.signal : .white)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(.black.opacity(0.68), in: Capsule())
-            .overlay(Capsule().strokeBorder(accent ? Color.marker.opacity(0.6) : Color.white.opacity(0.22), lineWidth: 0.75))
+            .overlay(Capsule().strokeBorder(accent ? FilmIdentity.signal.opacity(0.6) : Color.white.opacity(0.22), lineWidth: 0.75))
     }
 
     private func normalized(_ p: CGPoint, _ rect: CGRect) -> CGPoint {
@@ -4838,7 +4880,7 @@ private struct SecondaryBrackets: View {
                 }
             }
             context.stroke(corners, with: .color(.black.opacity(0.55)), lineWidth: 3)
-            context.stroke(corners, with: .color(Color.marker), lineWidth: 1.8)
+            context.stroke(corners, with: .color(FilmIdentity.signal), lineWidth: 1.8)
         }.accessibilityHidden(true)
     }
 }
@@ -4946,7 +4988,7 @@ private struct ScanNativeLoupe: View {
             // Subtle target dot when the loupe window is clamped near a frame edge
             if hypot(posX - targetX, posY - targetY) > 10 {
                 Circle()
-                    .strokeBorder(Color.marker, lineWidth: 1.5)
+                    .strokeBorder(FilmIdentity.signal, lineWidth: 1.5)
                     .background(Circle().fill(Color.black.opacity(0.45)))
                     .frame(width: 12, height: 12)
                     .position(x: targetX, y: targetY)
@@ -4996,11 +5038,11 @@ private struct ScanNativeLoupe: View {
                     if !isNativeReady {
                         Circle().fill(Color.orange).frame(width: 5, height: 5)
                     } else {
-                        Circle().fill(Color.marker).frame(width: 5, height: 5)
+                        Circle().fill(FilmIdentity.signal).frame(width: 5, height: 5)
                     }
                     Text(badgeLabel)
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(isNativeReady ? Color.marker : .white)
+                        .foregroundStyle(isNativeReady ? FilmIdentity.signal : .white)
                 }
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(.black.opacity(0.76), in: Capsule())
@@ -5008,7 +5050,7 @@ private struct ScanNativeLoupe: View {
                 .accessibilityIdentifier("scan-loupe-badge")
             }
             .overlay(RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(isDragging ? Color.marker : Color.white.opacity(0.82), lineWidth: isDragging ? 2.2 : 1.4))
+                .strokeBorder(isDragging ? FilmIdentity.signal : Color.white.opacity(0.82), lineWidth: isDragging ? 2.2 : 1.4))
             .shadow(color: .black.opacity(0.55), radius: 10, x: 0, y: 4)
             .position(x: posX, y: posY)
             .contentShape(Rectangle())

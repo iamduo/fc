@@ -93,12 +93,20 @@ struct OpticalInstrumentRail: View {
         .background(p.rail)
         .popover(item: $precise) { axis in
             Precision(session: session, axis: axis)
+                .environment(\.opticalLightTable, lightTable)
         }
         .popover(isPresented: $films) {
             FilmPanel(session: session, sideBySide: true, openLab: { editingStock = true })
+                .environment(\.opticalLightTable, lightTable)
         }
-        .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
-        .popover(isPresented: $lab) { LabPanel(session: session) }
+        .fullScreenCover(isPresented: $editingStock) {
+            PadStockLab(session: session)
+                .environment(\.opticalLightTable, lightTable)
+        }
+        .popover(isPresented: $lab) {
+            LabPanel(session: session)
+                .environment(\.opticalLightTable, lightTable)
+        }
         .onDisappear {
             scrubbing = false
             reticleDragOrigin = nil
@@ -762,11 +770,9 @@ struct Deck: View {
         .accessibilityIdentifier("portrait-filter-pill")
         .accessibilityLabel(mounted.map { "Mounted filter \($0.rawValue)" } ?? "Optical glass filters")
         .popover(isPresented: $showingBayonet) {
+            let pop = OpticalPalette(lightTable: lightTable)
             VStack(alignment: .leading, spacing: 12) {
-                Text("OPTICAL BAYONET MOUNT")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .tracking(1.1)
-                    .foregroundStyle(FilmIdentity.silver)
+                OpticalSectionHeader(title: "OPTICAL BAYONET MOUNT", detail: mounted?.rawValue ?? "CLEAR")
                 SpectralFilters(
                     mounted: Binding(get: { session.edit.lens }, set: { lens in session.update { $0.lens = lens } }),
                     stockID: session.stock.id
@@ -774,12 +780,20 @@ struct Deck: View {
                     let port = Viewport(size: .zero, aspect: session.aspect)
                     session.printView(crop: port.crop(point: session.point, tileAspect: 1))
                 }
+                .foregroundStyle(.white)
+                .padding(lightTable ? 10 : 0)
+                .background(lightTable ? pop.reticleWell : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(lightTable ? pop.lineStrong : Color.clear, lineWidth: 0.8)
+                )
                 .frame(width: 344)
             }
             .padding(18)
-            .background(FilmIdentity.panel)
-            .foregroundStyle(.white)
-            .preferredColorScheme(.dark)
+            .background(pop.rail)
+            .foregroundStyle(pop.ink)
+            .environment(\.opticalLightTable, lightTable)
+            .preferredColorScheme(lightTable ? .light : .dark)
         }
     }
 
@@ -857,8 +871,12 @@ struct Deck: View {
         .accessibilityHint("Opens film stock and settings")
         .popover(isPresented: $films) {
             FilmPanel(session: session, sideBySide: false, openLab: { editingStock = true })
+                .environment(\.opticalLightTable, lightTable)
         }
-        .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
+        .fullScreenCover(isPresented: $editingStock) {
+            PadStockLab(session: session)
+                .environment(\.opticalLightTable, lightTable)
+        }
     }
 
     var inspection: some View {
@@ -971,7 +989,10 @@ struct Deck: View {
             }
         }
         .padding(.leading, layout.compact ? 10 : 16)
-        .popover(isPresented: $lab) { LabPanel(session: session) }
+        .popover(isPresented: $lab) {
+            LabPanel(session: session)
+                .environment(\.opticalLightTable, lightTable)
+        }
     }
 
     private func compactFigure(_ title: String, _ value: String, total: Bool = false, p: OpticalPalette) -> some View {
@@ -1421,13 +1442,16 @@ struct StockList: View {
                 let active = activeIndex == index
                 OpticalHairline()
                 Button { choose(index) } label: {
-                    HStack(spacing: 14) {
-                        thumbnail(stocks[index], size: CGSize(width: 78, height: 48), active: active, palette: p)
-                        Text("Neutral").font(.system(size: 15, weight: .medium))
-                        Text("sRGB").font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
+                    HStack(spacing: 12) {
+                        thumbnail(stocks[index], size: CGSize(width: 72, height: 44), active: active, palette: p)
+                        OpticalCompactRebateBadge(chemistry: "RAW", speed: "00", active: active)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Neutral").font(.system(size: 15, weight: .medium))
+                            Text("sRGB linear proof").font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
+                        }
                         Spacer()
-                        if active { Image(systemName: "checkmark") }
-                    }.foregroundStyle(active ? p.coral : p.ink).contentShape(Rectangle())
+                        if active { Image(systemName: "checkmark").font(.caption.bold()) }
+                    }.foregroundStyle(active ? p.signal : p.ink).contentShape(Rectangle())
                 }.accessibilityIdentifier("neutral")
                     .accessibilityAddTraits(active ? .isSelected : [])
             }
@@ -1440,17 +1464,24 @@ struct StockList: View {
             ForEach(indices, id: \.self) { index in
                 let item = stocks[index]
                 let active = activeIndex == index && (changingRoll || session.edit.virtual == nil)
+                let meta = ArchivalRebateBadge.parseMetadata(stockID: item.id, stockName: item.name, family: item.family)
                 Button { choose(index) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         GeometryReader { geo in
                             thumbnail(item, size: geo.size, active: active, palette: p)
                         }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
-                        HStack(spacing: 4) {
-                            Text(item.name).font(.system(size: 15, weight: .medium))
+                        HStack(spacing: 6) {
+                            OpticalCompactRebateBadge(chemistry: meta.chem, speed: meta.speed, active: active)
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                Text(item.name).font(.system(size: 13.5, weight: active ? .semibold : .medium))
+                                Text(meta.bal)
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundStyle(p.inkSecondary)
+                            }
                             Spacer(minLength: 0)
                             if active { Image(systemName: "checkmark").font(.caption.bold()) }
                         }
-                        .foregroundStyle(active ? p.coral : p.ink)
+                        .foregroundStyle(active ? p.signal : p.ink)
                         .lineLimit(1).minimumScaleFactor(0.75)
                     }.contentShape(Rectangle())
                 }

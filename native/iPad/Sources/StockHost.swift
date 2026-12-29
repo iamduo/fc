@@ -172,11 +172,13 @@ extension Edit {
 
 struct PadStockLab: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @StateObject private var host: LabHost
     init(session: Session) { _host = StateObject(wrappedValue: LabHost(session)) }
 
     var body: some View {
         StockLab(m: host, titleInset: 20)
+            .environment(\.opticalLightTable, lightTable)
             .statusBarHidden()
             .onChange(of: host.inStockLab) { if !host.inStockLab { dismiss() } }
     }

@@ -22,18 +22,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,8 +47,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,10 +79,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,6 +122,225 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+private enum class VaultFamilyFilter(val label: String) {
+    ALL("All"),
+    NEGATIVE("Negative"),
+    CINEMA("Cinema"),
+    REVERSAL("Reversal"),
+    INSTANT("Instant"),
+    UNDER_REVIEW("Review"),
+}
+
+private fun Stock.isCinemaStock(): Boolean =
+    defaultPaper == "kodak_2383" || hasOneLightEnlarger ||
+        id.lowercase().let { it.contains("vision3") || it.contains("eterna") || it.contains("5247") || it.contains("exr") }
+
+private fun Stock.processMediumTag(edit: Edit?, catalog: studio.filmcomputer.android.core.Catalog): String = when {
+    id == "neutral" -> "LINEAR SRGB"
+    slide -> if (edit?.slideView == "lightbox") "D50 LIGHTBOX" else "E-6 LAB SCAN"
+    instant -> "PEEL-APART"
+    paper -> PrintPaper.fromCode(effectivePaper(edit?.paper, catalog))?.badge?.uppercase() ?: "ENDURA"
+    else -> family.uppercase()
+}
+
+internal fun PrintPaper.processSpec(): Pair<String, String> = when (this) {
+    PrintPaper.ENDURA -> "RA-4 CHROMOGENIC" to "Kodak Professional silver-halide optical print"
+    PrintPaper.CRYSTAL_ARCHIVE -> "RA-4 SILVER HALIDE" to "Fujicolor Crystal Archive Type II luster print"
+    PrintPaper.KODAK_2383 -> "ECP-2 PRINT STOCK" to "2383 motion picture print contrast & blacks"
+    PrintPaper.LAB_SCAN_M -> "DIRECT SCANNER" to "Minilab Frontier / Noritsu direct negative scan"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OutputPickerSheet(
+    stock: Stock,
+    edit: Edit,
+    stockName: String,
+    onSelectPaper: (PrintPaper) -> Unit,
+    onSelectSlideView: ((String) -> Unit)? = null,
+    onCompare: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OpticalSectionHeader(
+                index = "01",
+                title = "Output medium",
+                trailing = if (stock.slide) "E-6 REVERSAL" else "NEGATIVE PRINT",
+            )
+            PanelHeading(
+                title = if (stock.slide) "Slide Viewing" else "Print & Scan Medium",
+                caption = stockName.uppercase(),
+            )
+
+            if (stock.slide) {
+                val modes = listOf(
+                    Triple("lightbox", "Lightbox", "D50 TRANSMISSIVE · 5000K viewing table projection"),
+                    Triple("lab_scan", "Lab Scan", "E-6 POSITIVE SCAN · Reflective print & digital finish curve"),
+                )
+                modes.forEach { (code, title, spec) ->
+                    val active = edit.slideView == code
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(if (active) palette.elev else palette.surface)
+                            .border(if (active) 1.3.dp else 1.dp, if (active) palette.invBg else palette.line, shape)
+                            .semantics { selected = active }
+                            .clickable(role = Role.RadioButton) {
+                                onSelectSlideView?.invoke(code)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(if (active) palette.signal else palette.lineStrong),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                title,
+                                fontSize = 14.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = palette.ink,
+                            )
+                            Text(
+                                spec,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (active) palette.signal else palette.ink2,
+                            )
+                        }
+                        if (active) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(palette.signal))
+                        }
+                    }
+                }
+            } else {
+                val active = PrintPaper.fromCode(edit.scanOutputId(stock))
+                PrintPaper.entries.forEach { paper ->
+                    val isSelected = active == paper
+                    val (processTag, detail) = paper.processSpec()
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(if (isSelected) palette.elev else palette.surface)
+                            .border(if (isSelected) 1.3.dp else 1.dp, if (isSelected) palette.invBg else palette.line, shape)
+                            .semantics { selected = isSelected }
+                            .clickable(role = Role.RadioButton) {
+                                onSelectPaper(paper)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(36.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) palette.signal else palette.lineStrong),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    paper.label,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = palette.ink,
+                                )
+                                Text(
+                                    processTag,
+                                    fontSize = 8.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 0.6.sp,
+                                    color = if (isSelected) palette.signal else palette.ink3,
+                                )
+                            }
+                            Text(
+                                detail,
+                                fontSize = 11.sp,
+                                color = palette.ink2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (isSelected) palette.invBg else palette.rail)
+                                .border(1.dp, if (isSelected) palette.invBg else palette.line, RoundedCornerShape(5.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                paper.badge.uppercase(),
+                                fontSize = 8.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) palette.invInk else palette.ink2,
+                            )
+                        }
+                    }
+                }
+
+                if (onCompare != null) {
+                    HairlineDivider(Modifier.padding(vertical = 2.dp))
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("compare-outputs")
+                            .clip(shape)
+                            .background(palette.invBg)
+                            .clickable(role = Role.Button) {
+                                onDismiss()
+                                onCompare()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Default.GridView, null, tint = palette.invInk, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Compare 4 Outputs",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.invInk,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockAndFinishSheet(
@@ -131,6 +361,7 @@ fun StockAndFinishSheet(
     var tab by remember { mutableIntStateOf(if (showSettings) 1 else 0) }
     val roll = frame?.let { vm.index.rollFor(it.id) }
     var applyScopeRoll by remember { mutableStateOf(false) }
+    var familyFilter by remember { mutableStateOf(VaultFamilyFilter.ALL) }
     var showUnderReview by remember(stock.id) { mutableStateOf(stock.underReview) }
 
     ModalBottomSheet(
@@ -147,12 +378,83 @@ fun StockAndFinishSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                PanelOption("Film stock", tab == 0, Modifier.weight(1f), isTab = true) { tab = 0 }
-                PanelOption("Film settings", tab == 1, Modifier.weight(1f), isTab = true) { tab = 1 }
-            }
+            OpticalSegmentedBar(
+                labels = listOf("Emulsion Vault", "Film Settings"),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+            )
 
             if (tab == 0) {
+                OpticalSectionHeader(
+                    index = "01",
+                    title = "Emulsion vault",
+                    trailing = "${catalog.stocks.size} STOCKS · 81λ",
+                )
+
+                // Active stock telemetry summary card (Version, Lab Balance, Medium)
+                val activeShape = RoundedCornerShape(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(activeShape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.lineStrong, activeShape)
+                        .padding(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    ) {
+                        ArchivalRebateBadge(stock = stock, compact = true, highlighted = true)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(palette.signal))
+                                Text(
+                                    "LOADED EMULSION",
+                                    fontSize = 8.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 0.9.sp,
+                                    color = palette.signal,
+                                )
+                            }
+                            Text(
+                                edit.stockName(catalog),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = (-0.3).sp,
+                                color = palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${stock.family.uppercase()} · ${stock.processMediumTag(edit, catalog)}",
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.7.sp,
+                                color = palette.ink2,
+                            )
+                        }
+                    }
+
+                    OpticalLedger(
+                        entries = listOf(
+                            OpticalLedgerEntry("Version", stock.revision.uppercase().ifBlank { "STD" }),
+                            OpticalLedgerEntry(
+                                "Lab balance",
+                                if (edit.oneLight) "One-light" else "Balanced",
+                                emphasized = edit.oneLight,
+                                valueColor = if (edit.oneLight) palette.signal else palette.ink,
+                            ),
+                            OpticalLedgerEntry("Gate", "${edit.finish.gateMm.toInt()} MM"),
+                        ),
+                    )
+                }
+
                 if (roll != null) {
                     val rollStockIdx = catalog.indexOfStock(roll.stockId)
                     OpticalSegmentedBar(
@@ -161,149 +463,230 @@ fun StockAndFinishSheet(
                         onSelect = { applyScopeRoll = it == 1 },
                     )
                     if (edit.individualStock && edit.index != rollStockIdx) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OpticalPill(
+                                text = "Use roll stock",
+                                active = false,
                                 onClick = {
                                     onUpdateEdit { it.copy(index = rollStockIdx, individualStock = false, virtual = null, paper = null, frozen = null) }
                                 },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(6.dp),
-                            ) { Text("Use roll stock", fontSize = 11.sp, color = palette.ink) }
-                            OutlinedButton(
+                                modifier = Modifier.weight(1f).height(34.dp),
+                            )
+                            OpticalPill(
+                                text = "Make roll default",
+                                active = false,
                                 onClick = { vm.setRollStock(roll.id, stock.id, applyToAll = false) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(6.dp),
-                            ) { Text("Make roll default", fontSize = 11.sp, color = palette.ink) }
+                                modifier = Modifier.weight(1f).height(34.dp),
+                            )
                         }
                     }
                 }
 
-                // Archival stock contact sheet grouped by family
-                catalog.groupedStocks().forEach { (groupTitle, entries) ->
-                    val isUnderReview = groupTitle == "Under Review"
-                    if (isUnderReview) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showUnderReview = !showUnderReview }
-                                .padding(top = 6.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            SectionCaption("$groupTitle (${entries.size})")
+                // Family filter pills
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(VaultFamilyFilter.entries) { f ->
+                        OpticalPill(
+                            text = f.label,
+                            active = familyFilter == f,
+                            onClick = {
+                                familyFilter = f
+                                if (f == VaultFamilyFilter.UNDER_REVIEW) showUnderReview = true
+                            },
+                        )
+                    }
+                }
+
+                @Composable
+                fun StockVaultRow(idx: Int, s: Stock) {
+                    val selected = edit.index == idx && edit.virtual == null
+                    val meta = remember(s.id, palette.mode) { stockRebateMeta(s, palette) }
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(if (selected) palette.elev else palette.surface)
+                            .border(
+                                width = if (selected) 1.3.dp else 1.dp,
+                                color = if (selected) palette.invBg else palette.line,
+                                shape = shape,
+                            )
+                            .clickable {
+                                if (applyScopeRoll && roll != null) {
+                                    vm.setRollStock(roll.id, s.id, applyToAll = false)
+                                } else {
+                                    onUpdateEdit {
+                                        it.copy(
+                                            index = idx,
+                                            individualStock = roll != null && s.id != roll.stockId,
+                                            virtual = null,
+                                            paper = if (it.index == idx && s.paper) it.paper else null,
+                                            oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
+                                            frozen = null,
+                                        )
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 9.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ArchivalRebateBadge(stock = s, compact = true, highlighted = selected)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    s.name,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    letterSpacing = (-0.25).sp,
+                                    color = palette.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (s.underReview) {
+                                    Text(
+                                        "REVIEW",
+                                        fontSize = 7.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = palette.ink3,
+                                    )
+                                }
+                            }
                             Text(
-                                if (showUnderReview) "HIDE" else "SHOW",
-                                fontSize = 9.5.sp,
+                                "${meta.chemistry} · ${meta.illuminant} · ${s.processMediumTag(if (selected) edit else null, catalog)}",
+                                fontSize = 8.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                letterSpacing = 0.9.sp,
-                                color = palette.ink2,
+                                letterSpacing = 0.65.sp,
+                                color = if (selected) palette.signal else palette.ink2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    } else {
-                        SectionCaption(groupTitle, Modifier.padding(top = 4.dp))
-                    }
-                    if (!isUnderReview || showUnderReview) {
-                        val subSections = if (isUnderReview) {
-                            catalog.underReviewSubgroups().map { (cat, sub) ->
-                                "${cat.title.uppercase()} (${sub.size})" to sub
-                            }
-                        } else {
-                            listOf(null to entries)
-                        }
-                        subSections.forEach { (subTitle, subEntries) ->
-                            if (subTitle != null) {
+                        if (selected) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(palette.signal))
                                 Text(
-                                    subTitle,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    "ACTIVE",
+                                    fontSize = 8.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    letterSpacing = 1.0.sp,
-                                    color = palette.ink3,
-                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp,
+                                    color = palette.signal,
                                 )
                             }
-                            subEntries.chunked(2).forEach { row ->
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    row.forEach { (idx, s) ->
-                                        val selected = edit.index == idx && edit.virtual == null
-                                        val meta = stockRebateMeta(s)
-                                        val shape = RoundedCornerShape(7.dp)
-                                        Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(shape)
-                                                .background(if (selected) palette.elev else palette.surface)
-                                                .border(
-                                                    width = if (selected) 1.2.dp else 1.dp,
-                                                    color = if (selected) palette.invBg else palette.line,
-                                                    shape = shape,
-                                                )
-                                                .clickable {
-                                                    if (applyScopeRoll && roll != null) {
-                                                        vm.setRollStock(roll.id, s.id, applyToAll = false)
-                                                    } else {
-                                                        onUpdateEdit {
-                                                            it.copy(
-                                                                index = idx,
-                                                                individualStock = roll != null && s.id != roll.stockId,
-                                                                virtual = null,
-                                                                paper = if (it.index == idx && s.paper) it.paper else null,
-                                                                oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
-                                                                frozen = null,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(2.5.dp)
-                                                    .height(28.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (selected) meta.edgeColor else palette.lineStrong),
-                                            )
-                                            Column {
-                                                Text(
-                                                    s.name,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    letterSpacing = (-0.25).sp,
-                                                    color = palette.ink,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    "${meta.chemistry} · ${meta.illuminant}",
-                                                    fontSize = 8.5.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    letterSpacing = 0.7.sp,
-                                                    color = if (selected) palette.coral else palette.ink2,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.5.dp)
+                                    .height(26.dp)
+                                    .clip(CircleShape)
+                                    .background(meta.edgeColor.copy(alpha = 0.55f)),
+                            )
+                        }
+                    }
+                }
+
+                // Archival Emulsion Vault list grouped by family / filter
+                val indexedAll = remember(catalog) { catalog.stocks.mapIndexed { idx, s -> idx to s } }
+                when (familyFilter) {
+                    VaultFamilyFilter.ALL -> {
+                        catalog.groupedStocks().forEach { (groupTitle, entries) ->
+                            val isUnderReview = groupTitle == "Under Review"
+                            if (isUnderReview) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showUnderReview = !showUnderReview }
+                                        .padding(top = 6.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    SectionCaption("$groupTitle (${entries.size})")
+                                    Text(
+                                        if (showUnderReview) "HIDE" else "SHOW",
+                                        fontSize = 9.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        letterSpacing = 0.9.sp,
+                                        color = palette.signal,
+                                    )
                                 }
+                            } else {
+                                SectionCaption(groupTitle, Modifier.padding(top = 4.dp))
+                            }
+                            if (!isUnderReview || showUnderReview) {
+                                val subSections = if (isUnderReview) {
+                                    catalog.underReviewSubgroups().map { (cat, sub) ->
+                                        "${cat.title.uppercase()} (${sub.size})" to sub
+                                    }
+                                } else {
+                                    listOf(null to entries)
+                                }
+                                subSections.forEach { (subTitle, subEntries) ->
+                                    if (subTitle != null) {
+                                        Text(
+                                            subTitle,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace,
+                                            letterSpacing = 1.0.sp,
+                                            color = palette.ink3,
+                                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        subEntries.forEach { (idx, s) -> StockVaultRow(idx, s) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    VaultFamilyFilter.UNDER_REVIEW -> {
+                        catalog.underReviewSubgroups().forEach { (cat, sub) ->
+                            SectionCaption("${cat.title} (${sub.size})", Modifier.padding(top = 4.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                sub.forEach { (idx, s) -> StockVaultRow(idx, s) }
+                            }
+                        }
+                    }
+                    else -> {
+                        val filtered = indexedAll.filter { (_, s) ->
+                            when (familyFilter) {
+                                VaultFamilyFilter.NEGATIVE -> s.paper && !s.isCinemaStock()
+                                VaultFamilyFilter.CINEMA -> s.isCinemaStock()
+                                VaultFamilyFilter.REVERSAL -> s.slide
+                                VaultFamilyFilter.INSTANT -> s.instant
+                                else -> true
+                            }
+                        }
+                        if (filtered.isEmpty()) {
+                            Text("No stocks in this family.", fontSize = 12.sp, color = palette.ink2)
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                filtered.forEach { (idx, s) -> StockVaultRow(idx, s) }
                             }
                         }
                     }
                 }
 
                 if (vm.virtualStocks.isNotEmpty()) {
-                    SectionCaption("Saved virtual stocks", Modifier.padding(top = 4.dp))
+                    OpticalSectionHeader("02", "Virtual emulsions", "${vm.virtualStocks.size} SAVED", modifier = Modifier.padding(top = 4.dp))
                     vm.virtualStocks.forEach { vs ->
                         val parentIdx = catalog.stocks.indexOfFirst { it.parent == vs.parent }.coerceAtLeast(0)
                         val selected = edit.virtual?.fingerprint == vs.fingerprint
-                        val shape = RoundedCornerShape(7.dp)
+                        val shape = RoundedCornerShape(8.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(shape)
                                 .background(if (selected) palette.elev else palette.surface)
-                                .border(if (selected) 1.2.dp else 1.dp, if (selected) palette.invBg else palette.line, shape)
+                                .border(if (selected) 1.3.dp else 1.dp, if (selected) palette.invBg else palette.line, shape)
                                 .clickable {
                                     onUpdateEdit {
                                         it.copy(
@@ -319,7 +702,12 @@ fun StockAndFinishSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(vs.name, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
-                                Text("${vs.parent.uppercase()} · ${vs.changes.size} CHANGES", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                Text(
+                                    "${vs.parent.uppercase()} · ${vs.changes.size} CHANGES",
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (selected) palette.signal else palette.ink2,
+                                )
                             }
                             IconButton(onClick = { vm.deleteVirtualStock(vs) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Default.Close, "Delete", tint = palette.ink3, modifier = Modifier.size(16.dp))
@@ -333,7 +721,7 @@ fun StockAndFinishSheet(
                         onClick = onOpenStockLab,
                         colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                         shape = RoundedCornerShape(7.dp),
-                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
                     ) {
                         Icon(Icons.Default.Science, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
@@ -361,7 +749,7 @@ fun StockAndFinishSheet(
                         (frame != null || stock.overridePaper(edit.paper, catalog) == null) && !edit.stockGrain
                     PanelHeading(
                         title = "Film settings",
-                        caption = edit.stockName(catalog),
+                        caption = edit.stockName(catalog).uppercase(),
                         trailing = {
                             if (!isDefault) {
                                 TextButton(onClick = {
@@ -371,7 +759,7 @@ fun StockAndFinishSheet(
                                             paper = if (frame == null) null else it.paper,
                                         ).withLens(null)
                                     }
-                                }) { Text("RESET", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral) }
+                                }) { Text("RESET", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.signal) }
                             }
                         },
                     )
@@ -392,7 +780,8 @@ fun StockAndFinishSheet(
                     OpticalSectionHeader(
                         index = "01",
                         title = "Lab balance",
-                        trailing = if (!isRaw) "REQUIRES RAW" else null,
+                        trailing = if (!isRaw) "REQUIRES RAW" else if (edit.oneLight) "ONE-LIGHT" else "BALANCED",
+                        trailingAccent = edit.oneLight,
                     )
                     OpticalSegmentedBar(
                         labels = listOf("Balanced", "One-light"),
@@ -406,7 +795,7 @@ fun StockAndFinishSheet(
                     // Camera output selector before capture
                     if (stock.paper && frame == null) {
                         val activePaper = PrintPaper.fromCode(stock.effectivePaper(edit.paper, catalog)) ?: PrintPaper.ENDURA
-                        OpticalSectionHeader("02", "Output medium")
+                        OpticalSectionHeader("02", "Output medium", activePaper.label)
                         OpticalSegmentedBar(
                             labels = PrintPaper.entries.map { it.badge },
                             selectedIndex = PrintPaper.entries.indexOf(activePaper).coerceAtLeast(0),
@@ -415,7 +804,7 @@ fun StockAndFinishSheet(
                     }
 
                     // Film gate (mm)
-                    OpticalSectionHeader("02", "Film gate", "${edit.finish.gateMm.toInt()} MM")
+                    OpticalSectionHeader(if (stock.paper && frame == null) "03" else "02", "Film gate", "${edit.finish.gateMm.toInt()} MM")
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilmOptions.gates.forEach { mm ->
                             OpticalPill(
@@ -438,12 +827,21 @@ fun StockAndFinishSheet(
                     }
 
                     if (stock.slide && edit.virtual == null) {
+                        val grainShape = RoundedCornerShape(7.dp)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(grainShape)
+                                .background(palette.surface)
+                                .border(1.dp, palette.line, grainShape)
+                                .padding(horizontal = 11.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Stock grain · Experimental", fontSize = 13.sp, color = palette.ink2)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Stock grain · Experimental", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                                Text("Measured reversal grain spectrum", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                            }
                             OpticalMeterSwitch(
                                 checked = edit.stockGrain,
                                 onCheckedChange = { on -> onUpdateEdit { it.copy(stockGrain = on) } },
@@ -459,10 +857,23 @@ fun StockAndFinishSheet(
 @Composable
 fun AutoExposureControl(enabled: Boolean, onChange: (Boolean) -> Unit) {
     val palette = LocalOpticalPalette.current
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.elev)
+            .border(1.dp, palette.line, shape)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("Auto exposure", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
-            Text(if (enabled) "Meter the RAW before film" else "Keep camera exposure", fontSize = 11.5.sp, color = palette.ink2)
+            Text("Auto exposure", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+            Text(
+                if (enabled) "Meter the RAW before film" else "Keep camera exposure baseline",
+                fontSize = 10.5.sp,
+                color = palette.ink2,
+            )
         }
         OpticalMeterSwitch(checked = enabled, onCheckedChange = onChange)
     }
@@ -480,7 +891,44 @@ fun RawExposureControls(
 ) {
     val palette = LocalOpticalPalette.current
     var showRawDetails by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val cardShape = RoundedCornerShape(8.dp)
+    val modeShort = when {
+        edit.autoExposure -> "AUTO"
+        edit.rawExposure == RAWExposure.LINEAR -> "LINEAR"
+        else -> "CAM EV"
+    }
+    val baselineText = when {
+        edit.autoExposure -> "METERED"
+        edit.rawExposure == RAWExposure.LINEAR -> "0.00 EV"
+        cameraEV != null -> String.format(Locale.US, "%+.2f EV", cameraEV)
+        else -> "DNG TAG"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.surface)
+            .border(1.dp, palette.line, cardShape)
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        OpticalSectionHeader(
+            index = "01",
+            title = "RAW exposure baseline",
+            trailing = modeShort,
+            trailingAccent = edit.autoExposure || edit.rawExposure == RAWExposure.LINEAR,
+        )
+
+        val telemetry = buildList {
+            add(OpticalLedgerEntry("Baseline", baselineText, emphasized = true))
+            add(OpticalLedgerEntry("Curve", if (hasToneCurve && !edit.autoExposure && edit.rawExposure == RAWExposure.CAMERA) "DNG TONE" else "LINEAR"))
+            if (compensation != null) {
+                add(OpticalLedgerEntry("EXIF EV", String.format(Locale.US, "%+.2f", compensation)))
+            }
+        }
+        OpticalLedger(entries = telemetry)
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -502,7 +950,7 @@ fun RawExposureControls(
                 else -> "Uses each DNG’s camera exposure baseline."
             }
         }
-        Text(caption, fontSize = 11.5.sp, color = palette.ink2)
+        Text(caption, fontSize = 11.5.sp, color = palette.ink2, lineHeight = 16.sp)
         if (showDetails) {
             Row(
                 modifier = Modifier
@@ -512,26 +960,195 @@ fun RawExposureControls(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("RAW details", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                Text(
+                    "EXIF & METERING DETAILS",
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.85.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink,
+                )
                 Text(
                     if (showRawDetails) "HIDE" else "SHOW",
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = palette.ink2,
+                    color = palette.signal,
                 )
             }
             if (showRawDetails) {
-                Text(
-                    edit.rawExposure.details(
-                        auto = edit.autoExposure,
-                        cameraEV = cameraEV,
-                        compensation = compensation,
-                        toneCurve = hasToneCurve,
-                    ),
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = palette.ink2,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.rail)
+                        .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        edit.rawExposure.details(
+                            auto = edit.autoExposure,
+                            cameraEV = cameraEV,
+                            compensation = compensation,
+                            toneCurve = hasToneCurve,
+                        ),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 15.sp,
+                        color = palette.ink2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Cohesive Optical Instrument v3 modal for precise numeric axis entry and RAW Camera Exposure
+ * baseline calibration (Camera Exposure / Linear RAW / Auto Exposure / EXIF details / Reset).
+ */
+@Composable
+fun PreciseControlDialog(
+    title: String,
+    help: String?,
+    axis: Control,
+    currentVal: Double,
+    edit: Edit,
+    isRawExposure: Boolean,
+    cameraEV: Double?,
+    hasToneCurve: Boolean,
+    exifCompensation: Double?,
+    onSelectRawMode: (RAWExposure) -> Unit,
+    onToggleAutoExposure: (Boolean) -> Unit,
+    onApplyValue: (Double) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    var text by remember(axis, currentVal) { mutableStateOf(String.format(Locale.US, "%.2f", currentVal)) }
+    val parsed = text.trim().replace(',', '.').replace('−', '-').toDoubleOrNull()?.takeIf { it.isFinite() }
+    val shape = RoundedCornerShape(12.dp)
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier
+                .padding(14.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .border(1.dp, palette.lineStrong, shape),
+            shape = shape,
+            color = palette.rail,
+            contentColor = palette.ink,
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OpticalSectionHeader(
+                    index = if (isRawExposure) "RAW" else "01",
+                    title = if (isRawExposure) "Exposure & RAW baseline" else "Precise entry",
+                    trailing = String.format(Locale.US, "−%.1f … +%.1f%s", axis.limit, axis.limit, if (axis.ev) " EV" else ""),
                 )
+                PanelHeading(title = title, caption = help)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = {
+                            val base = parsed ?: currentVal
+                            val next = axis.bounded(base - axis.step * 0.2, currentVal)
+                            text = String.format(Locale.US, "%.2f", next)
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(palette.surface)
+                            .border(1.dp, palette.line, RoundedCornerShape(7.dp)),
+                    ) {
+                        Icon(Icons.Default.Remove, "Decrease $title", tint = palette.ink, modifier = Modifier.size(16.dp))
+                    }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            parsed?.let(onApplyValue)
+                            onDismiss()
+                        }),
+                        singleLine = true,
+                        colors = opticalTextFieldColors(),
+                        suffix = { if (axis.ev) Text("EV", fontFamily = FontFamily.Monospace) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            val base = parsed ?: currentVal
+                            val next = axis.bounded(base + axis.step * 0.2, currentVal)
+                            text = String.format(Locale.US, "%.2f", next)
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(palette.surface)
+                            .border(1.dp, palette.line, RoundedCornerShape(7.dp)),
+                    ) {
+                        Icon(Icons.Default.Add, "Increase $title", tint = palette.ink, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                if (isRawExposure) {
+                    RawExposureControls(
+                        edit = edit,
+                        cameraEV = cameraEV,
+                        hasToneCurve = hasToneCurve,
+                        compensation = exifCompensation,
+                        showDetails = true,
+                        onSelectMode = onSelectRawMode,
+                        onToggleAuto = onToggleAutoExposure,
+                    )
+                }
+
+                HairlineDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TextButton(onClick = {
+                        onReset()
+                        onDismiss()
+                    }) {
+                        Text(
+                            if (isRawExposure) "Reset exposure" else "Reset",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = palette.signal,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Cancel", color = palette.ink2)
+                        }
+                        Button(
+                            onClick = {
+                                parsed?.let(onApplyValue)
+                                onDismiss()
+                            },
+                            enabled = parsed != null,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                            shape = RoundedCornerShape(7.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Text("Apply", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }
@@ -554,7 +1171,7 @@ private fun FinishCaliperRow(label: String, value: Double, focused: Boolean, onC
                 fontSize = 10.5.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                color = if (abs(value - 1.0) > 0.01) palette.coral else palette.ink,
+                color = if (abs(value - 1.0) > 0.01) palette.signal else palette.ink,
                 modifier = Modifier.clickable { onChange(1.0) },
             )
         }
@@ -612,8 +1229,8 @@ private fun wavelengthColor(nm: Float): Color = when {
     nm < 450f -> Color(0xFF7C68FF)
     nm < 500f -> Color(0xFF5EBDFF)
     nm < 565f -> Color(0xFF74E7BF)
-    nm < 605f -> Color(0xFFFFCF7A)
-    else -> Color(0xFFFF7852)
+    nm < 605f -> Color(0xFFE2A13B)
+    else -> Color(0xFFFF8660)
 }
 
 private fun wavelengthName(nm: Float): String = when {
@@ -705,13 +1322,13 @@ private fun EmulsionStackDiagram(
                 val lx1 = cx + rx + 4.dp.toPx()
                 val lx2 = cx + rx + 22.dp.toPx()
                 drawLine(
-                    color = if (isAct) palette.coral else Color.White.copy(alpha = 0.22f),
+                    color = if (isAct) palette.wellSignal else Color.White.copy(alpha = 0.22f),
                     start = Offset(lx1, layer.y),
                     end = Offset(lx2, layer.y),
                     strokeWidth = if (isAct) 1.4.dp.toPx() else 0.9.dp.toPx(),
                 )
                 drawCircle(
-                    color = if (isAct) palette.coral else layer.stroke,
+                    color = if (isAct) palette.wellSignal else layer.stroke,
                     radius = if (isAct) 3.dp.toPx() else 2.2.dp.toPx(),
                     center = Offset(lx1, layer.y),
                 )
@@ -730,7 +1347,7 @@ private fun EmulsionStackDiagram(
                     style = TextStyle(
                         fontSize = 7.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = if (isAct) palette.coral else Color(0x66F3F2EE),
+                        color = if (isAct) palette.wellSignal else Color(0x66F3F2EE),
                     ),
                 )
                 drawText(titleLayout, topLeft = Offset(lx2 + 6.dp.toPx(), layer.y - titleLayout.size.height * 0.85f))
@@ -832,10 +1449,20 @@ fun StockLabSheet(
                 "Stock Lab",
                 "${stock.name.uppercase()} · VIRTUAL EMULSION BENCH",
                 trailing = {
-                    TextButton(onClick = { changes.clear() }) {
-                        Text("RESET", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                    if (changes.isNotEmpty()) {
+                        TextButton(onClick = { changes.clear() }) {
+                            Text("RESET (${changes.size})", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
+                        }
                     }
                 },
+            )
+
+            // 01 / EMULSION BENCH
+            OpticalSectionHeader(
+                index = "01",
+                title = "Emulsion bench",
+                trailing = "λ = ${probeNm.roundToInt()} NM · ${wavelengthName(probeNm)}",
+                trailingAccent = true,
             )
 
             // Interactive 3-Layer Silver-Halide Emulsion Stack + Monochromatic Wavelength Probe
@@ -856,12 +1483,6 @@ fun StockLabSheet(
 
             // Monochromatic Wavelength Probe caliper + spectrum rule
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                OpticalSectionHeader(
-                    index = "01",
-                    title = "Wavelength probe",
-                    trailing = "${probeNm.roundToInt()} NM · ${wavelengthName(probeNm)}",
-                    trailingAccent = true,
-                )
                 OpticalCaliperSlider(
                     value = probeNm,
                     minVal = 380f,
@@ -896,44 +1517,79 @@ fun StockLabSheet(
                 )
             }
 
-            // Baseline (dashed) vs Draft (solid) sensitometric plot
+            HairlineDivider()
+
+            // 02 / CHARACTERISTIC CURVES (dark/light-aware curve card)
             OpticalSectionHeader(
                 index = "02",
-                title = "Baseline vs draft",
+                title = "Characteristic curves",
                 trailing = "DASHED: BASE · SOLID: DRAFT",
             )
-            OpticalSegmentedBar(
-                labels = listOf("Sensitivity", "Dyes", "H&D Curve"),
-                selectedIndex = curveMode,
-                onSelect = { curveMode = it },
-            )
-            if (activeProfile != null) {
-                val curves = when (curveMode) {
-                    0 -> activeProfile.sensitivity
-                    1 -> activeProfile.dyes
-                    else -> activeProfile.curves
-                }
-                val base = stock.baseline?.let {
-                    when (curveMode) {
-                        0 -> it.sensitivity
-                        1 -> it.dyes
-                        else -> it.curves
+            val curveCardShape = RoundedCornerShape(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(curveCardShape)
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, curveCardShape)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpticalSegmentedBar(
+                    labels = listOf("Sensitivity", "Dyes", "H&D Curve"),
+                    selectedIndex = curveMode,
+                    onSelect = { curveMode = it },
+                )
+                if (activeProfile != null) {
+                    val curves = when (curveMode) {
+                        0 -> activeProfile.sensitivity
+                        1 -> activeProfile.dyes
+                        else -> activeProfile.curves
+                    }
+                    val base = stock.baseline?.let {
+                        when (curveMode) {
+                            0 -> it.sensitivity
+                            1 -> it.dyes
+                            else -> it.curves
+                        }
+                    }
+                    val allVals = (curves + (base ?: emptyList())).flatten()
+                    SpectralCurveCanvas(
+                        curves = curves,
+                        baselineCurves = base,
+                        colors = listOf(palette.curveRed, palette.curveGreen, palette.curveBlue),
+                        minY = allVals.minOrNull() ?: 0.0,
+                        maxY = (allVals.maxOrNull() ?: 1.0).coerceAtLeast((allVals.minOrNull() ?: 0.0) + 0.1),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(126.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, palette.line, RoundedCornerShape(6.dp)),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        listOf("RED" to palette.curveRed, "GREEN" to palette.curveGreen, "BLUE" to palette.curveBlue).forEach { (lbl, col) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.size(width = 10.dp, height = 2.dp).background(col))
+                                Text(lbl, fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                            }
+                        }
                     }
                 }
-                val allVals = (curves + (base ?: emptyList())).flatten()
-                SpectralCurveCanvas(
-                    curves = curves,
-                    baselineCurves = base,
-                    colors = listOf(palette.curveRed, palette.curveGreen, palette.curveBlue),
-                    minY = allVals.minOrNull() ?: 0.0,
-                    maxY = (allVals.maxOrNull() ?: 1.0).coerceAtLeast((allVals.minOrNull() ?: 0.0) + 0.1),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(126.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .border(1.dp, palette.line, RoundedCornerShape(7.dp)),
-                )
             }
+
+            HairlineDivider()
+
+            // 03 / LAYER CHEMISTRY
+            val curAxisVal = changes[axisKey] ?: 0.0
+            OpticalSectionHeader(
+                index = "03",
+                title = "Layer chemistry",
+                trailing = axis?.let { "${it.label.uppercase()} ${String.format(Locale.US, "%+.2f", curAxisVal)}" } ?: record.uppercase(),
+                trailingAccent = abs(curAxisVal) > 1e-4,
+            )
 
             // Active emulsion record & parameter pills
             OpticalSegmentedBar(
@@ -985,16 +1641,16 @@ fun StockLabSheet(
                             String.format(Locale.US, "%+.1f", v.value),
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = if (isSel) palette.coral else palette.ink2,
+                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSel) palette.signal else palette.ink2,
                         )
                     }
                 }
             }
 
             if (axis != null) {
-                val cur = changes[axisKey] ?: 0.0
                 OpticalCaliperSlider(
-                    value = cur.toFloat(),
+                    value = curAxisVal.toFloat(),
                     minVal = axis.lo.toFloat(),
                     maxVal = axis.hi.toFloat(),
                     defaultVal = 0f,
@@ -1013,16 +1669,16 @@ fun StockLabSheet(
                     active = false,
                     enabled = changes.isNotEmpty(),
                     onClick = { showSaveDialog = true },
-                    modifier = Modifier.weight(1f).height(40.dp),
+                    modifier = Modifier.weight(1f).height(42.dp),
                 )
                 Button(
                     onClick = {
                         if (changes.isEmpty()) onApply(null)
                         else onApply(VirtualStock("${stock.name} Draft", stock.parent, stock.revision, stock.model, catalog.transform, changes.toMap()))
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                     shape = RoundedCornerShape(7.dp),
-                    modifier = Modifier.weight(1.1f).height(40.dp),
+                    modifier = Modifier.weight(1.1f).height(42.dp),
                 ) { Text("Apply Draft ✓", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -1034,14 +1690,26 @@ fun StockLabSheet(
             onDismissRequest = { showSaveDialog = false },
             containerColor = palette.rail,
             title = { Text("Save virtual stock", color = palette.ink) },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    colors = opticalTextFieldColors(),
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    val vs = VirtualStock(name.trim().ifBlank { "${stock.name} Custom" }, stock.parent, stock.revision, stock.model, catalog.transform, changes.toMap())
-                    vm.saveVirtualStock(vs)
-                    showSaveDialog = false
-                    onApply(vs)
-                }) { Text("Save", color = palette.coral) }
+                Button(
+                    onClick = {
+                        val vs = VirtualStock(name.trim().ifBlank { "${stock.name} Custom" }, stock.parent, stock.revision, stock.model, catalog.transform, changes.toMap())
+                        vm.saveVirtualStock(vs)
+                        showSaveDialog = false
+                        onApply(vs)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                    shape = RoundedCornerShape(7.dp),
+                ) { Text("Save", fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Cancel", color = palette.ink2) } },
         )
@@ -1115,7 +1783,7 @@ fun LabTechSheet(
                 )
                 if (edit.subject != null) {
                     TextButton(onClick = { vm.updateEdit(frame) { it.copy(subject = null, frozen = null) } }) {
-                        Text("CLEAR", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                        Text("CLEAR", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
                     }
                 }
             }
@@ -1164,7 +1832,7 @@ fun LabTechSheet(
                         Icon(
                             if (pinned) Icons.Default.Lock else Icons.Default.LockOpen,
                             "Lock",
-                            tint = if (pinned) palette.coral else palette.ink3,
+                            tint = if (pinned) palette.signal else palette.ink3,
                             modifier = Modifier.size(15.dp),
                         )
                     }
@@ -1194,6 +1862,7 @@ fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.rail, contentColor = palette.ink) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PanelHeading("Test strips", "FILM EXPOSURE VARIATIONS")
+            OpticalSectionHeader("01", "Bracket interval", "3-STOP PROOF")
             OpticalSegmentedBar(
                 labels = listOf("⅓ EV", "½ EV", "1 EV"),
                 selectedIndex = when {
@@ -1203,6 +1872,7 @@ fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                 },
                 onSelect = { idx -> interval = listOf(1.0 / 3.0, 0.5, 1.0)[idx] },
             )
+            OpticalSectionHeader("02", "Exposure proofs", "TAP TO APPLY")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 bitmaps.forEachIndexed { idx, (ev, bmp) ->
                     Column(
@@ -1225,7 +1895,13 @@ fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                             bmp?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
                         Spacer(Modifier.height(5.dp))
-                        Text(Control.EXPOSURE.label(ev, true), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink)
+                        Text(
+                            Control.EXPOSURE.label(ev, true),
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = if (idx == 1) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (idx == 1) palette.signal else palette.ink,
+                        )
                     }
                 }
             }
@@ -1284,7 +1960,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                         }
                         onDismiss()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                     shape = RoundedCornerShape(6.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp),
@@ -1496,7 +2172,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                         }
                     }
                 } else {
-                    CircularProgressIndicator(color = palette.coral)
+                    CircularProgressIndicator(color = palette.wellSignal)
                 }
             }
 
@@ -1632,7 +2308,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                         activePreset = "Free"
                         lockedRatio = null
                     }) {
-                        Text("RESET EASEL", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                        Text("RESET EASEL", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.signal)
                     }
                 }
             }
@@ -1671,25 +2347,50 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            PanelHeading("Export Print Order", "$outW × $outH PX · ${format.label}")
+            PanelHeading("Export Print Order", "OPTICAL ARCHIVAL RENDER")
+
+            OpticalLedger(
+                entries = listOf(
+                    OpticalLedgerEntry("Output", "${outW}×${outH}", emphasized = true),
+                    OpticalLedgerEntry("Format", format.label),
+                    OpticalLedgerEntry(
+                        "Depth",
+                        if (format == ExportFormat.JPEG || format == ExportFormat.HEIC) "$quality%" else "16-BIT",
+                    ),
+                    OpticalLedgerEntry("Recipe", if (sidecar) ".JSON" else "NONE", valueColor = if (sidecar) palette.signal else palette.ink3),
+                ),
+            )
 
             OpticalSectionHeader("01", "File format", "ARCHIVAL RENDER")
             ExportFormat.entries.forEach { fmt ->
                 val active = format == fmt
-                val shape = RoundedCornerShape(7.dp)
+                val shape = RoundedCornerShape(8.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shape)
                         .background(if (active) palette.elev else palette.surface)
-                        .border(if (active) 1.2.dp else 1.dp, if (active) palette.invBg else palette.line, shape)
+                        .border(if (active) 1.3.dp else 1.dp, if (active) palette.invBg else palette.line, shape)
                         .clickable { format = fmt }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(fmt.label, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = palette.ink)
-                    Text(fmt.detail, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = if (active) palette.coral else palette.ink2)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (active) palette.signal else palette.lineStrong),
+                        )
+                        Text(fmt.label, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = palette.ink)
+                    }
+                    Text(
+                        fmt.detail,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (active) palette.signal else palette.ink2,
+                    )
                 }
             }
 
@@ -1702,7 +2403,7 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
             }
 
             if (format == ExportFormat.JPEG || format == ExportFormat.HEIC) {
-                OpticalSectionHeader("03", "${format.label} quality", "$quality%")
+                OpticalSectionHeader("03", "${format.label} quality", "$quality%", trailingAccent = quality != 96)
                 OpticalCaliperSlider(
                     value = quality.toFloat(),
                     minVal = 60f,
@@ -1714,7 +2415,11 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 )
             }
 
-            OpticalSectionHeader("04", "Destination", vm.exportDestination.shortLabel)
+            OpticalSectionHeader(
+                if (format == ExportFormat.JPEG || format == ExportFormat.HEIC) "04" else "03",
+                "Destination & metadata",
+                vm.exportDestination.shortLabel,
+            )
             OpticalSegmentedBar(
                 labels = ExportSaveDestination.entries.map { it.shortLabel },
                 selectedIndex = ExportSaveDestination.entries.indexOf(vm.exportDestination).coerceAtLeast(0),
@@ -1731,35 +2436,58 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                 Text(vm.exportDestination.relativePath, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Preserve EXIF metadata", color = palette.ink, fontSize = 13.5.sp)
-                OpticalMeterSwitch(checked = preserveMetadata, onCheckedChange = { preserveMetadata = it })
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Include .film.json recipe", color = palette.ink, fontSize = 13.5.sp)
-                OpticalMeterSwitch(checked = sidecar, onCheckedChange = { sidecar = it })
+            val toggleShape = RoundedCornerShape(8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(toggleShape)
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, toggleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Preserve EXIF metadata", color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Camera, lens, GPS & capture timestamp", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                    }
+                    OpticalMeterSwitch(checked = preserveMetadata, onCheckedChange = { preserveMetadata = it })
+                }
+                HairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Include .film.json recipe", color = palette.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Archival replay sidecar for Mac & iPad", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                    }
+                    OpticalMeterSwitch(checked = sidecar, onCheckedChange = { sidecar = it })
+                }
             }
 
             if (vm.catalog?.let { frame.isRaw(it) } == true) {
                 val isCamShot = frame.name.startsWith("FC_") && frame.extension.equals("dng", ignoreCase = true)
                 val origDest = if (isCamShot) FilmStoragePaths.CAMERA_RAW else FilmStoragePaths.ROLL
                 val origLabel = if (isCamShot) "Camera/RAW" else "Roll"
-                OutlinedButton(
+                OpticalPill(
+                    text = "Save original uncropped RAW to $origLabel",
+                    active = false,
                     onClick = {
                         vm.exportOriginalDng(frame, origDest)
                         onDismiss()
                     },
-                    shape = RoundedCornerShape(7.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Save original uncropped RAW to $origLabel", fontSize = 12.sp, color = palette.ink2)
-                }
+                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                )
             }
 
             if (busy) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = palette.signal, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("Developing full resolution…", color = palette.ink2, fontSize = 13.sp)
                 }
@@ -1818,7 +2546,7 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                                 busy = false
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                         shape = RoundedCornerShape(7.dp),
                         modifier = Modifier.weight(1.3f).height(42.dp),
                     ) { Text("Save Print ↗", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }

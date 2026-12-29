@@ -149,10 +149,10 @@ struct RenameRollPanel: View {
                 Button(action: commit) {
                     Text("Save")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(canSave ? .black : p.inkTertiary)
+                        .foregroundStyle(canSave ? p.invInk : p.inkTertiary)
                         .frame(maxWidth: .infinity).frame(height: 44)
-                        .background(canSave ? p.coral : p.elevated,
-                                    in: RoundedRectangle(cornerRadius: 8))
+                        .background(canSave ? p.invBg : p.elevated,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .disabled(!canSave)
             }
@@ -351,21 +351,20 @@ struct GroupPanel: View {
                             HStack(spacing: 8) {
                                 ForEach(stocks) { stock in
                                     let active = stock.id == stockID
+                                    let meta = ArchivalRebateBadge.parseMetadata(stockID: stock.id, stockName: stock.name, family: stock.family)
                                     Button { stockID = stock.id } label: {
                                         HStack(spacing: 8) {
-                                            Capsule()
-                                                .fill(active ? p.coral : p.lineStrong)
-                                                .frame(width: 2.5, height: 18)
+                                            OpticalCompactRebateBadge(chemistry: meta.chem, speed: meta.speed, active: active)
                                             Text(stock.name)
                                                 .font(.system(size: 14, weight: active ? .semibold : .regular))
                                                 .foregroundStyle(active ? p.ink : p.inkSecondary)
                                         }
-                                        .padding(.horizontal, 12).frame(height: 40)
+                                        .padding(.leading, 6).padding(.trailing, 12).frame(height: 42)
                                         .background(active ? p.elevated : p.surface,
-                                                    in: RoundedRectangle(cornerRadius: 7))
+                                                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 7)
-                                                .strokeBorder(active ? p.coral : p.line, lineWidth: active ? 1.25 : 0.7)
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .strokeBorder(active ? p.signal : p.line, lineWidth: active ? 1.15 : 0.7)
                                         )
                                         .contentShape(Rectangle())
                                     }
@@ -482,10 +481,10 @@ struct GroupPanel: View {
                 Button(action: createRoll) {
                     Text("Create")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(canCreate ? .black : p.inkTertiary)
+                        .foregroundStyle(canCreate ? p.invInk : p.inkTertiary)
                         .padding(.horizontal, 26).frame(height: 44)
-                        .background(canCreate ? p.coral : p.elevated,
-                                    in: RoundedRectangle(cornerRadius: 8))
+                        .background(canCreate ? p.invBg : p.elevated,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .disabled(!canCreate)
             }
@@ -666,7 +665,7 @@ struct FrameTray: View {
                                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             Image(systemName: "chevron.down").font(.system(size: 9.5))
                         }
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(FilmIdentity.signal)
                         .frame(minHeight: 30)
                     }
                 }
@@ -699,7 +698,7 @@ struct FrameTray: View {
                                                             .foregroundStyle(Color(red: 1.0, green: 0.812, blue: 0.478))
                                                         if override {
                                                             Text(s.filmName)
-                                                                .foregroundStyle(Color.marker)
+                                                                .foregroundStyle(FilmIdentity.signal)
                                                                 .lineLimit(1)
                                                         }
                                                     }
@@ -712,7 +711,7 @@ struct FrameTray: View {
                                                     if picked {
                                                         Image(systemName: "flag.fill")
                                                             .font(.system(size: 9))
-                                                            .foregroundStyle(Color.marker)
+                                                            .foregroundStyle(FilmIdentity.signal)
                                                             .shadow(color: .black, radius: 2)
                                                             .padding(5)
                                                     }

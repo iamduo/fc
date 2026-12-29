@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     FilmComputerMark(size = 26.dp)
                                     Spacer(Modifier.height(20.dp))
-                                    CircularProgressIndicator(color = palette.coral, strokeWidth = 1.6.dp)
+                                    CircularProgressIndicator(color = palette.signal, strokeWidth = 1.6.dp)
                                     Spacer(Modifier.height(14.dp))
                                     Text(
                                         "PREPARING 81λ SPECTRAL CALIBRATION TABLES…",

@@ -1219,46 +1219,35 @@ struct BatchExportSheet: View {
 
     private var headerBar: some View {
         let p = OpticalPalette(lightTable: lightTable)
-        return VStack(alignment: .leading, spacing: 8) {
-            OpticalSectionHeader(title: "PRINT ORDER · BATCH EXPORT", detail: "FROZEN QUEUE")
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Batch Export")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(p.ink)
-                    Text("\(runner.items.count) \(runner.items.count == 1 ? "item" : "items") · \(runner.setup.format.title) · \(runner.setup.includeRecipes ? "Recipes on" : "Images only")")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(p.inkSecondary)
-                }
-                Spacer(minLength: 8)
+        return OpticalSheetHeader(
+            code: "PRINT ORDER · BATCH EXPORT",
+            title: "Batch Export",
+            subtitle: "\(runner.items.count) \(runner.items.count == 1 ? "item" : "items") · \(runner.setup.format.title) · \(runner.setup.includeRecipes ? "Recipes on" : "Images only")"
+        ) {
+            HStack(spacing: 8) {
                 if runner.hasLastSetup {
-                    Button {
+                    OpticalSecondaryButton(
+                        title: "Repeat last setup",
+                        icon: "arrow.clockwise",
+                        active: true,
+                        disabled: controlsLocked,
+                        height: 34
+                    ) {
                         if runner.applyLastSetup() {
                             setupAppliedNotice = "Applied last export setup (source list and folder unchanged)."
                         }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "arrow.clockwise").font(.caption)
-                            Text("Repeat last setup").font(.caption.weight(.semibold))
-                        }
-                        .foregroundStyle(p.coral)
-                        .padding(.horizontal, 10).frame(height: 34)
-                        .background(p.coral.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.coral.opacity(0.45), lineWidth: 0.75))
                     }
-                    .disabled(controlsLocked)
-                    .opacity(controlsLocked ? 0.45 : 1)
                     .accessibilityIdentifier("batch-export-repeat-last")
                 }
                 Button {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(p.inkSecondary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 34, height: 34)
                         .background(p.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(p.line, lineWidth: 0.7))
+                        .overlay(Circle().strokeBorder(p.line, lineWidth: 0.75))
                 }
                 .disabled(runner.isRunning)
                 .opacity(runner.isRunning ? 0.35 : 1)
@@ -1272,13 +1261,14 @@ struct BatchExportSheet: View {
     // MARK: Scope Section
 
     private var scopeSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionCaption("Scope")
                 Spacer()
                 Text("\(runner.items.count) \(runner.items.count == 1 ? "frame" : "frames")")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(runner.items.isEmpty ? Color.silver : Color.marker)
+                    .font(.caption.monospaced().monospacedDigit())
+                    .foregroundStyle(runner.items.isEmpty ? p.inkSecondary : p.signal)
             }
             Picker("Export scope", selection: $selectedScope) {
                 ForEach(BatchExportScope.allCases) { scope in
@@ -1293,7 +1283,7 @@ struct BatchExportSheet: View {
                 if proofChoices.isEmpty {
                     Text("No saved Named Proofs yet. Save a proof in Proofs & History to export it here.")
                         .font(.caption)
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                 } else {
                     Menu {
                         ForEach(proofChoices) { choice in
@@ -1309,15 +1299,17 @@ struct BatchExportSheet: View {
                         }
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(Color.marker)
+                            Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(p.signal)
                             Text(activeProofChoice?.displayTitle ?? "Select named proof")
-                                .font(.subheadline.weight(.medium)).lineLimit(1)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(p.ink)
+                                .lineLimit(1)
                             Spacer()
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(Color.silver)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(p.inkSecondary)
                         }
                         .padding(.horizontal, 12).frame(height: 40)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.75))
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
                     }
                     .disabled(controlsLocked)
                     .accessibilityIdentifier("batch-export-proof-picker")
@@ -1339,15 +1331,16 @@ struct BatchExportSheet: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "film").font(.caption).foregroundStyle(Color.marker)
+                        Image(systemName: "film").font(.caption).foregroundStyle(p.signal)
                         Text(activeRoll.map { "\($0.name) · \($0.frames.count) frames" } ?? "Choose roll")
                             .font(.subheadline.weight(.medium))
+                            .foregroundStyle(p.ink)
                         Spacer()
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(Color.silver)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(p.inkSecondary)
                     }
                     .padding(.horizontal, 12).frame(height: 40)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.75))
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
                 }
                 .disabled(controlsLocked)
                 .accessibilityIdentifier("batch-export-roll-picker")
@@ -1357,13 +1350,13 @@ struct BatchExportSheet: View {
                 HStack {
                     Text("Queue is frozen for retry so later edits cannot alter queued frames.")
                         .font(.caption)
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                     Spacer()
                     Button("New batch") {
                         refreshFrozenQueue()
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.marker)
+                    .foregroundStyle(p.signal)
                 }
             }
         }
@@ -1372,58 +1365,55 @@ struct BatchExportSheet: View {
     // MARK: Destination Section (Files Folder + Share Sheet)
 
     private var destinationSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 8) {
             SectionCaption("Destination")
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    if let folder = runner.destinationURL {
-                        HStack(spacing: 6) {
-                            Image(systemName: "folder.fill").foregroundStyle(Color.marker)
-                            Text(folder.lastPathComponent)
-                                .font(.subheadline.weight(.medium)).lineLimit(1)
+            OpticalCard(padding: 12) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let folder = runner.destinationURL {
+                            HStack(spacing: 6) {
+                                Image(systemName: "folder.fill").foregroundStyle(p.signal)
+                                Text(folder.lastPathComponent)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(p.ink)
+                                    .lineLimit(1)
+                            }
+                            Text("Files folder · writes atomically, never overwrites originals")
+                                .font(.caption).foregroundStyle(p.inkSecondary)
+                        } else {
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.and.arrow.up").foregroundStyle(p.inkSecondary)
+                                Text("Share sheet delivery")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(p.ink)
+                            }
+                            Text("Choose a Files folder for direct saving, or export directly to Share.")
+                                .font(.caption).foregroundStyle(p.inkSecondary)
                         }
-                        Text("Files folder · writes atomically, never overwrites originals")
-                            .font(.caption).foregroundStyle(Color.silver)
-                    } else {
-                        HStack(spacing: 6) {
-                            Image(systemName: "square.and.arrow.up").foregroundStyle(Color.silver)
-                            Text("Share sheet delivery")
-                                .font(.subheadline.weight(.medium))
+                    }
+                    Spacer(minLength: 8)
+                    if runner.destinationURL != nil && !runner.isRunning {
+                        Button {
+                            runner.destinationURL = nil
+                        } label: {
+                            Text("Clear")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(p.inkSecondary)
+                                .padding(.horizontal, 8).frame(height: 36)
                         }
-                        Text("Choose a Files folder for direct saving, or export directly to Share.")
-                            .font(.caption).foregroundStyle(Color.silver)
                     }
-                }
-                Spacer(minLength: 8)
-                if runner.destinationURL != nil && !runner.isRunning {
-                    Button {
-                        runner.destinationURL = nil
-                    } label: {
-                        Text("Clear")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.silver)
-                            .padding(.horizontal, 8).frame(height: 36)
+                    OpticalSecondaryButton(
+                        title: runner.destinationURL == nil ? "Choose folder…" : "Change…",
+                        icon: "folder.badge.plus",
+                        disabled: runner.isRunning,
+                        height: 36
+                    ) {
+                        pickingDestinationFolder = true
                     }
+                    .accessibilityIdentifier("batch-export-choose-folder")
                 }
-                Button {
-                    pickingDestinationFolder = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "folder.badge.plus")
-                        Text(runner.destinationURL == nil ? "Choose folder…" : "Change…")
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12).frame(height: 38)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.75))
-                }
-                .disabled(runner.isRunning)
-                .accessibilityIdentifier("batch-export-choose-folder")
             }
-            .padding(12)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.5))
         }
         .fileImporter(
             isPresented: $pickingDestinationFolder,
@@ -1445,6 +1435,7 @@ struct BatchExportSheet: View {
     // MARK: Format, Recipes & Paired Proof Options
 
     private var formatAndOptionsSection: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         @Bindable var runner = runner
         return VStack(alignment: .leading, spacing: 12) {
             SectionCaption("Format & Delivery")
@@ -1462,91 +1453,99 @@ struct BatchExportSheet: View {
             }
             .disabled(controlsLocked)
 
-            VStack(spacing: 10) {
-                HStack(spacing: 12) {
-                    Text("Long edge").font(.subheadline.weight(.medium))
-                    Spacer()
-                    Menu {
-                        ForEach(ExportOptions.edgePresets, id: \.self) { edge in
-                            Button(ExportOptions.edgeLabel(edge)) { runner.setup.outputEdge = edge }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(ExportOptions.edgeLabel(runner.setup.outputEdge))
-                                .font(.subheadline.monospaced())
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                        }
-                        .foregroundStyle(Color.marker)
-                    }
-                }
-
-                if runner.setup.format == .jpeg {
-                    Divider().overlay(Color.rule)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("JPEG quality").font(.subheadline.weight(.medium))
-                            Spacer()
-                            Text("\(runner.setup.jpegQuality)%").font(.caption.monospacedDigit()).foregroundStyle(Color.marker)
-                        }
-                        CalibratedScale(
-                            value: Double(runner.setup.jpegQuality),
-                            range: 60...100,
-                            defaultValue: 96,
-                            step: 1,
-                            majorCount: 4,
-                            minorPerMajor: 5,
-                            height: 36,
-                            onPreview: { runner.setup.jpegQuality = Int($0.rounded()) },
-                            onCommit: {},
-                            onCancel: {}
-                        )
-                    }
-                }
-
-                Divider().overlay(Color.rule)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Preserve EXIF metadata")
+            OpticalCard(padding: 12) {
+                VStack(spacing: 10) {
+                    HStack(spacing: 12) {
+                        Text("Long edge")
                             .font(.subheadline.weight(.medium))
-                        Text("Keep capture date, camera, lens and GPS in exported prints")
-                            .font(.caption).foregroundStyle(Color.silver)
+                            .foregroundStyle(p.ink)
+                        Spacer()
+                        Menu {
+                            ForEach(ExportOptions.edgePresets, id: \.self) { edge in
+                                Button(ExportOptions.edgeLabel(edge)) { runner.setup.outputEdge = edge }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(ExportOptions.edgeLabel(runner.setup.outputEdge))
+                                    .font(.subheadline.monospaced())
+                                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                            }
+                            .foregroundStyle(p.signal)
+                        }
                     }
-                    Spacer()
-                    PanelSwitch(label: "Preserve EXIF metadata", enabled: $runner.setup.preserveMetadata)
-                }
 
-                Divider().overlay(Color.rule)
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Include .film.json recipes")
-                            .font(.subheadline.weight(.medium))
-                        Text(runner.setup.includeRecipes
-                             ? "Writes matching .film.json sidecar beside each exported image"
-                             : "Disabled — writes images only (zero sidecar files)")
-                            .font(.caption).foregroundStyle(Color.silver)
+                    if runner.setup.format == .jpeg {
+                        OpticalHairline()
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("JPEG quality")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(p.ink)
+                                Spacer()
+                                Text("\(runner.setup.jpegQuality)%")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(p.signal)
+                            }
+                            CalibratedScale(
+                                value: Double(runner.setup.jpegQuality),
+                                range: 60...100,
+                                defaultValue: 96,
+                                step: 1,
+                                majorCount: 4,
+                                minorPerMajor: 5,
+                                height: 36,
+                                onPreview: { runner.setup.jpegQuality = Int($0.rounded()) },
+                                onCommit: {},
+                                onCancel: {}
+                            )
+                        }
                     }
-                    Spacer()
-                    PanelSwitch(label: "Include recipes", enabled: $runner.setup.includeRecipes)
-                }
 
-                Divider().overlay(Color.rule)
+                    OpticalHairline()
 
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Paired unadjusted + finished proof")
-                            .font(.subheadline.weight(.medium))
-                        Text("For frames with Finish edits, export both -unadjusted (v1) and -finished (v2)")
-                            .font(.caption).foregroundStyle(Color.silver)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Preserve EXIF metadata")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(p.ink)
+                            Text("Keep capture date, camera, lens and GPS in exported prints")
+                                .font(.caption).foregroundStyle(p.inkSecondary)
+                        }
+                        Spacer()
+                        PanelSwitch(label: "Preserve EXIF metadata", enabled: $runner.setup.preserveMetadata)
                     }
-                    Spacer()
-                    PanelSwitch(label: "Paired unadjusted and finished", enabled: $runner.setup.includeUnadjustedPair)
+
+                    OpticalHairline()
+
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Include .film.json recipes")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(p.ink)
+                            Text(runner.setup.includeRecipes
+                                 ? "Writes matching .film.json sidecar beside each exported image"
+                                 : "Disabled — writes images only (zero sidecar files)")
+                                .font(.caption).foregroundStyle(p.inkSecondary)
+                        }
+                        Spacer()
+                        PanelSwitch(label: "Include recipes", enabled: $runner.setup.includeRecipes)
+                    }
+
+                    OpticalHairline()
+
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Paired unadjusted + finished proof")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(p.ink)
+                            Text("For frames with Finish edits, export both -unadjusted (v1) and -finished (v2)")
+                                .font(.caption).foregroundStyle(p.inkSecondary)
+                        }
+                        Spacer()
+                        PanelSwitch(label: "Paired unadjusted and finished", enabled: $runner.setup.includeUnadjustedPair)
+                    }
                 }
             }
-            .padding(12)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.5))
             .disabled(controlsLocked)
             .opacity(controlsLocked ? 0.65 : 1)
         }
@@ -1555,6 +1554,7 @@ struct BatchExportSheet: View {
     // MARK: Naming & Collision Policy
 
     private var namingAndCollisionSection: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         @Bindable var runner = runner
         let tokens = ["{source}", "{roll}", "{frame}", "{stock}", "{output}", "{proof}"]
         return VStack(alignment: .leading, spacing: 10) {
@@ -1566,132 +1566,139 @@ struct BatchExportSheet: View {
                         runner.setup.namingTemplate = BatchExportSetup().namingTemplate
                     }
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.marker)
+                    .foregroundStyle(p.signal)
                     .disabled(controlsLocked)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                TextField("{source}-{stock}-{output}", text: $runner.setup.namingTemplate)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14, design: .monospaced))
-                    .padding(.horizontal, 10).frame(height: 38)
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.75))
-                    .disabled(controlsLocked)
-                    .accessibilityIdentifier("batch-naming-template")
+            OpticalCard(padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField("{source}-{stock}-{output}", text: $runner.setup.namingTemplate)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14, design: .monospaced))
+                        .foregroundStyle(p.ink)
+                        .padding(.horizontal, 10).frame(height: 38)
+                        .background(p.elevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+                        .disabled(controlsLocked)
+                        .accessibilityIdentifier("batch-naming-template")
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(tokens, id: \.self) { token in
-                            Button {
-                                if !runner.setup.namingTemplate.contains(token) {
-                                    runner.setup.namingTemplate += runner.setup.namingTemplate.isEmpty ? token : "-\(token)"
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(tokens, id: \.self) { token in
+                                let active = runner.setup.namingTemplate.contains(token)
+                                Button {
+                                    if !active {
+                                        runner.setup.namingTemplate += runner.setup.namingTemplate.isEmpty ? token : "-\(token)"
+                                    }
+                                } label: {
+                                    Text(token)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(active ? p.signal : p.inkSecondary)
+                                        .padding(.horizontal, 8).frame(height: 26)
+                                        .background(active ? p.signal.opacity(0.14) : p.elevated, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(active ? p.signal.opacity(0.4) : p.line, lineWidth: 0.65))
                                 }
-                            } label: {
-                                Text(token)
-                                    .font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundStyle(runner.setup.namingTemplate.contains(token) ? Color.marker : Color.silver)
-                                    .padding(.horizontal, 8).frame(height: 26)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+                                .disabled(controlsLocked)
                             }
-                            .disabled(controlsLocked)
                         }
                     }
-                }
 
-                Divider().overlay(Color.rule)
+                    OpticalHairline()
 
-                HStack {
-                    Text("On filename collision")
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    Picker("Collision policy", selection: $runner.setup.collisionPolicy) {
-                        ForEach(BatchExportCollisionPolicy.allCases) { policy in
-                            Text(policy.rawValue).tag(policy)
+                    HStack {
+                        Text("On filename collision")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(p.ink)
+                        Spacer()
+                        Picker("Collision policy", selection: $runner.setup.collisionPolicy) {
+                            ForEach(BatchExportCollisionPolicy.allCases) { policy in
+                                Text(policy.rawValue).tag(policy)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 270)
+                        .disabled(controlsLocked)
+                        .accessibilityIdentifier("batch-collision-policy")
                     }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 270)
-                    .disabled(controlsLocked)
-                    .accessibilityIdentifier("batch-collision-policy")
                 }
             }
-            .padding(12)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.5))
         }
     }
 
     // MARK: Progress Banner
 
     private var progressSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                if runner.isRunning {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small).tint(.marker)
-                        Text("Exporting \(runner.currentFileName)…")
-                            .font(.subheadline.weight(.medium)).lineLimit(1)
+        let p = OpticalPalette(lightTable: lightTable)
+        return OpticalCard(highlighted: runner.isRunning, padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    if runner.isRunning {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small).tint(p.signal)
+                            Text("Exporting \(runner.currentFileName)…")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(p.ink)
+                                .lineLimit(1)
+                        }
+                    } else if runner.unfinishedCount == 0 {
+                        Label("Batch export complete", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.signal)
+                    } else {
+                        Label("\(runner.unfinishedCount) unfinished \(runner.unfinishedCount == 1 ? "item" : "items") ready to retry",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.redRay)
                     }
-                } else if runner.unfinishedCount == 0 {
-                    Label("Batch export complete", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.marker)
-                } else {
-                    Label("\(runner.unfinishedCount) unfinished \(runner.unfinishedCount == 1 ? "item" : "items") ready to retry",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.orange)
+                    Spacer()
+                    Text("\(Int((runner.progressFraction * 100).rounded()))%")
+                        .font(.caption.monospaced().monospacedDigit()).foregroundStyle(p.inkSecondary)
                 }
-                Spacer()
-                Text("\(Int((runner.progressFraction * 100).rounded()))%")
-                    .font(.caption.monospaced()).foregroundStyle(Color.silver)
-            }
 
-            ProgressView(value: runner.progressFraction)
-                .tint(Color.marker)
+                ProgressView(value: runner.progressFraction)
+                    .tint(p.signal)
 
-            HStack(spacing: 8) {
-                statusPill("Completed", runner.completedCount, tint: Color.marker)
-                if runner.skippedCount > 0 {
-                    statusPill("Skipped", runner.skippedCount, tint: Color.silver)
+                HStack(spacing: 8) {
+                    statusPill("Completed", runner.completedCount, tint: p.signal, palette: p)
+                    if runner.skippedCount > 0 {
+                        statusPill("Skipped", runner.skippedCount, tint: p.inkSecondary, palette: p)
+                    }
+                    if runner.failedCount > 0 {
+                        statusPill("Failed", runner.failedCount, tint: p.redRay, palette: p)
+                    }
+                    if runner.cancelledCount > 0 {
+                        statusPill("Cancelled", runner.cancelledCount, tint: p.redRay, palette: p)
+                    }
+                    Spacer()
                 }
-                if runner.failedCount > 0 {
-                    statusPill("Failed", runner.failedCount, tint: .red)
-                }
-                if runner.cancelledCount > 0 {
-                    statusPill("Cancelled", runner.cancelledCount, tint: .orange)
-                }
-                Spacer()
             }
         }
-        .padding(12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.75))
     }
 
     // MARK: Live Filename Preview & Item Status List
 
     private func previewAndQueueSection(previews: [String: [String]]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 SectionCaption(runner.hasStarted ? "Queue & Results" : "Filename Preview")
                 Spacer()
                 Text("Frozen at queue time")
-                    .font(.caption2.monospaced()).foregroundStyle(Color.silver)
+                    .font(.caption2.monospaced()).foregroundStyle(p.inkSecondary)
             }
 
             if runner.items.isEmpty {
-                Text("No photographs match the selected scope.")
-                    .font(.subheadline).foregroundStyle(Color.silver)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 10))
+                OpticalCard(padding: 16) {
+                    Text("No photographs match the selected scope.")
+                        .font(.subheadline).foregroundStyle(p.inkSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 LazyVStack(spacing: 8) {
                     ForEach(runner.items) { item in
-                        itemRow(item, plannedNames: previews[item.id] ?? [])
+                        itemRow(item, plannedNames: previews[item.id] ?? [], palette: p)
                     }
                 }
             }
@@ -1717,48 +1724,41 @@ struct BatchExportSheet: View {
         }
     }
 
-    private func itemRow(_ item: FrozenExportItem, plannedNames: [String]) -> some View {
+    private func itemRow(_ item: FrozenExportItem, plannedNames: [String], palette p: OpticalPalette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(runner.sourceName(for: item))
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.ink)
                             .lineLimit(1)
                         if let proof = item.proofName {
-                            Text(proof)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Color.marker, in: RoundedRectangle(cornerRadius: 4))
+                            OpticalTag(text: proof, highlighted: true)
                         }
                         if item.hasScan {
-                            Text("FINISH")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(Color.marker)
-                                .padding(.horizontal, 5).padding(.vertical, 2)
-                                .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            OpticalTag(text: "FINISH", highlighted: true)
                         }
                     }
                     Text("\(item.stockName) · \(item.outputName)")
-                        .font(.caption).foregroundStyle(Color.silver)
+                        .font(.caption).foregroundStyle(p.inkSecondary)
                 }
                 Spacer(minLength: 8)
-                statusBadge(item.status)
+                statusBadge(item.status, palette: p)
             }
 
             if !item.publishedFiles.isEmpty {
                 ForEach(item.publishedFiles, id: \.path) { url in
                     Text(url.lastPathComponent)
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.signal)
                         .lineLimit(1)
                 }
             } else if !plannedNames.isEmpty {
                 ForEach(plannedNames, id: \.self) { name in
                     Text(name)
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .lineLimit(1)
                 }
             }
@@ -1766,20 +1766,14 @@ struct BatchExportSheet: View {
             if !item.statusDetail.isEmpty && item.publishedFiles.isEmpty {
                 Text(item.statusDetail)
                     .font(.caption)
-                    .foregroundStyle(detailColor(for: item.status))
+                    .foregroundStyle(detailColor(for: item.status, palette: p))
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if item.status.needsRelink && !runner.isRunning {
                 HStack {
-                    Button {
+                    OpticalPrimaryButton(title: "Relink original…", icon: "link.badge.plus", height: 30) {
                         relinkingItemID = item.id
-                    } label: {
-                        Label("Relink original…", systemImage: "link.badge.plus")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 10).frame(height: 30)
-                            .background(Color.marker, in: RoundedRectangle(cornerRadius: 6))
                     }
                     .accessibilityIdentifier("batch-relink-\(item.id)")
                     Spacer()
@@ -1788,25 +1782,23 @@ struct BatchExportSheet: View {
             }
         }
         .padding(11)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(borderColor(for: item.status), lineWidth: 0.75))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(borderColor(for: item.status, palette: p), lineWidth: 0.8))
     }
 
     // MARK: Footer Actions
 
     private var footerBar: some View {
-        HStack(spacing: 10) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: 10) {
             if !runner.publishedURLs.isEmpty && !runner.isRunning {
-                Button {
+                OpticalSecondaryButton(
+                    title: "Share exported (\(runner.publishedURLs.count))",
+                    icon: "square.and.arrow.up",
+                    height: 42
+                ) {
                     shareURLs = runner.publishedURLs
                     showingShareSheet = true
-                } label: {
-                    Label("Share exported (\(runner.publishedURLs.count))", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12).frame(height: 44)
-                        .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.75))
                 }
                 .accessibilityIdentifier("batch-export-share")
             }
@@ -1820,23 +1812,28 @@ struct BatchExportSheet: View {
                     Label("Cancel", systemImage: "xmark.circle")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 16).frame(height: 44)
-                        .background(Color.red.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 16).frame(height: 42)
+                        .background(p.redRay, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .accessibilityIdentifier("batch-export-cancel")
             } else if runner.hasRetryableItems {
-                Button {
+                OpticalPrimaryButton(
+                    title: "Retry unfinished (\(runner.unfinishedCount))",
+                    icon: "arrow.clockwise",
+                    height: 42
+                ) {
                     runner.startInBackground(retryOnlyUnfinished: true)
-                } label: {
-                    Label("Retry unfinished (\(runner.unfinishedCount))", systemImage: "arrow.clockwise")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 16).frame(height: 44)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .accessibilityIdentifier("batch-export-retry")
             } else {
-                Button {
+                OpticalPrimaryButton(
+                    title: runner.destinationURL == nil
+                        ? "Export & Share (\(runner.items.count))"
+                        : "Export \(runner.items.count) \(runner.items.count == 1 ? "item" : "items")",
+                    icon: runner.destinationURL == nil ? "square.and.arrow.up" : "arrow.down.doc",
+                    disabled: runner.items.isEmpty,
+                    height: 42
+                ) {
                     let shareAfter = runner.destinationURL == nil
                     Task {
                         await runner.run(retryOnlyUnfinished: false)
@@ -1845,95 +1842,93 @@ struct BatchExportSheet: View {
                             showingShareSheet = true
                         }
                     }
-                } label: {
-                    Label(
-                        runner.destinationURL == nil
-                            ? "Export & Share (\(runner.items.count))"
-                            : "Export \(runner.items.count) \(runner.items.count == 1 ? "item" : "items")",
-                        systemImage: runner.destinationURL == nil ? "square.and.arrow.up" : "arrow.down.doc"
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 18).frame(height: 44)
-                    .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(runner.items.isEmpty)
-                .opacity(runner.items.isEmpty ? 0.45 : 1)
                 .accessibilityIdentifier("batch-export-start")
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
+        .background(p.rail)
     }
 
     // MARK: Badges & Banners
 
     private func noticeBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.marker)
-            Text(text).font(.caption).foregroundStyle(.white)
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(p.signal)
+            Text(text).font(.caption).foregroundStyle(p.ink)
             Spacer()
             Button { setupAppliedNotice = nil } label: {
-                Image(systemName: "xmark").font(.caption2).foregroundStyle(Color.silver)
+                Image(systemName: "xmark").font(.caption2).foregroundStyle(p.inkSecondary)
             }
         }
         .padding(10)
-        .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+        .background(p.signal.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.signal.opacity(0.35), lineWidth: 0.7))
     }
 
     private func errorBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-            Text(text).font(.caption).foregroundStyle(.white)
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(p.redRay)
+            Text(text).font(.caption).foregroundStyle(p.ink)
             Spacer()
             Button { runner.lastError = nil } label: {
-                Image(systemName: "xmark").font(.caption2).foregroundStyle(Color.silver)
+                Image(systemName: "xmark").font(.caption2).foregroundStyle(p.inkSecondary)
             }
         }
         .padding(10)
-        .background(Color.red.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+        .background(p.redRay.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.redRay.opacity(0.4), lineWidth: 0.7))
     }
 
-    private func statusPill(_ title: String, _ count: Int, tint: Color) -> some View {
+    private func statusPill(_ title: String, _ count: Int, tint: Color, palette p: OpticalPalette) -> some View {
         HStack(spacing: 5) {
-            Text(title).font(.caption2.weight(.medium)).foregroundStyle(Color.silver)
-            Text("\(count)").font(.caption.monospaced().weight(.bold)).foregroundStyle(tint)
+            Text(title.uppercased())
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .tracking(0.8)
+                .foregroundStyle(p.inkSecondary)
+            Text("\(count)")
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced).monospacedDigit())
+                .foregroundStyle(tint)
         }
         .padding(.horizontal, 8).frame(height: 24)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+        .background(p.elevated, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(p.line, lineWidth: 0.65))
     }
 
-    private func statusBadge(_ status: BatchExportItemStatus) -> some View {
+    private func statusBadge(_ status: BatchExportItemStatus, palette p: OpticalPalette) -> some View {
         let color: Color = {
             switch status {
-            case .pending: return Color.silver
-            case .running: return Color.marker
-            case .completed: return Color.marker
-            case .skipped: return Color.silver
-            case .cancelled: return .orange
-            case .failed: return .red
+            case .pending: return p.inkSecondary
+            case .running: return p.signal
+            case .completed: return p.signal
+            case .skipped: return p.inkSecondary
+            case .cancelled: return p.redRay
+            case .failed: return p.redRay
             }
         }()
-        return Text(status.label)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+        return Text(status.label.uppercased())
+            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+            .tracking(0.7)
             .foregroundStyle(color)
             .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(color.opacity(0.35), lineWidth: 0.6))
     }
 
-    private func detailColor(for status: BatchExportItemStatus) -> Color {
+    private func detailColor(for status: BatchExportItemStatus, palette p: OpticalPalette) -> Color {
         switch status {
-        case .failed: return .red.opacity(0.95)
-        case .cancelled: return .orange
-        default: return Color.silver
+        case .failed, .cancelled: return p.redRay
+        default: return p.inkSecondary
         }
     }
 
-    private func borderColor(for status: BatchExportItemStatus) -> Color {
+    private func borderColor(for status: BatchExportItemStatus, palette p: OpticalPalette) -> Color {
         switch status {
-        case .failed: return .red.opacity(0.55)
-        case .cancelled: return .orange.opacity(0.5)
-        case .running: return Color.marker.opacity(0.65)
-        default: return Color.rule
+        case .failed, .cancelled: return p.redRay.opacity(0.55)
+        case .running: return p.signal.opacity(0.65)
+        default: return p.line
         }
     }
 }

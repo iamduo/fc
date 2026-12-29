@@ -75,7 +75,10 @@ class SpectralCameraController(
     private var aeCompIndex: Int = 0
     @Volatile
     private var frameCalibrationListener: ((FrameColorCalibration) -> Unit)? = null
+    @Volatile
+    private var exposureTelemetryListener: ((exposureTimeNs: Long?, iso: Int?) -> Unit)? = null
     private var lastCalLogNs: Long = 0L
+    private var lastTelemetryUiNs: Long = 0L
 
     private val previewCaptureCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(
@@ -83,11 +86,19 @@ class SpectralCameraController(
             request: CaptureRequest,
             result: TotalCaptureResult,
         ) {
+            val now = System.nanoTime()
+            exposureTelemetryListener?.let { cb ->
+                if (lastTelemetryUiNs == 0L || now - lastTelemetryUiNs > 160_000_000L) {
+                    lastTelemetryUiNs = now
+                    val expNs = result.get(android.hardware.camera2.CaptureResult.SENSOR_EXPOSURE_TIME)
+                    val isoVal = result.get(android.hardware.camera2.CaptureResult.SENSOR_SENSITIVITY)
+                    cb(expNs, isoVal)
+                }
+            }
             val listener = frameCalibrationListener ?: return
             val cal = ViewfinderCalibration.fromCaptureResult(sensorCalibration, result)
             listener(cal)
 
-            val now = System.nanoTime()
             if (lastCalLogNs == 0L || now - lastCalLogNs > 5_000_000_000L) {
                 lastCalLogNs = now
                 val w = cal.ispWhiteRgb?.let {
@@ -159,6 +170,10 @@ class SpectralCameraController(
 
     fun setFrameCalibrationListener(listener: ((FrameColorCalibration) -> Unit)?) {
         frameCalibrationListener = listener
+    }
+
+    fun setExposureTelemetryListener(listener: ((exposureTimeNs: Long?, iso: Int?) -> Unit)?) {
+        exposureTelemetryListener = listener
     }
 
     fun pause() {

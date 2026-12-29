@@ -63,10 +63,11 @@ fun ScanGuide(onDismiss: () -> Unit) {
             contentColor = palette.ink,
         ) {
             Column(Modifier.padding(horizontal = 18.dp)) {
-                Box(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
-                    PanelHeading("Finish guide", "OPTICAL WORKFLOW") {
+                Column(Modifier.padding(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OpticalSectionHeader("01", "Optical workflow", "${scanSteps.size} STEPS")
+                    PanelHeading("Finish guide", "DEVELOP · OUTPUT · FINISH") {
                         TextButton(onClick = onDismiss, modifier = Modifier.testTag("scan-guide-done")) {
-                            Text("Done", color = palette.coral)
+                            Text("Done", color = palette.signal)
                         }
                     }
                 }
@@ -85,7 +86,7 @@ fun ScanGuide(onDismiss: () -> Unit) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.semantics(mergeDescendants = true) { heading() },
                                 ) {
-                                    Text("0" + (index + 1), color = palette.coral, style = MaterialTheme.typography.labelMedium)
+                                    Text("0" + (index + 1), color = palette.signal, style = MaterialTheme.typography.labelMedium)
                                     Text(title, style = MaterialTheme.typography.titleMedium, color = palette.ink)
                                 }
                                 Text(body, style = MaterialTheme.typography.bodyMedium, color = palette.ink2, lineHeight = 20.sp)
@@ -101,7 +102,13 @@ fun ScanGuide(onDismiss: () -> Unit) {
 @Composable
 private fun ScanDiagram(index: Int, modifier: Modifier) {
     val palette = LocalOpticalPalette.current
-    Canvas(modifier.background(palette.well, RoundedCornerShape(7.dp)).padding(6.dp)) {
+    val mark = palette.wellSignal
+    Canvas(
+        modifier
+            .background(palette.well, RoundedCornerShape(7.dp))
+            .border(1.dp, if (palette.isLight) palette.lineStrong else palette.line, RoundedCornerShape(7.dp))
+            .padding(6.dp),
+    ) {
         val w = size.width
         val h = size.height
         fun landscape(x: Float, y: Float, width: Float, height: Float, sky: Color) {
@@ -126,7 +133,7 @@ private fun ScanDiagram(index: Int, modifier: Modifier) {
                 repeat(3) { row ->
                     val y = h * (row + 1) / 4
                     drawLine(DarkroomPalette.ink2, Offset(w * 0.72f, y), Offset(w, y), line)
-                    drawCircle(palette.coral, w * 0.043f, Offset(w * (if (row == 1) 0.8f else 0.92f), y))
+                    drawCircle(mark, w * 0.043f, Offset(w * (if (row == 1) 0.8f else 0.92f), y))
                 }
             }
             1 -> {
@@ -134,14 +141,14 @@ private fun ScanDiagram(index: Int, modifier: Modifier) {
                 skies.forEachIndexed { i, sky ->
                     landscape(w * 0.53f * (i % 2), h * 0.54f * (i / 2), w * 0.47f, h * 0.46f, sky)
                 }
-                drawRect(palette.coral, size = Size(w * 0.47f, h * 0.46f), style = Stroke(line))
+                drawRect(mark, size = Size(w * 0.47f, h * 0.46f), style = Stroke(line))
             }
             2 -> repeat(5) { i ->
                 val x = i * w * 0.205f
                 landscape(x, h * 0.13f, w * 0.18f, h * 0.74f, DarkroomPalette.curveBlue)
                 val tint = if (i > 2) Color.White else Color.Black
                 drawRect(tint.copy(alpha = kotlin.math.abs(i - 2) * 0.2f), Offset(x, h * 0.13f), Size(w * 0.18f, h * 0.74f))
-                if (i == 2) drawLine(palette.coral, Offset(x, h), Offset(x + w * 0.18f, h), line)
+                if (i == 2) drawLine(mark, Offset(x, h), Offset(x + w * 0.18f, h), line)
             }
             3 -> {
                 val bands = listOf(
@@ -156,14 +163,14 @@ private fun ScanDiagram(index: Int, modifier: Modifier) {
             }
             4 -> {
                 landscape(0f, 0f, w, h, DarkroomPalette.curveBlue)
-                drawCircle(palette.coral, h * 0.22f, Offset(w * 0.34f, h * 0.31f), style = Stroke(line))
-                drawLine(palette.coral, Offset(w * 0.45f, h * 0.48f), Offset(w * 0.67f, h * 0.79f), line * 2, StrokeCap.Round)
+                drawCircle(mark, h * 0.22f, Offset(w * 0.34f, h * 0.31f), style = Stroke(line))
+                drawLine(mark, Offset(w * 0.45f, h * 0.48f), Offset(w * 0.67f, h * 0.79f), line * 2, StrokeCap.Round)
             }
             5 -> {
                 val levels = listOf(2, 3, 5, 9, 6, 4, 5, 7, 8, 6, 4, 2, 1)
                 val step = w / levels.size
                 levels.forEachIndexed { i, level ->
-                    val color = if (i == 0 || i == levels.lastIndex) palette.coral else DarkroomPalette.ink2
+                    val color = if (i == 0 || i == levels.lastIndex) mark else DarkroomPalette.ink2
                     drawLine(color, Offset(i * step + step / 2, h), Offset(i * step + step / 2, h * (1 - level / 10f)), step * 0.7f)
                 }
             }
@@ -171,7 +178,7 @@ private fun ScanDiagram(index: Int, modifier: Modifier) {
                 landscape(0f, 0f, w, h, DarkroomPalette.curveBlue)
                 drawRect(Color.Black.copy(alpha = 0.36f), size = Size(w / 2, h))
                 drawLine(Color.White, Offset(w / 2, 0f), Offset(w / 2, h), line)
-                drawCircle(palette.coral, h * 0.105f)
+                drawCircle(mark, h * 0.105f)
             }
         }
     }

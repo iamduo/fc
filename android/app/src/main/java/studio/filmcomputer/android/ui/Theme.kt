@@ -43,7 +43,8 @@ data class OpticalPalette(
     val lineStrong: Color,
     val invBg: Color,
     val invInk: Color,
-    val coral: Color,
+    val signal: Color,
+    val wellSignal: Color,
     val glass: Color,
     val glassLine: Color,
     val danger: Color,
@@ -54,6 +55,10 @@ data class OpticalPalette(
     val curveMagenta: Color,
 ) {
     val isLight: Boolean get() = mode == OpticalThemeMode.LIGHT_TABLE
+    /** Synced alias for [signal] (Rebate Gold in Darkroom / Deep Rebate Ochre on Light Table). */
+    val coral: Color get() = signal
+    /** Signal accent contrasting sharply against [invBg] (inverted primary pills & buttons). */
+    val invSignal: Color get() = if (isLight) Color(0xFFE2A13B) else Color(0xFFA6690B)
 }
 
 val DarkroomPalette = OpticalPalette(
@@ -68,16 +73,17 @@ val DarkroomPalette = OpticalPalette(
     ink3 = Color(0xFF525259),
     line = Color(0x18FFFFFF),       // rgba(255,255,255,0.095)
     lineStrong = Color(0x36FFFFFF), // rgba(255,255,255,0.21)
-    invBg = Color(0xFFF3F2EE),
-    invInk = Color(0xFF0C0C0E),
-    coral = Color(0xFFFF7852),
+    invBg = Color(0xFFF3F2EE),      // Crisp inverted bone-white CTA
+    invInk = Color(0xFF0A0A0C),     // Deep darkroom ink
+    signal = Color(0xFFE2A13B),     // Rebate Gold (35mm edge-code amber & brass vernier)
+    wellSignal = Color(0xFFE2A13B), // Rebate Gold over dark photo wells & anodized bezels
     glass = Color(0xD1101014),      // rgba(16,16,20,0.82)
     glassLine = Color(0x26FFFFFF),
     danger = Color(0xFFE05246),
     curveRed = Color(0xFFFF8660),
     curveGreen = Color(0xFF74E7BF),
     curveBlue = Color(0xFF5EBDFF),
-    curveAmber = Color(0xFFFFCF7A),
+    curveAmber = Color(0xFFE2A13B),
     curveMagenta = Color(0xFFE076D2),
 )
 
@@ -88,21 +94,22 @@ val LightTablePalette = OpticalPalette(
     surface = Color(0xFFEBE8E0),
     elev = Color(0xFFE3E0D7),
     well = Color(0xFF0B0B0D),       // Photo surround stays calibrated neutral darkroom!
-    ink = Color(0xFF151517),
+    ink = Color(0xFF141418),
     ink2 = Color(0xFF61605B),
     ink3 = Color(0xFF999790),
-    line = Color(0x1C151517),       // rgba(21,21,23,0.11)
-    lineStrong = Color(0x40151517), // rgba(21,21,23,0.25)
-    invBg = Color(0xFF151517),
-    invInk = Color(0xFFF5F3EE),
-    coral = Color(0xFFE8623C),
+    line = Color(0x1C141418),       // rgba(20,20,24,0.11)
+    lineStrong = Color(0x40141418), // rgba(20,20,24,0.25)
+    invBg = Color(0xFF141418),      // Deep obsidian CTA
+    invInk = Color(0xFFF5F3EE),     // Archival cream ink
+    signal = Color(0xFFA6690B),     // Deep Rebate Ochre (high WCAG contrast on warm paper)
+    wellSignal = Color(0xFFE2A13B), // Luminous Rebate Gold over permanently dark well & bezels
     glass = Color(0xD6121216),      // Smoked glass dock remains crisp over the darkroom well
     glassLine = Color(0x29FFFFFF),
     danger = Color(0xFFC93B30),
     curveRed = Color(0xFFD64E34),
     curveGreen = Color(0xFF20986C),
     curveBlue = Color(0xFF2672D2),
-    curveAmber = Color(0xFFC48625),
+    curveAmber = Color(0xFFA6690B),
     curveMagenta = Color(0xFFA8499C),
 )
 
@@ -121,7 +128,7 @@ object FcColors {
     val Rail = DarkroomPalette.rail
     val Panel = DarkroomPalette.surface
     val PanelElevated = DarkroomPalette.elev
-    val Marker = DarkroomPalette.coral
+    val Marker = DarkroomPalette.signal
     val Silver = DarkroomPalette.ink2
     val SilverDim = DarkroomPalette.ink3
     val Rule = DarkroomPalette.line
@@ -137,8 +144,8 @@ object FcColors {
 
 private fun materialSchemeFor(p: OpticalPalette) = if (p.isLight) {
     lightColorScheme(
-        primary = p.coral,
-        onPrimary = Color(0xFF0A0A0C),
+        primary = p.signal,
+        onPrimary = p.invInk,
         secondary = p.ink2,
         onSecondary = p.invInk,
         background = p.bg,
@@ -154,8 +161,8 @@ private fun materialSchemeFor(p: OpticalPalette) = if (p.isLight) {
     )
 } else {
     darkColorScheme(
-        primary = p.coral,
-        onPrimary = Color(0xFF0A0A0C),
+        primary = p.signal,
+        onPrimary = p.invInk,
         secondary = p.ink2,
         onSecondary = p.invInk,
         background = p.bg,

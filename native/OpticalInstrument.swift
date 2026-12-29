@@ -362,28 +362,15 @@ struct OpticalReticleView: View {
         }
         .frame(width: size, height: size)
         .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 1)
-                .onChanged { g in
-                    if case .colorHead = mode, let onColorDrag {
-                        let nx = Double((g.location.x - size / 2) / (size * 0.28)).clamped(to: -1...1)
-                        let ny = Double(-(g.location.y - size / 2) / (size * 0.28)).clamped(to: -1...1)
-                        onColorDrag(nx * 0.6, ny * 0.45)
-                        return
-                    }
-                    if let onValueDelta {
-                        let prev = lastDrag ?? g.startLocation
-                        let dx = g.location.x - prev.x
-                        let dy = prev.y - g.location.y
-                        lastDrag = g.location
-                        onValueDelta(Double(dx + dy) / 110.0)
-                    }
-                }
-                .onEnded { _ in
-                    lastDrag = nil
-                    onCommit?()
-                }
-        )
+        .modifier(ReticleDragModifier(
+            enabled: onValueDelta != nil || onColorDrag != nil,
+            mode: mode,
+            size: size,
+            lastDrag: $lastDrag,
+            onValueDelta: onValueDelta,
+            onColorDrag: onColorDrag,
+            onCommit: onCommit
+        ))
     }
 
     private func drawSensitometer(in ctx: inout GraphicsContext, center c: CGPoint, innerR: CGFloat, ev: Double, slide: Bool, coral: Color) {
@@ -667,6 +654,217 @@ struct OpticalFloatingDock<Content: View>: View {
         .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.85))
         .shadow(color: .black.opacity(0.50), radius: 14, y: 6)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+// MARK: - Optical Sheet & Flow Primitives (shared by Mac & iPad modals, popovers, and panels)
+
+private struct ReticleDragModifier: ViewModifier {
+    let enabled: Bool
+    let mode: OpticalReticleMode
+    let size: CGFloat
+    @Binding var lastDrag: CGPoint?
+    let onValueDelta: ((Double) -> Void)?
+    let onColorDrag: ((Double, Double) -> Void)?
+    let onCommit: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { g in
+                        if case .colorHead = mode, let onColorDrag {
+                            let nx = Double((g.location.x - size / 2) / (size * 0.28)).clamped(to: -1...1)
+                            let ny = Double(-(g.location.y - size / 2) / (size * 0.28)).clamped(to: -1...1)
+                            onColorDrag(nx * 0.6, ny * 0.45)
+                            return
+                        }
+                        if let onValueDelta {
+                            let prev = lastDrag ?? g.startLocation
+                            let dx = g.location.x - prev.x
+                            let dy = prev.y - g.location.y
+                            lastDrag = g.location
+                            onValueDelta(Double(dx + dy) / 110.0)
+                        }
+                    }
+                    .onEnded { _ in
+                        lastDrag = nil
+                        onCommit?()
+                    }
+            )
+        } else {
+            content
+        }
+    }
+}
+
+struct OpticalSheetHeader<Trailing: View>: View {
+    let code: String
+    let title: String
+    var subtitle: String = ""
+    @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.opticalLightTable) private var lightTable
+
+    init(code: String, title: String, subtitle: String = "", @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.code = code
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2.5) {
+                if !code.isEmpty {
+                    Text(code)
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .tracking(1.1)
+                        .foregroundStyle(p.signal)
+                        .textCase(.uppercase)
+                }
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .tracking(-0.3)
+                    .foregroundStyle(p.ink)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(p.inkSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+    }
+}
+
+struct OpticalCard<Content: View>: View {
+    var highlighted: Bool = false
+    var padding: CGFloat = 12
+    @ViewBuilder let content: Content
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        content
+            .padding(padding)
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(highlighted ? p.signal.opacity(0.75) : p.line, lineWidth: highlighted ? 1.0 : 0.8)
+            )
+    }
+}
+
+struct OpticalPrimaryButton: View {
+    let title: String
+    var icon: String? = nil
+    var disabled: Bool = false
+    var height: CGFloat = 34
+    let action: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 11.5, weight: .semibold)) }
+                Text(title).font(.system(size: 12.5, weight: .semibold))
+            }
+            .foregroundStyle(p.invInk)
+            .padding(.horizontal, 14)
+            .frame(height: height)
+            .background(p.invBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.38 : 1)
+    }
+}
+
+struct OpticalSecondaryButton: View {
+    let title: String
+    var icon: String? = nil
+    var active: Bool = false
+    var disabled: Bool = false
+    var height: CGFloat = 34
+    let action: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .medium)) }
+                Text(title).font(.system(size: 12, weight: active ? .semibold : .medium))
+            }
+            .foregroundStyle(active ? p.signal : p.ink)
+            .padding(.horizontal, 12)
+            .frame(height: height)
+            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(active ? p.signal.opacity(0.65) : p.line, lineWidth: 0.85)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.38 : 1)
+    }
+}
+
+struct OpticalTag: View {
+    let text: String
+    var highlighted: Bool = false
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        Text(text)
+            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+            .tracking(0.8)
+            .textCase(.uppercase)
+            .foregroundStyle(highlighted ? p.signal : p.inkSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(highlighted ? p.signal.opacity(0.14) : p.elevated, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(highlighted ? p.signal.opacity(0.35) : p.line, lineWidth: 0.6)
+            )
+    }
+}
+
+struct OpticalCompactRebateBadge: View {
+    let chemistry: String
+    let speed: String
+    var active: Bool = false
+    @Environment(\.opticalLightTable) private var lightTable
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(spacing: 1) {
+            Text(chemistry)
+                .font(.system(size: 7.5, weight: .medium, design: .monospaced))
+                .tracking(0.5)
+                .foregroundStyle(active ? p.signal : p.inkSecondary)
+            Text(speed)
+                .font(.system(size: speed.count >= 4 ? 10.5 : 12, weight: .semibold, design: .monospaced).monospacedDigit())
+                .foregroundStyle(active ? p.ink : p.ink.opacity(0.88))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(width: 40, height: 30)
+        .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(active ? p.signal.opacity(0.8) : p.line, lineWidth: active ? 1 : 0.7)
+        )
     }
 }
 

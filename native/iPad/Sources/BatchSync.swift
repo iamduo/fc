@@ -529,6 +529,7 @@ func formatBatchDelta(_ delta: Double, field: String) -> String {
 private struct ScanFieldSelectorView: View {
     let referenceFinish: ScanFinish
     @Binding var selectedFields: Set<String>
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var expandedGroups: Set<ScanFieldGroup> = []
 
     private var changedFields: Set<String> {
@@ -540,23 +541,24 @@ private struct ScanFieldSelectorView: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         VStack(alignment: .leading, spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    quickChip("All Finish") { selectedFields = ScanFieldGroup.allFieldSet }
-                    quickChip("Changed (\(changedFields.count))", enabled: !changedFields.isEmpty) {
+                    quickChip("All Finish", palette: p) { selectedFields = ScanFieldGroup.allFieldSet }
+                    quickChip("Changed (\(changedFields.count))", enabled: !changedFields.isEmpty, palette: p) {
                         selectedFields = changedFields
                     }
-                    quickChip("Tone") {
+                    quickChip("Tone", palette: p) {
                         selectedFields = Set(ScanFieldGroup.tone.fields + ScanFieldGroup.advancedTone.fields)
                     }
-                    quickChip("Color") {
+                    quickChip("Color", palette: p) {
                         selectedFields = Set(ScanFieldGroup.color.fields + ScanFieldGroup.tonalColor.fields)
                     }
-                    quickChip("Detail") {
+                    quickChip("Detail", palette: p) {
                         selectedFields = Set(ScanFieldGroup.detail.fields)
                     }
-                    quickChip("Clear") { selectedFields.removeAll() }
+                    quickChip("Clear", palette: p) { selectedFields.removeAll() }
                 }
             }
 
@@ -568,96 +570,100 @@ private struct ScanFieldSelectorView: View {
                     let someSelected = selectedInGroup > 0 && !allSelected
                     let isExpanded = expandedGroups.contains(group)
 
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            Button {
-                                if allSelected {
-                                    selectedFields.subtract(groupFields)
-                                } else {
-                                    selectedFields.formUnion(groupFields)
-                                }
-                            } label: {
-                                Image(systemName: allSelected ? "checkmark.square.fill" : (someSelected ? "minus.square.fill" : "square"))
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(selectedInGroup > 0 ? Color.marker : Color.silver)
-                                    .frame(width: 32, height: 36)
-                            }
-                            .accessibilityLabel("\(allSelected ? "Uncheck" : "Check") \(group.title)")
-
-                            Button {
-                                if isExpanded { expandedGroups.remove(group) }
-                                else { expandedGroups.insert(group) }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Text(group.title)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                    Text("\(selectedInGroup)/\(groupFields.count)")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(selectedInGroup > 0 ? Color.marker : Color.silver)
-                                    Spacer()
-                                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.silver)
-                                }
-                                .frame(minHeight: 38)
-                                .contentShape(Rectangle())
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-
-                        if isExpanded {
-                            Divider().overlay(Color.rule)
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                                ForEach(groupFields, id: \.self) { field in
-                                    let checked = selectedFields.contains(field)
-                                    let val = referenceFinish.fieldValue(field) ?? 0
-                                    let changed = changedFields.contains(field)
-                                    Button {
-                                        if checked { selectedFields.remove(field) }
-                                        else { selectedFields.insert(field) }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                                                .font(.system(size: 14))
-                                                .foregroundStyle(checked ? Color.marker : Color.silver.opacity(0.7))
-                                            Text(ScanFieldGroup.label(for: field))
-                                                .font(.system(size: 13, weight: changed ? .semibold : .regular))
-                                                .foregroundStyle(checked ? .white : Color.silver)
-                                                .lineLimit(1)
-                                            Spacer(minLength: 4)
-                                            Text(formatBatchValue(val, field: field))
-                                                .font(.system(size: 11, design: .monospaced))
-                                                .foregroundStyle(changed ? Color.marker : Color.silver.opacity(0.8))
-                                        }
-                                        .padding(.horizontal, 10)
-                                        .frame(height: 34)
-                                        .background(checked ? Color.marker.opacity(0.11) : Color.white.opacity(0.03),
-                                                    in: RoundedRectangle(cornerRadius: 6))
+                    OpticalCard(highlighted: selectedInGroup > 0, padding: 0) {
+                        VStack(spacing: 0) {
+                            HStack(spacing: 10) {
+                                Button {
+                                    if allSelected {
+                                        selectedFields.subtract(groupFields)
+                                    } else {
+                                        selectedFields.formUnion(groupFields)
                                     }
-                                    .accessibilityAddTraits(checked ? .isSelected : [])
+                                } label: {
+                                    Image(systemName: allSelected ? "checkmark.square.fill" : (someSelected ? "minus.square.fill" : "square"))
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(selectedInGroup > 0 ? p.signal : p.inkSecondary)
+                                        .frame(width: 32, height: 36)
+                                }
+                                .accessibilityLabel("\(allSelected ? "Uncheck" : "Check") \(group.title)")
+
+                                Button {
+                                    if isExpanded { expandedGroups.remove(group) }
+                                    else { expandedGroups.insert(group) }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text(group.title)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(p.ink)
+                                        Text("\(selectedInGroup)/\(groupFields.count)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(selectedInGroup > 0 ? p.signal : p.inkSecondary)
+                                        Spacer()
+                                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                            .font(.caption)
+                                            .foregroundStyle(p.inkSecondary)
+                                    }
+                                    .frame(minHeight: 38)
+                                    .contentShape(Rectangle())
                                 }
                             }
-                            .padding(10)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+
+                            if isExpanded {
+                                OpticalHairline()
+                                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                                    ForEach(groupFields, id: \.self) { field in
+                                        let checked = selectedFields.contains(field)
+                                        let val = referenceFinish.fieldValue(field) ?? 0
+                                        let changed = changedFields.contains(field)
+                                        Button {
+                                            if checked { selectedFields.remove(field) }
+                                            else { selectedFields.insert(field) }
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                                    .font(.system(size: 14))
+                                                    .foregroundStyle(checked ? p.signal : p.inkTertiary)
+                                                Text(ScanFieldGroup.label(for: field))
+                                                    .font(.system(size: 13, weight: changed ? .semibold : .regular))
+                                                    .foregroundStyle(checked ? p.ink : p.inkSecondary)
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 4)
+                                                Text(formatBatchValue(val, field: field))
+                                                    .font(.system(size: 11, design: .monospaced).monospacedDigit())
+                                                    .foregroundStyle(changed ? p.signal : p.inkSecondary)
+                                            }
+                                            .padding(.horizontal, 10)
+                                            .frame(height: 34)
+                                            .background(checked ? p.elevated : p.bg.opacity(0.5),
+                                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .strokeBorder(checked ? p.signal.opacity(0.45) : p.line, lineWidth: 0.7)
+                                            )
+                                        }
+                                        .accessibilityAddTraits(checked ? .isSelected : [])
+                                    }
+                                }
+                                .padding(10)
+                            }
                         }
                     }
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule, lineWidth: 0.5))
                 }
             }
         }
     }
 
-    private func quickChip(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+    private func quickChip(_ title: String, enabled: Bool = true, palette p: OpticalPalette, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(enabled ? .white : Color.silver.opacity(0.45))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(enabled ? p.ink : p.inkTertiary)
                 .padding(.horizontal, 10)
                 .frame(height: 30)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.rule, lineWidth: 0.5))
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
         }
         .disabled(!enabled)
     }
@@ -668,6 +674,7 @@ private struct ScanFieldSelectorView: View {
 struct BatchCopySheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let source: Session
     var pasteTargets: [String] = []
     var onCopyAndPreviewPaste: ((BatchReviewSession) -> Void)? = nil
@@ -681,41 +688,43 @@ struct BatchCopySheet: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ContactImage(session: source, fill: true)
                     .frame(width: 56, height: 40)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.rule, lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Copy Finish settings").font(.system(size: 19, weight: .semibold))
-                    Text("\(source.frame.name) · \(source.filmName) · \(source.edit.outputCaption)")
-                        .font(.caption).foregroundStyle(Color.silver).lineLimit(1)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(p.line, lineWidth: 0.75))
+                OpticalSheetHeader(
+                    code: "BATCH CLIPBOARD · COPY",
+                    title: "Copy Finish settings",
+                    subtitle: "\(source.frame.name) · \(source.filmName) · \(source.edit.outputCaption)"
+                ) {
+                    OpticalSecondaryButton(title: "Close", height: 34) { dismiss() }
                 }
-                Spacer()
-                Button("Close") { dismiss() }.foregroundStyle(Color.silver).frame(minHeight: 44)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .background(p.rail)
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Choose Finish groups or individual values to store on the local clipboard. Source exposure, Lab Tech analysis, crop, seed, and locks are never copied.")
-                        .font(.subheadline).foregroundStyle(Color.silver)
+                        .font(.subheadline).foregroundStyle(p.inkSecondary)
                     ScanFieldSelectorView(referenceFinish: sourceFinish, selectedFields: $selectedFields)
                 }
                 .padding(20)
             }
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             HStack(spacing: 12) {
                 Text("\(orderedChosen.count) fields selected")
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
+                    .font(.caption.monospacedDigit()).foregroundStyle(p.inkSecondary)
                 Spacer()
                 if !pasteTargets.isEmpty, let onCopyAndPreviewPaste {
-                    Button {
+                    OpticalSecondaryButton(title: "Copy & Preview Paste", disabled: orderedChosen.isEmpty, height: 42) {
                         library.copyScanSettings(from: source, fields: orderedChosen)
                         let targets = pasteTargets
                         if let prop = library.proposePaste(to: targets) {
@@ -725,34 +734,20 @@ struct BatchCopySheet: View {
                             dismiss()
                             onCopyAndPreviewPaste(review)
                         }
-                    } label: {
-                        Text("Copy & Preview Paste")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14).frame(height: 42)
-                            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.75))
                     }
-                    .disabled(orderedChosen.isEmpty)
-                    .opacity(orderedChosen.isEmpty ? 0.45 : 1)
                 }
-                Button {
+                OpticalPrimaryButton(title: "Copy", disabled: orderedChosen.isEmpty, height: 42) {
                     library.copyScanSettings(from: source, fields: orderedChosen)
                     dismiss()
-                } label: {
-                    Text("Copy")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 22).frame(height: 42)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(orderedChosen.isEmpty)
-                .opacity(orderedChosen.isEmpty ? 0.45 : 1)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(p.rail)
         }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.signal)
         .buttonStyle(.plain)
         .onAppear {
             let changed = Set(ScanFieldGroup.allFields.filter { f in
@@ -770,6 +765,7 @@ struct BatchCopySheet: View {
 struct BatchSyncSettingsSheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let primary: Session
     let targetIDs: [String]
     let onPreview: (BatchReviewSession) -> Void
@@ -781,44 +777,48 @@ struct BatchSyncSettingsSheet: View {
     private var nonPrimaryTargets: [String] { targetIDs.filter { $0 != primary.id } }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let eligible = library.eligibleTargetCount(in: nonPrimaryTargets)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ContactImage(session: primary, fill: true)
                     .frame(width: 56, height: 40)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.marker, lineWidth: 1.5))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sync selected settings").font(.system(size: 19, weight: .semibold))
-                    Text("From primary: \(primary.frame.name) · \(eligible) of \(nonPrimaryTargets.count) targets eligible")
-                        .font(.caption).foregroundStyle(Color.silver).lineLimit(1)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(p.signal, lineWidth: 1.5))
+                OpticalSheetHeader(
+                    code: "BATCH SYNC · FROM PRIMARY",
+                    title: "Sync selected settings",
+                    subtitle: "From primary: \(primary.frame.name) · \(eligible) of \(nonPrimaryTargets.count) targets eligible"
+                ) {
+                    OpticalSecondaryButton(title: "Close", height: 34) { dismiss() }
                 }
-                Spacer()
-                Button("Close") { dismiss() }.foregroundStyle(Color.silver).frame(minHeight: 44)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .background(p.rail)
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Replaces only checked Finish settings from the primary frame. Every target keeps its own film exposure, Lab Tech analysis, crop, seed, and locks.")
-                        .font(.subheadline).foregroundStyle(Color.silver)
+                        .font(.subheadline).foregroundStyle(p.inkSecondary)
                     ScanFieldSelectorView(referenceFinish: primaryFinish, selectedFields: $selectedFields)
                 }
                 .padding(20)
             }
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             HStack(spacing: 12) {
                 Text("\(orderedChosen.count) fields · \(eligible) eligible")
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
+                    .font(.caption.monospacedDigit()).foregroundStyle(p.inkSecondary)
                 Spacer()
-                Button("Cancel") { dismiss() }
-                    .foregroundStyle(Color.silver)
-                    .padding(.horizontal, 14).frame(height: 42)
-                Button {
+                OpticalSecondaryButton(title: "Cancel", height: 42) { dismiss() }
+                OpticalPrimaryButton(
+                    title: "Preview Sync",
+                    disabled: orderedChosen.isEmpty || nonPrimaryTargets.isEmpty,
+                    height: 42
+                ) {
                     let pid = primary.id
                     let ids = targetIDs
                     let fields = orderedChosen
@@ -829,20 +829,15 @@ struct BatchSyncSettingsSheet: View {
                         dismiss()
                         onPreview(review)
                     }
-                } label: {
-                    Text("Preview Sync")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 20).frame(height: 42)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(orderedChosen.isEmpty || nonPrimaryTargets.isEmpty)
-                .opacity((orderedChosen.isEmpty || nonPrimaryTargets.isEmpty) ? 0.45 : 1)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(p.rail)
         }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.signal)
         .buttonStyle(.plain)
         .onAppear {
             let changed = Set(ScanFieldGroup.allFields.filter { f in
@@ -860,6 +855,7 @@ struct BatchSyncSettingsSheet: View {
 struct BatchAdjustSelectionSheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let targetIDs: [String]
     let onPreview: (BatchReviewSession) -> Void
 
@@ -897,92 +893,94 @@ struct BatchAdjustSelectionSheet: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let eligible = library.eligibleTargetCount(in: targetIDs)
         VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Adjust selection").font(.system(size: 19, weight: .semibold))
-                    Text("\(eligible) of \(targetIDs.count) selected targets eligible")
-                        .font(.caption).foregroundStyle(Color.silver)
+            OpticalSheetHeader(
+                code: "BATCH ADJUST · RELATIVE OFFSET",
+                title: "Adjust selection",
+                subtitle: "\(eligible) of \(targetIDs.count) selected targets eligible"
+            ) {
+                HStack(spacing: 8) {
+                    if !activeDeltas.isEmpty {
+                        OpticalSecondaryButton(title: "Reset", active: true, height: 34) {
+                            deltas.removeAll()
+                        }
+                    }
+                    OpticalSecondaryButton(title: "Close", height: 34) { dismiss() }
                 }
-                Spacer()
-                if !activeDeltas.isEmpty {
-                    Button("Reset") { deltas.removeAll() }
-                        .font(.subheadline).foregroundStyle(Color.marker)
-                        .padding(.trailing, 8)
-                }
-                Button("Close") { dismiss() }.foregroundStyle(Color.silver).frame(minHeight: 44)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .background(p.rail)
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Adds a relative offset to each eligible frame’s starting Finish values. Any frame reaching a safe limit is clamped and highlighted in Preview before applying.")
-                        .font(.subheadline).foregroundStyle(Color.silver)
+                        .font(.subheadline).foregroundStyle(p.inkSecondary)
 
                     ForEach(specs) { spec in
                         let value = deltas[spec.field] ?? 0.0
                         let active = abs(value) > 1e-6
-                        VStack(spacing: 6) {
-                            HStack {
-                                Text(spec.title)
-                                    .font(.system(size: 14.5, weight: active ? .semibold : .medium))
-                                Spacer()
-                                Button {
-                                    let next = max(spec.range.lowerBound, ((value - spec.step) * 1000).rounded() / 1000)
-                                    deltas[spec.field] = abs(next) < 1e-6 ? 0 : next
-                                } label: {
-                                    Image(systemName: "minus.circle")
-                                        .font(.system(size: 18)).foregroundStyle(Color.silver)
-                                        .frame(width: 32, height: 32)
-                                }
-                                Text(formatBatchDelta(value, field: spec.field))
-                                    .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(active ? Color.marker : Color.silver)
-                                    .frame(minWidth: 74, alignment: .center)
-                                Button {
-                                    let next = min(spec.range.upperBound, ((value + spec.step) * 1000).rounded() / 1000)
-                                    deltas[spec.field] = abs(next) < 1e-6 ? 0 : next
-                                } label: {
-                                    Image(systemName: "plus.circle")
-                                        .font(.system(size: 18)).foregroundStyle(Color.silver)
-                                        .frame(width: 32, height: 32)
-                                }
-                            }
-                            Slider(
-                                value: Binding(
-                                    get: { deltas[spec.field] ?? 0.0 },
-                                    set: { raw in
-                                        let snapped = (raw / spec.step).rounded() * spec.step
-                                        deltas[spec.field] = abs(snapped) < 1e-6 ? 0 : snapped
+                        OpticalCard(highlighted: active, padding: 12) {
+                            VStack(spacing: 6) {
+                                HStack {
+                                    Text(spec.title)
+                                        .font(.system(size: 14.5, weight: active ? .semibold : .medium))
+                                        .foregroundStyle(p.ink)
+                                    Spacer()
+                                    Button {
+                                        let next = max(spec.range.lowerBound, ((value - spec.step) * 1000).rounded() / 1000)
+                                        deltas[spec.field] = abs(next) < 1e-6 ? 0 : next
+                                    } label: {
+                                        Image(systemName: "minus.circle")
+                                            .font(.system(size: 18)).foregroundStyle(p.inkSecondary)
+                                            .frame(width: 32, height: 32)
                                     }
-                                ),
-                                in: spec.range
-                            )
-                            .tint(Color.marker)
+                                    Text(formatBatchDelta(value, field: spec.field))
+                                        .font(.system(size: 13.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                                        .foregroundStyle(active ? p.signal : p.inkSecondary)
+                                        .frame(minWidth: 74, alignment: .center)
+                                    Button {
+                                        let next = min(spec.range.upperBound, ((value + spec.step) * 1000).rounded() / 1000)
+                                        deltas[spec.field] = abs(next) < 1e-6 ? 0 : next
+                                    } label: {
+                                        Image(systemName: "plus.circle")
+                                            .font(.system(size: 18)).foregroundStyle(p.inkSecondary)
+                                            .frame(width: 32, height: 32)
+                                    }
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { deltas[spec.field] ?? 0.0 },
+                                        set: { raw in
+                                            let snapped = (raw / spec.step).rounded() * spec.step
+                                            deltas[spec.field] = abs(snapped) < 1e-6 ? 0 : snapped
+                                        }
+                                    ),
+                                    in: spec.range
+                                )
+                                .tint(p.signal)
+                            }
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                        .background(active ? Color.marker.opacity(0.08) : Color.white.opacity(0.04),
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(active ? Color.marker.opacity(0.35) : Color.rule, lineWidth: 0.5))
                     }
                 }
                 .padding(20)
             }
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             HStack(spacing: 12) {
                 Text(activeDeltas.isEmpty ? "Choose one or more adjustments" : sourceSummary)
-                    .font(.caption).foregroundStyle(Color.silver).lineLimit(1)
+                    .font(.caption).foregroundStyle(p.inkSecondary).lineLimit(1)
                 Spacer()
-                Button("Cancel") { dismiss() }
-                    .foregroundStyle(Color.silver)
-                    .padding(.horizontal, 14).frame(height: 42)
-                Button {
+                OpticalSecondaryButton(title: "Cancel", height: 42) { dismiss() }
+                OpticalPrimaryButton(
+                    title: "Preview Adjustment",
+                    disabled: activeDeltas.isEmpty || targetIDs.isEmpty,
+                    height: 42
+                ) {
                     let ids = targetIDs
                     let currentDeltas = activeDeltas
                     let label = sourceSummary
@@ -992,20 +990,15 @@ struct BatchAdjustSelectionSheet: View {
                     }
                     dismiss()
                     onPreview(review)
-                } label: {
-                    Text("Preview Adjustment")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 20).frame(height: 42)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(activeDeltas.isEmpty || targetIDs.isEmpty)
-                .opacity((activeDeltas.isEmpty || targetIDs.isEmpty) ? 0.45 : 1)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(p.rail)
         }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.signal)
         .buttonStyle(.plain)
     }
 }
@@ -1015,6 +1008,7 @@ struct BatchAdjustSelectionSheet: View {
 struct BatchMatchReferenceSheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let reference: PinnedReferenceFinish
     let targetIDs: [String]
     let onPreview: (BatchReviewSession) -> Void
@@ -1031,104 +1025,105 @@ struct BatchMatchReferenceSheet: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let compatible = library.eligibleTargetCount(in: targetIDs, requireMaterialMatch: reference.material)
         let refSession = library.byID[reference.frameID]
         VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Match reference finish").font(.system(size: 19, weight: .semibold))
-                    Text("\(compatible) compatible of \(targetIDs.count) targets")
-                        .font(.caption).foregroundStyle(Color.silver)
-                }
-                Spacer()
-                Button("Close") { dismiss() }.foregroundStyle(Color.silver).frame(minHeight: 44)
+            OpticalSheetHeader(
+                code: "BATCH MATCH · PINNED REFERENCE",
+                title: "Match reference finish",
+                subtitle: "\(compatible) compatible of \(targetIDs.count) targets"
+            ) {
+                OpticalSecondaryButton(title: "Close", height: 34) { dismiss() }
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .background(p.rail)
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 14) {
-                        if let refSession {
-                            let frozenEdit: Edit = {
-                                var e = refSession.edit
-                                e.storeScan(reference.finish.isIdentity ? nil : reference.finish)
-                                return e
-                            }()
-                            ContactImage(session: refSession, fill: true, editOverride: frozenEdit)
-                                .frame(width: 96, height: 68)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.marker, lineWidth: 1.5))
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.marker)
-                                Text("Pinned reference").font(.caption.weight(.semibold)).foregroundStyle(Color.marker)
+                    OpticalCard(highlighted: true, padding: 14) {
+                        HStack(spacing: 14) {
+                            if let refSession {
+                                let frozenEdit: Edit = {
+                                    var e = refSession.edit
+                                    e.storeScan(reference.finish.isIdentity ? nil : reference.finish)
+                                    return e
+                                }()
+                                ContactImage(session: refSession, fill: true, editOverride: frozenEdit)
+                                    .frame(width: 96, height: 68)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.signal, lineWidth: 1.5))
                             }
-                            Text(reference.title).font(.system(size: 17, weight: .semibold))
-                            Text("\(reference.stockName) · \(reference.outputLabel) · \(reference.material.capitalized)")
-                                .font(.caption.monospaced()).foregroundStyle(Color.silver)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "pin.fill").font(.caption).foregroundStyle(p.signal)
+                                    OpticalTag(text: "Pinned Reference", highlighted: true)
+                                }
+                                Text(reference.title)
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(p.ink)
+                                Text("\(reference.stockName) · \(reference.outputLabel) · \(reference.material.capitalized)")
+                                    .font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
+                            }
+                            Spacer()
                         }
-                        Spacer()
                     }
-                    .padding(14)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.5))
 
                     VStack(alignment: .leading, spacing: 6) {
                         SectionCaption("Frozen finish summary")
-                        if nonIdentityFields.isEmpty {
-                            Text("Unadjusted output")
-                                .font(.subheadline).foregroundStyle(Color.silver)
-                        } else {
-                            Text(nonIdentityFields.joined(separator: "  ·  "))
-                                .font(.caption.monospaced()).foregroundStyle(.white.opacity(0.9))
-                                .fixedSize(horizontal: false, vertical: true)
+                        OpticalCard(padding: 12) {
+                            if nonIdentityFields.isEmpty {
+                                Text("Unadjusted output")
+                                    .font(.subheadline).foregroundStyle(p.inkSecondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                Text(nonIdentityFields.joined(separator: "  ·  "))
+                                    .font(.caption.monospaced()).foregroundStyle(p.ink)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
 
                     if reference.material == "negative" {
-                        VStack(alignment: .leading, spacing: 8) {
+                        OpticalCard(highlighted: includeOutput, padding: 14) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Include output choice")
                                         .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(p.ink)
                                     Text("Switch compatible negative targets to \(reference.outputLabel) while holding their Lab Tech decisions.")
-                                        .font(.caption).foregroundStyle(Color.silver)
+                                        .font(.caption).foregroundStyle(p.inkSecondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 12)
-                                Toggle("", isOn: $includeOutput)
-                                    .labelsHidden()
-                                    .tint(Color.marker)
-                                    .accessibilityLabel("Include output choice")
+                                OpticalMeterSwitch(isOn: includeOutput) {
+                                    includeOutput.toggle()
+                                }
+                                .accessibilityLabel("Include output choice")
+                                .accessibilityValue(includeOutput ? "On" : "Off")
                             }
                         }
-                        .padding(14)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.5))
                     }
 
                     Text("Replaces compatible Finish settings from this frozen reference. Each target keeps its own film exposure, Lab Tech analysis, crop, grain seed, and locks. Slides and negatives are never switched across families.")
-                        .font(.caption).foregroundStyle(Color.silver)
+                        .font(.caption).foregroundStyle(p.inkSecondary)
                 }
                 .padding(20)
             }
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             HStack(spacing: 12) {
-                Button("Unpin reference") {
+                OpticalSecondaryButton(title: "Unpin reference", height: 38) {
                     library.unpinReferenceFinish()
                     dismiss()
                 }
-                .font(.subheadline).foregroundStyle(Color.silver)
                 Spacer()
-                Button("Cancel") { dismiss() }
-                    .foregroundStyle(Color.silver)
-                    .padding(.horizontal, 14).frame(height: 42)
-                Button {
+                OpticalSecondaryButton(title: "Cancel", height: 42) { dismiss() }
+                OpticalPrimaryButton(title: "Preview Match", disabled: targetIDs.isEmpty, height: 42) {
                     let ids = targetIDs
                     let incOut = includeOutput
                     if let prop = library.proposeMatchReference(to: ids, includeOutput: incOut) {
@@ -1138,20 +1133,15 @@ struct BatchMatchReferenceSheet: View {
                         dismiss()
                         onPreview(review)
                     }
-                } label: {
-                    Text("Preview Match")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 20).frame(height: 42)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(targetIDs.isEmpty)
-                .opacity(targetIDs.isEmpty ? 0.45 : 1)
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(p.rail)
         }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.signal)
         .buttonStyle(.plain)
     }
 }
@@ -1161,6 +1151,7 @@ struct BatchMatchReferenceSheet: View {
 struct BatchPreviewSheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let review: BatchReviewSession
     let onCommitted: (BatchUndoOperation) -> Void
 
@@ -1188,92 +1179,74 @@ struct BatchPreviewSheet: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(proposal.summaryTitle).font(.system(size: 20, weight: .semibold))
-                    HStack(spacing: 6) {
-                        Text("Source: \(proposal.sourceLabel)")
-                        if proposal.includeOutput {
-                            Text("· Including output").foregroundStyle(Color.marker)
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                OpticalSheetHeader(
+                    code: "BATCH PROPOSAL · DRY RUN",
+                    title: proposal.summaryTitle,
+                    subtitle: "Source: \(proposal.sourceLabel)" + (proposal.includeOutput ? " · Including output" : "")
+                ) {
+                    OpticalSecondaryButton(title: "Refresh", icon: "arrow.clockwise", height: 34) {
+                        refreshProposal()
                     }
-                    .font(.caption).foregroundStyle(Color.silver)
+                    .accessibilityIdentifier("batch-refresh")
                 }
-                Spacer()
-                Button {
-                    refreshProposal()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                        Text("Refresh")
+
+                HStack(spacing: 8) {
+                    countPill("Changed", proposal.changedCount, tint: p.signal, palette: p)
+                    countPill("Limited", proposal.limitedCount, tint: p.redRay, palette: p)
+                    countPill("Unchanged", proposal.unchangedCount, tint: p.inkSecondary, palette: p)
+                    countPill("Skipped", proposal.skippedCount, tint: p.inkSecondary, palette: p)
+                    if proposal.excludedCount > 0 {
+                        countPill("Excluded", proposal.excludedCount, tint: p.inkTertiary, palette: p)
                     }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10).frame(height: 34)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                    Spacer()
                 }
-                .accessibilityIdentifier("batch-refresh")
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
-
-            // Summary counts bar
-            HStack(spacing: 8) {
-                countPill("Changed", proposal.changedCount, tint: Color.marker)
-                countPill("Limited", proposal.limitedCount, tint: .orange)
-                countPill("Unchanged", proposal.unchangedCount, tint: Color.silver)
-                countPill("Skipped", proposal.skippedCount, tint: Color.silver.opacity(0.8))
-                if proposal.excludedCount > 0 {
-                    countPill("Excluded", proposal.excludedCount, tint: Color.silver.opacity(0.7))
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 20).padding(.bottom, 12)
+            .background(p.rail)
 
             if !proposal.staleFrameIDs.isEmpty || errorMessage != nil {
                 HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(p.redRay)
                     Text(errorMessage ?? "\(proposal.staleFrameIDs.count) frame(s) changed during review. Refresh before applying.")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(p.ink)
                     Spacer()
-                    Button("Refresh now") { refreshProposal() }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 10).frame(height: 28)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 6))
+                    OpticalPrimaryButton(title: "Refresh now", height: 28) { refreshProposal() }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Color.orange.opacity(0.18))
+                .background(p.redRay.opacity(0.14))
             }
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(proposal.items.indices, id: \.self) { idx in
-                        proposalRow(index: idx)
+                        proposalRow(index: idx, palette: p)
                     }
                 }
                 .padding(16)
             }
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             HStack(spacing: 12) {
-                Button("Cancel") { dismiss() }
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.silver)
-                    .padding(.horizontal, 16).frame(height: 44)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                OpticalSecondaryButton(title: "Cancel", height: 42) { dismiss() }
                     .accessibilityIdentifier("batch-cancel")
 
                 Spacer()
 
                 Text(proposal.applyCount == 0 ? "No eligible changes" : "Will update \(proposal.applyCount) \(proposal.applyCount == 1 ? "frame" : "frames") in 1 undoable step")
-                    .font(.caption).foregroundStyle(Color.silver)
+                    .font(.caption).foregroundStyle(p.inkSecondary)
 
-                Button {
+                OpticalPrimaryButton(
+                    title: proposal.applyCount == 0 ? "Apply" : "Apply (\(proposal.applyCount))",
+                    disabled: proposal.applyCount == 0,
+                    height: 42
+                ) {
                     do {
                         if let op = try library.commitBatchProposal(&proposal) {
                             onCommitted(op)
@@ -1284,36 +1257,36 @@ struct BatchPreviewSheet: View {
                     } catch {
                         errorMessage = error.localizedDescription
                     }
-                } label: {
-                    Text(proposal.applyCount == 0 ? "Apply" : "Apply (\(proposal.applyCount))")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 22).frame(height: 44)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(proposal.applyCount == 0)
-                .opacity(proposal.applyCount == 0 ? 0.45 : 1)
                 .accessibilityIdentifier("batch-apply")
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(p.rail)
         }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.signal)
         .buttonStyle(.plain)
     }
 
-    private func countPill(_ label: String, _ count: Int, tint: Color) -> some View {
+    private func countPill(_ label: String, _ count: Int, tint: Color, palette p: OpticalPalette) -> some View {
         HStack(spacing: 5) {
-            Text(label).font(.caption).foregroundStyle(Color.silver)
-            Text("\(count)").font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(count > 0 ? tint : Color.silver)
+            Text(label.uppercased())
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .tracking(0.8)
+                .foregroundStyle(p.inkSecondary)
+            Text("\(count)")
+                .font(.system(size: 11.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                .foregroundStyle(count > 0 ? tint : p.inkTertiary)
         }
         .padding(.horizontal, 9).frame(height: 26)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.rule, lineWidth: 0.5))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.7))
     }
 
     @ViewBuilder
-    private func proposalRow(index idx: Int) -> some View {
+    private func proposalRow(index idx: Int, palette p: OpticalPalette) -> some View {
         let item = proposal.items[idx]
         let session = library.byID[item.frameID]
         let isStale = proposal.staleFrameIDs.contains(item.frameID)
@@ -1329,14 +1302,14 @@ struct BatchPreviewSheet: View {
                     } label: {
                         Image(systemName: item.excluded ? "square" : "checkmark.square.fill")
                             .font(.system(size: 19))
-                            .foregroundStyle(item.excluded ? Color.silver : Color.marker)
+                            .foregroundStyle(item.excluded ? p.inkSecondary : p.signal)
                             .frame(width: 30, height: 34)
                     }
                     .accessibilityLabel(item.excluded ? "Include \(item.title)" : "Exclude \(item.title)")
                 } else {
                     Image(systemName: "minus.circle")
                         .font(.system(size: 17))
-                        .foregroundStyle(Color.silver.opacity(0.45))
+                        .foregroundStyle(p.inkTertiary)
                         .frame(width: 30, height: 34)
                 }
 
@@ -1347,15 +1320,15 @@ struct BatchPreviewSheet: View {
                         ContactImage(session: session, fill: true, editOverride: session.edit)
                             .frame(width: 56, height: 40)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.rule, lineWidth: 0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.7))
                         Image(systemName: "arrow.right")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(item.willApply ? Color.marker : Color.silver.opacity(0.45))
+                            .foregroundStyle(item.willApply ? p.signal : p.inkTertiary)
                         ContactImage(session: session, fill: true, editOverride: afterEdit)
                             .frame(width: 56, height: 40)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .overlay(RoundedRectangle(cornerRadius: 4)
-                                .strokeBorder(item.willApply ? Color.marker.opacity(0.65) : Color.rule, lineWidth: 0.75))
+                                .strokeBorder(item.willApply ? p.signal.opacity(0.75) : p.line, lineWidth: 0.85))
                     }
                     .opacity(item.excluded ? 0.45 : 1)
                 }
@@ -1364,17 +1337,18 @@ struct BatchPreviewSheet: View {
                     HStack(spacing: 6) {
                         Text(item.title)
                             .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(p.ink)
                             .lineLimit(1)
-                        outcomeBadge(item: item, isStale: isStale)
+                        outcomeBadge(item: item, isStale: isStale, palette: p)
                     }
                     Text(item.stockLabel)
                         .font(.caption.monospaced())
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .lineLimit(1)
                     if !diffs.isEmpty {
                         Text(diffs.prefix(4).joined(separator: " · ") + (diffs.count > 4 ? " +\(diffs.count - 4) more" : ""))
                             .font(.caption)
-                            .foregroundStyle(item.excluded ? Color.silver.opacity(0.55) : .white.opacity(0.88))
+                            .foregroundStyle(item.excluded ? p.inkTertiary : p.ink.opacity(0.88))
                             .lineLimit(2)
                     }
                 }
@@ -1389,10 +1363,12 @@ struct BatchPreviewSheet: View {
                     } label: {
                         Image(systemName: isProtectedFrame ? "lock.shield.fill" : "lock.shield")
                             .font(.system(size: 15))
-                            .foregroundStyle(isProtectedFrame ? Color.marker : Color.silver)
+                            .foregroundStyle(isProtectedFrame ? p.signal : p.inkSecondary)
                             .frame(width: 34, height: 34)
-                            .background(isProtectedFrame ? Color.marker.opacity(0.14) : Color.white.opacity(0.05),
-                                        in: RoundedRectangle(cornerRadius: 6))
+                            .background(isProtectedFrame ? p.elevated : p.bg.opacity(0.5),
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(isProtectedFrame ? p.signal.opacity(0.6) : p.line, lineWidth: 0.75))
                     }
                     .accessibilityLabel(isProtectedFrame ? "Unprotect \(item.title)" : "Protect \(item.title)")
 
@@ -1407,10 +1383,12 @@ struct BatchPreviewSheet: View {
                                     .font(.caption2.monospacedDigit())
                             }
                         }
-                        .foregroundStyle(protectedGroups.isEmpty ? Color.silver : Color.marker)
+                        .foregroundStyle(protectedGroups.isEmpty ? p.inkSecondary : p.signal)
                         .padding(.horizontal, 7).frame(height: 34)
-                        .background(protectedGroups.isEmpty ? Color.white.opacity(0.05) : Color.marker.opacity(0.14),
-                                    in: RoundedRectangle(cornerRadius: 6))
+                        .background(protectedGroups.isEmpty ? p.bg.opacity(0.5) : p.elevated,
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(protectedGroups.isEmpty ? p.line : p.signal.opacity(0.6), lineWidth: 0.75))
                     }
                     .accessibilityLabel("Protect Finish groups on \(item.title)")
                 }
@@ -1421,7 +1399,7 @@ struct BatchPreviewSheet: View {
                     ForEach(item.limitedFields) { lim in
                         Text("Limit reached · \(ScanFieldGroup.label(for: lim.field)): requested \(formatBatchValue(lim.requested, field: lim.field)) → effective \(formatBatchValue(lim.effective, field: lim.field))")
                             .font(.caption.monospaced())
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(p.redRay)
                     }
                 }
                 .padding(.leading, 40)
@@ -1432,13 +1410,13 @@ struct BatchPreviewSheet: View {
                 let suffix = item.protectedFields.count > 4 ? " +\(item.protectedFields.count - 4) more" : ""
                 Text("Protected fields untouched: \(labels)\(suffix)")
                     .font(.caption)
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(p.inkSecondary)
                     .padding(.leading, 40)
             }
 
             if expandedProtectID == item.frameID {
                 HStack(spacing: 6) {
-                    Text("Protect groups:").font(.caption).foregroundStyle(Color.silver)
+                    Text("Protect groups:").font(.caption).foregroundStyle(p.inkSecondary)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(ScanFieldGroup.allCases) { group in
@@ -1449,10 +1427,12 @@ struct BatchPreviewSheet: View {
                                 } label: {
                                     Text(group.title)
                                         .font(.caption.weight(on ? .semibold : .regular))
-                                        .foregroundStyle(on ? .black : .white)
+                                        .foregroundStyle(on ? p.invInk : p.ink)
                                         .padding(.horizontal, 8).frame(height: 26)
-                                        .background(on ? Color.marker : Color.white.opacity(0.08),
-                                                    in: RoundedRectangle(cornerRadius: 5))
+                                        .background(on ? p.invBg : p.elevated,
+                                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .strokeBorder(on ? p.invBg : p.line, lineWidth: 0.7))
                                 }
                             }
                         }
@@ -1462,38 +1442,40 @@ struct BatchPreviewSheet: View {
             }
         }
         .padding(12)
-        .background(isStale ? Color.orange.opacity(0.10) : Color.white.opacity(0.045),
-                    in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .strokeBorder(isStale ? Color.orange.opacity(0.7) : Color.rule, lineWidth: isStale ? 1 : 0.5))
+        .background(isStale ? p.redRay.opacity(0.10) : p.surface,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(isStale ? p.redRay.opacity(0.75) : p.line, lineWidth: isStale ? 1 : 0.8))
     }
 
     @ViewBuilder
-    private func outcomeBadge(item: BatchFrameProposal, isStale: Bool) -> some View {
+    private func outcomeBadge(item: BatchFrameProposal, isStale: Bool, palette p: OpticalPalette) -> some View {
         if isStale {
-            badge("Stale · Refresh", tint: .orange)
+            statusTag("Stale · Refresh", tint: p.redRay)
         } else if item.excluded {
-            badge("Excluded", tint: Color.silver)
+            OpticalTag(text: "Excluded", highlighted: false)
         } else {
             switch item.outcome {
             case .changed:
-                badge("Will update", tint: Color.marker)
+                OpticalTag(text: "Will update", highlighted: true)
             case .limited:
-                badge("Limited", tint: .orange)
+                statusTag("Limited", tint: p.redRay)
             case .unchanged:
-                badge("Unchanged", tint: Color.silver)
+                OpticalTag(text: "Unchanged", highlighted: false)
             case .skipped(let reason):
-                badge("Skipped · \(reason)", tint: Color.silver)
+                OpticalTag(text: "Skipped · \(reason)", highlighted: false)
             }
         }
     }
 
-    private func badge(_ text: String, tint: Color) -> some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
+    private func statusTag(_ text: String, tint: Color) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+            .tracking(0.8)
             .foregroundStyle(tint)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+            .padding(.horizontal, 6).padding(.vertical, 2.5)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 0.6))
             .lineLimit(1)
     }
 }
@@ -1503,27 +1485,25 @@ struct BatchPreviewSheet: View {
 struct BatchProtectionSheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let sessions: [Session]
     var focusedFrameID: String? = nil
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         @Bindable var library = library
         VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Batch protection").font(.system(size: 19, weight: .semibold))
-                    Text("Protected frames and Finish groups are skipped by Paste, Sync, Adjust, and Match.")
-                        .font(.caption).foregroundStyle(Color.silver)
-                }
-                Spacer()
-                Button("Done") { dismiss() }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.marker)
-                    .frame(minHeight: 44)
+            OpticalSheetHeader(
+                code: "SAFEGUARDS · PROTECTION MASKS",
+                title: "Batch protection",
+                subtitle: "Protected frames and Finish groups are skipped by Paste, Sync, Adjust, and Match."
+            ) {
+                OpticalPrimaryButton(title: "Done", height: 34) { dismiss() }
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
+            .background(p.rail)
 
-            Divider().overlay(Color.rule)
+            OpticalHairline()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -1532,17 +1512,20 @@ struct BatchProtectionSheet: View {
                         policyToggle(
                             title: "Protect stock & version overrides",
                             subtitle: "Preserves virtual stocks, stock variants, and individual roll stock overrides.",
-                            isOn: $library.protectionPolicy.protectStockOverrides
+                            isOn: $library.protectionPolicy.protectStockOverrides,
+                            palette: p
                         )
                         policyToggle(
                             title: "Protect locked edits",
                             subtitle: "Preserves any frame with pinned Lab Tech controls.",
-                            isOn: $library.protectionPolicy.protectLocks
+                            isOn: $library.protectionPolicy.protectLocks,
+                            palette: p
                         )
                         policyToggle(
                             title: "Protect Preserve & Silhouette intent",
                             subtitle: "Preserves frames with explicit Preserve or Silhouette metering intent.",
-                            isOn: $library.protectionPolicy.protectPreserveAndSilhouette
+                            isOn: $library.protectionPolicy.protectPreserveAndSilhouette,
+                            palette: p
                         )
                     }
 
@@ -1558,79 +1541,86 @@ struct BatchProtectionSheet: View {
                             let frameProtected = library.protectionPolicy.isFrameProtected(s.id)
                             let groups = library.protectionPolicy.protectedGroups(for: s.id)
                             let autoReason = library.protectionBadgeReason(for: s)
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(spacing: 10) {
-                                    ContactImage(session: s, fill: true)
-                                        .frame(width: 48, height: 34)
-                                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(s.frame.name).font(.system(size: 14.5, weight: .semibold)).lineLimit(1)
-                                        Text(autoReason ?? "\(s.filmName) · Eligible")
-                                            .font(.caption)
-                                            .foregroundStyle(autoReason != nil ? Color.marker : Color.silver)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    Button {
-                                        library.toggleFrameProtection(s.id)
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: frameProtected ? "lock.shield.fill" : "lock.shield")
-                                            Text(frameProtected ? "Protected" : "Protect")
+                            OpticalCard(highlighted: s.id == focusedFrameID, padding: 10) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 10) {
+                                        ContactImage(session: s, fill: true)
+                                            .frame(width: 48, height: 34)
+                                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.7))
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(s.frame.name)
+                                                .font(.system(size: 14.5, weight: .semibold))
+                                                .foregroundStyle(p.ink)
+                                                .lineLimit(1)
+                                            Text(autoReason ?? "\(s.filmName) · Eligible")
+                                                .font(.caption)
+                                                .foregroundStyle(autoReason != nil ? p.signal : p.inkSecondary)
+                                                .lineLimit(1)
                                         }
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(frameProtected ? .black : .white)
-                                        .padding(.horizontal, 10).frame(height: 30)
-                                        .background(frameProtected ? Color.marker : Color.white.opacity(0.08),
-                                                    in: RoundedRectangle(cornerRadius: 6))
+                                        Spacer()
+                                        OpticalSecondaryButton(
+                                            title: frameProtected ? "Protected" : "Protect",
+                                            icon: frameProtected ? "lock.shield.fill" : "lock.shield",
+                                            active: frameProtected,
+                                            height: 30
+                                        ) {
+                                            library.toggleFrameProtection(s.id)
+                                        }
                                     }
-                                }
 
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 6) {
-                                        ForEach(ScanFieldGroup.allCases) { group in
-                                            let on = groups.contains(group)
-                                            Button {
-                                                library.toggleGroupProtection(group, for: s.id)
-                                            } label: {
-                                                Text(group.title)
-                                                    .font(.caption.weight(on ? .semibold : .regular))
-                                                    .foregroundStyle(on ? .black : Color.silver)
-                                                    .padding(.horizontal, 8).frame(height: 26)
-                                                    .background(on ? Color.marker : Color.white.opacity(0.06),
-                                                                in: RoundedRectangle(cornerRadius: 5))
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 6) {
+                                            ForEach(ScanFieldGroup.allCases) { group in
+                                                let on = groups.contains(group)
+                                                Button {
+                                                    library.toggleGroupProtection(group, for: s.id)
+                                                } label: {
+                                                    Text(group.title)
+                                                        .font(.caption.weight(on ? .semibold : .regular))
+                                                        .foregroundStyle(on ? p.invInk : p.inkSecondary)
+                                                        .padding(.horizontal, 8).frame(height: 26)
+                                                        .background(on ? p.invBg : p.elevated,
+                                                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                            .strokeBorder(on ? p.invBg : p.line, lineWidth: 0.7))
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                            .padding(10)
-                            .background(s.id == focusedFrameID ? Color.marker.opacity(0.08) : Color.white.opacity(0.04),
-                                        in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(s.id == focusedFrameID ? Color.marker.opacity(0.4) : Color.rule, lineWidth: 0.5))
                         }
                     }
                 }
                 .padding(20)
             }
         }
-        .background(Color(white: 0.09))
-        .foregroundStyle(.white)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.signal)
         .buttonStyle(.plain)
     }
 
-    private func policyToggle(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14.5, weight: .semibold))
-                Text(subtitle).font(.caption).foregroundStyle(Color.silver)
+    private func policyToggle(title: String, subtitle: String, isOn: Binding<Bool>, palette p: OpticalPalette) -> some View {
+        OpticalCard(padding: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(p.ink)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(p.inkSecondary)
+                }
+                Spacer()
+                OpticalMeterSwitch(isOn: isOn.wrappedValue) {
+                    isOn.wrappedValue.toggle()
+                }
+                .accessibilityLabel(title)
+                .accessibilityValue(isOn.wrappedValue ? "On" : "Off")
             }
-            Spacer()
-            Toggle("", isOn: isOn).labelsHidden().tint(Color.marker)
         }
-        .padding(12)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
     }
 }

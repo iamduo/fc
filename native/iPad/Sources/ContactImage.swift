@@ -133,7 +133,7 @@ struct ContactImage: View {
                     Image(decorative: image, scale: 1).resizable()
                         .aspectRatio(contentMode: fill ? .fill : .fit)
                 } else if failed {
-                    Image(systemName: "photo.badge.exclamationmark").foregroundStyle(Color.silver)
+                    Image(systemName: "photo.badge.exclamationmark").foregroundStyle(Color.white.opacity(0.6))
                 } else { ProgressView().controlSize(.small) }
             }
             .frame(width: geo.size.width, height: geo.size.height)

@@ -69,6 +69,7 @@ struct Studio: View {
                     CropEditor(size: session.frame.size, current: session.edit.crop, currentGeometry: session.edit.geometry, load: {
                         try await Darkroom.shared.cropProof(session.frame, session.edit)
                     }, apply: { crop, geom in session.update { $0.crop = crop; $0.geometry = geom } })
+                    .environment(\.opticalLightTable, lightTable)
                 }
                 .onChange(of: session.edit.crop) { zoom = Zoom() }
                 .onChange(of: session.edit.geometry) { zoom = Zoom() }
@@ -560,10 +561,10 @@ struct Studio: View {
             } label: {
                 Text("Re-evaluate Lab Tech")
                     .font(.system(size: layout.compact ? 12.5 : 13.5, weight: .semibold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(p.invInk)
                     .padding(.horizontal, layout.compact ? 10 : 12)
                     .frame(height: 30)
-                    .background(p.coral, in: RoundedRectangle(cornerRadius: 6))
+                    .background(p.invBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .accessibilityIdentifier("re-evaluate-lab-tech")
             Button {

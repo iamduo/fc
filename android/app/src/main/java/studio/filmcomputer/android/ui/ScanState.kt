@@ -71,7 +71,7 @@ class ScanState(val entry: Edit, val stock: Stock, compareOutputs: Boolean = fal
     var clippingStats by mutableStateOf(FloatArray(10))
     var clipping by mutableStateOf(false)
     var bypass by mutableStateOf(false)
-    var surround by mutableStateOf(FcColors.Surround)
+    var surround by mutableStateOf(DarkroomPalette.well)
     var loupe by mutableStateOf(false)
     var maskZone by mutableIntStateOf(-1)
     internal var transform by mutableStateOf(StageTransform())

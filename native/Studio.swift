@@ -7,24 +7,30 @@ let muted = FilmIdentity.silver
 struct AutoExposureControl: View {
     @ObservedObject var m: Studio
     var didReset: () -> Void = {}
+    @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var compensation: Double?
     @ViewState private var showingRAWDetails = false
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         if m.isRaw {
             VStack(alignment: .leading, spacing: 8) {
+                OpticalSectionHeader(title: "RAW EXPOSURE", detail: m.edit.autoExposure ? "AUTO" : m.edit.rawExposure.title)
                 Picker("RAW exposure", selection: Binding(get: { m.edit.rawExposure }, set: m.setRAWExposure)) {
                     ForEach(RAWExposure.allCases, id: \.self) { exposure in
                         Text(exposure.title).tag(exposure)
                     }
                 }.labelsHidden().pickerStyle(.segmented).disabled(m.edit.autoExposure)
-                Toggle("Auto exposure", isOn: Binding(get: { m.edit.autoExposure }, set: m.setAutoExposure))
-                    .toggleStyle(.switch).controlSize(.small)
+                HStack {
+                    Text("Auto exposure").font(.system(size: 12)).foregroundStyle(p.ink)
+                    Spacer()
+                    OpticalMeterSwitch(isOn: m.edit.autoExposure) { m.setAutoExposure(!m.edit.autoExposure) }
+                }
                 Text(m.edit.rawExposure.caption(auto: m.edit.autoExposure, cameraEV: m.cameraEV, toneCurve: m.cameraToneCurve))
-                    .font(.caption).foregroundStyle(FilmIdentity.silver).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 DisclosureGroup("RAW details", isExpanded: $showingRAWDetails) {
                     Text(m.edit.rawExposure.details(auto: m.edit.autoExposure, cameraEV: m.cameraEV,
                                                     compensation: compensation, toneCurve: m.cameraToneCurve))
-                        .font(.caption).foregroundStyle(FilmIdentity.silver).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .task(id: m.source) {
                             compensation = nil
@@ -33,12 +39,12 @@ struct AutoExposureControl: View {
                                 if !Task.isCancelled { compensation = value }
                             }
                         }
-                }.font(.caption)
-                Button("Reset exposure") {
+                }.font(.caption).foregroundStyle(p.inkSecondary)
+                OpticalSecondaryButton(title: "Reset exposure", icon: "arrow.counterclockwise", disabled: m.exporting, height: 28) {
                     m.resetRAWExposure()
                     didReset()
-                }.buttonStyle(.bordered).controlSize(.small).disabled(m.exporting)
-                    .help("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
+                }
+                .help("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
             }
         }
     }
@@ -46,12 +52,14 @@ struct AutoExposureControl: View {
 
 struct SmallCap: View {
     let text: String
+    @Environment(\.opticalLightTable) private var lightTable
     init(_ t: String) { text = t }
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
             .tracking(1.1)
-            .foregroundStyle(FilmIdentity.silver)
+            .foregroundStyle(p.inkSecondary)
     }
 }
 
@@ -62,14 +70,16 @@ struct MeterSlider: View {
     var defaultValue: Double = 1.0
     var unit: String = "×"
     var editing: (Bool) -> Void = { _ in }
+    @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var dragging = false
 
     private var changed: Bool { abs(value - defaultValue) > 0.005 }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         VStack(spacing: 0) {
             HStack {
-                Text(label).font(.system(size: 13))
+                Text(label).font(.system(size: 12.5)).foregroundStyle(p.ink)
                 Spacer()
                 Button {
                     value = defaultValue
@@ -77,9 +87,9 @@ struct MeterSlider: View {
                     HStack(spacing: 5) {
                         if changed { Image(systemName: "arrow.counterclockwise").font(.system(size: 10)) }
                         Text(String(format: range.lowerBound < 0 ? "%+.2f%@" : "%.2f%@", value, unit))
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .font(.system(size: 11, design: .monospaced))
                     }
-                    .foregroundStyle(changed ? FilmIdentity.signal : FilmIdentity.silver)
+                    .foregroundStyle(changed ? p.signal : p.inkSecondary)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -94,6 +104,7 @@ struct MeterSlider: View {
                 majorCount: 4,
                 minorPerMajor: 10,
                 height: 30,
+                focused: changed,
                 onPreview: { next in
                     if !dragging {
                         dragging = true

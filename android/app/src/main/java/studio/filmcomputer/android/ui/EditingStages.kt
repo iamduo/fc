@@ -11,8 +11,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -88,7 +86,7 @@ internal fun Edit.selectOutput(stock: Stock, output: PrintPaper): Edit {
 @Composable
 private fun AdjustmentMark() {
     val palette = LocalOpticalPalette.current
-    Box(Modifier.size(5.dp).background(palette.coral, CircleShape))
+    Box(Modifier.size(5.dp).background(palette.signal, CircleShape))
 }
 
 @Composable
@@ -208,14 +206,14 @@ internal fun DevelopmentAxes(
                             "Auto",
                             fontSize = 8.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = if (active) palette.coral else palette.coral,
+                            color = if (active) palette.invSignal else palette.signal,
                         )
                     }
                     if (control in edit.pins) {
                         Icon(
                             Icons.Default.Lock,
                             null,
-                            tint = if (active) palette.coral else palette.ink3,
+                            tint = if (active) palette.invSignal else palette.ink3,
                             modifier = Modifier.size(9.dp),
                         )
                     }
@@ -303,7 +301,7 @@ internal fun DeckSelector(
             Modifier
                 .width(2.5.dp)
                 .height(34.dp)
-                .background(if (diverged) palette.coral else palette.ink.copy(alpha = 0.55f), CircleShape),
+                .background(if (diverged) palette.signal else palette.ink.copy(alpha = 0.55f), CircleShape),
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
@@ -327,7 +325,7 @@ internal fun DeckSelector(
                 fontSize = 9.5.sp,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 0.5.sp,
-                color = if (diverged) palette.coral else palette.ink2,
+                color = if (diverged) palette.signal else palette.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -339,40 +337,22 @@ internal fun DeckSelector(
 internal fun OutputPicker(
     stock: Stock, edit: Edit, stockName: String, modifier: Modifier, update: (Edit) -> Unit, compare: () -> Unit,
 ) {
-    val palette = LocalOpticalPalette.current
     val active = PrintPaper.fromCode(edit.scanOutputId(stock)) ?: return
-    var expanded by remember { mutableStateOf(false) }
+    var showSheet by remember { mutableStateOf(false) }
     Box(modifier) {
         DeckSelector(active.label, stockName, false, Modifier.fillMaxWidth().testTag("output-picker")) {
-            expanded = true
+            showSheet = true
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }, containerColor = palette.rail) {
-            PrintPaper.entries.forEach { output ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            output.label,
-                            color = if (active == output) palette.coral else palette.ink,
-                            fontWeight = if (active == output) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    },
-                    modifier = Modifier.semantics { selected = active == output },
-                    onClick = {
-                        expanded = false
-                        update(edit.selectOutput(stock, output))
-                    },
-                )
-            }
-            HairlineDivider()
-            DropdownMenuItem(
-                text = { Text("Compare 4", color = palette.ink2) },
-                modifier = Modifier.testTag("compare-outputs"),
-                onClick = {
-                    expanded = false
-                    compare()
-                },
-            )
-        }
+    }
+    if (showSheet) {
+        OutputPickerSheet(
+            stock = stock,
+            edit = edit,
+            stockName = stockName,
+            onSelectPaper = { output -> update(edit.selectOutput(stock, output)) },
+            onCompare = compare,
+            onDismiss = { showSheet = false },
+        )
     }
 }
 

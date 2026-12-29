@@ -68,6 +68,7 @@ struct StockPlot: View {
     let profile, baseline: StockProfile
     let index, tab, band: Int
     let ev: Double
+    @Environment(\.opticalLightTable) private var lightTable
 
     func rows(_ p: StockProfile) -> [[Double]] {
         switch tab {
@@ -79,11 +80,12 @@ struct StockPlot: View {
     }
 
     func interaction(_ c: GraphicsContext, _ size: CGSize) {
+        let p = OpticalPalette(lightTable: lightTable)
         let left: CGFloat = 56, right = size.width - 66
         func x(_ value: Double) -> CGFloat { left + (right-left) * (value+0.32)/1.9 }
         for tick in [0.0, 0.5, 1.0, 1.5] {
-            c.strokeLine(CGPoint(x: x(tick), y: 12), CGPoint(x: x(tick), y: size.height-26), hairline)
-            c.draw(Text(String(format: "%.1f", tick)).font(.caption.monospaced()).foregroundColor(silver),
+            c.strokeLine(CGPoint(x: x(tick), y: 12), CGPoint(x: x(tick), y: size.height-26), p.line)
+            c.draw(Text(String(format: "%.1f", tick)).font(.caption.monospaced()).foregroundColor(p.inkSecondary),
                    at: CGPoint(x: x(tick), y: size.height-12))
         }
         for i in 0..<3 {
@@ -93,10 +95,10 @@ struct StockPlot: View {
             let a = CGPoint(x: x(initial), y: y), b = CGPoint(x: x(final), y: y)
             let color = recordColors[i]
             c.draw(Text(recordNames[i]).font(.callout).foregroundColor(color), at: CGPoint(x: 0, y: y), anchor: .leading)
-            c.strokeLine(CGPoint(x: left, y: y), CGPoint(x: right, y: y), .white.opacity(0.12))
+            c.strokeLine(CGPoint(x: left, y: y), CGPoint(x: right, y: y), p.line)
             c.strokeLine(a, b, color, width: 3)
-            c.mark(a, 5, silver)
-            c.mark(a, 3.5, graphite)
+            c.mark(a, 5, p.inkSecondary)
+            c.mark(a, 3.5, p.bg)
             c.mark(b, 4, color)
             c.draw(Text(String(format: "%+.2f EV", final)).font(.caption.monospaced()).foregroundColor(color),
                    at: CGPoint(x: size.width, y: y), anchor: .trailing)
@@ -104,6 +106,7 @@ struct StockPlot: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         Canvas { c, size in
             if tab == 3 { interaction(c, size); return }
             let data = rows(profile), old = rows(baseline)
@@ -113,26 +116,26 @@ struct StockPlot: View {
             guard w > 20, h > 20 else { return }
             func x(_ i: Int) -> CGFloat { 43 + w * CGFloat(i)/CGFloat(data[0].count-1) }
             func y(_ v: Double) -> CGFloat { 12 + h * (hi-v)/(hi-lo) }
-            let ink = Color.white.opacity(0.12)
+            let ink = p.line
             let font = Font.system(size: 11, design: .monospaced)
             for j in 0...4 {
                 let v = hi * Double(j)/4
-                c.strokeLine(CGPoint(x: 43, y: y(v)), CGPoint(x: 43+w, y: y(v)), j == 0 ? hairline : ink)
+                c.strokeLine(CGPoint(x: 43, y: y(v)), CGPoint(x: 43+w, y: y(v)), j == 0 ? p.lineStrong : ink)
                 let label = String(format: hi == 100 ? "%.0f" : "%.2f", v)
-                c.draw(Text(label).font(font).foregroundColor(silver), at: CGPoint(x: 38, y: y(v)), anchor: .trailing)
+                c.draw(Text(label).font(font).foregroundColor(p.inkSecondary), at: CGPoint(x: 38, y: y(v)), anchor: .trailing)
             }
             let ticks = tab == 1 ? [-6,-4,-2,0,2,4,6] : [400,450,500,550,600,650,700,750]
             for tick in ticks {
                 let px = x(tab == 1 ? 48 + tick*8 : (tick-380)/5)
                 c.strokeLine(CGPoint(x: px, y: 12), CGPoint(x: px, y: 12+h), ink)
-                c.draw(Text(String(tick)).font(font).foregroundColor(silver), at: CGPoint(x: px, y: size.height-11))
+                c.draw(Text(String(tick)).font(font).foregroundColor(p.inkSecondary), at: CGPoint(x: px, y: size.height-11))
             }
             if tab != 1 {
                 c.fill(Path(CGRect(x: 43, y: h+13, width: w, height: 2)),
                        with: .linearGradient(wavelengthGradient, startPoint: CGPoint(x: 43, y: 0), endPoint: CGPoint(x: w+43, y: 0)))
             }
             let sample = tab == 1 ? Int(48+ev*8) : band
-            c.strokeLine(CGPoint(x: x(sample), y: 10), CGPoint(x: x(sample), y: h+12), Color.white.opacity(0.65))
+            c.strokeLine(CGPoint(x: x(sample), y: 10), CGPoint(x: x(sample), y: h+12), p.ink.opacity(0.65))
             func trace(_ values: [Double]) -> Path {
                 var p = Path()
                 for (i,v) in values.enumerated() {
@@ -144,7 +147,7 @@ struct StockPlot: View {
             let order = tab == 4 ? [0] : [0,1,2].filter { $0 != index } + [index]
             for i in order {
                 let selected = i == index || tab == 4
-                let color = tab == 4 ? Color(red: 1, green: 0.79, blue: 0.54) : (tab == 2 ? dyeColors[i] : recordColors[i])
+                let color = tab == 4 ? p.signal : (tab == 2 ? dyeColors[i] : recordColors[i])
                 let path = trace(data[i])
                 if selected {
                     var area = path
@@ -155,11 +158,11 @@ struct StockPlot: View {
                                                        startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
                 }
                 if data[i] != old[i] {
-                    c.stroke(trace(old[i]), with: .color(silver.opacity(0.75)), style: StrokeStyle(lineWidth: 1, dash: [4,4]))
+                    c.stroke(trace(old[i]), with: .color(p.inkSecondary.opacity(0.75)), style: StrokeStyle(lineWidth: 1, dash: [4,4]))
                 }
                 c.stroke(path, with: .color(color.opacity(selected ? 1 : 0.66)), lineWidth: selected ? 2.5 : 1.5)
                 let pt = CGPoint(x: x(sample), y: y(data[i][sample]))
-                c.mark(pt, selected ? 5 : 3.5, graphite)
+                c.mark(pt, selected ? 5 : 3.5, p.bg)
                 c.mark(pt, selected ? 3.7 : 2.5, color)
             }
         }
@@ -179,6 +182,8 @@ struct FilmStack: View {
     @Binding var expanded: Bool
     let tune: (Double) -> Void
     let finish: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     private var beam: Color {
         switch waveName(wavelength) {
@@ -244,7 +249,7 @@ struct FilmStack: View {
                     c.mark(center, 2, .white)
                     let point = CGPoint(x: dx+a*width/2, y: dy + width*sin(tilt)*(sin(yaw)-0.67*cos(yaw))/2)
                     let target = CGPoint(x: w+8, y: cy+CGFloat(1-i)*h/5)
-                    let color: Color = i == index ? accent : .white.opacity(0.48)
+                    let color: Color = i == index ? p.signal : p.ink.opacity(0.45)
                     c.strokeLine(point, target, color, width: i == index ? 1.8 : 1)
                     c.mark(point, i == index ? 5 : 2.5, color)
                 }
@@ -289,11 +294,11 @@ struct FilmStack: View {
                                 HStack(spacing: 6) {
                                     Circle().fill(dyeColors[i]).frame(width: 7, height: 7)
                                     Text(dyeNames[i]+" dye").font(.callout)
-                                }.foregroundStyle(index == i ? dyeColors[i] : silver)
+                                }.foregroundStyle(index == i ? dyeColors[i] : p.inkSecondary)
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     } else {
-                        Text(i == 3 ? "Protective coat" : "Film base").foregroundStyle(silver)
+                        Text(i == 3 ? "Protective coat" : "Film base").foregroundStyle(p.inkSecondary)
                     }
                 }.frame(width: 128, alignment: .leading)
                     .position(x: w+82, y: cy+CGFloat(1-i)*h/5)
@@ -306,7 +311,7 @@ struct FilmStack: View {
                 Text("Drag to rotate")
                 Button { yaw = 0.48; tilt = 0.34 } label: { Image(systemName: "arrow.counterclockwise") }
                     .help("Reset view")
-            }.buttonStyle(.plain).font(.callout).foregroundStyle(silver).padding(15)
+            }.buttonStyle(.plain).font(.callout).foregroundStyle(p.inkSecondary).padding(15)
         }
     }
 }

@@ -40,7 +40,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.automirrored.filled.ViewSidebar
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,9 +59,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -95,7 +91,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -453,7 +448,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 ) {
                                     val x = size.width * wipeFraction
                                     drawLine(Color(0xFFF3F2EE), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.6.dp.toPx())
-                                    drawCircle(palette.coral, radius = 6.dp.toPx(), center = Offset(x, size.height * 0.5f))
+                                    drawCircle(palette.wellSignal, radius = 6.dp.toPx(), center = Offset(x, size.height * 0.5f))
                                 }
                                 Text(
                                     if (compareMode == 1) "NEUTRAL  |  PRINT" else "LAB OFF  |  PRINT",
@@ -479,18 +474,19 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                     val half = 24.dp.toPx()
                                     val arm = 8.dp.toPx()
                                     val stroke = 1.6.dp.toPx()
-                                    drawLine(palette.coral, Offset(cx - half, cy - half), Offset(cx - half + arm, cy - half), stroke)
-                                    drawLine(palette.coral, Offset(cx - half, cy - half), Offset(cx - half, cy - half + arm), stroke)
-                                    drawLine(palette.coral, Offset(cx + half, cy - half), Offset(cx + half - arm, cy - half), stroke)
-                                    drawLine(palette.coral, Offset(cx + half, cy - half), Offset(cx + half, cy - half + arm), stroke)
-                                    drawLine(palette.coral, Offset(cx - half, cy + half), Offset(cx - half + arm, cy + half), stroke)
-                                    drawLine(palette.coral, Offset(cx - half, cy + half), Offset(cx - half, cy + half - arm), stroke)
-                                    drawLine(palette.coral, Offset(cx + half, cy + half), Offset(cx + half - arm, cy + half), stroke)
-                                    drawLine(palette.coral, Offset(cx + half, cy + half), Offset(cx + half, cy + half - arm), stroke)
+                                    val mark = palette.wellSignal
+                                    drawLine(mark, Offset(cx - half, cy - half), Offset(cx - half + arm, cy - half), stroke)
+                                    drawLine(mark, Offset(cx - half, cy - half), Offset(cx - half, cy - half + arm), stroke)
+                                    drawLine(mark, Offset(cx + half, cy - half), Offset(cx + half - arm, cy - half), stroke)
+                                    drawLine(mark, Offset(cx + half, cy - half), Offset(cx + half, cy - half + arm), stroke)
+                                    drawLine(mark, Offset(cx - half, cy + half), Offset(cx - half + arm, cy + half), stroke)
+                                    drawLine(mark, Offset(cx - half, cy + half), Offset(cx - half, cy + half - arm), stroke)
+                                    drawLine(mark, Offset(cx + half, cy + half), Offset(cx + half - arm, cy + half), stroke)
+                                    drawLine(mark, Offset(cx + half, cy + half), Offset(cx + half, cy + half - arm), stroke)
                                 }
                             }
                         } else {
-                            CircularProgressIndicator(color = palette.coral, strokeWidth = 1.5.dp, modifier = Modifier.size(22.dp))
+                            CircularProgressIndicator(color = palette.wellSignal, strokeWidth = 1.5.dp, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -522,7 +518,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(palette.coral))
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(palette.wellSignal))
                     Text(
                         text = "${lf.code} · ${lf.mired.uppercase()} · ${lf.compensation.uppercase()}",
                         fontSize = 8.5.sp,
@@ -535,7 +531,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 
             if (vm.isRendering && vm.activePreview != null) {
                 CircularProgressIndicator(
-                    color = palette.coral,
+                    color = palette.wellSignal,
                     strokeWidth = 1.5.dp,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -688,7 +684,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 0.8.sp,
-                    color = palette.coral,
+                    color = palette.wellSignal,
                     modifier = Modifier
                         .padding(6.dp)
                         .clip(RoundedCornerShape(4.dp))
@@ -934,7 +930,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
                                             if (isCurrent) {
-                                                Box(Modifier.size(4.dp).clip(CircleShape).background(palette.coral))
+                                                Box(Modifier.size(4.dp).clip(CircleShape).background(palette.wellSignal))
                                             }
                                             Text(
                                                 axis.shortLabel(stopVal, unit = false),
@@ -1043,7 +1039,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                             fontSize = 8.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                             letterSpacing = 0.7.sp,
-                                            color = if (diverged) palette.coral else palette.ink2,
+                                            color = if (diverged) palette.signal else palette.ink2,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1276,7 +1272,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                                 expanded = false
                                 vm.togglePick(frame.id)
                             })
-                            DropdownMenuItem(text = { Text("Shoot this stock", color = palette.coral) }, onClick = {
+                            DropdownMenuItem(text = { Text("Shoot this stock", color = palette.signal) }, onClick = {
                                 expanded = false
                                 vm.openCamera(fromEdit = edit)
                             })
@@ -1284,16 +1280,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     }
                 } else {
                     IconButton(onClick = { showSplitDetail = !showSplitDetail }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ViewSidebar, "Detail loupe", tint = if (showSplitDetail) palette.coral else palette.ink2, modifier = Modifier.size(17.dp))
+                        Icon(Icons.AutoMirrored.Filled.ViewSidebar, "Detail loupe", tint = if (showSplitDetail) palette.signal else palette.ink2, modifier = Modifier.size(17.dp))
                     }
                     IconButton(onClick = { sheet = ActiveSheet.TEST_STRIPS }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.ViewColumn, "Test strips", tint = palette.ink2, modifier = Modifier.size(17.dp))
                     }
                     IconButton(onClick = { vm.togglePick(frame.id) }, modifier = Modifier.size(32.dp)) {
-                        Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) palette.coral else palette.ink2, modifier = Modifier.size(17.dp))
+                        Icon(if (picked) Icons.Default.Flag else Icons.Default.OutlinedFlag, "Pick", tint = if (picked) palette.signal else palette.ink2, modifier = Modifier.size(17.dp))
                     }
                     IconButton(onClick = { vm.openCamera(fromEdit = edit) }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = palette.coral, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Default.CameraAlt, "Shoot this stock", tint = palette.signal, modifier = Modifier.size(17.dp))
                     }
                 }
                 IconButton(onClick = { sheet = ActiveSheet.EXPORT }, modifier = Modifier.size(34.dp)) {
@@ -1351,7 +1347,6 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
     }
 
     if (showNumericDialog) {
-        var text by remember { mutableStateOf(String.format(Locale.US, "%.2f", currentVal)) }
         val isRawExposure = axis == Control.EXPOSURE && frame.isRaw(catalog)
         var exifCompensation by remember(frame.id) { mutableStateOf<Double?>(null) }
         LaunchedEffect(frame.id, isRawExposure) {
@@ -1364,54 +1359,32 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         }
         val activeFrame = vm.frameById(frame.id) ?: frame
         val activeCamProfile = edit.cameraExposure(activeFrame, catalog)
-        AlertDialog(
-            onDismissRequest = { showNumericDialog = false },
-            containerColor = palette.rail,
-            title = { Text(stock.controlTitle(axis, edit), color = palette.ink) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    stock.controlHelp(axis, edit)?.let { Text(it, color = palette.ink2, fontSize = 13.sp) }
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        suffix = { if (axis.ev) Text("EV") },
-                    )
-                    if (isRawExposure) {
-                        RawExposureControls(
-                            edit = edit,
-                            cameraEV = if (activeFrame.cameraEV != null) activeCamProfile.anchor else null,
-                            hasToneCurve = activeCamProfile.curve != null,
-                            compensation = exifCompensation,
-                            showDetails = true,
-                            onSelectMode = { mode -> vm.updateEdit(activeFrame) { it.selectRawExposure(mode) } },
-                            onToggleAuto = { on -> vm.updateEdit(activeFrame) { it.withAutoExposure(on) } },
-                        )
-                    }
+        PreciseControlDialog(
+            title = stock.controlTitle(axis, edit),
+            help = stock.controlHelp(axis, edit),
+            axis = axis,
+            currentVal = currentVal,
+            edit = edit,
+            isRawExposure = isRawExposure,
+            cameraEV = if (activeFrame.cameraEV != null) activeCamProfile.anchor else null,
+            hasToneCurve = activeCamProfile.curve != null,
+            exifCompensation = exifCompensation,
+            onSelectRawMode = { mode -> vm.updateEdit(activeFrame) { it.selectRawExposure(mode) } },
+            onToggleAutoExposure = { on -> vm.updateEdit(activeFrame) { it.withAutoExposure(on) } },
+            onApplyValue = { v ->
+                val b = axis.bounded(v, currentVal)
+                vm.stripCenters[axis] = axis.center(b)
+                vm.updateEdit(activeFrame) { it.copy(manual = it.manual + (axis to b)) }
+            },
+            onReset = {
+                if (isRawExposure) {
+                    vm.resetRawExposure(activeFrame)
+                } else {
+                    vm.stripCenters[axis] = 0.0
+                    vm.updateEdit(activeFrame) { it.copy(manual = it.manual - axis) }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    text.toDoubleOrNull()?.let { v ->
-                        val b = axis.bounded(v, currentVal)
-                        vm.stripCenters[axis] = axis.center(b)
-                        vm.updateEdit(activeFrame) { it.copy(manual = it.manual + (axis to b)) }
-                    }
-                    showNumericDialog = false
-                }) { Text("Apply", color = palette.coral) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    if (isRawExposure) {
-                        vm.resetRawExposure(activeFrame)
-                    } else {
-                        vm.stripCenters[axis] = 0.0
-                        vm.updateEdit(activeFrame) { it.copy(manual = it.manual - axis) }
-                    }
-                    showNumericDialog = false
-                }) { Text(if (isRawExposure) "Reset exposure" else "Reset", color = palette.ink2) }
-            },
+            onDismiss = { showNumericDialog = false },
         )
     }
 
@@ -1493,7 +1466,7 @@ private fun FinishMeterBar(label: String, value: Double, modifier: Modifier = Mo
                 String.format(Locale.US, "%.2f×", value),
                 fontSize = 8.5.sp,
                 fontFamily = FontFamily.Monospace,
-                color = if (abs(value - 1.0) > 0.02) palette.coral else palette.ink,
+                color = if (abs(value - 1.0) > 0.02) palette.signal else palette.ink,
             )
         }
         Box(
@@ -1506,7 +1479,7 @@ private fun FinishMeterBar(label: String, value: Double, modifier: Modifier = Mo
                 modifier = Modifier
                     .fillMaxWidth((value / 2.0).toFloat().coerceIn(0f, 1f))
                     .height(2.dp)
-                    .background(if (abs(value - 1.0) > 0.02) palette.coral else palette.ink),
+                    .background(if (abs(value - 1.0) > 0.02) palette.signal else palette.ink),
             )
         }
     }
@@ -1559,7 +1532,7 @@ private fun PerforatedRollFilmstrip(
                         fontSize = 8.5.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFFFFCF7A),
+                        color = palette.wellSignal,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(3.dp)
@@ -1571,7 +1544,7 @@ private fun PerforatedRollFilmstrip(
                         Icon(
                             Icons.Default.Flag,
                             contentDescription = "Pick",
-                            tint = palette.coral,
+                            tint = palette.wellSignal,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(3.dp)

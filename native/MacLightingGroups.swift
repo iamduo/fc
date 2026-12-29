@@ -38,6 +38,8 @@ struct MacLightingGroupsSheet: View {
     let frameIDs: [String]
     let initialEvidence: [FrameLightEvidence]?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     @ViewState private var loading = false
     @ViewState private var errorText: String? = nil
@@ -78,19 +80,18 @@ struct MacLightingGroupsSheet: View {
     var body: some View {
         let res = analysis
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Roll Analysis by Lighting Group").font(.system(size: 16, weight: .semibold))
-                    Text("Opt-in conservative color balance from scene evidence. Exposure, density, and Lab Tech stay local to each frame.")
-                        .font(.system(size: 11)).foregroundStyle(silver)
-                }
-                Spacer()
+            OpticalSheetHeader(
+                code: "01 / SCENE LIGHTING",
+                title: "Roll Analysis by Lighting Group",
+                subtitle: "Opt-in conservative color balance from scene evidence. Exposure, density, and Lab Tech stay local to each frame."
+            ) {
                 HStack(spacing: 6) {
-                    statusPill("Apply", res.applyCount, accent)
-                    statusPill("Hold", res.holdCount, silver)
-                    statusPill("Abstain", res.abstainCount, .orange)
+                    statusPill("Apply", res.applyCount, p.signal)
+                    statusPill("Hold", res.holdCount, p.inkSecondary)
+                    statusPill("Abstain", res.abstainCount, p.inkTertiary)
                 }
             }
+            OpticalHairline()
 
             // Source selector + Strength + Optional per-frame refinement
             HStack(spacing: 14) {
@@ -103,10 +104,21 @@ struct MacLightingGroupsSheet: View {
                 .frame(width: 310)
 
                 HStack(spacing: 6) {
-                    Text("Strength").font(.system(size: 11)).foregroundStyle(silver)
-                    Slider(value: $strength, in: 0...1).frame(width: 96)
+                    Text("Strength").font(.system(size: 11)).foregroundStyle(p.inkSecondary)
+                    CalibratedScale(
+                        value: strength,
+                        range: 0...1,
+                        defaultValue: 1,
+                        step: 0.05,
+                        majorCount: 4,
+                        minorPerMajor: 5,
+                        height: 22,
+                        focused: true,
+                        onPreview: { strength = $0 },
+                        onCommit: {}
+                    ).frame(width: 100)
                     Text("\(Int((strength * 100).rounded()))%")
-                        .font(.system(size: 11).monospacedDigit()).frame(width: 34, alignment: .trailing)
+                        .font(.system(size: 11, design: .monospaced)).monospacedDigit().foregroundStyle(p.ink).frame(width: 36, alignment: .trailing)
                 }
 
                 Toggle("Per-frame refinement", isOn: $allowRefinement)
@@ -116,7 +128,7 @@ struct MacLightingGroupsSheet: View {
 
             if sourceMode == .referenceFrame && !evidence.isEmpty {
                 HStack(spacing: 8) {
-                    Text("Reference frame:").font(.system(size: 11)).foregroundStyle(silver)
+                    Text("Reference frame:").font(.system(size: 11)).foregroundStyle(p.inkSecondary)
                     Picker("", selection: Binding(
                         get: { referenceID ?? evidence.first?.frame_id ?? "" },
                         set: { referenceID = $0 }
@@ -132,35 +144,31 @@ struct MacLightingGroupsSheet: View {
 
             if !res.suddenBoundaries.isEmpty {
                 HStack(spacing: 6) {
-                    Image(systemName: "bolt.horizontal.fill").font(.system(size: 11)).foregroundStyle(.orange)
+                    Image(systemName: "bolt.horizontal.fill").font(.system(size: 11)).foregroundStyle(p.signal)
                     Text("Sudden scene change detected at \(res.suddenBoundaries.count) boundary point(s). Roll stock is never treated as proof of shared light.")
-                        .font(.system(size: 10)).foregroundStyle(.orange)
+                        .font(.system(size: 10)).foregroundStyle(p.signal)
                 }
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(p.signal.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
             }
 
             if let err = errorText {
-                Text(err).font(.system(size: 11)).foregroundStyle(accent)
+                Text(err).font(.system(size: 11)).foregroundStyle(p.signal)
             }
 
             // Manual Split / Merge / Reset controls
             if !res.groups.isEmpty {
                 HStack(spacing: 8) {
-                    Button("Split selected frames (\(selectedForSplit.count))") {
+                    OpticalSecondaryButton(title: "Split selected (\(selectedForSplit.count))", disabled: selectedForSplit.isEmpty, height: 26) {
                         manualGroups = LightingGroupAnalyzer.splitGroups(currentPartitions, moving: selectedForSplit)
                         selectedForSplit.removeAll()
                     }
-                    .disabled(selectedForSplit.isEmpty)
-
-                    Button("Merge checked groups (\(selectedGroupsForMerge.count))") {
+                    OpticalSecondaryButton(title: "Merge checked (\(selectedGroupsForMerge.count))", disabled: selectedGroupsForMerge.count < 2, height: 26) {
                         manualGroups = LightingGroupAnalyzer.mergeGroups(currentPartitions, indices: selectedGroupsForMerge)
                         selectedGroupsForMerge.removeAll()
                     }
-                    .disabled(selectedGroupsForMerge.count < 2)
-
                     if manualGroups != nil || !excludedIDs.isEmpty {
-                        Button("Reset grouping") {
+                        OpticalSecondaryButton(title: "Reset grouping", height: 26) {
                             manualGroups = nil
                             excludedIDs.removeAll()
                             selectedForSplit.removeAll()
@@ -169,7 +177,6 @@ struct MacLightingGroupsSheet: View {
                     }
                     Spacer()
                 }
-                .font(.system(size: 11)).buttonStyle(.bordered)
             }
 
             if loading {
@@ -186,20 +193,21 @@ struct MacLightingGroupsSheet: View {
                 .frame(minHeight: 280)
             }
 
+            OpticalHairline()
             HStack {
                 Text("Apply saves Digital Warmth and Digital Tint for each frame in one undoable step. Later group edits leave accepted frames unchanged.")
-                    .font(.system(size: 10)).foregroundStyle(silver)
+                    .font(.system(size: 10)).foregroundStyle(p.inkSecondary)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Accept & Apply (\(res.applyCount))") {
+                OpticalSecondaryButton(title: "Cancel", height: 32) { dismiss() }.keyboardShortcut(.cancelAction)
+                OpticalPrimaryButton(title: "Accept & Apply (\(res.applyCount))", disabled: res.applyCount == 0 || loading, height: 32) {
                     commitAccepted(res)
                 }
-                .buttonStyle(.borderedProminent).tint(accent)
-                .disabled(res.applyCount == 0 || loading)
             }
         }
-        .padding(20).frame(width: 780, height: 610)
-        .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+        .padding(20).frame(width: 780, height: 615)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
         .task {
             guard evidence.isEmpty, initialEvidence == nil else { return }
             loading = true
@@ -222,17 +230,17 @@ struct MacLightingGroupsSheet: View {
                 ))
                 .labelsHidden().toggleStyle(.checkbox)
 
-                Text(group.name).font(.system(size: 12, weight: .semibold))
-                Text("· \(group.outputID)").font(.system(size: 10)).foregroundStyle(silver)
+                Text(group.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(p.ink)
+                Text("· \(group.outputID)").font(.system(size: 10)).foregroundStyle(p.inkSecondary)
                 Text("· Contributors: \(group.contributorIDs.count)/\(group.memberIDs.count)")
-                    .font(.system(size: 10)).foregroundStyle(group.contributorIDs.count >= 2 ? .white.opacity(0.85) : .orange)
+                    .font(.system(size: 10)).foregroundStyle(group.contributorIDs.count >= 2 ? p.ink : p.signal)
                 if !group.excludedIDs.isEmpty {
-                    Text("· Excluded/Exceptions: \(group.excludedIDs.count)").font(.system(size: 10)).foregroundStyle(silver)
+                    Text("· Excluded/Exceptions: \(group.excludedIDs.count)").font(.system(size: 10)).foregroundStyle(p.inkSecondary)
                 }
                 Spacer()
                 Text(String(format: "Group W %+.2f / T %+.2f · conf %.0f%%",
                             group.groupWarmth, group.groupTint, group.meanConfidence * 100))
-                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(accent)
+                    .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(p.signal)
             }
 
             ForEach(proposals) { prop in
@@ -247,52 +255,52 @@ struct MacLightingGroupsSheet: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(prop.title).font(.system(size: 11, weight: .medium))
+                            Text(prop.title).font(.system(size: 11, weight: .medium)).foregroundStyle(p.ink)
                             decisionBadge(prop.status)
                             ForEach(prop.exceptions) { ex in
                                 Text(ex.label)
                                     .font(.system(size: 9, weight: .medium))
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(p.signal)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Color.orange.opacity(0.14), in: Capsule())
+                                    .background(p.signal.opacity(0.14), in: Capsule())
                             }
                         }
-                        Text(prop.reason).font(.system(size: 10)).foregroundStyle(silver)
+                        Text(prop.reason).font(.system(size: 10)).foregroundStyle(p.inkSecondary)
                     }
                     Spacer()
                     Text(String(format: "W %+.2f→%+.2f  T %+.2f→%+.2f",
                                 prop.currentWarmth, prop.targetWarmth, prop.currentTint, prop.targetTint))
-                        .font(.system(size: 10).monospacedDigit())
-                        .foregroundStyle(prop.status == .apply ? .white : silver)
+                        .font(.system(size: 10, design: .monospaced)).monospacedDigit()
+                        .foregroundStyle(prop.status == .apply ? p.ink : p.inkSecondary)
 
-                    Button(isExc ? "Include" : "Exclude") {
+                    OpticalSecondaryButton(title: isExc ? "Include" : "Exclude", active: isExc, height: 24) {
                         if isExc { excludedIDs.remove(prop.frameID) } else { excludedIDs.insert(prop.frameID) }
                     }
-                    .font(.system(size: 10)).buttonStyle(.bordered)
                 }
                 .padding(7)
-                .background(Color.white.opacity(prop.status == .apply ? 0.055 : 0.025), in: RoundedRectangle(cornerRadius: 6))
+                .background(prop.status == .apply ? p.elevated : p.bg.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
             }
         }
         .padding(10)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
     }
 
     private func statusPill(_ title: String, _ count: Int, _ color: Color) -> some View {
         Text("\(title): \(count)")
-            .font(.system(size: 10, weight: .medium)).monospacedDigit()
+            .font(.system(size: 10, weight: .medium, design: .monospaced)).monospacedDigit()
             .foregroundStyle(color)
             .padding(.horizontal, 7).padding(.vertical, 3)
             .background(color.opacity(0.14), in: Capsule())
     }
 
     private func decisionBadge(_ status: LightingDecisionStatus) -> some View {
-        let color: Color = status == .apply ? accent : (status == .hold ? silver : .orange)
+        let color: Color = status == .apply ? p.signal : (status == .hold ? p.inkSecondary : Color(red: 0.86, green: 0.36, blue: 0.28))
         return Text(status.rawValue)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(status == .apply ? .black : color)
+            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+            .foregroundStyle(status == .apply ? p.invInk : color)
             .padding(.horizontal, 6).padding(.vertical, 1.5)
-            .background(status == .apply ? accent : color.opacity(0.15), in: Capsule())
+            .background(status == .apply ? p.invBg : color.opacity(0.15), in: Capsule())
     }
 
     private func commitAccepted(_ res: LightingAnalysisResult) {

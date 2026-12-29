@@ -319,9 +319,9 @@ struct ExportPanel: View {
                             }
                         } label: {
                             Label("Save or share", systemImage: "square.and.arrow.up")
-                                .font(.body.weight(.semibold)).foregroundStyle(.black)
+                                .font(.body.weight(.semibold)).foregroundStyle(p.invInk)
                                 .frame(maxWidth: .infinity).frame(height: 50)
-                                .background(p.coral, in: RoundedRectangle(cornerRadius: 9))
+                                .background(p.invBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
                     }
                     if let onBatchExport {
@@ -353,10 +353,10 @@ struct ExportPanel: View {
                                         Spacer()
                                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(p.inkSecondary)
                                     }
-                                    .foregroundStyle(p.coral)
+                                    .foregroundStyle(p.signal)
                                     .padding(.horizontal, 12).frame(height: 42)
-                                    .background(p.coral.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.coral.opacity(0.35), lineWidth: 0.75))
+                                    .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.signal.opacity(0.45), lineWidth: 0.75))
                                 }
                                 .disabled(pending)
                                 .accessibilityIdentifier("studio-repeat-last-export")

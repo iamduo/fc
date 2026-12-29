@@ -236,6 +236,7 @@ struct StockLab: View {
     @ObservedObject var m: LabHost
     let titleInset: CGFloat
     @StateObject var lab: LabSession
+    @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var split = 0.5
     @ViewState private var space = false
     @ViewState private var showName = false
@@ -245,6 +246,7 @@ struct StockLab: View {
     @ViewState private var retry = 0
     @ViewState private var scrollState = LabScrollState()
     @FocusState private var focused: Bool
+    private var pal: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     private final class LabScrollState {
         var remainder = 0.0
@@ -273,7 +275,7 @@ struct StockLab: View {
             ForEach(0..<4, id: \.self) { i in
                 Button { lab.view = i; focused = true } label: {
                     Text(["Layers", "Photo", "Data sheet", "Compare"][i])
-                        .foregroundStyle(lab.view == i ? .white : silver)
+                        .foregroundStyle(lab.view == i ? pal.ink : pal.inkSecondary)
                         .fontWeight(lab.view == i ? .semibold : .regular)
                         .frame(height: 40).contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
@@ -294,10 +296,14 @@ struct StockLab: View {
             HStack(spacing: narrow ? 8 : 14) {
                 Button { m.inStockLab = false } label: {
                     Label("Cancel", systemImage: "chevron.left")
+                        .foregroundStyle(pal.inkSecondary)
                         .frame(minHeight: iconSide).contentShape(Rectangle())
                 }.keyboardShortcut(.cancelAction)
                 if !narrow {
-                    Text("Stock Lab").font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Text("Stock Lab").font(.system(size: 16, weight: .semibold)).foregroundStyle(pal.ink).lineLimit(1)
+                        OpticalTag(text: "EMULSION BENCH", highlighted: true)
+                    }
                 }
                 Spacer(minLength: 4)
                 if !narrow {
@@ -306,32 +312,27 @@ struct StockLab: View {
                 }
                 Button { lab.undo() } label: {
                     Image(systemName: "arrow.uturn.backward")
+                        .foregroundStyle(pal.ink)
                         .frame(width: iconSide, height: iconSide).contentShape(Rectangle())
                 }
                 .disabled(lab.past.isEmpty).opacity(lab.past.isEmpty ? 0.35 : 1)
                 .keyboardShortcut("z").help("Undo stock adjustment").accessibilityLabel("Undo")
                 Button { lab.undo(true) } label: {
                     Image(systemName: "arrow.uturn.forward")
+                        .foregroundStyle(pal.ink)
                         .frame(width: iconSide, height: iconSide).contentShape(Rectangle())
                 }
                 .disabled(lab.future.isEmpty).opacity(lab.future.isEmpty ? 0.35 : 1)
                 .keyboardShortcut("z", modifiers: [.shift, .command]).help("Redo stock adjustment").accessibilityLabel("Redo")
-                Hairline(vertical: true).frame(height: 20)
-                Button {
+                OpticalHairline(vertical: true).frame(height: 20)
+                OpticalSecondaryButton(title: narrow ? "Save…" : "Save as new…", disabled: !lab.ready, height: 32) {
                     name = "Study \(m.myStocks.count + 1)"
                     saveProblem = ""
                     showName = true
-                } label: {
-                    Text(narrow ? "Save…" : "Save as new stock…")
-                        .frame(minHeight: iconSide).contentShape(Rectangle())
-                }.disabled(!lab.ready).opacity(lab.ready ? 1 : 0.45)
-                Button { apply(false) } label: {
-                    Text("Apply").fontWeight(.semibold).foregroundStyle(.black)
-                        .padding(.horizontal, 14).frame(height: 32)
-                        .background(accent, in: RoundedRectangle(cornerRadius: 6))
                 }
-                .opacity(lab.ready && lab.modified ? 1 : 0.45)
-                .disabled(!lab.ready || !lab.modified)
+                OpticalPrimaryButton(title: "Apply", disabled: !lab.ready || !lab.modified, height: 32) {
+                    apply(false)
+                }
             }
             .padding(.leading, narrow ? 14 : titleInset).padding(.trailing, narrow ? 14 : 24)
             .frame(height: 54)
@@ -339,62 +340,58 @@ struct StockLab: View {
                 viewTabs(compact: true).frame(maxWidth: .infinity).padding(.horizontal, 12)
             }
         }
-        .font(.system(size: 14)).buttonStyle(.plain)
+        .font(.system(size: 13.5)).buttonStyle(.plain)
+        .background(pal.rail)
     }
 
     private var saveSheet: some View {
         let canSave = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                StockRule(diverged: false).frame(height: 36)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Save as new stock").font(.title3.weight(.semibold))
-                    Text("Add a virtual copy to My Stocks on this device and apply it to the open photograph.")
-                        .font(.subheadline).foregroundStyle(silver).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            OpticalSheetHeader(
+                code: "01 / VIRTUAL EMULSION",
+                title: "Save as new stock",
+                subtitle: "Add a virtual copy to My Stocks on this device and apply it to the open photograph."
+            )
             TextField("Stock name", text: $name)
                 .textFieldStyle(.plain)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white)
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundStyle(pal.ink)
                 .padding(.horizontal, 12).frame(height: 40)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(hairline, lineWidth: 0.75))
+                .background(pal.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(pal.lineStrong, lineWidth: 0.8))
                 .onSubmit { if canSave { apply(true) } }
-            if !saveProblem.isEmpty { Text(saveProblem).font(.caption).foregroundStyle(accent) }
+            if !saveProblem.isEmpty { Text(saveProblem).font(.caption).foregroundStyle(pal.signal) }
             HStack(spacing: 10) {
                 Spacer()
-                Button { showName = false } label: {
-                    Text("Cancel").foregroundStyle(silver)
-                        .padding(.horizontal, 14).frame(height: 36)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-                }.keyboardShortcut(.cancelAction)
-                Button { apply(true) } label: {
-                    Text("Save and apply").fontWeight(.semibold)
-                        .foregroundStyle(canSave ? .black : silver.opacity(0.55))
-                        .padding(.horizontal, 16).frame(height: 36)
-                        .background(canSave ? accent : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
-                }.disabled(!canSave).keyboardShortcut(.defaultAction)
+                OpticalSecondaryButton(title: "Cancel", height: 34) { showName = false }
+                    .keyboardShortcut(.cancelAction)
+                OpticalPrimaryButton(title: "Save and apply", disabled: !canSave, height: 34) { apply(true) }
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(22)
         .frame(width: 400)
-        .background(FilmIdentity.panel)
-        .foregroundStyle(.white)
+        .background(pal.bg)
+        .foregroundStyle(pal.ink)
         .buttonStyle(.plain)
-        .tint(accent)
-        .preferredColorScheme(.dark)
+        .tint(pal.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
     }
 
     private func explanation(_ p: LabProof) -> some View {
         let profile = lab.profile(p)
         return VStack(alignment: .leading, spacing: 11) {
-            Text("Inside \(m.edit.stockName)").font(.headline)
+            OpticalSectionHeader(title: "01 / EMULSION MODEL", detail: m.edit.stockName)
             Text(m.edit.material == "original" ? "Original 01 is an authored Film Computer profile." :
                     "The parent uses adapted Spektrafilm 0.3.3 data. Sensitivity is relative to each record’s peak. Density includes the fitted dye and base spectra.")
+                .foregroundStyle(pal.inkSecondary)
             Text("The schematic groups the film into three color records. Spacing, coating count and tints are illustrative. Interlayer interaction is modeled. Physical accuracy is unverified.")
-            Hairline()
-            Text("Density at \(Int(lab.wavelength)) nm · \(lab.gray, specifier: "%+.1f") EV gray").font(.headline)
+                .foregroundStyle(pal.inkSecondary)
+            OpticalHairline()
+            Text("Density at \(Int(lab.wavelength)) nm · \(lab.gray, specifier: "%+.1f") EV gray")
+                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(pal.ink)
             ForEach(0..<3, id: \.self) { i in
                 HStack {
                     Circle().fill(dyeColors[i]).frame(width: 7, height: 7)
@@ -409,10 +406,15 @@ struct StockLab: View {
                 Text("\(profile.base[lab.band], specifier: "%+.3f") D").monospaced()
             }
             Text("Negative terms reduce the total density. Only the combined film and base have a transmission reading.")
-            Hairline()
+                .font(.caption).foregroundStyle(pal.inkSecondary)
+            OpticalHairline()
             Text("Wavelength and gray exposure inspect the profile. Only stock adjustments change the photo. Lab Tech holds the parent’s recommendation during comparison.")
-        }.padding(19).frame(width: 355).fixedSize(horizontal: false, vertical: true)
-            .background(FilmIdentity.panel).foregroundStyle(.white).preferredColorScheme(.dark)
+                .font(.caption).foregroundStyle(pal.inkSecondary)
+        }
+        .font(.system(size: 12.5))
+        .padding(19).frame(width: 360).fixedSize(horizontal: false, vertical: true)
+        .background(pal.rail).foregroundStyle(pal.ink).preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
     }
 
     private func inspector(_ p: LabProof, compact: Bool = false) -> some View {
@@ -430,7 +432,7 @@ struct StockLab: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(lab.tab == 3 ? "Interlayer interaction" : recordNames[r] + "-sensitive record")
                         .font(.system(size: compact ? 17 : 19, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    if lab.tab == 3 { Text("Modeled · All three records").foregroundStyle(silver) }
+                    if lab.tab == 3 { Text("Modeled · All three records").foregroundStyle(pal.inkSecondary) }
                     else {
                         HStack(spacing: 7) {
                             Circle().fill(recordColors[r]).frame(width: 8, height: 8)
@@ -438,7 +440,7 @@ struct StockLab: View {
                             Image(systemName: "arrow.right")
                             Circle().fill(dyeColors[r]).frame(width: 8, height: 8)
                             Text(dyeNames[r] + " dye")
-                        }.foregroundStyle(silver).lineLimit(1).minimumScaleFactor(0.8)
+                        }.foregroundStyle(pal.inkSecondary).lineLimit(1).minimumScaleFactor(0.8)
                     }
                 }
                 Spacer()
@@ -456,7 +458,7 @@ struct StockLab: View {
                 if lab.tab == 1 { Text("Gray \(lab.gray, specifier: "%+.1f") EV") }
                 else if lab.tab == 3 { Text("1.00 → \(gap, specifier: "%.2f") EV") }
                 else { Text("\(Int(lab.wavelength)) nm") }
-            }.foregroundStyle(silver).padding(.top, compact ? 12 : 21).padding(.bottom, 6).monospacedDigit()
+            }.foregroundStyle(pal.inkSecondary).padding(.top, compact ? 12 : 21).padding(.bottom, 6).monospacedDigit()
             StockPlot(profile: profile, baseline: p.data.baseline, index: r, tab: lab.tab, band: lab.band, ev: lab.gray)
                 .frame(minHeight: compact ? 130 : 160)
                 .contentShape(Rectangle()).gesture(tuneGesture)
@@ -472,12 +474,12 @@ struct StockLab: View {
                 } label: {
                     HStack(spacing: 10) {
                         Capsule().fill(lab.tab == i ? accent : .clear).frame(width: 3, height: 17)
-                        Text("0\(i + 1)").font(.caption.monospaced()).foregroundStyle(silver)
-                        Text(LabSession.sections[i]).fontWeight(lab.tab == i ? .semibold : .regular)
-                        if i == 3 { Text("Modeled").font(.caption).foregroundStyle(silver) }
+                        Text("0\(i + 1)").font(.caption.monospaced()).foregroundStyle(pal.inkSecondary)
+                        Text(LabSession.sections[i]).fontWeight(lab.tab == i ? .semibold : .regular).foregroundStyle(pal.ink)
+                        if i == 3 { Text("Modeled").font(.caption).foregroundStyle(pal.inkSecondary) }
                         Spacer(minLength: 3)
-                        Text(profile.readout(i, r, lab.band, lab.gray)).monospaced().foregroundStyle(lab.tab == i ? accent : .white)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(silver)
+                        Text(profile.readout(i, r, lab.band, lab.gray)).monospaced().foregroundStyle(lab.tab == i ? pal.signal : pal.ink)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(pal.inkSecondary)
                     }.frame(height: rowHeight).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
@@ -485,7 +487,7 @@ struct StockLab: View {
             DisclosureGroup(isExpanded: $lab.showDyeStudy) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Experimental · Changes simulated film dye material on a virtual copy.")
-                        .font(.caption).foregroundStyle(silver)
+                        .font(.caption).foregroundStyle(pal.inkSecondary)
                     dyeStudySlider("Dye saturation", value: Binding(
                         get: { lab.dyeStudy.dyeSaturation },
                         set: { var n = lab.dyeStudy; n.dyeSaturation = $0; lab.applyDyeStudy(n, axes: p.data.axes) }
@@ -505,19 +507,17 @@ struct StockLab: View {
                         Text("Resolved layer deltas: " + deltas.keys.sorted().prefix(4).map {
                             "\($0) \(String(format: "%+.2g", deltas[$0]!))"
                         }.joined(separator: ", ") + (deltas.count > 4 ? " (+\(deltas.count - 4))" : ""))
-                            .font(.caption2).monospacedDigit().foregroundStyle(silver)
+                            .font(.caption2).monospacedDigit().foregroundStyle(pal.inkSecondary)
                     }
                     if !lab.dyeStudy.isZero {
                         Button("Reset dye study") { lab.resetDyeStudy() }
-                            .font(.caption).foregroundStyle(accent).buttonStyle(.plain)
+                            .font(.caption).foregroundStyle(pal.signal).buttonStyle(.plain)
                     }
                 }.padding(.top, 6)
             } label: {
                 HStack {
                     Text("Dye study").font(.subheadline.weight(.medium))
-                    Text("Experimental").font(.caption2).foregroundStyle(accent)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                    OpticalTag(text: "EXPERIMENTAL", highlighted: true)
                 }
             }.padding(.top, 6)
         }.padding(.horizontal, compact ? 16 : 21).padding(.vertical, compact ? 12 : 17)
@@ -525,11 +525,22 @@ struct StockLab: View {
 
     private func dyeStudySlider(_ title: String, value: Binding<Double>) -> some View {
         HStack(spacing: 8) {
-            Text(title).font(.caption).frame(width: 90, alignment: .leading)
-            Slider(value: value, in: -100...100, step: 5)
+            Text(title).font(.caption).foregroundStyle(pal.inkSecondary).frame(width: 84, alignment: .leading)
+            CalibratedScale(
+                value: value.wrappedValue,
+                range: -100...100,
+                defaultValue: 0,
+                step: 5,
+                majorCount: 4,
+                minorPerMajor: 5,
+                height: 22,
+                focused: abs(value.wrappedValue) > 0.5,
+                onPreview: { value.wrappedValue = $0 },
+                onCommit: {}
+            )
             Text(String(format: "%+.0f", value.wrappedValue))
-                .font(.caption).monospacedDigit().foregroundStyle(value.wrappedValue == 0 ? silver : accent)
-                .frame(width: 36, alignment: .trailing)
+                .font(.caption.monospacedDigit()).foregroundStyle(value.wrappedValue == 0 ? pal.inkSecondary : pal.signal)
+                .frame(width: 34, alignment: .trailing)
         }
     }
 
@@ -552,13 +563,13 @@ struct StockLab: View {
             HStack(spacing: 14) {
                 Text("Film + base")
                 GeometryReader { g in
-                    Capsule().fill(hairline)
-                    Capsule().fill(Color(red: 1, green: 0.8, blue: 0.56))
+                    Capsule().fill(pal.line)
+                    Capsule().fill(pal.signal)
                         .frame(width: max(0, min(1, transmission / 100)) * g.size.width)
                 }.frame(height: 3)
                 Text(transmission < 0.005 ? "<0.005% transmitted" : String(format: "%.2f%% transmitted", transmission)).monospacedDigit()
-            }.foregroundStyle(silver)
-            Hairline()
+            }.foregroundStyle(pal.inkSecondary)
+            OpticalHairline()
             HStack(spacing: 15) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
@@ -581,9 +592,9 @@ struct StockLab: View {
                     .accessibilityLabel("Wavelength in nanometers")
                     HStack {
                         Text("380"); Spacer(); Text("480"); Spacer(); Text("580"); Spacer(); Text("680"); Spacer(); Text("780")
-                    }.font(.caption.monospaced()).foregroundStyle(silver)
+                    }.font(.caption.monospaced()).foregroundStyle(pal.inkSecondary)
                 }
-                Hairline(vertical: true).frame(height: 43)
+                OpticalHairline(vertical: true).frame(height: 43)
                 VStack(spacing: 4) {
                     Text("Gray exposure")
                     HStack(spacing: 4) {
@@ -594,7 +605,7 @@ struct StockLab: View {
                         Button { lab.gray += 0.5 } label: {
                             Image(systemName: "plus").frame(width: stepSize, height: stepSize).contentShape(Rectangle())
                         }.disabled(lab.gray >= 6).opacity(lab.gray >= 6 ? 0.35 : 1)
-                    }.buttonStyle(.plain).tint(.white)
+                    }.buttonStyle(.plain).tint(pal.ink)
                 }
             }
         }.padding(.horizontal, 20).padding(.bottom, 12).font(.callout)
@@ -648,7 +659,7 @@ struct StockLab: View {
                         HStack(spacing: 6) {
                             Circle().fill(dyeColors[i]).frame(width: 8, height: 8)
                             Text(recordNames[i] + " / " + dyeNames[i])
-                                .foregroundStyle(lab.record == i ? .white : silver)
+                                .foregroundStyle(lab.record == i ? pal.ink : pal.inkSecondary)
                         }
                         #if os(iOS)
                         .frame(minHeight: 40)
@@ -656,7 +667,7 @@ struct StockLab: View {
                         .frame(minHeight: 28)
                         #endif
                         .overlay(alignment: .bottom) {
-                            if lab.record == i { Rectangle().fill(accent).frame(height: 2) }
+                            if lab.record == i { Rectangle().fill(pal.signal).frame(height: 2) }
                         }
                     }.buttonStyle(.plain)
                 }
@@ -687,7 +698,7 @@ struct StockLab: View {
                 Text("\(Int(lab.wavelength)) nm  ·  \(lab.gray, specifier: "%+.1f") EV gray  ·  Modeled interaction \(lab.profile(p).interaction, specifier: "%.2f")")
                 Spacer()
                 Text("Dashed curves show the source where changed")
-            }.foregroundStyle(silver)
+            }.foregroundStyle(pal.inkSecondary)
         }.padding(22)
     }
 
@@ -712,7 +723,7 @@ struct StockLab: View {
                             HStack(spacing: 5) {
                                 Text(a.label)
                                 Text(a.text(key == lab.key ? shown : lab.changes[key, default: 0]))
-                                    .foregroundStyle(key == lab.key ? accent : silver).monospacedDigit()
+                                    .foregroundStyle(key == lab.key ? pal.signal : pal.inkSecondary).monospacedDigit()
                             }
                             .lineLimit(1).minimumScaleFactor(0.75)
                             #if os(iOS)
@@ -721,7 +732,7 @@ struct StockLab: View {
                         }.buttonStyle(.plain).fontWeight(key == lab.key ? .semibold : .regular)
                     }
                 }
-                if lab.tab == 3 { Spacer(); Text("All records").foregroundStyle(silver) }
+                if lab.tab == 3 { Spacer(); Text("All records").foregroundStyle(pal.inkSecondary) }
             }.font(.system(size: layout.font))
             choices(p, axis: axis, layout: layout)
             VernierTape(
@@ -843,7 +854,7 @@ struct StockLab: View {
                 StockRule().frame(height: isStacked ? 38 : 48)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(m.edit.stockName).font(.system(size: isStacked ? 16 : layout.font * 1.3, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text("Virtual draft").font(.caption.monospaced()).foregroundStyle(silver)
+                    Text("Virtual draft").font(.caption.monospaced()).foregroundStyle(pal.inkSecondary)
                 }
             }
             if !isStacked {
@@ -851,9 +862,9 @@ struct StockLab: View {
                 Button { lab.view = lab.view == 1 ? 0 : 1 } label: {
                     Label(lab.view == 1 ? "Layers" : "Photo", systemImage: "photo")
                         .frame(minHeight: 38).contentShape(Rectangle())
-                }.font(.callout).foregroundStyle(silver)
+                }.font(.callout).foregroundStyle(pal.inkSecondary)
                 #else
-                Label("Hold Space for photo", systemImage: "photo").font(.callout).foregroundStyle(silver)
+                Label("Hold Space for photo", systemImage: "photo").font(.callout).foregroundStyle(pal.inkSecondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 #endif
             }
@@ -864,17 +875,17 @@ struct StockLab: View {
                 HStack {
                     Text("Lab Tech").fontWeight(.semibold)
                     Spacer()
-                    Text(m.edit.assist ? "Held" : "Off").font(.callout).foregroundStyle(silver)
+                    Text(m.edit.assist ? "Held" : "Off").font(.callout).foregroundStyle(pal.inkSecondary)
                 }
-                Text(lab.hint).foregroundStyle(silver).font(.system(size: min(14, layout.font))).fixedSize(horizontal: false, vertical: true)
+                Text(lab.hint).foregroundStyle(pal.inkSecondary).font(.system(size: min(14, layout.font))).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 ForEach(0..<3, id: \.self) { i in
                     if i > 0 { Spacer(minLength: 4) }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(["Source", "Change", "Draft"][i]).font(.caption).foregroundStyle(silver)
+                        Text(["Source", "Change", "Draft"][i]).font(.caption).foregroundStyle(pal.inkSecondary)
                         Text(axis.text([start, x - start, x][i], delta: i == 1, units: false))
-                            .monospaced().foregroundStyle(i == 2 ? accent : .white)
+                            .monospaced().foregroundStyle(i == 2 ? pal.signal : pal.ink)
                     }
                 }
             }.font(.system(size: isStacked ? 12.5 : min(14, layout.font)))
@@ -1015,7 +1026,7 @@ struct StockLab: View {
             #if os(macOS)
             .frame(minWidth: 1000, minHeight: 680)
             #endif
-            .background(graphite).foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
+            .background(pal.bg).foregroundStyle(pal.ink).tint(pal.signal).preferredColorScheme(lightTable ? .light : .dark)
             .ignoresSafeArea()
             .focusable().focusEffectDisabled().focused($focused)
         )

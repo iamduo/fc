@@ -132,7 +132,7 @@ internal fun ScanStage(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = palette.coral,
+                            color = palette.signal,
                             maxLines = 1,
                         )
                     }
@@ -147,18 +147,6 @@ internal fun ScanStage(
                         letterSpacing = 0.8.sp,
                         color = palette.ink2,
                     )
-                }
-                ScanTextButton("Fit", !s.actualPixels && !s.transform.isZoomed) {
-                    s.actualPixels = false
-                    s.transform = StageTransform()
-                }
-                ScanTextButton("1:1", s.actualPixels) {
-                    s.clipping = false
-                    s.maskZone = -1
-                    s.actualPixels = true
-                    s.loupe = false
-                    s.transform = StageTransform()
-                    s.ensureCanvas()
                 }
                 if (strip) {
                     ScanTextButton(if (s.second != null) "Clear 2nd" else "Pin 2nd", s.second != null) {
@@ -183,77 +171,89 @@ private fun Modifier.drawUnderline(selected: Boolean, color: Color): Modifier = 
 @Composable
 private fun OutputGrid(engine: DarkroomEngine, frame: Frame, s: ScanState) {
     val palette = LocalOpticalPalette.current
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(palette.well)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(palette.rail)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             OpticalPill("Same settings", !s.savedFinishes, { s.savedFinishes = false })
             OpticalPill("Saved finishes", s.savedFinishes, { s.savedFinishes = true })
             OpticalPill(if (s.linkedDetail) "Full frame" else "Linked detail", s.linkedDetail, { s.linkedDetail = !s.linkedDetail })
         }
-        PrintPaper.entries.chunked(2).forEach { row ->
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { paper ->
-                    val chosen = paper.code == s.outputId
-                    val target = s.paper(paper)
-                    val edit = when {
-                        s.bypass -> target.withScan(s.stock, ScanFinish())
-                        !s.savedFinishes || chosen -> s.live(s.finish, target)
-                        else -> target
-                    }
-                    val decision = s.draft.frozen ?: s.decision
-                    var thumb by remember { mutableStateOf<Bitmap?>(null) }
-                    LaunchedEffect(edit, decision) {
-                        if (decision == null) return@LaunchedEffect
-                        if (s.adjusting) delay(85)
-                        thumb = s.render { engine.renderThumbnail(frame, edit, decision, 620) }
-                    }
-                    val shape = RoundedCornerShape(6.dp)
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(shape)
-                            .background(Color.Black)
-                            .proofBorder(chosen)
-                            .semantics { selected = chosen }
-                            .clickable(role = Role.Button) { s.choose(paper) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val bmp = thumb
-                        if (bmp == null) {
-                            CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(18.dp), strokeWidth = 1.6.dp)
-                        } else if (s.linkedDetail) {
-                            DetailCrop(bmp, s.point, Modifier.fillMaxSize())
-                        } else {
-                            Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        HairlineDivider()
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(palette.well)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PrintPaper.entries.chunked(2).forEach { row ->
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { paper ->
+                        val chosen = paper.code == s.outputId
+                        val target = s.paper(paper)
+                        val edit = when {
+                            s.bypass -> target.withScan(s.stock, ScanFinish())
+                            !s.savedFinishes || chosen -> s.live(s.finish, target)
+                            else -> target
                         }
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(7.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(palette.glass)
-                                .border(1.dp, palette.glassLine, RoundedCornerShape(5.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        val decision = s.draft.frozen ?: s.decision
+                        var thumb by remember { mutableStateOf<Bitmap?>(null) }
+                        LaunchedEffect(edit, decision) {
+                            if (decision == null) return@LaunchedEffect
+                            if (s.adjusting) delay(85)
+                            thumb = s.render { engine.renderThumbnail(frame, edit, decision, 620) }
+                        }
+                        val shape = RoundedCornerShape(6.dp)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(shape)
+                                .background(Color.Black)
+                                .proofBorder(chosen)
+                                .semantics { selected = chosen }
+                                .clickable(role = Role.Button) { s.choose(paper) },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (chosen) Box(Modifier.size(5.dp).clip(CircleShape).background(palette.coral))
-                            Text(
-                                paper.label,
-                                color = Color(0xFFF3F2EE),
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
-                                fontSize = 9.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val bmp = thumb
+                            if (bmp == null) {
+                                CircularProgressIndicator(color = palette.wellSignal, modifier = Modifier.size(18.dp), strokeWidth = 1.6.dp)
+                            } else if (s.linkedDetail) {
+                                DetailCrop(bmp, s.point, Modifier.fillMaxSize())
+                            } else {
+                                Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(7.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(palette.glass)
+                                    .border(1.dp, palette.glassLine, RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (chosen) Box(Modifier.size(5.dp).clip(CircleShape).background(palette.wellSignal))
+                                Text(
+                                    paper.label,
+                                    color = Color(0xFFF3F2EE),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -308,7 +308,7 @@ private fun DrawScope.numberedBracket(
             drawLine(color, corner, corner + d, 1.5.dp.toPx())
         }
     }
-    // Crisp numbered target chip ([1] white or [2] Optical Coral)
+    // Crisp numbered target chip ([1] white or [2] Rebate Gold)
     val layout = textMeasurer.measure(
         text = tag,
         style = TextStyle(
@@ -347,7 +347,7 @@ private fun PinnedPair(s: ScanState, proof: Bitmap?, modifier: Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             if (bmp == null) {
-                CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(20.dp), strokeWidth = 1.8.dp)
+                CircularProgressIndicator(color = palette.wellSignal, modifier = Modifier.size(20.dp), strokeWidth = 1.8.dp)
             } else {
                 Image(
                     bmp.asImageBitmap(),
@@ -459,7 +459,7 @@ private fun ScanPhoto(
 
     Box(modifier.clipToBounds().onSizeChanged { viewport = it }, contentAlignment = Alignment.Center) {
         if (main == null || (wipe && comparison == null)) {
-            CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(22.dp), strokeWidth = 1.8.dp)
+            CircularProgressIndicator(color = palette.wellSignal, modifier = Modifier.size(22.dp), strokeWidth = 1.8.dp)
         }
         Canvas(
             Modifier
@@ -538,16 +538,16 @@ private fun ScanPhoto(
                     val x = rect.left + s.split * rect.width
                     clipRect(rect.left, rect.top, x, rect.bottom) { paint(other, rect) }
                     drawLine(Color(0xFFF3F2EE), Offset(x, rect.top), Offset(x, rect.bottom), 1.6.dp.toPx())
-                    drawCircle(palette.coral, 7.dp.toPx(), Offset(x, rect.center.y))
+                    drawCircle(palette.wellSignal, 7.dp.toPx(), Offset(x, rect.center.y))
                 } else if (tileAspect != null) {
                     numberedBracket(rect, s.point, tileAspect, Color(0xFFF3F2EE), "1", textMeasurer)
-                    s.second?.let { numberedBracket(rect, it, tileAspect, palette.coral, "2", textMeasurer) }
+                    s.second?.let { numberedBracket(rect, it, tileAspect, palette.wellSignal, "2", textMeasurer) }
                 }
                 if (loupe && image != null) {
                     val at = Offset(if (s.point.x < .5f) size.width - image.width - 8.dp.toPx() else 8.dp.toPx(), 8.dp.toPx())
                     drawImage(image.asImageBitmap(), at)
-                    drawRect(palette.coral, at, Size(image.width.toFloat(), image.height.toFloat()), style = Stroke(1.2.dp.toPx()))
-                    drawCircle(palette.coral, 9.dp.toPx(), rect.at(s.point), style = Stroke(1.8.dp.toPx()))
+                    drawRect(palette.wellSignal, at, Size(image.width.toFloat(), image.height.toFloat()), style = Stroke(1.2.dp.toPx()))
+                    drawCircle(palette.wellSignal, 9.dp.toPx(), rect.at(s.point), style = Stroke(1.8.dp.toPx()))
                 }
             }
         }
@@ -576,6 +576,76 @@ private fun ScanPhoto(
                 letterSpacing = 0.8.sp,
                 color = Color(0xFFF3F2EE),
             )
+        }
+
+        // Floating smoked-glass inspection dock (Fit · 1:1 · WIPE · 4× · CLIP · BYPASS)
+        if (mode != ScanMode.PINNED) {
+            OpticalFloatingDock(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                OpticalDockButton(
+                    label = "Fit",
+                    active = !s.actualPixels && !s.transform.isZoomed && s.mode == ScanMode.ADJUSTED && !s.bypass,
+                    uppercase = false,
+                ) {
+                    s.actualPixels = false
+                    s.transform = StageTransform()
+                    if (s.mode != ScanMode.ADJUSTED) s.select(ScanMode.ADJUSTED)
+                    s.bypass = false
+                }
+                OpticalDockButton(
+                    label = "1:1",
+                    active = s.actualPixels,
+                ) {
+                    s.clipping = false
+                    s.maskZone = -1
+                    s.actualPixels = true
+                    s.loupe = false
+                    s.transform = StageTransform()
+                    s.ensureCanvas()
+                }
+                OpticalDockDivider()
+                OpticalDockButton(
+                    label = "WIPE",
+                    active = s.mode == ScanMode.WIPE,
+                ) {
+                    s.select(if (s.mode == ScanMode.WIPE) ScanMode.ADJUSTED else ScanMode.WIPE)
+                }
+                if (s.stock.paper) {
+                    OpticalDockButton(
+                        label = "4×",
+                        active = false,
+                    ) {
+                        s.select(ScanMode.OUTPUTS)
+                    }
+                } else if (s.stock.slide) {
+                    OpticalDockButton(
+                        label = "LB",
+                        active = s.mode == ScanMode.LIGHTBOX,
+                    ) {
+                        s.select(if (s.mode == ScanMode.LIGHTBOX) ScanMode.ADJUSTED else ScanMode.LIGHTBOX)
+                    }
+                }
+                OpticalDockDivider()
+                OpticalDockButton(
+                    label = "CLIP",
+                    accent = s.clipping,
+                ) {
+                    s.actualPixels = false
+                    s.ensureCanvas()
+                    s.clipping = !s.clipping
+                }
+                OpticalDockButton(
+                    label = "BYPASS",
+                    accent = s.bypass,
+                ) {
+                    s.actualPixels = false
+                    s.bypass = !s.bypass
+                }
+            }
         }
     }
 }
@@ -669,7 +739,7 @@ private fun ScanStrip(
                     if (bmp != null) {
                         DetailCrop(bmp, s.point, Modifier.weight(1f).fillMaxWidth())
                         if (secondary != null) {
-                            Spacer(Modifier.height(1.dp).background(palette.coral))
+                            Spacer(Modifier.height(1.dp).background(palette.wellSignal))
                             DetailCrop(bmp, secondary, Modifier.weight(1f).fillMaxWidth())
                         }
                     }
@@ -727,8 +797,8 @@ private fun ScanStrip(
                 lineTo(x, 4.5.dp.toPx())
                 close()
             }
-            drawPath(chevron, palette.coral)
-            drawLine(palette.coral, Offset(x, 3.dp.toPx()), Offset(x, size.height), 1.6.dp.toPx())
+            drawPath(chevron, palette.signal)
+            drawLine(palette.signal, Offset(x, 3.dp.toPx()), Offset(x, size.height), 1.6.dp.toPx())
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
             stops.forEach { stop ->

@@ -346,6 +346,8 @@ struct MacBatchExportSheet: View {
     let rollOverride: FilmRoll?
     let explicitSelectionIDs: [String]?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     init(m: Studio, defaultScope: BatchExportScope = .selection,
          rollOverride: FilmRoll? = nil, explicitSelectionIDs: [String]? = nil,
@@ -363,21 +365,20 @@ struct MacBatchExportSheet: View {
         let namePreviews = BatchExportNaming.previewNames(for: ctrl.items, in: previewDir, setup: ctrl.setup)
 
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Batch Export & Recipe Delivery").font(.system(size: 16, weight: .semibold))
-                    Text("Queued edits and source hashes are frozen on start. Exports publish atomically via temp files and never overwrite originals.")
-                        .font(.system(size: 11)).foregroundStyle(silver)
+            OpticalSheetHeader(
+                code: "01 / DELIVERY MANIFEST",
+                title: "Batch Export & Recipe Delivery",
+                subtitle: "Queued edits and source hashes are frozen on start. Exports publish atomically via temp files and never overwrite originals."
+            ) {
+                OpticalSecondaryButton(title: "Repeat last setup", icon: "clock.arrow.circlepath", disabled: ctrl.running, height: 30) {
+                    ctrl.repeatLastSetup()
                 }
-                Spacer()
-                Button("Repeat last setup") { ctrl.repeatLastSetup() }
-                    .font(.system(size: 11)).buttonStyle(.bordered)
-                    .disabled(ctrl.running)
             }
+            OpticalHairline()
 
             // Scope + Format + Destination row
             HStack(spacing: 10) {
-                Text("Scope").font(.system(size: 11)).foregroundStyle(silver).fixedSize()
+                Text("SCOPE").font(.system(size: 9.5, weight: .semibold, design: .monospaced)).tracking(0.8).foregroundStyle(p.inkSecondary).fixedSize()
                 Picker("Scope", selection: $ctrl.scope) {
                     ForEach(BatchExportScope.allCases) { sc in
                         Text(sc.rawValue).tag(sc)
@@ -389,22 +390,20 @@ struct MacBatchExportSheet: View {
                 .disabled(ctrl.running)
 
                 Spacer()
-                Text("\(ctrl.items.count) item\(ctrl.items.count == 1 ? "" : "s")")
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(accent)
+                OpticalTag(text: "\(ctrl.items.count) ITEM\(ctrl.items.count == 1 ? "" : "S")", highlighted: true)
             }
 
             if ctrl.scope == .namedProof {
                 let proofs = m.currentHistoryRecord.proofs
                 if proofs.isEmpty {
-                    Text("No named proofs saved on the active photograph yet.").font(.system(size: 11)).foregroundStyle(.orange)
+                    Text("No named proofs saved on the active photograph yet.").font(.system(size: 11)).foregroundStyle(p.signal)
                 } else {
                     Picker("Named proof", selection: Binding(
                         get: { ctrl.selectedProofID ?? proofs.first?.id ?? "" },
                         set: { ctrl.selectedProofID = $0; ctrl.buildFrozenQueue(from: m, rollOverride: rollOverride, explicitIDs: explicitSelectionIDs) }
                     )) {
-                        ForEach(proofs) { p in
-                            Text("\(p.name) · \(p.stockName) · \(p.outputLabel)").tag(p.id)
+                        ForEach(proofs) { pr in
+                            Text("\(pr.name) · \(pr.stockName) · \(pr.outputLabel)").tag(pr.id)
                         }
                     }
                     .frame(maxWidth: 420)
@@ -412,7 +411,7 @@ struct MacBatchExportSheet: View {
             }
 
             // Export configuration grid
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Picker("Format", selection: $ctrl.setup.format) {
                         ForEach(BatchExportFormat.allCases) { f in Text(f.title).tag(f) }
@@ -425,14 +424,22 @@ struct MacBatchExportSheet: View {
                     }.frame(width: 175)
 
                     if ctrl.setup.format == .jpeg {
-                        HStack(spacing: 5) {
-                            Text("Quality").font(.system(size: 11)).foregroundStyle(silver)
-                            Slider(value: Binding(
-                                get: { Double(ctrl.setup.jpegQuality) },
-                                set: { ctrl.setup.jpegQuality = Int($0.rounded()) }
-                            ), in: 60...100, step: 1).frame(width: 84)
+                        HStack(spacing: 6) {
+                            Text("Quality").font(.system(size: 11)).foregroundStyle(p.inkSecondary)
+                            CalibratedScale(
+                                value: Double(ctrl.setup.jpegQuality),
+                                range: 60...100,
+                                defaultValue: 96,
+                                step: 1,
+                                majorCount: 4,
+                                minorPerMajor: 5,
+                                height: 22,
+                                focused: true,
+                                onPreview: { ctrl.setup.jpegQuality = Int($0.rounded()) },
+                                onCommit: {}
+                            ).frame(width: 96)
                             Text("\(ctrl.setup.jpegQuality)%")
-                                .font(.system(size: 11).monospacedDigit()).frame(width: 34, alignment: .trailing)
+                                .font(.system(size: 11, design: .monospaced)).monospacedDigit().foregroundStyle(p.ink).frame(width: 36, alignment: .trailing)
                         }
                     }
                     Spacer()
@@ -453,40 +460,49 @@ struct MacBatchExportSheet: View {
 
                 HStack(spacing: 12) {
                     HStack(spacing: 6) {
-                        Text("Template").font(.system(size: 11)).foregroundStyle(silver).fixedSize()
+                        Text("Template").font(.system(size: 11)).foregroundStyle(p.inkSecondary).fixedSize()
                         TextField("{roll}-{frame}-{stock}-{output}", text: $ctrl.setup.namingTemplate)
-                            .textFieldStyle(.roundedBorder).frame(width: 210)
+                            .textFieldStyle(.plain).foregroundStyle(p.ink)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .padding(.horizontal, 8).frame(width: 215, height: 26)
+                            .background(p.elevated, in: RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(p.lineStrong, lineWidth: 0.7))
                     }
                     Picker("Collision", selection: $ctrl.setup.collisionPolicy) {
-                        ForEach(BatchExportCollisionPolicy.allCases) { p in Text(p.rawValue).tag(p) }
+                        ForEach(BatchExportCollisionPolicy.allCases) { pol in Text(pol.rawValue).tag(pol) }
                     }.frame(width: 200)
 
                     Spacer()
-                    Button(ctrl.destinationURL == nil ? "Choose folder…" : ctrl.destinationURL!.lastPathComponent) {
+                    OpticalSecondaryButton(
+                        title: ctrl.destinationURL == nil ? "Choose folder…" : ctrl.destinationURL!.lastPathComponent,
+                        icon: "folder",
+                        active: ctrl.destinationURL != nil,
+                        height: 28
+                    ) {
                         ctrl.chooseDestinationPanel()
                     }
-                    .buttonStyle(.bordered)
                 }
                 .disabled(ctrl.running)
             }
-            .padding(10)
-            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            .padding(12)
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
 
             if let msg = ctrl.bannerMessage {
-                Text(msg).font(.system(size: 11)).foregroundStyle(accent)
+                Text(msg).font(.system(size: 11)).foregroundStyle(p.signal)
             }
 
             // Progress & status counts
             HStack(spacing: 10) {
                 if let cur = ctrl.currentFileName {
                     ProgressView().controlSize(.small)
-                    Text("Exporting \(cur)…").font(.system(size: 11, weight: .medium))
+                    Text("Exporting \(cur)…").font(.system(size: 11, weight: .medium)).foregroundStyle(p.ink)
                 } else {
-                    Text("Filename preview & queue status").font(.system(size: 11, weight: .medium)).foregroundStyle(silver)
+                    Text("FILENAME PREVIEW & QUEUE STATUS").font(.system(size: 9.5, weight: .semibold, design: .monospaced)).tracking(0.8).foregroundStyle(p.inkSecondary)
                 }
                 Spacer()
                 Text("Completed: \(ctrl.completedCount)  ·  Skipped: \(ctrl.skippedCount)  ·  Failed: \(ctrl.failedCount)")
-                    .font(.system(size: 10)).monospacedDigit().foregroundStyle(ctrl.failedCount > 0 ? .orange : silver)
+                    .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(ctrl.failedCount > 0 ? p.signal : p.inkSecondary)
             }
 
             // Queue list with filename preview & per-frame failure recovery
@@ -497,11 +513,11 @@ struct MacBatchExportSheet: View {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text(item.effectiveSourceURL.lastPathComponent).font(.system(size: 12, weight: .medium))
+                                    Text(item.effectiveSourceURL.lastPathComponent).font(.system(size: 12, weight: .medium)).foregroundStyle(p.ink)
                                     Text("\(item.stockName) · \(item.outputName)")
-                                        .font(.system(size: 10)).foregroundStyle(silver)
-                                    if let p = item.proofName {
-                                        Text("Proof: \(p)").font(.system(size: 10)).foregroundStyle(accent)
+                                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(p.inkSecondary)
+                                    if let pr = item.proofName {
+                                        Text("Proof: \(pr)").font(.system(size: 10)).foregroundStyle(p.signal)
                                     }
                                     statusPill(item.status)
                                 }
@@ -509,54 +525,58 @@ struct MacBatchExportSheet: View {
                                     let imgs = item.publishedFiles.filter { !$0.lastPathComponent.hasSuffix(".film.json") }.map(\.lastPathComponent)
                                     let hasSide = item.publishedFiles.contains { $0.lastPathComponent.hasSuffix(".film.json") }
                                     Text("✓ \(imgs.joined(separator: " + "))\(hasSide ? " (+ .film.json)" : " (images only)")")
-                                        .font(.system(size: 10).monospaced()).foregroundStyle(.white.opacity(0.85))
+                                        .font(.system(size: 10).monospaced()).foregroundStyle(p.ink.opacity(0.85))
                                 } else if !names.isEmpty {
                                     Text("→ \(names.joined(separator: " + "))\(ctrl.setup.includeRecipes ? " (+ .film.json)" : " (images only)")")
-                                        .font(.system(size: 10).monospaced()).foregroundStyle(.white.opacity(0.75))
+                                        .font(.system(size: 10).monospaced()).foregroundStyle(p.inkSecondary)
                                 }
                                 if !item.statusDetail.isEmpty {
                                     Text(item.statusDetail).font(.system(size: 10))
-                                        .foregroundStyle(item.status.needsRelink ? .orange : silver)
+                                        .foregroundStyle(item.status.needsRelink ? p.signal : p.inkSecondary)
                                 }
                             }
                             Spacer()
                             if item.status.needsRelink {
-                                Button("Locate original…") { ctrl.relinkPanel(for: item.id) }
-                                    .font(.system(size: 11)).buttonStyle(.bordered)
-                                    .disabled(ctrl.running)
+                                OpticalSecondaryButton(title: "Locate original…", active: true, disabled: ctrl.running, height: 26) {
+                                    ctrl.relinkPanel(for: item.id)
+                                }
                             }
                         }
-                        .padding(8)
-                        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
+                        .padding(9)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.line, lineWidth: 0.7))
                     }
                 }
             }
             .frame(minHeight: 210)
 
+            OpticalHairline()
             HStack {
                 if ctrl.running {
-                    Button("Cancel Export", role: .destructive) { ctrl.cancel() }
-                        .buttonStyle(.bordered)
+                    OpticalSecondaryButton(title: "Cancel Export", active: true, height: 32) { ctrl.cancel() }
                 } else {
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    OpticalSecondaryButton(title: "Close", height: 32) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
                 Spacer()
                 if !ctrl.running && ctrl.unfinishedCount > 0 && (ctrl.completedCount > 0 || ctrl.failedCount > 0) {
-                    Button("Retry Unfinished (\(ctrl.unfinishedCount))") {
+                    OpticalSecondaryButton(title: "Retry Unfinished (\(ctrl.unfinishedCount))", active: true, disabled: ctrl.destinationURL == nil, height: 32) {
                         Task { await ctrl.start(studio: m, onlyUnfinished: true) }
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(ctrl.destinationURL == nil)
                 }
-                Button("Export \(ctrl.items.count) Item\(ctrl.items.count == 1 ? "" : "s")") {
+                OpticalPrimaryButton(
+                    title: "Export \(ctrl.items.count) Item\(ctrl.items.count == 1 ? "" : "s")",
+                    icon: "arrow.up.right",
+                    disabled: ctrl.running || ctrl.items.isEmpty || ctrl.destinationURL == nil,
+                    height: 32
+                ) {
                     Task { await ctrl.start(studio: m, onlyUnfinished: false) }
                 }
-                .buttonStyle(.borderedProminent).tint(accent)
-                .disabled(ctrl.running || ctrl.items.isEmpty || ctrl.destinationURL == nil)
             }
         }
-        .padding(20).frame(width: 780, height: 610)
-        .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+        .padding(20).frame(width: 780, height: 615)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
         .onAppear {
             if ctrl.items.isEmpty {
                 ctrl.buildFrozenQueue(from: m, rollOverride: rollOverride, explicitIDs: explicitSelectionIDs)
@@ -573,13 +593,13 @@ struct MacBatchExportSheet: View {
         let color: Color
         switch status {
         case .completed: color = .green
-        case .running: color = accent
-        case .failed: color = .orange
-        case .cancelled: color = .yellow
-        case .pending, .skipped: color = silver
+        case .running: color = p.signal
+        case .failed: color = Color(red: 0.86, green: 0.34, blue: 0.28)
+        case .cancelled: color = p.signal.opacity(0.8)
+        case .pending, .skipped: color = p.inkSecondary
         }
         return Text(status.label)
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 9, weight: .semibold, design: .monospaced))
             .foregroundStyle(color)
             .padding(.horizontal, 6).padding(.vertical, 1.5)
             .background(color.opacity(0.15), in: Capsule())

@@ -7,6 +7,7 @@ struct CropEditor: View {
     let load: () async throws -> (CGImage, CGRect?)
     let apply: ([Double]?, CropGeometry?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var image: CGImage?
     @State private var camera: CGRect?
     @State private var failure: String?
@@ -47,57 +48,71 @@ struct CropEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(spacing: 12) {
             HStack {
                 Button("Cancel") { dismiss() }
-                    .foregroundStyle(FilmIdentity.silver)
+                    .foregroundStyle(p.inkSecondary)
                     .frame(minHeight: 36)
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Text("Crop & Straighten").font(.headline)
-                Spacer()
-                Button("Apply") { apply(value, canonicalGeometry); dismiss() }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(image == nil ? FilmIdentity.silver.opacity(0.4) : FilmIdentity.signal)
-                    .frame(minHeight: 36)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(image == nil)
-            }
-            Hairline()
-            GeometryReader { proxy in
-                let w = min(proxy.size.width, proxy.size.height * aspect)
-                let h = w / max(1e-4, aspect)
-                let quarterSwapped = geometry.rotate == 90 || geometry.rotate == 270
-                let imgW = quarterSwapped ? h : w
-                let imgH = quarterSwapped ? w : h
-                ZStack {
-                    if let image {
-                        Image(decorative: image, scale: 1)
-                            .resizable()
-                            .frame(width: imgW, height: imgH)
-                            .rotationEffect(.degrees(Double(geometry.rotate)))
-                            .scaleEffect(x: geometry.flip_h ? -1 : 1, y: geometry.flip_v ? -1 : 1)
-                            .rotationEffect(.degrees(geometry.angle))
-                            .frame(width: w, height: h)
-                            .clipped()
-                        overlay(w, h)
-                    } else if let failure {
-                        Text(failure).foregroundStyle(FilmIdentity.signal)
-                    } else {
-                        ProgressView().tint(FilmIdentity.signal)
-                    }
+                VStack(spacing: 1) {
+                    Text("01 / OPTICAL GATE")
+                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        .tracking(1.1)
+                        .foregroundStyle(p.signal)
+                    Text("Crop & Straighten")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(p.ink)
                 }
-                .frame(width: w, height: h)
-                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-            }.padding(.horizontal, 12).padding(.vertical, 6)
+                Spacer()
+                OpticalPrimaryButton(title: "Apply", disabled: image == nil, height: 32) {
+                    apply(value, canonicalGeometry); dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            OpticalHairline()
+            ZStack {
+                p.photoWell
+                GeometryReader { proxy in
+                    let w = min(proxy.size.width, proxy.size.height * aspect)
+                    let h = w / max(1e-4, aspect)
+                    let quarterSwapped = geometry.rotate == 90 || geometry.rotate == 270
+                    let imgW = quarterSwapped ? h : w
+                    let imgH = quarterSwapped ? w : h
+                    ZStack {
+                        if let image {
+                            Image(decorative: image, scale: 1)
+                                .resizable()
+                                .frame(width: imgW, height: imgH)
+                                .rotationEffect(.degrees(Double(geometry.rotate)))
+                                .scaleEffect(x: geometry.flip_h ? -1 : 1, y: geometry.flip_v ? -1 : 1)
+                                .rotationEffect(.degrees(geometry.angle))
+                                .frame(width: w, height: h)
+                                .clipped()
+                            overlay(w, h)
+                        } else if let failure {
+                            Text(failure).foregroundStyle(p.signal)
+                        } else {
+                            ProgressView().tint(p.signal)
+                        }
+                    }
+                    .frame(width: w, height: h)
+                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
             .accessibilityHint("Drag a corner or edge to resize, drag inside to move, or straighten below.")
 
             // Straighten Vernier dial (-45° to +45°)
             VStack(spacing: 4) {
                 HStack(spacing: 8) {
-                    Text("Straighten")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(FilmIdentity.silver)
+                    Text("STRAIGHTEN")
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .tracking(1.0)
+                        .foregroundStyle(p.inkSecondary)
                     Spacer()
                     Button {
                         setStraightenAngle(0)
@@ -109,7 +124,7 @@ struct CropEditor: View {
                             Text(String(format: "%+.1f°", abs(geometry.angle) < 0.05 ? 0.0 : geometry.angle))
                                 .font(.caption.monospacedDigit())
                         }
-                        .foregroundStyle(abs(geometry.angle) >= 0.05 ? FilmIdentity.signal : FilmIdentity.silver)
+                        .foregroundStyle(abs(geometry.angle) >= 0.05 ? p.signal : p.inkSecondary)
                     }
                     .buttonStyle(.plain)
                     .disabled(abs(geometry.angle) < 0.05)
@@ -154,11 +169,15 @@ struct CropEditor: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text(title)
-                        #if os(iOS)
-                        Image(systemName: "chevron.down").font(.caption)
-                        #endif
-                    }.frame(minWidth: 64, minHeight: 38).contentShape(Rectangle())
+                        Text(title).font(.system(size: 12.5, weight: .medium))
+                        Image(systemName: "chevron.down").font(.system(size: 9.5))
+                    }
+                    .foregroundStyle(p.ink)
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 68, minHeight: 34)
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+                    .contentShape(Rectangle())
                 }.fixedSize()
 
                 Button {
@@ -167,43 +186,60 @@ struct CropEditor: View {
                     select(label, target)
                 } label: {
                     Image(systemName: "arrow.left.arrow.right.square")
-                        .foregroundStyle(isSquare ? FilmIdentity.silver.opacity(0.35) : .white)
-                        .frame(width: 36, height: 38).contentShape(Rectangle())
+                        .foregroundStyle(isSquare ? p.inkTertiary : p.ink)
+                        .frame(width: 34, height: 34)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isSquare)
                 .help("Swap width and height")
                 .accessibilityLabel("Swap width and height")
 
-                Hairline(vertical: true).frame(height: 20)
+                OpticalHairline(vertical: true).frame(height: 20)
 
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Button { rotateCCW() } label: {
                         Image(systemName: "rotate.left")
-                            .frame(width: 36, height: 38).contentShape(Rectangle())
+                            .foregroundStyle(p.ink)
+                            .frame(width: 34, height: 34)
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+                            .contentShape(Rectangle())
                     }
                     .help("Rotate 90° left").accessibilityLabel("Rotate 90 degrees counter-clockwise")
                     .accessibilityIdentifier("crop-rotate-ccw")
 
                     Button { rotateCW() } label: {
                         Image(systemName: "rotate.right")
-                            .frame(width: 36, height: 38).contentShape(Rectangle())
+                            .foregroundStyle(p.ink)
+                            .frame(width: 34, height: 34)
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+                            .contentShape(Rectangle())
                     }
                     .help("Rotate 90° right").accessibilityLabel("Rotate 90 degrees clockwise")
                     .accessibilityIdentifier("crop-rotate-cw")
 
                     Button { flipH() } label: {
                         Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                            .foregroundStyle(geometry.flip_h ? FilmIdentity.signal : .white)
-                            .frame(width: 36, height: 38).contentShape(Rectangle())
+                            .foregroundStyle(geometry.flip_h ? p.signal : p.ink)
+                            .frame(width: 34, height: 34)
+                            .background(geometry.flip_h ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(geometry.flip_h ? p.signal.opacity(0.7) : p.line, lineWidth: 0.8))
+                            .contentShape(Rectangle())
                     }
                     .help("Flip horizontal").accessibilityLabel("Flip horizontal")
                     .accessibilityIdentifier("crop-flip-h")
 
                     Button { flipV() } label: {
                         Image(systemName: "arrow.up.and.down.righttriangle.up.righttriangle.down")
-                            .foregroundStyle(geometry.flip_v ? FilmIdentity.signal : .white)
-                            .frame(width: 36, height: 38).contentShape(Rectangle())
+                            .foregroundStyle(geometry.flip_v ? p.signal : p.ink)
+                            .frame(width: 34, height: 34)
+                            .background(geometry.flip_v ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(geometry.flip_v ? p.signal.opacity(0.7) : p.line, lineWidth: 0.8))
+                            .contentShape(Rectangle())
                     }
                     .help("Flip vertical").accessibilityLabel("Flip vertical")
                     .accessibilityIdentifier("crop-flip-v")
@@ -218,9 +254,10 @@ struct CropEditor: View {
                     ratio = nil
                     title = "Free"
                 }
-                .foregroundStyle(isIdentity ? FilmIdentity.silver.opacity(0.4) : FilmIdentity.signal)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isIdentity ? p.inkTertiary : p.signal)
                 .disabled(isIdentity)
-                .frame(minHeight: 38)
+                .frame(minHeight: 34)
             }
             let pixels = Framing(value).pixels(size, geometry: canonicalGeometry)
             HStack(spacing: 14) {
@@ -229,23 +266,23 @@ struct CropEditor: View {
                     Text("OPTICAL GATE TELEMETRY")
                         .font(.system(size: 8.5, weight: .medium, design: .monospaced))
                         .tracking(1.0)
-                        .foregroundStyle(FilmIdentity.silver)
+                        .foregroundStyle(p.inkSecondary)
                     Text(summaryLine(pixels: pixels))
                         .font(.system(size: 12, weight: .medium, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(p.ink)
                         .accessibilityIdentifier("crop-size")
                 }
                 Spacer()
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(FilmIdentity.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(FilmIdentity.rule, lineWidth: 0.75))
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
         }
-        .padding(22)
-        .background(FilmIdentity.surround)
-        .foregroundStyle(.white)
-        .tint(FilmIdentity.signal)
-        .preferredColorScheme(.dark)
+        .padding(20)
+        .background(p.bg)
+        .foregroundStyle(p.ink)
+        .tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
         .task {
             geometry = currentGeometry?.canonical ?? .identity
             box = Framing(current).rect
@@ -461,10 +498,12 @@ private struct StraightenDial: View {
     let angle: Double
     let onChange: (Double) -> Void
     let onEnd: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var dragStartAngle: Double?
 
     var body: some View {
-        GeometryReader { geo in
+        let p = OpticalPalette(lightTable: lightTable)
+        return GeometryReader { geo in
             let w = max(1, geo.size.width)
             let h = geo.size.height
             let midX = w * 0.5
@@ -481,10 +520,10 @@ private struct StraightenDial: View {
                         let tickH: CGFloat = zero ? 16 : (major ? 12 : 7)
                         let rect = CGRect(x: x - (major ? 0.75 : 0.5), y: size.height - tickH - 4,
                                           width: major ? 1.5 : 1.0, height: tickH)
-                        ctx.fill(Path(rect), with: .color(zero ? .white : (major ? .white.opacity(0.65) : FilmIdentity.silver.opacity(0.45))))
+                        ctx.fill(Path(rect), with: .color(zero ? p.ink : (major ? p.ink.opacity(0.65) : p.inkSecondary.opacity(0.45))))
                     }
-                    // Symmetric Optical Coral chevron & hairline index needle
-                    FilmIdentity.drawIndex(in: &ctx, x: midX, top: 2, height: size.height - 4)
+                    // Symmetric Rebate Gold chevron & hairline index needle
+                    FilmIdentity.drawIndex(in: &ctx, x: midX, top: 2, height: size.height - 4, color: p.signal)
                 }
             }
             .frame(width: w, height: h)
@@ -510,8 +549,8 @@ private struct StraightenDial: View {
             }
         }
         .frame(height: 30)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(FilmIdentity.rule, lineWidth: 0.5))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.line, lineWidth: 0.75))
         .accessibilityLabel("Straighten angle")
         .accessibilityValue(String(format: "%+.1f degrees", angle))
     }

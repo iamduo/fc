@@ -52,6 +52,10 @@ struct StockVersionPicker: View {
 
 struct SlideViewPicker: View {
     @Binding var selection: String
+    #if !FIELD
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
+    #endif
 
     var body: some View {
         #if os(iOS)
@@ -61,11 +65,11 @@ struct SlideViewPicker: View {
                 Button { selection = code } label: {
                     Text(title)
                         .font(.system(size: 15, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.white : FilmIdentity.silver)
+                        .foregroundStyle(active ? p.ink : p.inkSecondary)
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
-                            Rectangle().fill(active ? FilmIdentity.signal : FilmIdentity.rule)
+                            Rectangle().fill(active ? p.signal : p.line)
                                 .frame(height: active ? 2 : 0.5)
                         }
                 }
@@ -462,14 +466,34 @@ struct SpectralFilters<Proof: View>: View {
     var stockID: String? = nil
     @ViewBuilder let proof: Proof
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.opticalLightTable) private var lightTable
     @Namespace private var space
-    #if FIELD
-    private let accent = Field.orange, silver = Field.silver
-    #endif
     @GestureState private var held: (lens: LensFilter, point: CGPoint)?
     @ViewState private var showingSheet = false
     @ViewState private var inspected: LensFilter = .warm
     private let center = CGPoint(x: 46, y: 46)
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
+    private var sig: Color {
+        #if FIELD
+        return Field.orange
+        #else
+        return p.signal
+        #endif
+    }
+    private var subInk: Color {
+        #if FIELD
+        return Field.silver
+        #else
+        return p.inkSecondary
+        #endif
+    }
+    private var mainInk: Color {
+        #if FIELD
+        return .white
+        #else
+        return p.ink
+        #endif
+    }
 
     private func inMount(_ point: CGPoint) -> Bool {
         hypot(point.x - center.x, point.y - center.y) < 52
@@ -530,8 +554,8 @@ struct SpectralFilters<Proof: View>: View {
 
             if targeted {
                 Circle()
-                    .strokeBorder(accent, lineWidth: 1.5)
-                    .shadow(color: accent.opacity(0.45), radius: 4)
+                    .strokeBorder(sig, lineWidth: 1.5)
+                    .shadow(color: sig.opacity(0.45), radius: 4)
             }
         }
         .frame(width: 88, height: 88).padding(2)
@@ -547,7 +571,7 @@ struct SpectralFilters<Proof: View>: View {
         } label: {
             Image(systemName: "doc.text")
                 .font(.system(size: 13.5, weight: .regular))
-                .foregroundStyle(showingSheet ? accent : silver)
+                .foregroundStyle(showingSheet ? sig : subInk)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
@@ -566,28 +590,32 @@ struct SpectralFilters<Proof: View>: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text("SPECTRAL FILTERS").tracking(1.2)
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(silver)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(subInk)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
                     sheetButton(for: lens)
                 }
                 Text(lens.map { $0.rawValue + "  " + $0.finish.name } ?? "Bare lens")
-                    .font(.system(size: 17, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .foregroundStyle(mainInk)
+                    .lineLimit(1).minimumScaleFactor(0.75)
                 if let lens {
                     HStack(spacing: 10) {
-                        Text(lens.compensation).foregroundStyle(lens.glass)
+                        Text(lens.compensation)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(lightTable ? sig : lens.glass)
                         if held == nil {
                             Button("Remove") { seat(nil) }
-                                .foregroundStyle(accent)
+                                .foregroundStyle(sig)
                                 .padding(.horizontal, 6).frame(minHeight: 44)
                                 .contentShape(Rectangle()).padding(.vertical, -12)
                                 .accessibilityIdentifier("remove-filter")
                         }
                     }
                 } else {
-                    Text("Tap or drag glass onto the lens").foregroundStyle(silver)
+                    Text("Tap or drag glass onto the lens").foregroundStyle(subInk)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
@@ -615,25 +643,27 @@ struct SpectralFilters<Proof: View>: View {
                             ZStack {
                                 Circle().fill(
                                     LinearGradient(
-                                        colors: [Color.black.opacity(0.78), Color(.sRGB, white: 0.06)],
+                                        colors: lightTable
+                                            ? [Color(red: 0.85, green: 0.84, blue: 0.80), Color(red: 0.90, green: 0.89, blue: 0.86)]
+                                            : [Color.black.opacity(0.78), Color(.sRGB, white: 0.06)],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
                                 )
                                 Circle().strokeBorder(
-                                    on ? accent.opacity(0.8) : Color.white.opacity(0.11),
-                                    lineWidth: on ? 1.0 : 0.7
+                                    on ? sig.opacity(0.85) : p.lineStrong,
+                                    lineWidth: on ? 1.1 : 0.75
                                 )
                                 if on {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(accent)
+                                        .foregroundStyle(sig)
                                 }
                             }
                             .frame(width: wellSize, height: wellSize)
                             Text(lens.rawValue)
-                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(on ? accent : silver)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(on ? sig : subInk)
                         }.frame(width: pitch, height: 66).contentShape(Rectangle())
                     }
                     .accessibilityLabel(lens.rawValue + " " + lens.finish.name + ", " + lens.compensation)
@@ -659,6 +689,7 @@ struct SpectralFilters<Proof: View>: View {
         .help("Lab Tech meters before filtration. Exposure compensation is included.")
         .sheet(isPresented: $showingSheet) {
             FilterDataSheet(initial: inspected, mounted: $mounted, stockID: stockID)
+                .environment(\.opticalLightTable, lightTable)
         }
     }
 }

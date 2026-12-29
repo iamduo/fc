@@ -455,53 +455,54 @@ struct FinishPresetDocument: FileDocument {
 // MARK: - Shared Four-Item Distinction Card
 
 struct SavedItemsGlossaryCard: View {
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.marker)
-                    Text("My Stock · Finish preset · Named proof · Export recipe")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 4)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.silver)
+        let p = OpticalPalette(lightTable: lightTable)
+        OpticalCard(padding: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(p.signal)
+                        Text("My Stock · Finish preset · Named proof · Export recipe")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(p.inkSecondary)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .accessibilityIdentifier("saved-items-glossary-toggle")
+                .accessibilityIdentifier("saved-items-glossary-toggle")
 
-            if expanded {
-                VStack(alignment: .leading, spacing: 6) {
-                    itemRow("My Stock", "Virtual film material (emulsion & dye curves) from Stock Lab.")
-                    itemRow("Finish preset", "Reuse tone, color or detail settings without copying the source photo, crop or grain seed.")
-                    itemRow("Named proof", "Frozen edit snapshot of this photograph at a point in history.")
-                    itemRow("Export recipe", "Self-contained .film.json sidecar to reproduce an exported print exactly.")
+                if expanded {
+                    VStack(alignment: .leading, spacing: 6) {
+                        itemRow("My Stock", "Virtual film material (emulsion & dye curves) from Stock Lab.", palette: p)
+                        itemRow("Finish preset", "Reuse tone, color or detail settings without copying the source photo, crop or grain seed.", palette: p)
+                        itemRow("Named proof", "Frozen edit snapshot of this photograph at a point in history.", palette: p)
+                        itemRow("Export recipe", "Self-contained .film.json sidecar to reproduce an exported print exactly.", palette: p)
+                    }
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
             }
         }
-        .padding(10)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.75), lineWidth: 0.6))
     }
 
-    private func itemRow(_ title: String, _ detail: String) -> some View {
+    private func itemRow(_ title: String, _ detail: String, palette p: OpticalPalette) -> some View {
         VStack(alignment: .leading, spacing: 1.5) {
             Text(title)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Color.marker)
+                .foregroundStyle(p.signal)
             Text(detail)
                 .font(.system(size: 11))
-                .foregroundStyle(Color.silver)
+                .foregroundStyle(p.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -605,11 +606,16 @@ struct PinnedCompareView: View {
     }
 
     private func toolbarRow(compact: Bool) -> some View {
-        HStack(spacing: compact ? 6 : 10) {
+        let gold = FilmIdentity.signal
+        let invWhite = Color(red: 0.953, green: 0.949, blue: 0.933)
+        let invInk = Color(red: 0.047, green: 0.047, blue: 0.055)
+        let dim = Color.white.opacity(0.62)
+        let line = Color.white.opacity(0.14)
+        return HStack(spacing: compact ? 6 : 10) {
             HStack(spacing: 5) {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.marker)
+                    .foregroundStyle(gold)
                 Text(pinnedRef.title)
                     .font(.system(size: compact ? 11.5 : 12.5, weight: .semibold))
                     .foregroundStyle(.white)
@@ -617,7 +623,7 @@ struct PinnedCompareView: View {
                 if !compact {
                     Text("· \(pinnedRef.kind.rawValue)")
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(dim)
                         .lineLimit(1)
                 }
             }
@@ -631,11 +637,11 @@ struct PinnedCompareView: View {
                     Button { layoutMode = option } label: {
                         Text(option.rawValue)
                             .font(.system(size: compact ? 11 : 12, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? .black : Color.silver)
+                            .foregroundStyle(selected ? invInk : dim)
                             .padding(.horizontal, compact ? 7 : 10)
                             .frame(height: 28)
-                            .background(selected ? Color.marker : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 5))
+                            .background(selected ? invWhite : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                             .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("pin-layout-\(option.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))")
@@ -643,8 +649,8 @@ struct PinnedCompareView: View {
                 }
             }
             .padding(2)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(line, lineWidth: 0.7))
 
             // Linked / Independent toggle
             Button {
@@ -661,13 +667,13 @@ struct PinnedCompareView: View {
                     Text(isLinkedActive ? "Linked" : "Independent")
                         .font(.system(size: compact ? 11 : 12, weight: .medium))
                 }
-                .foregroundStyle(isLinkedActive ? Color.marker : Color.silver)
+                .foregroundStyle(isLinkedActive ? gold : dim)
                 .padding(.horizontal, compact ? 7 : 9)
                 .frame(height: 30)
-                .background(isLinkedActive ? Color.marker.opacity(0.14) : Color.white.opacity(0.06),
-                            in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(isLinkedActive ? Color.marker.opacity(0.5) : Color.rule.opacity(0.75), lineWidth: 0.6))
+                .background(isLinkedActive ? gold.opacity(0.14) : Color.white.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(isLinkedActive ? gold.opacity(0.55) : line, lineWidth: 0.7))
             }
             .disabled(!effectiveSameComposition)
             .opacity(effectiveSameComposition ? 1 : 0.72)
@@ -685,7 +691,7 @@ struct PinnedCompareView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8).frame(height: 30)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .accessibilityIdentifier("pin-zoom-fit")
             }
@@ -698,16 +704,16 @@ struct PinnedCompareView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, compact ? 8 : 10)
                 .frame(height: 30)
-                .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.6))
+                .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(line, lineWidth: 0.7))
             }
             .accessibilityIdentifier("pin-unpin")
             .accessibilityLabel("Unpin comparison")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule.opacity(0.65), lineWidth: 0.6))
+        .background(Color(red: 0.062, green: 0.062, blue: 0.076).opacity(0.88), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
     }
 
     private func pinnedPane(frame: Frame, edit: Edit, aspect: CGFloat) -> some View {
@@ -846,34 +852,35 @@ struct PinnedCompareView: View {
         }
         .background(surround.backgroundColor)
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.65), lineWidth: 0.75))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75))
     }
 
     private func unavailableCard(_ reason: String) -> some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 28))
-                .foregroundStyle(Color.marker)
+                .foregroundStyle(FilmIdentity.signal)
             Text("Pinned Proof Unavailable")
                 .font(.headline)
+                .foregroundStyle(.white)
             Text(reason)
                 .font(.subheadline)
-                .foregroundStyle(Color.silver)
+                .foregroundStyle(Color.white.opacity(0.65))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             Text("Your working photograph and active export are unchanged.")
                 .font(.caption)
-                .foregroundStyle(Color.silver.opacity(0.85))
+                .foregroundStyle(Color.white.opacity(0.52))
             Button("Unpin", action: onUnpin)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(Color(red: 0.047, green: 0.047, blue: 0.055))
                 .padding(.horizontal, 16).frame(height: 36)
-                .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
+                .background(Color(red: 0.953, green: 0.949, blue: 0.933), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule, lineWidth: 0.75))
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75))
     }
 }
 
@@ -886,19 +893,19 @@ private struct ComparePill: View {
         VStack(alignment: .leading, spacing: 1.5) {
             Text(title)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(accent ? Color.marker : .white)
+                .foregroundStyle(accent ? FilmIdentity.signal : .white)
                 .lineLimit(1)
             if !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(Color.white.opacity(0.65))
                     .lineLimit(1)
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7)
-            .strokeBorder(accent ? Color.marker.opacity(0.65) : Color.white.opacity(0.22), lineWidth: 0.75))
+        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(accent ? FilmIdentity.signal.opacity(0.65) : Color.white.opacity(0.22), lineWidth: 0.75))
     }
 }
 
@@ -996,7 +1003,7 @@ private struct CompareZoomPane: View {
         .background(surround.backgroundColor)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(accentBadge ? Color.marker.opacity(0.45) : Color.rule.opacity(0.75), lineWidth: 0.75))
+            .strokeBorder(accentBadge ? FilmIdentity.signal.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 0.75))
     }
 }
 
@@ -1048,7 +1055,7 @@ struct ProofsHistorySheet: View {
                             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
                             .accessibilityIdentifier("proof-name-field")
 
-                        Button {
+                        OpticalPrimaryButton(title: "Save Proof", icon: "bookmark.fill", height: 40) {
                             let suggested = proofName.trimmingCharacters(in: .whitespacesAndNewlines)
                             let finalName = suggested.isEmpty
                                 ? "\(saveEdit.stockName) · \(saveEdit.outputCaption)"
@@ -1060,12 +1067,6 @@ struct ProofsHistorySheet: View {
                             )
                             proofName = ""
                             tab = .proofs
-                        } label: {
-                            Label("Save Proof", systemImage: "bookmark.fill")
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 14).frame(height: 40)
-                                .background(p.coral, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .accessibilityIdentifier("save-named-proof-button")
                     }
@@ -1194,79 +1195,168 @@ struct ProofsHistorySheet: View {
 
     @ViewBuilder
     private var proofsList: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         if record.proofs.isEmpty {
             emptyState(
                 icon: "bookmark",
                 title: "No Named Proofs yet",
-                message: "Save a frozen proof for this photograph before switching stock, output, or finish. Named proofs persist across restart and remain intact even if a preset is deleted."
+                message: "Save a frozen proof for this photograph before switching stock, output, or finish. Named proofs persist across restart and remain intact even if a preset is deleted.",
+                palette: p
             )
         } else {
             ForEach(record.proofs) { proof in
                 let avail = session.availability(for: proof)
                 let isPinned = session.pinnedProof?.id == "proof:\(proof.id)"
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top, spacing: 8) {
+                OpticalCard(highlighted: isPinned, padding: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(proof.name)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(p.ink)
+                                    if proof.hasScan {
+                                        OpticalTag(text: "Finish", highlighted: true)
+                                    }
+                                    if isPinned {
+                                        OpticalTag(text: "Pinned", highlighted: true)
+                                    }
+                                    if !avail.isAvailable {
+                                        warningTag("Unavailable", palette: p)
+                                    }
+                                }
+                                Text("\(proof.stockName) · \(proof.outputLabel) · v\(proof.schemaVersion)")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(p.inkSecondary)
+                                Text(proof.created.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(p.inkTertiary)
+                            }
+                            Spacer()
+                            Menu {
+                                Button("Rename", systemImage: "pencil") {
+                                    renameText = proof.name
+                                    renamingProof = proof
+                                }
+                                Button("Duplicate", systemImage: "plus.square.on.square") {
+                                    _ = session.duplicateNamedProof(id: proof.id)
+                                }
+                                Divider()
+                                Button("Delete", systemImage: "trash", role: .destructive) {
+                                    if isPinned { session.unpinProof() }
+                                    session.deleteNamedProof(id: proof.id)
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(p.inkSecondary)
+                                    .frame(width: 36, height: 36)
+                            }
+                        }
+
+                        if let reason = avail.reason {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(p.redRay)
+                                Text(reason)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(p.redRay)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            OpticalSecondaryButton(
+                                title: isPinned ? "Unpin" : "Pin & Compare",
+                                icon: isPinned ? "pin.slash" : "pin",
+                                active: isPinned,
+                                disabled: !avail.isAvailable && !isPinned,
+                                height: 32
+                            ) {
+                                if isPinned {
+                                    session.unpinProof()
+                                } else {
+                                    session.pinNamedProof(proof)
+                                    if let err = session.pinnedError {
+                                        alertMessage = err
+                                    } else {
+                                        dismiss()
+                                    }
+                                }
+                            }
+
+                            OpticalPrimaryButton(
+                                title: "Restore (Undoable)",
+                                icon: "arrow.uturn.backward.circle",
+                                disabled: !avail.isAvailable,
+                                height: 32
+                            ) {
+                                do {
+                                    try session.restoreNamedProof(proof)
+                                    onRestored?()
+                                    dismiss()
+                                } catch {
+                                    alertMessage = error.localizedDescription
+                                }
+                            }
+
+                            Spacer()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var historyList: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        if record.entries.isEmpty {
+            emptyState(
+                icon: "clock.arrow.circlepath",
+                title: "No committed history yet",
+                message: "Committed Develop, Output and Finish edits are saved here automatically across restarts. Continuous drags collapse into a single step.",
+                palette: p
+            )
+        } else {
+            Text("Viewing or pinning a history step never alters your working edit or active export.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(p.inkSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            ForEach(record.entries) { entry in
+                let avail = session.availability(for: entry)
+                let isPinned = session.pinnedProof?.id == "history:\(entry.id)"
+                OpticalCard(highlighted: isPinned, padding: 11) {
+                    HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Text(proof.name)
-                                    .font(.system(size: 15, weight: .semibold))
-                                if proof.hasScan {
-                                    tag("Finish", accent: true)
-                                }
-                                if isPinned {
-                                    tag("Pinned", accent: true)
-                                }
-                                if !avail.isAvailable {
-                                    tag("Unavailable", accent: false, warning: true)
-                                }
+                                Text(entry.label)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(p.ink)
+                                    .lineLimit(1)
+                                if entry.hasScan { OpticalTag(text: "Finish", highlighted: true) }
+                                if isPinned { OpticalTag(text: "Pinned", highlighted: true) }
+                                if !avail.isAvailable { warningTag("Unavailable", palette: p) }
                             }
-                            Text("\(proof.stockName) · \(proof.outputLabel) · v\(proof.schemaVersion)")
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(Color.silver)
-                            Text(proof.created.formatted(date: .abbreviated, time: .shortened))
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color.silver.opacity(0.75))
+                            Text("\(entry.stockName) · \(entry.outputLabel) · \(entry.timestamp.formatted(date: .omitted, time: .shortened))")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(p.inkSecondary)
+                            if let reason = avail.reason {
+                                Text(reason)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(p.redRay)
+                            }
                         }
-                        Spacer()
-                        Menu {
-                            Button("Rename", systemImage: "pencil") {
-                                renameText = proof.name
-                                renamingProof = proof
-                            }
-                            Button("Duplicate", systemImage: "plus.square.on.square") {
-                                _ = session.duplicateNamedProof(id: proof.id)
-                            }
-                            Divider()
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                if isPinned { session.unpinProof() }
-                                session.deleteNamedProof(id: proof.id)
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 18))
-                                .foregroundStyle(Color.silver)
-                                .frame(width: 36, height: 36)
-                        }
-                    }
 
-                    if let reason = avail.reason {
-                        HStack(spacing: 6) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                            Text(reason)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.orange)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                        Spacer(minLength: 6)
 
-                    HStack(spacing: 8) {
                         Button {
                             if isPinned {
                                 session.unpinProof()
                             } else {
-                                session.pinNamedProof(proof)
+                                session.pinHistoryEntry(entry)
                                 if let err = session.pinnedError {
                                     alertMessage = err
                                 } else {
@@ -1274,205 +1364,106 @@ struct ProofsHistorySheet: View {
                                 }
                             }
                         } label: {
-                            Label(isPinned ? "Unpin" : "Pin & Compare", systemImage: isPinned ? "pin.slash" : "pin")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(isPinned ? Color.marker : .white)
-                                .padding(.horizontal, 10).frame(height: 32)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                            Image(systemName: isPinned ? "pin.slash" : "pin")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(isPinned ? p.signal : p.ink)
+                                .frame(width: 34, height: 34)
+                                .background(p.elevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(isPinned ? p.signal.opacity(0.6) : p.line, lineWidth: 0.75))
                         }
+                        .accessibilityLabel(isPinned ? "Unpin history step" : "Pin history step")
                         .disabled(!avail.isAvailable && !isPinned)
                         .opacity((avail.isAvailable || isPinned) ? 1 : 0.45)
 
-                        Button {
+                        OpticalPrimaryButton(title: "Restore", disabled: !avail.isAvailable, height: 34) {
                             do {
-                                try session.restoreNamedProof(proof)
+                                try session.restoreHistoryEntry(entry)
                                 onRestored?()
                                 dismiss()
                             } catch {
                                 alertMessage = error.localizedDescription
                             }
-                        } label: {
-                            Label("Restore (Undoable)", systemImage: "arrow.uturn.backward.circle")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 10).frame(height: 32)
-                                .background(Color.marker, in: RoundedRectangle(cornerRadius: 7))
                         }
-                        .disabled(!avail.isAvailable)
-                        .opacity(avail.isAvailable ? 1 : 0.45)
-
-                        Spacer()
                     }
                 }
-                .padding(12)
-                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(isPinned ? Color.marker.opacity(0.6) : Color.rule.opacity(0.65), lineWidth: 0.7))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var historyList: some View {
-        if record.entries.isEmpty {
-            emptyState(
-                icon: "clock.arrow.circlepath",
-                title: "No committed history yet",
-                message: "Committed Develop, Output and Finish edits are saved here automatically across restarts. Continuous drags collapse into a single step."
-            )
-        } else {
-            Text("Viewing or pinning a history step never alters your working edit or active export.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Color.silver)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            ForEach(record.entries) { entry in
-                let avail = session.availability(for: entry)
-                let isPinned = session.pinnedProof?.id == "history:\(entry.id)"
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(entry.label)
-                                .font(.system(size: 14, weight: .semibold))
-                                .lineLimit(1)
-                            if entry.hasScan { tag("Finish", accent: true) }
-                            if isPinned { tag("Pinned", accent: true) }
-                            if !avail.isAvailable { tag("Unavailable", accent: false, warning: true) }
-                        }
-                        Text("\(entry.stockName) · \(entry.outputLabel) · \(entry.timestamp.formatted(date: .omitted, time: .shortened))")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(Color.silver)
-                        if let reason = avail.reason {
-                            Text(reason)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                        }
-                    }
-
-                    Spacer(minLength: 6)
-
-                    Button {
-                        if isPinned {
-                            session.unpinProof()
-                        } else {
-                            session.pinHistoryEntry(entry)
-                            if let err = session.pinnedError {
-                                alertMessage = err
-                            } else {
-                                dismiss()
-                            }
-                        }
-                    } label: {
-                        Image(systemName: isPinned ? "pin.slash" : "pin")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(isPinned ? Color.marker : .white)
-                            .frame(width: 34, height: 34)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
-                    }
-                    .accessibilityLabel(isPinned ? "Unpin history step" : "Pin history step")
-                    .disabled(!avail.isAvailable && !isPinned)
-                    .opacity((avail.isAvailable || isPinned) ? 1 : 0.45)
-
-                    Button {
-                        do {
-                            try session.restoreHistoryEntry(entry)
-                            onRestored?()
-                            dismiss()
-                        } catch {
-                            alertMessage = error.localizedDescription
-                        }
-                    } label: {
-                        Text("Restore")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 10).frame(height: 34)
-                            .background(Color.marker, in: RoundedRectangle(cornerRadius: 7))
-                    }
-                    .disabled(!avail.isAvailable)
-                    .opacity(avail.isAvailable ? 1 : 0.45)
-                }
-                .padding(11)
-                .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(isPinned ? Color.marker.opacity(0.55) : Color.rule.opacity(0.6), lineWidth: 0.65))
             }
         }
     }
 
     @ViewBuilder
     private var otherFramesList: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         if otherSessions.isEmpty {
             emptyState(
                 icon: "photo.on.rectangle",
                 title: "No other frames in Library",
-                message: "Import another photograph to pin and compare two different frames side by side with independent zoom and pan."
+                message: "Import another photograph to pin and compare two different frames side by side with independent zoom and pan.",
+                palette: p
             )
         } else {
             Text("Pin another frame beside this photograph using an independent view. Your active edit and export remain untouched.")
                 .font(.system(size: 11.5))
-                .foregroundStyle(Color.silver)
+                .foregroundStyle(p.inkSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             ForEach(otherSessions) { other in
                 let isPinned = session.pinnedProof?.id == "frame:\(other.id)"
-                HStack(spacing: 12) {
-                    PrintThumbnail(print: other.printView(), width: 72, height: 50, selected: isPinned)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(other.frame.name)
-                            .font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1)
-                        Text("\(other.filmName) · \(other.edit.outputCaption)")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(Color.silver)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Button {
+                OpticalCard(highlighted: isPinned, padding: 10) {
+                    HStack(spacing: 12) {
+                        PrintThumbnail(print: other.printView(), width: 72, height: 50, selected: isPinned)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.7))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(other.frame.name)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(p.ink)
+                                .lineLimit(1)
+                            Text("\(other.filmName) · \(other.edit.outputCaption)")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(p.inkSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
                         if isPinned {
-                            session.unpinProof()
+                            OpticalSecondaryButton(title: "Unpin", icon: "pin.slash", active: true, height: 34) {
+                                session.unpinProof()
+                            }
                         } else {
-                            session.pinOtherFrame(other)
-                            if let err = session.pinnedError {
-                                alertMessage = err
-                            } else {
-                                dismiss()
+                            OpticalPrimaryButton(title: "Pin Frame", icon: "pin", height: 34) {
+                                session.pinOtherFrame(other)
+                                if let err = session.pinnedError {
+                                    alertMessage = err
+                                } else {
+                                    dismiss()
+                                }
                             }
                         }
-                    } label: {
-                        Label(isPinned ? "Unpin" : "Pin Frame", systemImage: isPinned ? "pin.slash" : "pin")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(isPinned ? Color.marker : .black)
-                            .padding(.horizontal, 11).frame(height: 34)
-                            .background(isPinned ? Color.marker.opacity(0.16) : Color.marker,
-                                        in: RoundedRectangle(cornerRadius: 7))
                     }
                 }
-                .padding(10)
-                .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(isPinned ? Color.marker.opacity(0.55) : Color.rule.opacity(0.6), lineWidth: 0.65))
             }
         }
     }
 
-    private func tag(_ text: String, accent: Bool, warning: Bool = false) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundStyle(warning ? .black : (accent ? .black : Color.silver))
-            .padding(.horizontal, 5).padding(.vertical, 1.5)
-            .background(warning ? Color.orange : (accent ? Color.marker : Color.white.opacity(0.10)),
-                        in: RoundedRectangle(cornerRadius: 4))
+    private func warningTag(_ text: String, palette p: OpticalPalette) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+            .tracking(0.8)
+            .foregroundStyle(p.redRay)
+            .padding(.horizontal, 6).padding(.vertical, 2.5)
+            .background(p.redRay.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(p.redRay.opacity(0.35), lineWidth: 0.6))
     }
 
-    private func emptyState(icon: String, title: String, message: String) -> some View {
+    private func emptyState(icon: String, title: String, message: String, palette p: OpticalPalette) -> some View {
         VStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 28))
-                .foregroundStyle(Color.silver.opacity(0.75))
-            Text(title).font(.headline)
+                .foregroundStyle(p.inkTertiary)
+            Text(title).font(.headline).foregroundStyle(p.ink)
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(Color.silver)
+                .foregroundStyle(p.inkSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
         }
@@ -1668,70 +1659,73 @@ struct FinishPresetsSheet: View {
     }
 
     private func personalDefaultBanner(_ def: FinishPreset) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "star.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(Color.marker)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Personal default: \(def.name)")
-                    .font(.system(size: 13, weight: .semibold))
-                Text("Applies only when starting a new finish. Stock defaults and existing edits stay unchanged.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.silver)
+        let p = OpticalPalette(lightTable: lightTable)
+        return OpticalCard(highlighted: true, padding: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(p.signal)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Personal default: \(def.name)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(p.ink)
+                    Text("Applies only when starting a new finish. Stock defaults and existing edits stay unchanged.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.inkSecondary)
+                }
+                Spacer()
+                OpticalSecondaryButton(title: "Clear", active: true, height: 30) {
+                    presetStore.setPersonalDefault(id: nil)
+                }
+                .accessibilityIdentifier("preset-clear-personal-default")
             }
-            Spacer()
-            Button("Clear") {
-                presetStore.setPersonalDefault(id: nil)
-            }
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(Color.marker)
-            .padding(.horizontal, 10).frame(height: 30)
-            .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-            .accessibilityIdentifier("preset-clear-personal-default")
         }
-        .padding(10)
-        .background(Color.marker.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.7))
     }
 
     private func activePresetBanner(_ active: FinishPreset) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text("Active in Finish · \(active.name)")
-                    .font(.system(size: 13.5, weight: .semibold))
-                if activePresetModified {
-                    Text("Modified")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
+        let p = OpticalPalette(lightTable: lightTable)
+        return OpticalCard(padding: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Active in Finish · \(active.name)")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(p.ink)
+                    if activePresetModified {
+                        Text("MODIFIED")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(p.redRay)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(p.redRay.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                    Spacer()
                 }
-                Spacer()
-            }
-            HStack(spacing: 8) {
-                actionChip("Reload", icon: "arrow.counterclockwise") {
-                    onReloadActive()
-                    dismiss()
-                }
-                actionChip("Update", icon: "arrow.triangle.2.circlepath") {
-                    onUpdateActive()
-                    noticeMessage = "Updated ‘\(active.name)’. Existing saved edits and recipes remain unchanged."
-                }
-                actionChip("Save As…", icon: "doc.badge.plus") {
-                    saveAsName = "\(active.name) Copy"
-                    saveAsGroup = active.group
-                    showingSaveAs = true
+                HStack(spacing: 8) {
+                    OpticalSecondaryButton(title: "Reload", icon: "arrow.counterclockwise", height: 30) {
+                        onReloadActive()
+                        dismiss()
+                    }
+                    OpticalSecondaryButton(title: "Update", icon: "arrow.triangle.2.circlepath", height: 30) {
+                        onUpdateActive()
+                        noticeMessage = "Updated ‘\(active.name)’. Existing saved edits and recipes remain unchanged."
+                    }
+                    OpticalSecondaryButton(title: "Save As…", icon: "doc.badge.plus", height: 30) {
+                        saveAsName = "\(active.name) Copy"
+                        saveAsGroup = active.group
+                        showingSaveAs = true
+                    }
                 }
             }
         }
-        .padding(10)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule.opacity(0.75), lineWidth: 0.65))
     }
 
     private var topActionsRow: some View {
         HStack(spacing: 8) {
-            Button {
+            OpticalPrimaryButton(
+                title: showingCreate ? "Hide Create" : "New Finish Preset",
+                icon: "plus.circle.fill",
+                height: 38
+            ) {
                 newName = ""
                 newGroup = presetStore.groups.first ?? "General"
                 selectedGroups = defaultSelectedGroups()
@@ -1739,22 +1733,11 @@ struct FinishPresetsSheet: View {
                 customFieldsMode = false
                 storePreferredOutput = false
                 showingCreate.toggle()
-            } label: {
-                Label(showingCreate ? "Hide Create" : "New Finish Preset", systemImage: "plus.circle.fill")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 12).frame(height: 38)
-                    .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
             }
             .accessibilityIdentifier("preset-create-toggle")
 
-            Button { importingFile = true } label: {
-                Label("Import (.fcpreset.json)", systemImage: "square.and.arrow.down")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12).frame(height: 38)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.65))
+            OpticalSecondaryButton(title: "Import (.fcpreset.json)", icon: "square.and.arrow.down", height: 38) {
+                importingFile = true
             }
             .accessibilityIdentifier("preset-import-button")
 
@@ -1763,30 +1746,33 @@ struct FinishPresetsSheet: View {
     }
 
     private func noticeBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.marker)
-            Text(text).font(.system(size: 12)).foregroundStyle(.white)
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(p.signal)
+            Text(text).font(.system(size: 12)).foregroundStyle(p.ink)
             Spacer()
             Button { self.noticeMessage = nil } label: {
-                Image(systemName: "xmark").font(.caption).foregroundStyle(Color.silver)
+                Image(systemName: "xmark").font(.caption).foregroundStyle(p.inkSecondary)
             }
         }
         .padding(10)
-        .background(Color.marker.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .background(p.signal.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.signal.opacity(0.35), lineWidth: 0.7))
     }
 
     private var groupFilterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(["All"] + presetStore.groups, id: \.self) { grp in
                     let sel = selectedGroupFilter == grp
                     Button { selectedGroupFilter = grp } label: {
                         Text(grp)
                             .font(.system(size: 12, weight: sel ? .semibold : .regular))
-                            .foregroundStyle(sel ? .black : Color.silver)
+                            .foregroundStyle(sel ? p.invInk : p.inkSecondary)
                             .padding(.horizontal, 10).frame(height: 28)
-                            .background(sel ? Color.marker : Color.white.opacity(0.06),
-                                        in: Capsule())
+                            .background(sel ? p.invBg : p.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(sel ? p.invBg : p.line, lineWidth: 0.7))
                     }
                 }
             }
@@ -1794,16 +1780,17 @@ struct FinishPresetsSheet: View {
     }
 
     private var savedPresetsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 8) {
             SectionCaption("Finish Presets (\(filteredPresets.count))")
             if filteredPresets.isEmpty {
                 Text("No finish presets saved yet. Create one from your current finish or import a portable .fcpreset.json file.")
                     .font(.subheadline)
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(p.inkSecondary)
                     .padding(.vertical, 12)
             } else {
                 ForEach(filteredPresets) { preset in
-                    presetRow(preset)
+                    presetRow(preset, palette: p)
                 }
             }
         }
@@ -1832,168 +1819,166 @@ struct FinishPresetsSheet: View {
     }
 
     private var createPresetPanel: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let fields = effectiveCreateFields
         let untouched = ScanFieldGroup.allCases.filter { grp in
             grp.fields.allSatisfy { !fields.contains($0) }
         }.map(\.title)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionCaption("Create from current finish")
+        return OpticalCard(highlighted: true, padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionCaption("Create from current finish")
 
-            HStack(spacing: 8) {
-                TextField("Preset name", text: $newName)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .padding(.horizontal, 10).frame(height: 36)
-                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.65))
-                    .accessibilityIdentifier("preset-new-name")
+                HStack(spacing: 8) {
+                    TextField("Preset name", text: $newName)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .foregroundStyle(p.ink)
+                        .padding(.horizontal, 10).frame(height: 36)
+                        .background(p.elevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+                        .accessibilityIdentifier("preset-new-name")
 
-                TextField("Group", text: $newGroup)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .padding(.horizontal, 10).frame(width: 140, height: 36)
-                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.65))
-                    .accessibilityIdentifier("preset-new-group")
-            }
-
-            // Group checkboxes
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), spacing: 6)], spacing: 6) {
-                ForEach(ScanFieldGroup.allCases) { grp in
-                    let on = customFieldsMode
-                        ? grp.fields.allSatisfy { selectedIndividualFields.contains($0) }
-                        : selectedGroups.contains(grp)
-                    Button {
-                        if customFieldsMode {
-                            if on { selectedIndividualFields.subtract(grp.fields) }
-                            else { selectedIndividualFields.formUnion(grp.fields) }
-                        } else {
-                            if selectedGroups.contains(grp) { selectedGroups.remove(grp) }
-                            else { selectedGroups.insert(grp) }
-                            selectedIndividualFields = Set(selectedGroups.flatMap(\.fields))
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: on ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 13))
-                                .foregroundStyle(on ? Color.marker : Color.silver)
-                            Text(grp.title)
-                                .font(.system(size: 12, weight: on ? .semibold : .regular))
-                                .foregroundStyle(on ? .white : Color.silver)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8).frame(height: 32)
-                        .background(on ? Color.marker.opacity(0.14) : Color.white.opacity(0.05),
-                                    in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(on ? Color.marker.opacity(0.55) : Color.rule.opacity(0.65), lineWidth: 0.65))
-                    }
-                    .accessibilityIdentifier("preset-group-\(grp.rawValue)")
+                    TextField("Group", text: $newGroup)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .foregroundStyle(p.ink)
+                        .padding(.horizontal, 10).frame(width: 140, height: 36)
+                        .background(p.elevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+                        .accessibilityIdentifier("preset-new-group")
                 }
-            }
 
-            Button {
-                customFieldsMode.toggle()
-                if customFieldsMode && selectedIndividualFields.isEmpty {
-                    selectedIndividualFields = Set(selectedGroups.flatMap(\.fields))
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: customFieldsMode ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text(customFieldsMode ? "Hide individual fields" : "Choose individual fields (\(fields.count)/\(ScanFieldGroup.allFields.count))")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(Color.marker)
-            }
-
-            if customFieldsMode {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 5)], spacing: 5) {
-                    ForEach(ScanFieldGroup.allFields, id: \.self) { field in
-                        let on = selectedIndividualFields.contains(field)
+                // Group checkboxes
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), spacing: 6)], spacing: 6) {
+                    ForEach(ScanFieldGroup.allCases) { grp in
+                        let on = customFieldsMode
+                            ? grp.fields.allSatisfy { selectedIndividualFields.contains($0) }
+                            : selectedGroups.contains(grp)
                         Button {
-                            if on { selectedIndividualFields.remove(field) }
-                            else { selectedIndividualFields.insert(field) }
+                            if customFieldsMode {
+                                if on { selectedIndividualFields.subtract(grp.fields) }
+                                else { selectedIndividualFields.formUnion(grp.fields) }
+                            } else {
+                                if selectedGroups.contains(grp) { selectedGroups.remove(grp) }
+                                else { selectedGroups.insert(grp) }
+                                selectedIndividualFields = Set(selectedGroups.flatMap(\.fields))
+                            }
                         } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(on ? Color.marker : Color.silver)
-                                Text(ScanFieldGroup.label(for: field))
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(on ? .white : Color.silver)
+                            HStack(spacing: 6) {
+                                Image(systemName: on ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(on ? p.signal : p.inkSecondary)
+                                Text(grp.title)
+                                    .font(.system(size: 12, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(on ? p.ink : p.inkSecondary)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 6).frame(height: 26)
-                            .background(Color.white.opacity(on ? 0.09 : 0.03), in: RoundedRectangle(cornerRadius: 5))
+                            .padding(.horizontal, 8).frame(height: 32)
+                            .background(on ? p.elevated : p.bg.opacity(0.45),
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(on ? p.signal.opacity(0.6) : p.line, lineWidth: 0.75))
+                        }
+                        .accessibilityIdentifier("preset-group-\(grp.rawValue)")
+                    }
+                }
+
+                Button {
+                    customFieldsMode.toggle()
+                    if customFieldsMode && selectedIndividualFields.isEmpty {
+                        selectedIndividualFields = Set(selectedGroups.flatMap(\.fields))
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: customFieldsMode ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(customFieldsMode ? "Hide individual fields" : "Choose individual fields (\(fields.count)/\(ScanFieldGroup.allFields.count))")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(p.signal)
+                }
+
+                if customFieldsMode {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 5)], spacing: 5) {
+                        ForEach(ScanFieldGroup.allFields, id: \.self) { field in
+                            let on = selectedIndividualFields.contains(field)
+                            Button {
+                                if on { selectedIndividualFields.remove(field) }
+                                else { selectedIndividualFields.insert(field) }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(on ? p.signal : p.inkTertiary)
+                                    Text(ScanFieldGroup.label(for: field))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(on ? p.ink : p.inkSecondary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 6).frame(height: 26)
+                                .background(on ? p.elevated : p.bg.opacity(0.4), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(on ? p.signal.opacity(0.4) : p.line, lineWidth: 0.6))
+                            }
                         }
                     }
                 }
-            }
 
-            // Optional categorical preferred_output (OFF by default)
-            Button {
-                storePreferredOutput.toggle()
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: storePreferredOutput ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(storePreferredOutput ? Color.marker : Color.silver)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Store optional preferred output (\(ScanOutputLabels.title(for: currentOutputID)))")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white)
-                        Text("Never applied unless explicitly checked when applying the preset.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Color.silver)
+                // Optional categorical preferred_output (OFF by default)
+                Button {
+                    storePreferredOutput.toggle()
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: storePreferredOutput ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(storePreferredOutput ? p.signal : p.inkSecondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Store optional preferred output (\(ScanOutputLabels.title(for: currentOutputID)))")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(p.ink)
+                            Text("Never applied unless explicitly checked when applying the preset.")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(p.inkSecondary)
+                        }
                     }
                 }
-            }
 
-            Text("Included: \(fields.count) fields · Untouched groups: \(untouched.isEmpty ? "None" : untouched.joined(separator: ", "))")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(Color.silver)
+                Text("Included: \(fields.count) fields · Untouched groups: \(untouched.isEmpty ? "None" : untouched.joined(separator: ", "))")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(p.inkSecondary)
 
-            HStack {
-                Spacer()
-                Button("Cancel") { showingCreate = false }
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.silver)
-                    .padding(.horizontal, 12).frame(height: 34)
-                Button("Save Preset") {
-                    do {
-                        let saved = try presetStore.createPreset(
-                            name: newName,
-                            group: newGroup,
-                            from: currentFinish,
-                            fields: fields,
-                            compatibleOutputs: ScanFieldGroup.validOutputs,
-                            preferredOutput: storePreferredOutput ? currentOutputID : nil
-                        )
-                        selectedPresetID = saved.preset.id
-                        showingCreate = false
-                        noticeMessage = saved.renamed
-                            ? "Saved preset as ‘\(saved.preset.name)’."
-                            : "Saved finish preset ‘\(saved.preset.name)’."
-                    } catch {
-                        errorMessage = error.localizedDescription
+                HStack {
+                    Spacer()
+                    OpticalSecondaryButton(title: "Cancel", height: 34) { showingCreate = false }
+                    OpticalPrimaryButton(title: "Save Preset", height: 34) {
+                        do {
+                            let saved = try presetStore.createPreset(
+                                name: newName,
+                                group: newGroup,
+                                from: currentFinish,
+                                fields: fields,
+                                compatibleOutputs: ScanFieldGroup.validOutputs,
+                                preferredOutput: storePreferredOutput ? currentOutputID : nil
+                            )
+                            selectedPresetID = saved.preset.id
+                            showingCreate = false
+                            noticeMessage = saved.renamed
+                                ? "Saved preset as ‘\(saved.preset.name)’."
+                                : "Saved finish preset ‘\(saved.preset.name)’."
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
                     }
+                    .accessibilityIdentifier("preset-save-confirm")
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 14).frame(height: 34)
-                .background(Color.marker, in: RoundedRectangle(cornerRadius: 7))
-                .accessibilityIdentifier("preset-save-confirm")
             }
         }
-        .padding(12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.75))
     }
 
     private func presetPreviewPanel(_ preset: FinishPreset) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let previewFinish = preset.apply(to: entryFinish, strength: previewStrength)
         let compatible = preset.supportsOutput(currentOutputID)
         let switchableOutput = canSwitchOutput(to: preset.preferred_output)
@@ -2001,203 +1986,191 @@ struct FinishPresetsSheet: View {
         let entryEdit = editForPreview(entryFinish, nil)
         let previewEdit = editForPreview(previewFinish, previewOutput)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Preview · \(preset.name)")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text("Group: \(preset.group) · \(preset.fields.count) fields · v\(preset.scan_version)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color.silver)
-                }
-                Spacer()
-                if !compatible {
-                    Text("Output incompatible")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Color.orange, in: RoundedRectangle(cornerRadius: 5))
-                }
-            }
-
-            // Live side-by-side Entry vs Preview thumbnails
-            HStack(spacing: 10) {
-                VStack(spacing: 4) {
-                    PrintThumbnail(print: PrintView(frame: frame, edit: entryEdit, secondary: true), width: 150, height: 100)
-                    Text("Entry finish").font(.system(size: 11)).foregroundStyle(Color.silver)
-                }
-                VStack(spacing: 4) {
-                    PrintThumbnail(print: PrintView(frame: frame, edit: previewEdit, secondary: true), width: 150, height: 100, selected: true)
-                    Text("At \(Int((previewStrength * 100).rounded()))% strength")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.marker)
-                }
-                Spacer(minLength: 0)
-            }
-
-            // Included & Untouched field summaries
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .top, spacing: 6) {
-                    Text("Included:")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.marker)
-                    Text(preset.includedGroupsSummary.joined(separator: ", "))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white)
-                }
-                HStack(alignment: .top, spacing: 6) {
-                    Text("Untouched:")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.silver)
-                    Text(preset.untouchedGroupsSummary.isEmpty ? "None" : preset.untouchedGroupsSummary.joined(separator: ", "))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.silver)
-                }
-            }
-
-            // Non-cumulative 0-100% strength slider
-            VStack(spacing: 4) {
+        return OpticalCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Strength (relative to entry)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.silver)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Preview · \(preset.name)")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(p.ink)
+                        Text("Group: \(preset.group) · \(preset.fields.count) fields · v\(preset.scan_version)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(p.inkSecondary)
+                    }
                     Spacer()
-                    Text("\(Int((previewStrength * 100).rounded()))%")
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.marker)
-                }
-                Slider(value: $previewStrength, in: 0.0...1.0, step: 0.01)
-                    .accessibilityIdentifier("preset-preview-strength")
-                    .accessibilityLabel("Finish preset strength")
-            }
-
-            // Optional explicit output switch opt-in (NEVER applied unless checked)
-            if let pref = preset.preferred_output, switchableOutput {
-                Button { includePreferredOutput.toggle() } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: includePreferredOutput ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(includePreferredOutput ? Color.marker : Color.silver)
-                        Text("Include output (switch to \(ScanOutputLabels.title(for: pref)))")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.white)
+                    if !compatible {
+                        Text("OUTPUT INCOMPATIBLE")
+                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(p.redRay)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(p.redRay.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     }
                 }
-                .accessibilityIdentifier("preset-include-output-toggle")
-            }
 
-            HStack(spacing: 8) {
-                Button {
-                    onApplyPreset(preset, previewStrength, switchableOutput && includePreferredOutput)
-                    dismiss()
-                } label: {
-                    Text("Apply at \(Int((previewStrength * 100).rounded()))%")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 16).frame(height: 38)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
+                // Live side-by-side Entry vs Preview thumbnails
+                HStack(spacing: 10) {
+                    VStack(spacing: 4) {
+                        PrintThumbnail(print: PrintView(frame: frame, edit: entryEdit, secondary: true), width: 150, height: 100)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.7))
+                        Text("Entry finish").font(.system(size: 11)).foregroundStyle(p.inkSecondary)
+                    }
+                    VStack(spacing: 4) {
+                        PrintThumbnail(print: PrintView(frame: frame, edit: previewEdit, secondary: true), width: 150, height: 100, selected: true)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                        Text("At \(Int((previewStrength * 100).rounded()))% strength")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(p.signal)
+                    }
+                    Spacer(minLength: 0)
                 }
-                .disabled(!compatible)
-                .opacity(compatible ? 1 : 0.45)
-                .accessibilityIdentifier("preset-apply-button")
 
-                Spacer()
+                // Included & Untouched field summaries
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("Included:")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(p.signal)
+                        Text(preset.includedGroupsSummary.joined(separator: ", "))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(p.ink)
+                    }
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("Untouched:")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(p.inkSecondary)
+                        Text(preset.untouchedGroupsSummary.isEmpty ? "None" : preset.untouchedGroupsSummary.joined(separator: ", "))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(p.inkSecondary)
+                    }
+                }
+
+                // Non-cumulative 0-100% strength slider
+                VStack(spacing: 4) {
+                    HStack {
+                        Text("Strength (relative to entry)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(p.inkSecondary)
+                        Spacer()
+                        Text("\(Int((previewStrength * 100).rounded()))%")
+                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(p.signal)
+                    }
+                    Slider(value: $previewStrength, in: 0.0...1.0, step: 0.01)
+                        .tint(p.signal)
+                        .accessibilityIdentifier("preset-preview-strength")
+                        .accessibilityLabel("Finish preset strength")
+                }
+
+                // Optional explicit output switch opt-in (NEVER applied unless checked)
+                if let pref = preset.preferred_output, switchableOutput {
+                    Button { includePreferredOutput.toggle() } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: includePreferredOutput ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(includePreferredOutput ? p.signal : p.inkSecondary)
+                            Text("Include output (switch to \(ScanOutputLabels.title(for: pref)))")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(p.ink)
+                        }
+                    }
+                    .accessibilityIdentifier("preset-include-output-toggle")
+                }
+
+                HStack(spacing: 8) {
+                    OpticalPrimaryButton(
+                        title: "Apply at \(Int((previewStrength * 100).rounded()))%",
+                        disabled: !compatible,
+                        height: 38
+                    ) {
+                        onApplyPreset(preset, previewStrength, switchableOutput && includePreferredOutput)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("preset-apply-button")
+
+                    Spacer()
+                }
             }
         }
-        .padding(12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.7))
     }
 
-    private func presetRow(_ preset: FinishPreset) -> some View {
+    private func presetRow(_ preset: FinishPreset, palette p: OpticalPalette) -> some View {
         let isSelected = selectedPreset?.id == preset.id
         let isDefault = presetStore.personalDefaultID == preset.id
         let isActive = activePreset?.id == preset.id
 
-        return HStack(spacing: 10) {
-            Button {
-                selectedPresetID = preset.id
-                previewStrength = 1.0
-                includePreferredOutput = false
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(preset.name)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                        if isActive {
-                            Text(activePresetModified ? "Active · Modified" : "Active")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 5).padding(.vertical, 1.5)
-                                .background(activePresetModified ? Color.orange : Color.marker,
-                                            in: RoundedRectangle(cornerRadius: 4))
+        return OpticalCard(highlighted: isSelected, padding: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    selectedPresetID = preset.id
+                    previewStrength = 1.0
+                    includePreferredOutput = false
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(preset.name)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(p.ink)
+                            if isActive {
+                                if activePresetModified {
+                                    Text("ACTIVE · MODIFIED")
+                                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                                        .tracking(0.7)
+                                        .foregroundStyle(p.redRay)
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(p.redRay.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                } else {
+                                    OpticalTag(text: "Active", highlighted: true)
+                                }
+                            }
+                            if isDefault {
+                                OpticalTag(text: "Personal default", highlighted: true)
+                            }
                         }
-                        if isDefault {
-                            Text("Personal default")
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.marker)
-                                .padding(.horizontal, 5).padding(.vertical, 1.5)
-                                .background(Color.marker.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                        Text("\(preset.group) · \(preset.includedGroupsSummary.joined(separator: ", "))")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(p.inkSecondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+
+                Menu {
+                    Button(isDefault ? "Clear Personal Default" : "Set as Personal Default for New Finishes",
+                           systemImage: isDefault ? "star.slash" : "star") {
+                        presetStore.setPersonalDefault(id: isDefault ? nil : preset.id)
+                    }
+                    Button("Export (.fcpreset.json)", systemImage: "square.and.arrow.up") {
+                        do {
+                            let data = try presetStore.exportJSON(for: preset)
+                            let safe = preset.name.replacingOccurrences(of: "/", with: "-")
+                            exportFilename = "\(safe).\(FinishPreset.fileExtension)"
+                            exportingDocument = FinishPresetDocument(data: data)
+                            showingExporter = true
+                        } catch {
+                            errorMessage = error.localizedDescription
                         }
                     }
-                    Text("\(preset.group) · \(preset.includedGroupsSummary.joined(separator: ", "))")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.silver)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-
-            Menu {
-                Button(isDefault ? "Clear Personal Default" : "Set as Personal Default for New Finishes",
-                       systemImage: isDefault ? "star.slash" : "star") {
-                    presetStore.setPersonalDefault(id: isDefault ? nil : preset.id)
-                }
-                Button("Export (.fcpreset.json)", systemImage: "square.and.arrow.up") {
-                    do {
-                        let data = try presetStore.exportJSON(for: preset)
-                        let safe = preset.name.replacingOccurrences(of: "/", with: "-")
-                        exportFilename = "\(safe).\(FinishPreset.fileExtension)"
-                        exportingDocument = FinishPresetDocument(data: data)
-                        showingExporter = true
-                    } catch {
-                        errorMessage = error.localizedDescription
+                    Button("Rename", systemImage: "pencil") {
+                        renameText = preset.name
+                        renamingPreset = preset
                     }
-                }
-                Button("Rename", systemImage: "pencil") {
-                    renameText = preset.name
-                    renamingPreset = preset
-                }
-                Divider()
-                Button("Delete", systemImage: "trash", role: .destructive) {
-                    presetStore.deletePreset(id: preset.id)
-                    if selectedPresetID == preset.id {
-                        selectedPresetID = presetStore.presets.first?.id
+                    Divider()
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        presetStore.deletePreset(id: preset.id)
+                        if selectedPresetID == preset.id {
+                            selectedPresetID = presetStore.presets.first?.id
+                        }
+                        noticeMessage = "Deleted finish preset ‘\(preset.name)’. Existing saved edits and recipes remain unchanged."
                     }
-                    noticeMessage = "Deleted finish preset ‘\(preset.name)’. Existing saved edits and recipes remain unchanged."
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(p.inkSecondary)
+                        .frame(width: 36, height: 36)
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18))
-                    .foregroundStyle(Color.silver)
-                    .frame(width: 36, height: 36)
             }
-        }
-        .padding(10)
-        .background(Color.white.opacity(isSelected ? 0.08 : 0.035), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(isSelected ? Color.marker : Color.rule.opacity(0.6), lineWidth: isSelected ? 1.1 : 0.65))
-    }
-
-    private func actionChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10).frame(height: 30)
-                .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.6))
         }
     }
 }

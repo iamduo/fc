@@ -98,30 +98,48 @@ internal fun ScanNumber(control: ScanControl, state: ScanState) {
     }
 
     ScanDialog(410, ::dismiss) {
-        PanelHeading(control.title, "${control.format(low)} … ${control.format(high)}")
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { input = entry(control.clamp(value - control.fineStep)) }, enabled = value > low + 1e-9) {
-                Icon(Icons.Default.Remove, contentDescription = "Decrease " + control.title, tint = palette.ink)
+        OpticalSectionHeader("01", "Precise finish value", "${control.format(low)} … ${control.format(high)}")
+        PanelHeading(control.title)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(
+                onClick = { input = entry(control.clamp(value - control.fineStep)) },
+                enabled = value > low + 1e-9,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, RoundedCornerShape(7.dp)),
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "Decrease " + control.title, tint = palette.ink, modifier = Modifier.size(16.dp))
             }
             OutlinedTextField(
                 input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f).testTag("scan-numeric-value"),
                 label = { Text("Value") },
-                suffix = { if (control.unit.isNotEmpty()) Text(control.unit) },
+                suffix = { if (control.unit.isNotEmpty()) Text(control.unit, fontFamily = FontFamily.Monospace) },
                 singleLine = true,
                 isError = next == null,
+                colors = opticalTextFieldColors(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { apply() }),
             )
-            IconButton(onClick = { input = entry(control.clamp(value + control.fineStep)) }, enabled = value < high - 1e-9) {
-                Icon(Icons.Default.Add, contentDescription = "Increase " + control.title, tint = palette.ink)
+            IconButton(
+                onClick = { input = entry(control.clamp(value + control.fineStep)) },
+                enabled = value < high - 1e-9,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, RoundedCornerShape(7.dp)),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Increase " + control.title, tint = palette.ink, modifier = Modifier.size(16.dp))
             }
         }
         val range = control.format(low) + " to " + control.format(high)
         Text(
             if (next == null) "Enter a value from $range" else "$range  ·  " + control.format(value),
-            color = if (next == null) palette.coral else palette.ink2,
+            color = if (next == null) palette.danger else palette.ink2,
             fontSize = 11.5.sp,
             fontFamily = FontFamily.Monospace,
         )
@@ -140,16 +158,16 @@ internal fun ScanNumber(control: ScanControl, state: ScanState) {
                 }
             }
             TextButton(onClick = { input = entry(control.resetValue) }, contentPadding = PaddingValues(4.dp)) {
-                Text("Reset", color = palette.ink2)
+                Text("Reset", color = palette.signal, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = ::dismiss) { Text("Cancel", color = palette.ink2) }
             Button(
                 onClick = ::apply,
                 enabled = next != null,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
                 shape = RoundedCornerShape(7.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 modifier = Modifier.testTag("scan-numeric-apply"),
             ) { Text("Apply", fontWeight = FontWeight.SemiBold) }
         }
@@ -168,7 +186,8 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
         state.panel = null
     }
     ScanDialog(720, ::close) {
-        PanelHeading("Color balance", "SPECTRAL NEUTRAL SAMPLE") {
+        OpticalSectionHeader("01", "Spectral balance", "SELECT CANDIDATE")
+        PanelHeading("Color balance", "NEUTRAL SAMPLE & SUGGESTIONS") {
             TextButton(onClick = ::close) { Text("Cancel", color = palette.ink2) }
         }
         Text("Tap a preview to keep that balance in your draft.", color = palette.ink2, fontSize = 12.5.sp)
@@ -190,8 +209,8 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
                                 Modifier
                                     .weight(1f)
                                     .clip(shape)
-                                    .background(palette.surface)
-                                    .border(if (active) 1.5.dp else 1.dp, if (active) palette.coral else palette.line, shape)
+                                    .background(if (active) palette.elev else palette.surface)
+                                    .border(if (active) 1.5.dp else 1.dp, if (active) palette.signal else palette.line, shape)
                                     .clickable(enabled = bitmap != null, role = Role.Button) {
                                         state.commit(choice.finish)
                                         close()
@@ -214,11 +233,17 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                        !preview.first -> CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(20.dp), strokeWidth = 1.8.dp)
-                                        else -> Text("Unavailable", fontSize = 10.sp, color = palette.ink2)
+                                        !preview.first -> CircularProgressIndicator(color = palette.wellSignal, modifier = Modifier.size(20.dp), strokeWidth = 1.8.dp)
+                                        else -> Text("Unavailable", fontSize = 10.sp, color = Color(0x99F3F2EE))
                                     }
                                 }
-                                Text(choice.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = palette.ink, modifier = Modifier.padding(vertical = 5.dp))
+                                Text(
+                                    choice.title,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (active) palette.signal else palette.ink,
+                                    modifier = Modifier.padding(vertical = 5.dp),
+                                )
                                 BalanceNumbers(choice.finish)
                             }
                         }

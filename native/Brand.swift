@@ -37,7 +37,10 @@ struct OpticalPalette {
     var invBg: Color { lightTable ? Color(red: 0.082, green: 0.082, blue: 0.090) : Color(red: 0.953, green: 0.949, blue: 0.933) }
     var invInk: Color { lightTable ? Color(red: 0.961, green: 0.953, blue: 0.933) : Color(red: 0.047, green: 0.047, blue: 0.055) }
 
-    var coral: Color { lightTable ? Color(red: 0.910, green: 0.384, blue: 0.235) : Color(red: 1.0, green: 0.471, blue: 0.322) }
+    /// Signature measurement fiducial — Rebate Gold (#E2A13B dark / #A6690B light).
+    /// Rooted in 35mm film edge-code markings and brass optical vernier engravings.
+    var signal: Color { lightTable ? Color(red: 0.651, green: 0.412, blue: 0.043) : Color(red: 0.886, green: 0.631, blue: 0.231) }
+    var coral: Color { signal }
 
     var blueRay: Color { lightTable ? Color(red: 0.149, green: 0.447, blue: 0.824) : Color(red: 0.369, green: 0.741, blue: 1.0) }
     var greenRay: Color { lightTable ? Color(red: 0.125, green: 0.596, blue: 0.424) : Color(red: 0.455, green: 0.906, blue: 0.749) }
@@ -61,9 +64,10 @@ enum FilmIdentity {
         return CGColor(colorSpace: rgb, components: components + [1])!
     }
 
-    private static let coral = ink(0xff7852)
-    static let signal = Color(cgColor: coral)
-    static let signalCG = coral
+    private static let rebateGold = ink(0xe2a13b)
+    private static let spectrumRed = ink(0xeb5e45)
+    static let signal = Color(cgColor: rebateGold)
+    static let signalCG = rebateGold
     static let surround = Color(red: 0.039, green: 0.039, blue: 0.047)   // Calibrated Darkroom #0A0A0C
     static let panel = Color(red: 0.059, green: 0.059, blue: 0.071)      // Optical Rail #0F0F12
     static let surface = Color(red: 0.078, green: 0.078, blue: 0.094)    // Card Surface #141418
@@ -77,7 +81,7 @@ enum FilmIdentity {
         (7, 18, 5, ink(0x5ebdff)),
         (13, 21, 10, ink(0x74e7bf)),
         (19, 24, 15, ink(0xffcf7a)),
-        (25, 27, 20, coral)
+        (25, 27, 20, spectrumRed)
     ]
 
     // Both app icons and in-app marks use the same top-left origin.
@@ -100,8 +104,8 @@ enum FilmIdentity {
 
     // Optically centered index needle: symmetric chevron cap feeding a hairline
     // directly on the measured value.
-    static func drawIndex(in context: inout GraphicsContext, x: CGFloat, top: CGFloat = 1.5, height: CGFloat = 18.5) {
-        let ink = GraphicsContext.Shading.color(signal)
+    static func drawIndex(in context: inout GraphicsContext, x: CGFloat, top: CGFloat = 1.5, height: CGFloat = 18.5, color: Color? = nil) {
+        let ink = GraphicsContext.Shading.color(color ?? signal)
         var cap = Path()
         cap.move(to: CGPoint(x: x - 4, y: top))
         cap.addLine(to: CGPoint(x: x + 4, y: top))
@@ -417,7 +421,7 @@ struct VernierTape: View {
                     }
 
                     // Fixed centered index needle.
-                    FilmIdentity.drawIndex(in: &ctx, x: midX, top: 1.5, height: 18)
+                    FilmIdentity.drawIndex(in: &ctx, x: midX, top: 1.5, height: 18, color: p.signal)
                 }
                 .contentShape(Rectangle())
                 .gesture(
@@ -606,7 +610,7 @@ struct CalibratedScale: View {
                 ctx.fill(Path(ellipseIn: CGRect(x: defX - 1.5, y: size.height - 4.5, width: 3, height: 3)),
                          with: .color(p.inkSecondary))
                 if focused {
-                    FilmIdentity.drawIndex(in: &ctx, x: curX, top: max(1, midY - 14), height: 22)
+                    FilmIdentity.drawIndex(in: &ctx, x: curX, top: max(1, midY - 14), height: 22, color: p.signal)
                 } else {
                     var cap = Path()
                     let top = max(1, midY - 14)

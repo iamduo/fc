@@ -140,30 +140,35 @@ struct LibraryBrowser: View {
                     BatchCopySheet(source: src, pasteTargets: pasteIDs) { review in
                         presentReview(review)
                     }
+                    .environment(\.opticalLightTable, lightTable)
                 }
                 .sheet(isPresented: $showingSyncSheet) {
                     if let primary = activePrimary {
                         BatchSyncSettingsSheet(primary: primary, targetIDs: orderedTargetIDs) { review in
                             presentReview(review)
                         }
+                        .environment(\.opticalLightTable, lightTable)
                     }
                 }
                 .sheet(isPresented: $showingAdjustSheet) {
                     BatchAdjustSelectionSheet(targetIDs: orderedTargetIDs) { review in
                         presentReview(review)
                     }
+                    .environment(\.opticalLightTable, lightTable)
                 }
                 .sheet(isPresented: $showingMatchSheet) {
                     if let ref = library.pinnedReference {
                         BatchMatchReferenceSheet(reference: ref, targetIDs: orderedTargetIDs) { review in
                             presentReview(review)
                         }
+                        .environment(\.opticalLightTable, lightTable)
                     }
                 }
                 .sheet(item: $batchReview) { review in
                     BatchPreviewSheet(review: review) { op in
                         batchNotice = "Applied: \(op.label)"
                     }
+                    .environment(\.opticalLightTable, lightTable)
                 }
         )
         return withBatchSheets
@@ -171,9 +176,11 @@ struct LibraryBrowser: View {
                 LightingGroupsSheet(frameIDs: orderedTargetIDs) { op in
                     batchNotice = "Applied: \(op.label)"
                 }
+                .environment(\.opticalLightTable, lightTable)
             }
             .sheet(isPresented: $showingProtectionSheet) {
                 BatchProtectionSheet(sessions: items, focusedFrameID: protectionFocusID)
+                    .environment(\.opticalLightTable, lightTable)
             }
             .sheet(isPresented: $showingBatchExportSheet) {
                 let defaultScope: BatchExportScope = !selection.isEmpty
@@ -552,15 +559,16 @@ struct LibraryBrowser: View {
                 HStack(spacing: 5) {
                     Image(systemName: library.contactBypassHeld ? "eye.slash.fill" : "eye.slash")
                         .font(.system(size: 12))
+                        .foregroundStyle(library.contactBypassHeld ? p.signal : p.inkSecondary)
                     Text(library.contactBypassHeld ? "Bypassing Finish" : "Hold Bypass")
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .foregroundStyle(library.contactBypassHeld ? .black : p.ink)
+                .foregroundStyle(library.contactBypassHeld ? p.invInk : p.ink)
                 .padding(.horizontal, 10).frame(height: 34)
-                .background(library.contactBypassHeld ? p.coral : p.surface,
-                            in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(library.contactBypassHeld ? p.coral : p.line, lineWidth: 0.75))
+                .background(library.contactBypassHeld ? p.invBg : p.surface,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(library.contactBypassHeld ? p.signal : p.line, lineWidth: library.contactBypassHeld ? 1.1 : 0.75))
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -608,9 +616,9 @@ struct LibraryBrowser: View {
                             Text("Undo Batch")
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        .foregroundStyle(.black)
+                        .foregroundStyle(p.invInk)
                         .padding(.horizontal, 10).frame(height: 34)
-                        .background(p.coral, in: RoundedRectangle(cornerRadius: 7))
+                        .background(p.invBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     }
                     .accessibilityIdentifier("batch-undo")
                 }
@@ -766,18 +774,19 @@ struct LibraryBrowser: View {
                                                     Image(systemName: "pin.fill").font(.system(size: 8))
                                                     Text("REF").font(.system(size: 8.5, weight: .bold, design: .monospaced))
                                                 }
-                                                .foregroundStyle(.black)
+                                                .foregroundStyle(FilmIdentity.signal)
                                                 .padding(.horizontal, 5.5).padding(.vertical, 2.5)
-                                                .background(p.coral, in: RoundedRectangle(cornerRadius: 3.5))
+                                                .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 3.5))
+                                                .overlay(RoundedRectangle(cornerRadius: 3.5).strokeBorder(FilmIdentity.signal.opacity(0.75), lineWidth: 0.75))
                                                 .shadow(radius: 2)
                                             }
                                             if isOverride {
                                                 Text("OVERRIDE")
                                                     .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                                                    .foregroundStyle(Color(red: 1.0, green: 0.61, blue: 0.49))
+                                                    .foregroundStyle(FilmIdentity.signal)
                                                     .padding(.horizontal, 5.5).padding(.vertical, 2.5)
                                                     .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 3.5))
-                                                    .overlay(RoundedRectangle(cornerRadius: 3.5).strokeBorder(p.coral.opacity(0.6), lineWidth: 0.7))
+                                                    .overlay(RoundedRectangle(cornerRadius: 3.5).strokeBorder(FilmIdentity.signal.opacity(0.6), lineWidth: 0.7))
                                             }
                                         }
                                         .padding(7)
@@ -886,8 +895,8 @@ struct LibraryBrowser: View {
                         Button("Set film") { showingStocks = true }
                             .font(.system(size: 11.5, weight: .semibold))
                             .padding(.horizontal, 14).frame(height: 34)
-                            .background(p.coral, in: Capsule(style: .continuous))
-                            .foregroundStyle(.black)
+                            .background(Color(red: 0.953, green: 0.949, blue: 0.933), in: Capsule(style: .continuous))
+                            .foregroundStyle(Color(red: 0.047, green: 0.047, blue: 0.055))
                             .popover(isPresented: $showingStocks) {
                                 if let s = chosen.first {
                                     StockList(session: s, batch: chosen, completed: { done() })
@@ -1167,7 +1176,7 @@ struct FrameLabel: View {
                 Text(session.filmName)
                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                     .lineLimit(1)
-                    .foregroundStyle(Color.marker)
+                    .foregroundStyle(FilmIdentity.signal)
             } else if session.edit.offset(.exposure) != 0 {
                 Text(Control.exposure.label(session.edit.offset(.exposure), unit: true))
                     .font(.system(size: 10, design: .monospaced))
@@ -1176,13 +1185,13 @@ struct FrameLabel: View {
             if override && showTitle {
                 Text(session.filmName)
                     .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.marker)
+                    .foregroundStyle(FilmIdentity.signal)
                     .lineLimit(1)
             }
             if session.edit.activeScan != nil {
                 Text(bypassed ? "BYPASS" : "FINISH")
                     .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(bypassed ? Color.white.opacity(0.55) : Color.marker)
+                    .foregroundStyle(bypassed ? Color.white.opacity(0.55) : FilmIdentity.signal)
             }
         }
     }

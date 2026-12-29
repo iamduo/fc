@@ -224,6 +224,7 @@ struct Gallery: View {
     @ObservedObject var m: Studio
     let inset: CGFloat
     @AppStorage("opticalLightTable") private var lightTable = false
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
     @ViewState private var tab = 0
     @ViewState private var density = 1
     @ViewState private var selecting = false
@@ -391,6 +392,7 @@ struct Gallery: View {
                     }
                     .popover(isPresented: $showingOverrides, arrowEdge: .bottom) {
                         MacOverridesPanel(m: m, roll: roll) { showingOverrides = false }
+                            .environment(\.opticalLightTable, lightTable)
                     }
                 }
                 if let id = (roll.recent + roll.frames).first(where: { tab != 2 || index.picks.contains($0) }) {
@@ -404,9 +406,10 @@ struct Gallery: View {
             if !frames.isEmpty {
                 Text("Bypass")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(m.contactBypassHeld ? accent : silver)
+                    .foregroundStyle(m.contactBypassHeld ? p.signal : p.inkSecondary)
                     .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(m.contactBypassHeld ? accent.opacity(0.20) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                    .background(m.contactBypassHeld ? p.signal.opacity(0.16) : p.surface, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(m.contactBypassHeld ? p.signal.opacity(0.6) : p.line, lineWidth: 0.7))
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { _ in if !m.contactBypassHeld { m.contactBypassHeld = true } }
@@ -533,7 +536,7 @@ struct Gallery: View {
                         if tab == 0 && roll == nil && !index.rolls.isEmpty {
                             HStack {
                                 Text("Rolls").font(.title2.weight(.medium))
-                                Text(String(format: "%02d", index.rolls.count))
+                                Text(String(format: "%02lld", Int64(index.rolls.count)))
                                     .font(.caption.monospaced()).foregroundStyle(silver)
                                 Spacer()
                                 Button { newRollIDs = [] } label: {
@@ -556,7 +559,7 @@ struct Gallery: View {
                             if !index.rolls.isEmpty { Hairline() }
                             HStack {
                                 Text("Singles").font(.title2.weight(.medium))
-                                Text(String(format: "%02d", frames.count))
+                                Text(String(format: "%02lld", Int64(frames.count)))
                                     .font(.caption.monospaced()).foregroundStyle(silver)
                                 Spacer()
                                 if index.rolls.isEmpty {
@@ -603,9 +606,11 @@ struct Gallery: View {
         }
         .sheet(item: $renamingRoll) { target in
             MacRenameRollPanel(m: m, roll: target) { renamingRoll = nil }
+                .environment(\.opticalLightTable, lightTable)
         }
         .sheet(isPresented: Binding(get: { newRollIDs != nil }, set: { if !$0 { newRollIDs = nil } })) {
             MacNewRollSheet(m: m, initialIDs: newRollIDs ?? []) { newRollIDs = nil }
+                .environment(\.opticalLightTable, lightTable)
         }
         .sheet(item: $copySyncSheetMode) { mode in
             if let primary = activePrimaryID {
@@ -617,6 +622,7 @@ struct Gallery: View {
                     lastProposalBuilder = { m.proposeSyncSelected(from: primary, to: capturedTargets, fields: ScanFieldGroup.allFields) }
                     activeProposal = prop
                 }
+                .environment(\.opticalLightTable, lightTable)
             }
         }
         .sheet(isPresented: $showAdjustSheet) {
@@ -625,15 +631,18 @@ struct Gallery: View {
                 lastProposalBuilder = { prop }
                 activeProposal = prop
             }
+            .environment(\.opticalLightTable, lightTable)
         }
         .sheet(isPresented: $showLightingGroupsSheet) {
             let targets = selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs
             MacLightingGroupsSheet(m: m, frameIDs: targets)
+                .environment(\.opticalLightTable, lightTable)
         }
         .sheet(isPresented: $showBatchExportSheet) {
             let defaultScope: BatchExportScope = !selectedOrderedIDs.isEmpty ? .selection : (roll != nil ? .roll : (tab == 2 ? .picks : .selection))
             MacBatchExportSheet(m: m, defaultScope: defaultScope, rollOverride: roll,
                                 explicitSelectionIDs: selectedOrderedIDs.isEmpty ? frames : selectedOrderedIDs)
+                .environment(\.opticalLightTable, lightTable)
         }
         .sheet(isPresented: Binding(get: { activeProposal != nil }, set: { if !$0 { activeProposal = nil } })) {
             if let prop = activeProposal {
@@ -645,6 +654,7 @@ struct Gallery: View {
                     ),
                     onRefresh: { lastProposalBuilder?() }
                 )
+                .environment(\.opticalLightTable, lightTable)
             }
         }
     }
@@ -690,7 +700,7 @@ struct Gallery: View {
             }.contextMenu { actions([id]) }
             HStack(spacing: 6) {
                 if let number {
-                    Text(String(format: "%02d", number + 1))
+                    Text(String(format: "%02lld", Int64(number + 1)))
                         .font(.caption.monospaced()).foregroundStyle(silver)
                 }
                 Text(frame.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
@@ -711,24 +721,20 @@ private struct MacOverridesPanel: View {
     @ObservedObject var m: Studio
     let roll: FilmRoll
     let close: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let currentRoll = m.library.index.rolls.first { $0.id == roll.id } ?? roll
         let stockName = selectableStocks.first { $0.0 == currentRoll.stockID }?.1 ?? currentRoll.stockID
         let list = currentRoll.frames.filter { m.library.frames[$0]?.follows(currentRoll) == false }
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                StockRule(diverged: true).frame(height: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Individual stocks").font(.headline)
-                    Text("Roll default: \(stockName)").font(.caption).foregroundStyle(silver)
-                }
-                Spacer()
-                Button("Done") { close() }.buttonStyle(.plain).foregroundStyle(silver)
+            OpticalSheetHeader(code: "01 / OVERRIDES", title: "Individual stocks", subtitle: "Roll default: \(stockName)") {
+                OpticalSecondaryButton(title: "Done", height: 28) { close() }
             }
-            Hairline()
+            OpticalHairline()
             if list.isEmpty {
-                Text("All frames follow \(stockName).").font(.callout).foregroundStyle(silver).padding(.vertical, 8)
+                Text("All frames follow \(stockName).").font(.callout).foregroundStyle(p.inkSecondary).padding(.vertical, 8)
             } else {
                 Button {
                     m.relink(list, to: currentRoll)
@@ -740,10 +746,10 @@ private struct MacOverridesPanel: View {
                             .fontWeight(.medium)
                         Spacer()
                     }
-                    .foregroundStyle(accent)
+                    .foregroundStyle(p.signal)
                     .padding(.horizontal, 10).frame(height: 36)
-                    .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(accent.opacity(0.35), lineWidth: 0.75))
+                    .background(p.signal.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.signal.opacity(0.35), lineWidth: 0.75))
                 }.buttonStyle(.plain)
 
                 ScrollView {
@@ -761,26 +767,21 @@ private struct MacOverridesPanel: View {
                                                 .frame(width: 64, height: 42).clipShape(RoundedRectangle(cornerRadius: 4))
                                             VStack(alignment: .leading, spacing: 2) {
                                                 HStack(spacing: 6) {
-                                                    if let num { Text(String(format: "%02d", num + 1)).font(.caption.monospaced()).foregroundStyle(silver) }
-                                                    Text(frame.edit.versionedName).font(.caption.weight(.medium)).foregroundStyle(accent)
+                                                    if let num { Text(String(format: "%02lld", Int64(num + 1))).font(.caption.monospaced()).foregroundStyle(p.inkSecondary) }
+                                                    Text(frame.edit.versionedName).font(.caption.weight(.medium)).foregroundStyle(p.signal)
                                                 }
-                                                Text(frame.url.lastPathComponent).font(.caption2).foregroundStyle(silver).lineLimit(1)
+                                                Text(frame.url.lastPathComponent).font(.caption2).foregroundStyle(p.inkSecondary).lineLimit(1)
                                             }
                                             Spacer(minLength: 0)
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain)
-                                    Button("Follow roll") {
+                                    OpticalSecondaryButton(title: "Follow roll", height: 26) {
                                         m.relink([id], to: currentRoll)
                                     }
-                                    .buttonStyle(.plain)
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 10).frame(height: 28)
-                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
                                 }
                                 .padding(8)
-                                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 7))
-                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(hairline, lineWidth: 0.5))
+                                .background(p.surface, in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.line, lineWidth: 0.7))
                             }
                         }
                     }
@@ -788,7 +789,9 @@ private struct MacOverridesPanel: View {
             }
         }
         .padding(18).frame(width: 360)
-        .background(FilmIdentity.panel).foregroundStyle(.white).preferredColorScheme(.dark)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
         .onChange(of: list.isEmpty) { _, empty in if empty { close() } }
     }
 }
@@ -852,7 +855,7 @@ struct Filmstrip: View {
                                         PrintCard(frame: frame, picked: false, selected: false, fill: true)
                                             .frame(width: 112, height: 70)
                                             .clipped()
-                                        Text(String(format: "%02dA", idx + 1))
+                                        Text(String(format: "%02lldA", Int64(idx + 1)))
                                             .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(Color(red: 1.0, green: 0.81, blue: 0.48))
                                             .padding(.horizontal, 4).padding(.vertical, 1.5)
@@ -894,13 +897,14 @@ private struct MacRollNameField: View {
     var placeholder = "Roll name"
     var focused: FocusState<Bool>.Binding
     var onSubmit: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
         HStack(spacing: 8) {
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(OpticalPalette(lightTable: lightTable).ink)
                 .focused(focused)
                 .onSubmit(onSubmit)
             if !text.isEmpty {
@@ -909,15 +913,15 @@ private struct MacRollNameField: View {
                     focused.wrappedValue = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(silver.opacity(0.75))
+                        .foregroundStyle(OpticalPalette(lightTable: lightTable).inkSecondary)
                 }.buttonStyle(.plain).help("Clear")
             }
         }
         .padding(.horizontal, 12).frame(height: 36)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+        .background(OpticalPalette(lightTable: lightTable).surface, in: RoundedRectangle(cornerRadius: 6))
         .overlay(
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(focused.wrappedValue ? accent : hairline, lineWidth: focused.wrappedValue ? 1.5 : 0.75)
+                .strokeBorder(focused.wrappedValue ? OpticalPalette(lightTable: lightTable).signal : OpticalPalette(lightTable: lightTable).lineStrong, lineWidth: focused.wrappedValue ? 1.5 : 0.75)
         )
     }
 }
@@ -926,6 +930,7 @@ private struct MacRenameRollPanel: View {
     @ObservedObject var m: Studio
     let roll: FilmRoll
     let close: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var name = ""
     @FocusState private var focused: Bool
 
@@ -940,6 +945,7 @@ private struct MacRenameRollPanel: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let covers = roll.frames.prefix(3).compactMap { m.library.frames[$0] }
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
@@ -951,41 +957,33 @@ private struct MacRenameRollPanel: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(hairline, lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.6))
                 } else {
                     StockRule(diverged: false).frame(height: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Rename roll").font(.headline)
+                    Text("Rename roll").font(.headline).foregroundStyle(p.ink)
                     Text("\(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")  ·  \(stockName)")
-                        .font(.caption.monospaced()).foregroundStyle(silver).lineLimit(1)
+                        .font(.caption.monospaced()).foregroundStyle(p.inkSecondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 5) {
                 MacRollNameField(text: $name, focused: $focused, onSubmit: commit)
                 if clean.isEmpty {
-                    Text("Enter a name for this roll.").font(.caption).foregroundStyle(accent)
+                    Text("Enter a name for this roll.").font(.caption).foregroundStyle(p.signal)
                 }
             }
             HStack(spacing: 8) {
                 Spacer()
-                Button { close() } label: {
-                    Text("Cancel").foregroundStyle(silver)
-                        .padding(.horizontal, 14).frame(height: 32)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
-                Button { commit() } label: {
-                    Text("Save").fontWeight(.semibold)
-                        .foregroundStyle(canSave ? .black : silver.opacity(0.55))
-                        .padding(.horizontal, 16).frame(height: 32)
-                        .background(canSave ? accent : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(.plain).disabled(!canSave).keyboardShortcut(.defaultAction)
+                OpticalSecondaryButton(title: "Cancel", height: 30) { close() }.keyboardShortcut(.cancelAction)
+                OpticalPrimaryButton(title: "Save", disabled: !canSave, height: 30) { commit() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(18).frame(width: 340)
-        .background(FilmIdentity.panel)
-        .foregroundStyle(.white).preferredColorScheme(.dark)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
         .onAppear {
             name = roll.name
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = true }
@@ -997,11 +995,13 @@ private struct MacNewRollSheet: View {
     @ObservedObject var m: Studio
     let initialIDs: [String]
     let close: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var name = ""
     @ViewState private var stockID = "negative"
     @ViewState private var selected: Set<String> = []
     @ViewState private var showUnderReview = false
     @FocusState private var focused: Bool
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     private var singles: [MacFrame] {
         let members = Set(m.library.index.rolls.flatMap(\.frames))
@@ -1030,16 +1030,16 @@ private struct MacNewRollSheet: View {
                 let active = stock.0 == stockID
                 Button { stockID = stock.0 } label: {
                     HStack(spacing: 7) {
-                        Capsule().fill(active ? accent : Color.white.opacity(0.22)).frame(width: 2.5, height: 14)
+                        Capsule().fill(active ? p.signal : p.lineStrong).frame(width: 2.5, height: 14)
                         Text(stock.1).font(.system(size: 12, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? .white : silver).lineLimit(1)
+                            .foregroundStyle(active ? p.ink : p.inkSecondary).lineLimit(1)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10).frame(height: 32)
-                    .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
+                    .background(active ? p.elevated : p.surface,
                                 in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(active ? accent : hairline, lineWidth: active ? 1.25 : 0.5))
+                        .strokeBorder(active ? p.signal : p.line, lineWidth: active ? 1.25 : 0.6))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
@@ -1050,19 +1050,15 @@ private struct MacNewRollSheet: View {
         let items = singles
         let allSelected = !items.isEmpty && selected.count == items.count
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                StockRule(diverged: false).frame(height: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("New roll").font(.title3.weight(.semibold))
-                    Text(initialIDs.isEmpty
-                         ? "Name the roll, choose a default stock, and add frames."
-                         : "\(initialIDs.count) \(initialIDs.count == 1 ? "photograph" : "photographs") ready to group.")
-                        .font(.caption).foregroundStyle(silver)
-                }
-                Spacer()
-            }
+            OpticalSheetHeader(
+                code: "01 / NEW ROLL",
+                title: "New roll",
+                subtitle: initialIDs.isEmpty
+                    ? "Name the roll, choose a default stock, and add frames."
+                    : "\(initialIDs.count) \(initialIDs.count == 1 ? "photograph" : "photographs") ready to group."
+            )
             .padding(20)
-            Hairline()
+            OpticalHairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -1079,16 +1075,16 @@ private struct MacNewRollSheet: View {
                                         HStack {
                                             Text("\(group.0.uppercased()) (\(group.1.count))")
                                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                                .foregroundStyle(silver)
+                                                .foregroundStyle(p.inkSecondary)
                                             Spacer()
                                             Image(systemName: showUnderReview ? "chevron.up" : "chevron.down")
-                                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(silver)
+                                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(p.inkSecondary)
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain)
                                 } else {
                                     Text(group.0.uppercased())
                                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(silver)
+                                        .foregroundStyle(p.inkSecondary)
                                 }
                                 if !isReview || showUnderReview {
                                     if isReview {
@@ -1097,7 +1093,7 @@ private struct MacNewRollSheet: View {
                                                 VStack(alignment: .leading, spacing: 6) {
                                                     Text("\(category.title.uppercased()) (\(items.count))")
                                                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                                        .foregroundStyle(silver.opacity(0.75))
+                                                        .foregroundStyle(p.inkTertiary)
                                                     rollStockGrid(items)
                                                 }
                                             }
@@ -1109,20 +1105,20 @@ private struct MacNewRollSheet: View {
                             }
                         }
                         Text("New imports inherit this stock. Existing singles keep their current look.")
-                            .font(.caption).foregroundStyle(silver)
+                            .font(.caption).foregroundStyle(p.inkSecondary)
                     }
                     if initialIDs.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             SmallCap("Import into roll")
                             Button(action: importIntoRoll) {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "plus").foregroundStyle(accent)
-                                    Text("Choose photographs…").fontWeight(.medium)
+                                    Image(systemName: "plus").foregroundStyle(p.signal)
+                                    Text("Choose photographs…").fontWeight(.medium).foregroundStyle(p.ink)
                                     Spacer()
                                 }
                                 .padding(.horizontal, 12).frame(height: 38)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+                                .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.lineStrong, lineWidth: 0.7))
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
@@ -1131,11 +1127,11 @@ private struct MacNewRollSheet: View {
                                 HStack {
                                     SmallCap("Or choose singles")
                                     Text(selected.isEmpty ? "\(items.count)" : "\(selected.count) of \(items.count)")
-                                        .font(.caption.monospaced()).foregroundStyle(selected.isEmpty ? silver : accent)
+                                        .font(.caption.monospaced()).foregroundStyle(selected.isEmpty ? p.inkSecondary : p.signal)
                                     Spacer()
                                     Button(allSelected ? "Clear" : "Select all") {
                                         selected = allSelected ? [] : Set(items.map(\.id))
-                                    }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(accent)
+                                    }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(p.signal)
                                 }
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 10)], spacing: 10) {
                                     ForEach(items) { frame in
@@ -1148,11 +1144,11 @@ private struct MacNewRollSheet: View {
                                                     .aspectRatio(1.48, contentMode: .fit)
                                                     .overlay(alignment: .topTrailing) {
                                                         Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                                                            .foregroundStyle(picked ? accent : .white.opacity(0.85))
+                                                            .foregroundStyle(picked ? p.signal : .white.opacity(0.85))
                                                             .shadow(radius: 2).padding(5)
                                                     }
                                                 Text(frame.url.lastPathComponent)
-                                                    .font(.caption2).foregroundStyle(picked ? .white : silver)
+                                                    .font(.caption2).foregroundStyle(picked ? p.ink : p.inkSecondary)
                                                     .lineLimit(1).truncationMode(.middle)
                                             }.contentShape(Rectangle())
                                         }.buttonStyle(.plain)
@@ -1176,31 +1172,24 @@ private struct MacNewRollSheet: View {
                 }
                 .padding(20)
             }
-            Hairline()
+            OpticalHairline()
             HStack(spacing: 10) {
-                Button { close() } label: {
-                    Text("Cancel").foregroundStyle(silver)
-                        .padding(.horizontal, 14).frame(height: 34)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                OpticalSecondaryButton(title: "Cancel", height: 32) { close() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 let count = initialIDs.isEmpty ? selected.count : initialIDs.count
                 if count > 0 {
                     Text("\(count) \(count == 1 ? "frame" : "frames")")
-                        .font(.caption.monospaced()).foregroundStyle(silver)
+                        .font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
                 }
-                Button { create() } label: {
-                    Text("Create").fontWeight(.semibold)
-                        .foregroundStyle(canCreate ? .black : silver.opacity(0.55))
-                        .padding(.horizontal, 18).frame(height: 34)
-                        .background(canCreate ? accent : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(.plain).disabled(!canCreate).keyboardShortcut(.defaultAction)
+                OpticalPrimaryButton(title: "Create", disabled: !canCreate, height: 32) { create() }.keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }
         .frame(width: 560, height: initialIDs.isEmpty && !items.isEmpty ? 560 : 380)
-        .background(FilmIdentity.panel)
-        .foregroundStyle(.white).tint(accent).preferredColorScheme(.dark)
+        .background(p.bg)
+        .foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
         .onAppear {
             name = m.library.index.nextRollName
             stockID = initialIDs.first.flatMap { m.library.frames[$0]?.edit.stockID }

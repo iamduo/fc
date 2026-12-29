@@ -113,10 +113,12 @@ internal fun ScanWorkspaceContent(
 @Composable
 private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit, apply: () -> Unit) {
     val palette = LocalOpticalPalette.current
+    val toggleMode = LocalOpticalModeToggle.current
     var menu by remember { mutableStateOf(false) }
-    var output by remember { mutableStateOf(false) }
+    var showOutputSheet by remember { mutableStateOf(false) }
     val roomy = width >= 750.dp
     val showGuide = width >= 390.dp
+    val showModeToggle = width >= 430.dp
     Row(
         Modifier
             .fillMaxWidth()
@@ -130,7 +132,7 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = s.stock.paper) { output = true }
+                    .clickable(enabled = s.stock.paper || s.stock.slide) { showOutputSheet = true }
                     .padding(horizontal = 4.dp)
                     .testTag("scan-output-menu"),
             ) {
@@ -143,34 +145,22 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
                     color = palette.ink,
                 )
                 Text(
-                    (s.outputTitle + if (s.stock.paper) " ▾" else "").uppercase(),
+                    (s.outputTitle + if (s.stock.paper || s.stock.slide) " ▾" else "").uppercase(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 0.7.sp,
-                    color = if (s.dirty) palette.coral else palette.ink2,
+                    color = if (s.dirty) palette.signal else palette.ink2,
                 )
-            }
-            DropdownMenu(expanded = output, onDismissRequest = { output = false }, containerColor = palette.rail) {
-                PrintPaper.entries.forEach { paper ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                paper.label,
-                                color = if (s.outputId == paper.code) palette.coral else palette.ink,
-                                fontWeight = if (s.outputId == paper.code) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                        onClick = { output = false; s.choose(paper) },
-                    )
-                }
             }
         }
         if (showGuide) ScanTextButton("Guide") { s.panel = ScanPanel.GUIDE }
         if (roomy) {
             ScanTextButton("Presets") { s.panel = ScanPanel.PRESETS }
             ScanTextButton("Proofs", s.pinned != null) { s.panel = ScanPanel.PROOFS }
+        }
+        if (showModeToggle) {
             OpticalModeToggleButton(compact = true)
         }
         IconButton(onClick = s::undo, enabled = s.canUndo, modifier = Modifier.size(36.dp)) {
@@ -191,7 +181,7 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.MoreHoriz, "Finish tools", tint = if (s.clipping || s.bypass) palette.coral else palette.ink2)
+                Icon(Icons.Default.MoreHoriz, "Finish tools", tint = if (s.clipping || s.bypass) palette.signal else palette.ink2)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.rail) {
                 @Composable fun option(title: String, action: () -> Unit) {
@@ -201,6 +191,9 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
                     if (!showGuide) option("Guide") { s.panel = ScanPanel.GUIDE }
                     option("Presets") { s.panel = ScanPanel.PRESETS }
                     option("Proofs") { s.panel = ScanPanel.PROOFS }
+                    if (!showModeToggle) {
+                        option(if (palette.isLight) "Switch to Darkroom" else "Switch to Light Table (D50)") { toggleMode() }
+                    }
                     HairlineDivider()
                 }
                 option(if (s.clipping) "Hide clipping" else "Show clipping") {
@@ -219,7 +212,7 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
         Button(
             onClick = apply,
             enabled = s.decision != null,
-            colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
             contentPadding = PaddingValues(horizontal = 12.dp),
             shape = RoundedCornerShape(7.dp),
             modifier = Modifier.height(34.dp).testTag("scan-apply"),
@@ -230,6 +223,21 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
                 fontWeight = FontWeight.SemiBold,
             )
         }
+    }
+    if (showOutputSheet) {
+        OutputPickerSheet(
+            stock = s.stock,
+            edit = s.draft,
+            stockName = film,
+            onSelectPaper = { paper -> s.choose(paper) },
+            onSelectSlideView = { mode ->
+                if (mode == "lightbox") s.select(ScanMode.LIGHTBOX) else s.select(ScanMode.ADJUSTED)
+            },
+            onCompare = if (s.stock.paper) {
+                { s.select(ScanMode.OUTPUTS) }
+            } else null,
+            onDismiss = { showOutputSheet = false },
+        )
     }
 }
 

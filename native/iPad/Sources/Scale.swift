@@ -44,6 +44,7 @@ struct VisualScale: View {
         }
         .popover(item: $precise) { axis in
             Precision(session: session, axis: axis)
+                .environment(\.opticalLightTable, lightTable)
         }
     }
 
@@ -390,10 +391,7 @@ struct Precision: View {
             VStack(spacing: 12) {
                 HStack {
                     PanelHeading(title: session.title(for: axis), caption: axis.ev ? "Manual offset in EV" : "Manual offset")
-                    Button("Apply") { apply() }
-                        .font(.body.weight(.semibold)).foregroundStyle(p.coral)
-                        .frame(minWidth: 56, minHeight: 44)
-                        .disabled(numeric == nil)
+                    OpticalPrimaryButton(title: "Apply", disabled: numeric == nil, height: 34) { apply() }
                 }
                 HStack {
                     step(-1)

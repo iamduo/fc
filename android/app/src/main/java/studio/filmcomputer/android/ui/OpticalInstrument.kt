@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -177,7 +179,7 @@ fun OpticalSectionHeader(
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.0.sp,
                 color = when {
-                    trailingAccent -> palette.coral
+                    trailingAccent -> palette.signal
                     onTrailingClick != null -> palette.ink
                     else -> palette.ink2
                 },
@@ -226,7 +228,7 @@ sealed interface ReticleMode {
 
 /**
  * Circular darkroom photometer / sensitometer reticle.
- * Renders a 48-tick outer lens-barrel graduation ring, coral outer index chevron,
+ * Renders a 48-tick outer lens-barrel graduation ring, Rebate Gold outer index chevron,
  * machined dark anodized bezel (with crisp double machined rim in Light Table mode),
  * and an inner glass aperture for H&D / E-6 reversal curve, interactive 2D Color Head,
  * live Tone Loupe, or Horizon Level.
@@ -302,12 +304,12 @@ fun OpticalReticle(
         val cy = this.size.height * 0.5f
         val center = Offset(cx, cy)
         val housingR = side * 0.47f
-        val coral = palette.coral
+        val signal = palette.wellSignal
 
         // Double machined rim in Light Table mode so the dark anodized reticle seats physically into baryta paper
         if (palette.isLight) {
             drawCircle(
-                color = Color(0x29151517),
+                color = Color(0x29141418),
                 radius = housingR + 1.5.dp.toPx(),
                 center = center,
                 style = Stroke(width = 1.4.dp.toPx()),
@@ -368,7 +370,7 @@ fun OpticalReticle(
                 lineTo(cx, cy - rOut + chevDepth)
                 close()
             }
-            drawPath(p, color = coral)
+            drawPath(p, color = signal)
         }
 
         // Inner circular glass aperture
@@ -412,7 +414,7 @@ fun OpticalReticle(
                         drawPath(path, color = col, style = Stroke(width = 1.35.dp.toPx()))
                     }
 
-                    // Live middle-gray placement crosshair & coral dot
+                    // Live middle-gray placement crosshair & Rebate Gold dot
                     val u = (0.5 + mode.value / 4.2).coerceIn(0.14, 0.86)
                     val rawD = 1.0 / (1.0 + exp(-7.0 * (u - 0.5 - shift * 0.45)))
                     val d = if (mode.isSlide) 1.0 - rawD else rawD
@@ -420,12 +422,12 @@ fun OpticalReticle(
                     val my = y0 - (d * (y0 - y1)).toFloat()
 
                     drawLine(
-                        color = coral.copy(alpha = 0.48f),
+                        color = signal.copy(alpha = 0.48f),
                         start = Offset(mx, cy - innerR),
                         end = Offset(mx, cy + innerR),
                         strokeWidth = 0.9.dp.toPx(),
                     )
-                    drawCircle(color = coral, radius = 3.2.dp.toPx(), center = Offset(mx, my))
+                    drawCircle(color = signal, radius = 3.2.dp.toPx(), center = Offset(mx, my))
                     drawCircle(
                         color = Color.White,
                         radius = 6.2.dp.toPx(),
@@ -479,7 +481,7 @@ fun OpticalReticle(
                     val bx = cx + ((mode.warmth / mode.maxWarmth).coerceIn(-1.0, 1.0) * (innerR * 0.66)).toFloat()
                     val by = cy - ((mode.tint / mode.maxTint).coerceIn(-1.0, 1.0) * (innerR * 0.66)).toFloat()
                     drawLine(Color.White.copy(alpha = 0.45f), center, Offset(bx, by), 1.dp.toPx())
-                    drawCircle(color = coral, radius = 3.5.dp.toPx(), center = Offset(bx, by))
+                    drawCircle(color = signal, radius = 3.5.dp.toPx(), center = Offset(bx, by))
                     drawCircle(Color.White, radius = 6.5.dp.toPx(), center = Offset(bx, by), style = Stroke(1.1.dp.toPx()))
                 }
 
@@ -568,16 +570,16 @@ fun OpticalReticle(
                         end = Offset(cx + innerR * 0.78f, cy),
                         strokeWidth = 1.dp.toPx(),
                     )
-                    // Tilting coral horizon bar
+                    // Tilting Rebate Gold horizon bar
                     rotate(degrees = mode.angleDeg.toFloat(), pivot = center) {
                         drawLine(
-                            color = coral,
+                            color = signal,
                             start = Offset(cx - innerR * 0.68f, cy),
                             end = Offset(cx + innerR * 0.68f, cy),
                             strokeWidth = 1.9.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
-                        drawCircle(color = coral, radius = 3.2.dp.toPx(), center = center)
+                        drawCircle(color = signal, radius = 3.2.dp.toPx(), center = center)
                     }
                     val caption = textMeasurer.measure(
                         text = "HORIZON LEVEL",
@@ -606,8 +608,8 @@ data class StockRebateMeta(
     val edgeColor: Color,
 )
 
-fun stockRebateMeta(stock: Stock?): StockRebateMeta {
-    if (stock == null) return StockRebateMeta("C-41", "5500K", "400", Color(0xFFFF7852))
+fun stockRebateMeta(stock: Stock?, palette: OpticalPalette = DarkroomPalette): StockRebateMeta {
+    if (stock == null) return StockRebateMeta("C-41", "5500K", "400", palette.signal)
     val id = stock.id.lowercase()
     val name = stock.name.lowercase()
     val chemistry = when {
@@ -634,13 +636,13 @@ fun stockRebateMeta(stock: Stock?): StockRebateMeta {
             ?: if (stock.slide) "100" else if (stock.instant) "600" else "400"
     }
     val edgeColor = when {
-        stock.tungsten || id.contains("800t") || id.contains("500t") -> Color(0xFF5EBDFF)
-        stock.slide && (id.contains("velvia") || id.contains("provia")) -> Color(0xFF74E7BF)
-        stock.slide && id.contains("kodachrome") -> Color(0xFFFFCF7A)
-        stock.slide -> Color(0xFF74E7BF)
-        stock.instant -> Color(0xFFE076D2)
-        id == "neutral" -> Color(0xFF8C8C92)
-        else -> Color(0xFFFF7852)
+        stock.tungsten || id.contains("800t") || id.contains("500t") -> palette.curveBlue
+        stock.slide && (id.contains("velvia") || id.contains("provia")) -> palette.curveGreen
+        stock.slide && id.contains("kodachrome") -> palette.curveAmber
+        stock.slide -> palette.curveGreen
+        stock.instant -> palette.curveMagenta
+        id == "neutral" -> palette.ink2
+        else -> palette.signal
     }
     return StockRebateMeta(chemistry, illuminant, speed, edgeColor)
 }
@@ -653,22 +655,28 @@ fun stockRebateMeta(stock: Stock?): StockRebateMeta {
 fun ArchivalRebateBadge(
     stock: Stock,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    highlighted: Boolean = false,
 ) {
     val palette = LocalOpticalPalette.current
-    val meta = remember(stock.id) { stockRebateMeta(stock) }
-    val shape = RoundedCornerShape(7.dp)
+    val meta = remember(stock.id, palette.mode) { stockRebateMeta(stock, palette) }
+    val shape = RoundedCornerShape(if (compact) 6.dp else 7.dp)
 
     Column(
         modifier = modifier
-            .width(84.dp)
+            .width(if (compact) 62.dp else 84.dp)
             .clip(shape)
-            .background(palette.surface)
-            .border(1.dp, palette.lineStrong, shape)
-            .padding(horizontal = 7.dp, vertical = 6.dp),
+            .background(if (highlighted) palette.elev else palette.surface)
+            .border(
+                width = if (highlighted) 1.2.dp else 1.dp,
+                color = if (highlighted) palette.signal else palette.lineStrong,
+                shape = shape,
+            )
+            .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = if (compact) 4.dp else 6.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        SprocketRow(palette.lineStrong)
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        SprocketRow(if (highlighted) palette.signal.copy(alpha = 0.72f) else palette.lineStrong, count = if (compact) 4 else 5)
+        Column(modifier = Modifier.padding(vertical = if (compact) 2.5.dp else 4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -676,46 +684,53 @@ fun ArchivalRebateBadge(
             ) {
                 Text(
                     text = meta.chemistry,
-                    fontSize = 7.5.sp,
+                    fontSize = if (compact) 6.5.sp else 7.5.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,
-                    color = palette.ink2,
+                    color = if (highlighted) palette.signal else palette.ink2,
                     maxLines = 1,
                 )
-                Text(
-                    text = meta.illuminant,
-                    fontSize = 7.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.ink2,
-                    maxLines = 1,
-                )
+                if (!compact) {
+                    Text(
+                        text = meta.illuminant,
+                        fontSize = 7.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.ink2,
+                        maxLines = 1,
+                    )
+                }
             }
             Text(
                 text = meta.speed,
-                fontSize = if (meta.speed.length >= 4) 19.sp else 23.sp,
+                fontSize = when {
+                    compact && meta.speed.length >= 4 -> 13.sp
+                    compact -> 16.sp
+                    meta.speed.length >= 4 -> 19.sp
+                    else -> 23.sp
+                },
                 fontWeight = FontWeight.Medium,
-                letterSpacing = (-0.8).sp,
-                lineHeight = 24.sp,
+                letterSpacing = (-0.7).sp,
+                lineHeight = if (compact) 17.sp else 24.sp,
                 color = palette.ink,
                 maxLines = 1,
             )
         }
-        SprocketRow(palette.lineStrong)
+        SprocketRow(if (highlighted) palette.signal.copy(alpha = 0.72f) else palette.lineStrong, count = if (compact) 4 else 5)
     }
 }
 
 @Composable
-private fun SprocketRow(color: Color) {
+private fun SprocketRow(color: Color, count: Int = 5) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (count <= 4) 3.dp else 4.dp),
     ) {
-        repeat(5) {
+        repeat(count) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(3.dp)
+                    .height(if (count <= 4) 2.5.dp else 3.dp)
                     .clip(RoundedCornerShape(1.dp))
                     .background(color),
             )
@@ -762,7 +777,7 @@ fun SpectralSensitivityCard(
                 fontSize = 8.5.sp,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 0.8.sp,
-                color = if (mountedFilter != null) palette.coral else palette.ink2,
+                color = if (mountedFilter != null) palette.signal else palette.ink2,
             )
         }
 
@@ -900,7 +915,7 @@ fun SpectralSensitivityCard(
 
 /**
  * 41-tick etched 1 dp micrometer caliper track with center baseline dot and symmetric
- * chevron + hairline needle. Optical Coral ONLY when `focused == true`; crisp ink on
+ * chevron + hairline needle. Rebate Gold ONLY when `focused == true`; crisp ink on
  * secondary tracks.
  */
 @Composable
@@ -1019,9 +1034,9 @@ fun OpticalCaliperSlider(
             center = Offset(defX, size.height - 2.5.dp.toPx()),
         )
 
-        // Symmetric chevron + hairline needle (Coral ONLY on focused track; crisp ink on secondary!)
+        // Symmetric chevron + hairline needle (Rebate Gold ONLY on focused track; crisp ink on secondary!)
         val cx = pad + norm * usable
-        val needleColor = if (focused) palette.coral else palette.ink.copy(alpha = 0.94f)
+        val needleColor = if (focused) palette.signal else palette.ink.copy(alpha = 0.94f)
         val capHalf = 3.6.dp.toPx()
         val capH = 4.6.dp.toPx()
         val chevron = Path().apply {
@@ -1040,7 +1055,7 @@ fun OpticalCaliperSlider(
 }
 
 /**
- * Precision monochrome anodized switch (keeps Optical Coral strictly for measurement fiducials).
+ * Precision monochrome anodized switch (keeps Rebate Gold strictly for measurement fiducials).
  */
 @Composable
 fun OpticalMeterSwitch(
@@ -1110,18 +1125,19 @@ fun OpticalDockButton(
     label: String,
     active: Boolean = false,
     accent: Boolean = false,
+    uppercase: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val palette = LocalOpticalPalette.current
     val bg = when {
-        accent -> palette.coral
+        accent -> palette.wellSignal
         active -> Color(0xFFF3F2EE)
         else -> Color.Transparent
     }
     val fg = when {
         accent -> Color(0xFF0A0A0C)
-        active -> Color(0xFF0C0C0E)
+        active -> Color(0xFF0A0A0C)
         else -> Color(0xCCF3F2EE)
     }
     Row(
@@ -1135,7 +1151,7 @@ fun OpticalDockButton(
     ) {
         if (leading != null) leading()
         Text(
-            text = label.uppercase(),
+            text = if (uppercase) label.uppercase() else label,
             fontSize = 9.5.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = if (active || accent) FontWeight.SemiBold else FontWeight.Medium,
@@ -1248,13 +1264,13 @@ fun OpticalPill(
     val palette = LocalOpticalPalette.current
     val shape = RoundedCornerShape(6.dp)
     val bg = when {
-        accent && active -> palette.coral
+        accent && active -> palette.signal
         active -> palette.invBg
         else -> palette.elev
     }
     val fg = when {
         !enabled -> palette.ink3
-        accent && active -> Color(0xFF0A0A0C)
+        accent && active -> palette.invInk
         active -> palette.invInk
         else -> palette.ink2
     }
@@ -1330,4 +1346,25 @@ fun OpticalSegmentedBar(
             }
         }
     }
+}
+
+/** Mode-aware calibrated colors for text inputs inside Optical Instrument dialogs & sheets. */
+@Composable
+fun opticalTextFieldColors(): TextFieldColors {
+    val palette = LocalOpticalPalette.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.ink,
+        unfocusedTextColor = palette.ink,
+        disabledTextColor = palette.ink3,
+        cursorColor = palette.signal,
+        focusedBorderColor = palette.signal,
+        unfocusedBorderColor = palette.lineStrong,
+        errorBorderColor = palette.danger,
+        focusedLabelColor = palette.signal,
+        unfocusedLabelColor = palette.ink2,
+        focusedSuffixColor = palette.ink2,
+        unfocusedSuffixColor = palette.ink2,
+        focusedContainerColor = palette.surface,
+        unfocusedContainerColor = palette.surface,
+    )
 }

@@ -336,6 +336,8 @@ struct MacBatchCopySyncSheet: View {
     let targetIDs: [String]
     let onPreview: (BatchProposal) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     @ViewState private var chosenGroups: Set<ScanFieldGroup> = [.tone, .color]
     @ViewState private var customFields: Set<String> = []
@@ -352,24 +354,29 @@ struct MacBatchCopySyncSheet: View {
     var body: some View {
         let primaryName = m.library.frames[primaryID]?.url.lastPathComponent ?? "Primary"
         VStack(alignment: .leading, spacing: 14) {
-            Text(mode == .paste ? "Copy Finish Settings" : "Sync Selected Settings")
-                .font(.system(size: 16, weight: .semibold))
-            Text(mode == .paste
-                 ? "Copy selected Finish settings from \(primaryName) to your local clipboard. Each frame keeps its own analysis, crop, locks and grain seed."
-                 : "Copy selected Finish settings from \(primaryName) to \(targetIDs.filter { $0 != primaryID }.count) other frames. Each frame keeps its own Lab Tech analysis, film exposure and crop.")
-                .font(.system(size: 11)).foregroundStyle(silver)
+            OpticalSheetHeader(
+                code: mode == .paste ? "01 / COPY FINISH" : "01 / SYNC SELECTION",
+                title: mode == .paste ? "Copy Finish Settings" : "Sync Selected Settings",
+                subtitle: mode == .paste
+                    ? "Copy selected Finish settings from \(primaryName) to your local clipboard. Each frame keeps its own analysis, crop, locks and grain seed."
+                    : "Copy selected Finish settings from \(primaryName) to \(targetIDs.filter { $0 != primaryID }.count) other frames. Each frame keeps its own Lab Tech analysis, film exposure and crop."
+            )
+            OpticalHairline()
 
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(ScanFieldGroup.allCases) { grp in
-                    Toggle(grp.title, isOn: Binding(
-                        get: { chosenGroups.contains(grp) },
-                        set: { on in
-                            if on { chosenGroups.insert(grp) } else { chosenGroups.remove(grp) }
-                            customFields = Set(chosenGroups.flatMap(\.fields))
-                        }
-                    ))
-                    .toggleStyle(.checkbox)
+            OpticalCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(ScanFieldGroup.allCases) { grp in
+                        Toggle(grp.title, isOn: Binding(
+                            get: { chosenGroups.contains(grp) },
+                            set: { on in
+                                if on { chosenGroups.insert(grp) } else { chosenGroups.remove(grp) }
+                                customFields = Set(chosenGroups.flatMap(\.fields))
+                            }
+                        ))
+                        .toggleStyle(.checkbox)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             DisclosureGroup("Choose individual fields", isExpanded: $showIndividualFields) {
@@ -384,12 +391,13 @@ struct MacBatchCopySyncSheet: View {
                         }
                     }.padding(.top, 6)
                 }.frame(maxHeight: 150)
-            }.font(.system(size: 11)).foregroundStyle(silver)
+            }.font(.system(size: 11)).foregroundStyle(p.inkSecondary)
 
+            OpticalHairline()
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(mode == .paste ? "Copy to Clipboard" : "Preview Sync…") {
+                OpticalSecondaryButton(title: "Cancel", height: 32) { dismiss() }.keyboardShortcut(.cancelAction)
+                OpticalPrimaryButton(title: mode == .paste ? "Copy to Clipboard" : "Preview Sync…", disabled: effectiveFields.isEmpty, height: 32) {
                     if mode == .paste {
                         m.copyScanSettings(from: primaryID, fields: effectiveFields)
                         dismiss()
@@ -398,12 +406,12 @@ struct MacBatchCopySyncSheet: View {
                         onPreview(prop)
                     }
                 }
-                .buttonStyle(.borderedProminent).tint(accent)
-                .disabled(effectiveFields.isEmpty)
             }
         }
         .padding(20).frame(width: 480)
-        .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
         .onAppear { customFields = Set(chosenGroups.flatMap(\.fields)) }
     }
 }
@@ -413,6 +421,8 @@ struct MacBatchAdjustSheet: View {
     let targetIDs: [String]
     let onPreview: (BatchProposal) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     @ViewState private var exposureDelta = 0.0
     @ViewState private var midtonesDelta = 0.0
@@ -434,45 +444,65 @@ struct MacBatchAdjustSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Adjust Selection (Relative)").font(.system(size: 16, weight: .semibold))
-            Text("Adjust each frame relative to its current finish. Preview highlights adjustments that reach a limit.")
-                .font(.system(size: 11)).foregroundStyle(silver)
+            OpticalSheetHeader(
+                code: "01 / RELATIVE NUDGE",
+                title: "Adjust Selection (Relative)",
+                subtitle: "Adjust each frame relative to its current finish. Preview highlights adjustments that reach a limit."
+            )
+            OpticalHairline()
 
-            nudgeRow(ScanControl.exposure.shortTitle, value: $exposureDelta, range: -1.5...1.5, step: 0.05, fmt: "%+.2f EV")
-            nudgeRow("Midtones", value: $midtonesDelta, range: -40...40, step: 2, fmt: "%+.0f")
-            nudgeRow("Contrast", value: $contrastDelta, range: -40...40, step: 2, fmt: "%+.0f")
-            nudgeRow("Warmth", value: $warmthDelta, range: -0.30...0.30, step: 0.01, fmt: "%+.2f")
-            nudgeRow("Tint", value: $tintDelta, range: -0.25...0.25, step: 0.01, fmt: "%+.2f")
-            nudgeRow("Saturation", value: $saturationDelta, range: -50...50, step: 2, fmt: "%+.0f%%")
+            OpticalCard {
+                VStack(spacing: 10) {
+                    nudgeRow(ScanControl.exposure.shortTitle, value: $exposureDelta, range: -1.5...1.5, step: 0.05, fmt: "%+.2f EV")
+                    nudgeRow("Midtones", value: $midtonesDelta, range: -40...40, step: 2, fmt: "%+.0f")
+                    nudgeRow("Contrast", value: $contrastDelta, range: -40...40, step: 2, fmt: "%+.0f")
+                    nudgeRow("Warmth", value: $warmthDelta, range: -0.30...0.30, step: 0.01, fmt: "%+.2f")
+                    nudgeRow("Tint", value: $tintDelta, range: -0.25...0.25, step: 0.01, fmt: "%+.2f")
+                    nudgeRow("Saturation", value: $saturationDelta, range: -50...50, step: 2, fmt: "%+.0f%%")
+                }
+            }
 
+            OpticalHairline()
             HStack {
-                Button("Zero") {
+                OpticalSecondaryButton(title: "Zero", height: 32) {
                     exposureDelta = 0; midtonesDelta = 0; contrastDelta = 0
                     warmthDelta = 0; tintDelta = 0; saturationDelta = 0
                 }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Preview Adjustment…") {
+                OpticalSecondaryButton(title: "Cancel", height: 32) { dismiss() }.keyboardShortcut(.cancelAction)
+                OpticalPrimaryButton(title: "Preview Adjustment…", disabled: deltas.isEmpty, height: 32) {
                     let parts = deltas.map { "\(ScanFieldGroup.label(for: $0.key)) \(String(format: "%+.2f", $0.value))" }.sorted()
                     let prop = m.proposeAdjustSelection(targetIDs: targetIDs, deltas: deltas, label: parts.joined(separator: ", "))
                     dismiss()
                     onPreview(prop)
                 }
-                .buttonStyle(.borderedProminent).tint(accent)
-                .disabled(deltas.isEmpty)
             }
         }
-        .padding(20).frame(width: 480)
-        .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+        .padding(20).frame(width: 490)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
     }
 
     private func nudgeRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, fmt: String) -> some View {
-        HStack(spacing: 10) {
-            Text(label).font(.system(size: 12)).frame(width: 82, alignment: .leading)
-            Slider(value: value, in: range, step: step)
+        let active = abs(value.wrappedValue) > 1e-4
+        return HStack(spacing: 10) {
+            Text(label).font(.system(size: 12)).foregroundStyle(p.ink).frame(width: 82, alignment: .leading)
+            CalibratedScale(
+                value: value.wrappedValue,
+                range: range,
+                defaultValue: 0,
+                step: step,
+                majorCount: 4,
+                minorPerMajor: 5,
+                height: 22,
+                focused: active,
+                onPreview: { value.wrappedValue = $0 },
+                onCommit: {}
+            )
             Text(String(format: fmt, value.wrappedValue))
-                .font(.system(size: 11).monospacedDigit()).frame(width: 68, alignment: .trailing)
-                .foregroundStyle(abs(value.wrappedValue) > 1e-4 ? accent : silver)
+                .font(.system(size: 11, design: .monospaced)).monospacedDigit().frame(width: 68, alignment: .trailing)
+                .foregroundStyle(active ? p.signal : p.inkSecondary)
         }
     }
 }
@@ -484,34 +514,31 @@ struct MacBatchPreviewSheet: View {
     @Binding var proposal: BatchProposal
     let onRefresh: () -> BatchProposal?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @ViewState private var errorText: String? = nil
+    private var p: OpticalPalette { OpticalPalette(lightTable: lightTable) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(proposal.summaryTitle).font(.system(size: 16, weight: .semibold))
-                    Text("Source: \(proposal.sourceLabel)")
-                        .font(.system(size: 11)).foregroundStyle(silver)
-                }
-                Spacer()
+            OpticalSheetHeader(code: "01 / BATCH DIFF", title: proposal.summaryTitle, subtitle: "Source: \(proposal.sourceLabel)") {
                 countsBar
             }
+            OpticalHairline()
 
             if !proposal.staleFrameIDs.isEmpty {
                 HStack {
                     Text("\(proposal.staleFrameIDs.count) frame(s) changed during review. Refresh to re-evaluate.")
-                        .font(.system(size: 11)).foregroundStyle(.orange)
+                        .font(.system(size: 11)).foregroundStyle(p.signal)
                     Spacer()
-                    Button("Refresh preview") {
+                    OpticalSecondaryButton(title: "Refresh preview", active: true, height: 26) {
                         if let fresh = onRefresh() { proposal = fresh; errorText = nil }
-                    }.buttonStyle(.bordered)
+                    }
                 }
-                .padding(8).background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                .padding(8).background(p.signal.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
             }
 
             if let err = errorText {
-                Text(err).font(.system(size: 11)).foregroundStyle(accent)
+                Text(err).font(.system(size: 11)).foregroundStyle(p.signal)
             }
 
             ScrollView {
@@ -527,41 +554,43 @@ struct MacBatchPreviewSheet: View {
 
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
-                                    Text(item.title).font(.system(size: 12, weight: .medium))
-                                    Text(item.stockLabel).font(.system(size: 10)).foregroundStyle(silver)
+                                    Text(item.title).font(.system(size: 12, weight: .medium)).foregroundStyle(p.ink)
+                                    Text(item.stockLabel).font(.system(size: 10, design: .monospaced)).foregroundStyle(p.inkSecondary)
                                     outcomeBadge(item.outcome)
                                 }
                                 if item.outcome.isEligible {
                                     Text(diffSummary(before: item.beforeScan, after: item.afterScan,
                                                      beforeOut: item.beforeOutputID, afterOut: item.afterOutputID))
-                                        .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.82))
+                                        .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(p.ink.opacity(0.82))
                                 }
                                 if !item.limitedFields.isEmpty {
                                     let limText = item.limitedFields.map {
                                         "\(ScanFieldGroup.label(for: $0.field)): requested \(String(format: "%+.2f", $0.requested)) → \(String(format: "%+.2f", $0.effective))"
                                     }.joined(separator: " · ")
-                                    Text("Clamped: \(limText)").font(.system(size: 10)).foregroundStyle(.orange)
+                                    Text("Clamped: \(limText)").font(.system(size: 10)).foregroundStyle(p.signal)
                                 }
                                 if !item.protectedFields.isEmpty {
                                     Text("Protected groups kept untouched (\(item.protectedFields.count) fields)")
-                                        .font(.system(size: 10)).foregroundStyle(silver)
+                                        .font(.system(size: 10)).foregroundStyle(p.inkSecondary)
                                 }
                             }
                             Spacer()
                         }
                         .padding(9)
-                        .background(Color.white.opacity(item.willApply ? 0.06 : 0.025), in: RoundedRectangle(cornerRadius: 7))
+                        .background(item.willApply ? p.surface : p.bg.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.line, lineWidth: 0.7))
                     }
                 }
             }
             .frame(minHeight: 260)
 
+            OpticalHairline()
             HStack {
                 Text("Source exposure, Lab Tech analysis, crop, locks, and seed remain preserved per frame.")
-                    .font(.system(size: 10)).foregroundStyle(silver)
+                    .font(.system(size: 10)).foregroundStyle(p.inkSecondary)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply to \(proposal.applyCount) Frame\(proposal.applyCount == 1 ? "" : "s")") {
+                OpticalSecondaryButton(title: "Cancel", height: 32) { dismiss() }.keyboardShortcut(.cancelAction)
+                OpticalPrimaryButton(title: "Apply to \(proposal.applyCount) Frame\(proposal.applyCount == 1 ? "" : "s")", disabled: proposal.applyCount == 0, height: 32) {
                     do {
                         _ = try m.commitBatchProposal(&proposal)
                         dismiss()
@@ -569,40 +598,40 @@ struct MacBatchPreviewSheet: View {
                         errorText = error.localizedDescription
                     }
                 }
-                .buttonStyle(.borderedProminent).tint(accent)
-                .disabled(proposal.applyCount == 0)
             }
         }
-        .padding(20).frame(width: 700, height: 520)
-        .background(graphite).foregroundStyle(.white).preferredColorScheme(.dark)
+        .padding(20).frame(width: 700, height: 525)
+        .background(p.bg).foregroundStyle(p.ink).tint(p.signal)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
     }
 
     private var countsBar: some View {
         HStack(spacing: 8) {
-            statPill("Changed", proposal.changedCount, .white)
-            if proposal.limitedCount > 0 { statPill("Limited", proposal.limitedCount, .orange) }
-            if proposal.unchangedCount > 0 { statPill("Unchanged", proposal.unchangedCount, silver) }
-            if proposal.skippedCount > 0 { statPill("Skipped", proposal.skippedCount, silver) }
+            statPill("Changed", proposal.changedCount, p.ink)
+            if proposal.limitedCount > 0 { statPill("Limited", proposal.limitedCount, p.signal) }
+            if proposal.unchangedCount > 0 { statPill("Unchanged", proposal.unchangedCount, p.inkSecondary) }
+            if proposal.skippedCount > 0 { statPill("Skipped", proposal.skippedCount, p.inkSecondary) }
         }
     }
 
     private func statPill(_ title: String, _ count: Int, _ color: Color) -> some View {
         Text("\(title): \(count)")
-            .font(.system(size: 10, weight: .medium)).monospacedDigit()
+            .font(.system(size: 10, weight: .medium, design: .monospaced)).monospacedDigit()
             .foregroundStyle(color)
             .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Color.white.opacity(0.07), in: Capsule())
+            .background(p.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(p.line, lineWidth: 0.7))
     }
 
     private func outcomeBadge(_ outcome: BatchFrameOutcome) -> some View {
         let color: Color
         switch outcome {
-        case .changed: color = accent
-        case .limited: color = .orange
-        case .unchanged, .skipped: color = silver
+        case .changed, .limited: color = p.signal
+        case .unchanged, .skipped: color = p.inkSecondary
         }
         return Text(outcome.label)
-            .font(.system(size: 10, weight: .medium))
+            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
             .foregroundStyle(color)
             .padding(.horizontal, 6).padding(.vertical, 1.5)
             .background(color.opacity(0.14), in: Capsule())

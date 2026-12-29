@@ -86,7 +86,7 @@ fun DarkroomShutterIcon(size: Dp = 17.dp, modifier: Modifier = Modifier) {
             style = Stroke(width = max(1.5f, this.size.minDimension * 0.085f)),
         )
         drawCircle(
-            color = palette.coral,
+            color = palette.signal,
             radius = r * 0.34f,
             center = c,
         )
@@ -185,7 +185,7 @@ fun PanelOption(
                     text = detail,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = if (selected) palette.coral else palette.ink3,
+                    color = if (selected) palette.signal else palette.ink3,
                     maxLines = 1,
                 )
             }
@@ -209,7 +209,7 @@ fun PanelOption(
 
 /**
  * Precision monochrome anodized switch matching Optical Instrument v3.
- * Keeps coral strictly reserved for measurement fiducials.
+ * Keeps Rebate Gold strictly reserved for measurement fiducials.
  */
 @Composable
 fun PanelSwitch(
@@ -238,8 +238,8 @@ internal fun Modifier.proofBorder(current: Boolean): Modifier =
         border(0.75.dp, Color(0x26FFFFFF))
     }
 
-/** Optically centered coral index chevron + hairline needle. */
-private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float, coral: Color) {
+/** Optically centered Rebate Gold index chevron + hairline needle. */
+private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float, signal: Color) {
     val capHalf = 4.dp.toPx()
     val capH = 5.2.dp.toPx()
     val cap = Path().apply {
@@ -248,9 +248,9 @@ private fun DrawScope.drawScaleIndex(x: Float, top: Float, height: Float, coral:
         lineTo(x, top + capH)
         close()
     }
-    drawPath(cap, color = coral)
+    drawPath(cap, color = signal)
     drawRect(
-        color = coral,
+        color = signal,
         topLeft = Offset(x - 0.75.dp.toPx(), top + 4.dp.toPx()),
         size = Size(1.5.dp.toPx(), max(4.dp.toPx(), height - 4.dp.toPx())),
     )
@@ -263,7 +263,7 @@ internal val ProofSpacing = 4.dp
 internal const val ProofAspect = 1.24f
 
 /**
- * Continuous scrollable etched Vernier tape ruler: fixed centered Optical Coral index,
+ * Continuous scrollable etched Vernier tape ruler: fixed centered Rebate Gold index,
  * 10 decimal subdivisions per fine step, unclamped drag across the full domain,
  * tap-to-tick, and flanking non-overlapping step buttons.
  */
@@ -452,8 +452,8 @@ fun DarkroomRuler(
                 }
             }
 
-            // Fixed centered Optical Coral index needle.
-            drawScaleIndex(midX, 1.dp.toPx(), 18.dp.toPx(), palette.coral)
+            // Fixed centered Rebate Gold index needle.
+            drawScaleIndex(midX, 1.dp.toPx(), 18.dp.toPx(), palette.signal)
         }
 
         Box(
@@ -540,7 +540,7 @@ fun DarkroomRangeTrack(
 
             val mx = pos(value)
             drawRoundRect(
-                color = palette.coral,
+                color = palette.signal,
                 topLeft = Offset(mx - 1.25.dp.toPx(), midY - 4.dp.toPx()),
                 size = Size(2.5.dp.toPx(), 8.dp.toPx()),
                 cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
@@ -657,13 +657,13 @@ fun SpectralCurveCanvas(
             val n = curves[0].size
             val clamped = highlightIndex.coerceIn(0, n - 1)
             val x = pad + plotW * (clamped.toFloat() / (n - 1))
-            drawLine(palette.coral.copy(alpha = 0.58f), Offset(x, pad), Offset(x, h - pad), strokeWidth = 1.4.dp.toPx())
+            drawLine(palette.signal.copy(alpha = 0.58f), Offset(x, pad), Offset(x, h - pad), strokeWidth = 1.4.dp.toPx())
             val primary = curves.last()
             if (clamped < primary.size) {
                 val span = (maxY - minY).coerceAtLeast(1e-6)
                 val normY = ((primary[clamped] - minY) / span).coerceIn(0.0, 1.0)
                 val y = pad + plotH * (1f - normY.toFloat())
-                drawCircle(palette.coral, radius = 4.5.dp.toPx(), center = Offset(x, y))
+                drawCircle(palette.signal, radius = 4.5.dp.toPx(), center = Offset(x, y))
                 drawCircle(Color.White, radius = 7.5.dp.toPx(), center = Offset(x, y), style = Stroke(1.3.dp.toPx()))
             }
         }

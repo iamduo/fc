@@ -144,14 +144,27 @@ struct ImportOptions: View {
         .sheet(isPresented: $notices) {
             NavigationStack {
                 ScrollView {
-                    Text("RAW decoding uses LibRaw 0.22.2 under the CDDL.")
-                    Link("LibRaw source code", destination: URL(string: "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz")!)
-                    ForEach(["COPYRIGHT", "LICENSE.CDDL"], id: \.self) { name in
-                        Text((try? String(contentsOf: Catalog.folder.appendingPathComponent("LibRaw-\(name).txt"),
-                                          encoding: .utf8)) ?? "").font(.footnote)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("RAW decoding uses LibRaw 0.22.2 under the CDDL.").foregroundStyle(p.ink)
+                        Link("LibRaw source code", destination: URL(string: "https://www.libraw.org/data/LibRaw-0.22.2.tar.gz")!)
+                            .foregroundStyle(p.signal)
+                        ForEach(["COPYRIGHT", "LICENSE.CDDL"], id: \.self) { name in
+                            Text((try? String(contentsOf: Catalog.folder.appendingPathComponent("LibRaw-\(name).txt"),
+                                              encoding: .utf8)) ?? "")
+                                .font(.footnote.monospaced())
+                                .foregroundStyle(p.inkSecondary)
+                        }
                     }
-                }.padding().navigationTitle("Software credits").toolbar { Button("Done") { notices = false } }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+                .background(p.bg)
+                .navigationTitle("Software credits")
+                .toolbar { Button("Done") { notices = false }.foregroundStyle(p.ink) }
             }
+            .environment(\.opticalLightTable, lightTable)
+            .preferredColorScheme(lightTable ? .light : .dark)
+            .tint(p.signal)
         }
     }
 }
