@@ -5,6 +5,54 @@ import AppKit
 import UIKit
 #endif
 
+// MARK: - Optical Instrument v3 Appearance & Palette (Darkroom + D50 Light Table)
+
+private struct OpticalLightTableKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var opticalLightTable: Bool {
+        get { self[OpticalLightTableKey.self] }
+        set { self[OpticalLightTableKey.self] = newValue }
+    }
+}
+
+struct OpticalPalette {
+    let lightTable: Bool
+
+    var bg: Color { lightTable ? Color(red: 0.941, green: 0.933, blue: 0.910) : Color(red: 0.039, green: 0.039, blue: 0.047) }
+    var rail: Color { lightTable ? Color(red: 0.961, green: 0.953, blue: 0.933) : Color(red: 0.059, green: 0.059, blue: 0.071) }
+    var surface: Color { lightTable ? Color(red: 0.922, green: 0.910, blue: 0.878) : Color(red: 0.078, green: 0.078, blue: 0.094) }
+    var elevated: Color { lightTable ? Color(red: 0.890, green: 0.878, blue: 0.843) : Color(red: 0.106, green: 0.106, blue: 0.125) }
+    var photoWell: Color { lightTable ? Color(red: 0.043, green: 0.043, blue: 0.051) : Color(red: 0.035, green: 0.035, blue: 0.043) }
+    var reticleWell: Color { lightTable ? Color(red: 0.071, green: 0.071, blue: 0.082) : Color(red: 0.027, green: 0.027, blue: 0.035) }
+
+    var ink: Color { lightTable ? Color(red: 0.082, green: 0.082, blue: 0.090) : Color(red: 0.953, green: 0.949, blue: 0.933) }
+    var inkSecondary: Color { lightTable ? Color(red: 0.380, green: 0.376, blue: 0.357) : Color(red: 0.549, green: 0.549, blue: 0.573) }
+    var inkTertiary: Color { lightTable ? Color(red: 0.600, green: 0.592, blue: 0.565) : Color(red: 0.322, green: 0.322, blue: 0.349) }
+    var line: Color { lightTable ? Color(red: 0.082, green: 0.082, blue: 0.090).opacity(0.12) : Color.white.opacity(0.095) }
+    var lineStrong: Color { lightTable ? Color(red: 0.082, green: 0.082, blue: 0.090).opacity(0.25) : Color.white.opacity(0.21) }
+
+    var invBg: Color { lightTable ? Color(red: 0.082, green: 0.082, blue: 0.090) : Color(red: 0.953, green: 0.949, blue: 0.933) }
+    var invInk: Color { lightTable ? Color(red: 0.961, green: 0.953, blue: 0.933) : Color(red: 0.047, green: 0.047, blue: 0.055) }
+
+    var coral: Color { lightTable ? Color(red: 0.910, green: 0.384, blue: 0.235) : Color(red: 1.0, green: 0.471, blue: 0.322) }
+
+    var blueRay: Color { lightTable ? Color(red: 0.149, green: 0.447, blue: 0.824) : Color(red: 0.369, green: 0.741, blue: 1.0) }
+    var greenRay: Color { lightTable ? Color(red: 0.125, green: 0.596, blue: 0.424) : Color(red: 0.455, green: 0.906, blue: 0.749) }
+    var redRay: Color { lightTable ? Color(red: 0.839, green: 0.306, blue: 0.204) : Color(red: 1.0, green: 0.525, blue: 0.376) }
+
+    static let visibleSpectrum = Gradient(stops: [
+        .init(color: Color(red: 0.424, green: 0.298, blue: 1.0), location: 0.0),
+        .init(color: Color(red: 0.227, green: 0.553, blue: 1.0), location: 0.22),
+        .init(color: Color(red: 0.235, green: 0.851, blue: 0.596), location: 0.46),
+        .init(color: Color(red: 0.941, green: 0.788, blue: 0.302), location: 0.68),
+        .init(color: Color(red: 0.941, green: 0.427, blue: 0.259), location: 0.85),
+        .init(color: Color(red: 0.788, green: 0.176, blue: 0.208), location: 1.0),
+    ])
+}
+
 enum FilmIdentity {
     // Original artwork from Through the Emulsion, in a 30 × 26 box.
     private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -13,13 +61,16 @@ enum FilmIdentity {
         return CGColor(colorSpace: rgb, components: components + [1])!
     }
 
-    private static let coral = ink(0xff815d)
+    private static let coral = ink(0xff7852)
     static let signal = Color(cgColor: coral)
     static let signalCG = coral
-    static let surround = Color(white: 0.062)
-    static let panel = Color(white: 0.09)
-    static let silver = Color(white: 0.76)
-    static let rule = Color.white.opacity(0.21)
+    static let surround = Color(red: 0.039, green: 0.039, blue: 0.047)   // Calibrated Darkroom #0A0A0C
+    static let panel = Color(red: 0.059, green: 0.059, blue: 0.071)      // Optical Rail #0F0F12
+    static let surface = Color(red: 0.078, green: 0.078, blue: 0.094)    // Card Surface #141418
+    static let elevated = Color(red: 0.106, green: 0.106, blue: 0.125)   // Control Well #1B1B20
+    static let photoWell = Color(red: 0.035, green: 0.035, blue: 0.043)  // Neutral Photo Well #09090B
+    static let silver = Color(red: 0.58, green: 0.58, blue: 0.61)        // Crisp Secondary Ink
+    static let rule = Color.white.opacity(0.11)                          // Architectural Swiss Hairline
 
     private static let rays: [(CGFloat, CGFloat, CGFloat, CGColor)] = [
         (1, 14, 2, ink(0x9e89ff)),
@@ -87,24 +138,30 @@ struct FilmMark: View {
 }
 
 struct NavigationRule: View {
+    @Environment(\.opticalLightTable) private var lightTable
     var body: some View {
-        Capsule().fill(.white.opacity(0.9)).frame(height: 2)
+        let p = OpticalPalette(lightTable: lightTable)
+        Capsule().fill(p.ink).frame(height: 2)
     }
 }
 
 struct StockRule: View {
     var diverged = false
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
-        Capsule().fill(diverged ? FilmIdentity.signal : .white.opacity(0.55)).frame(width: 3)
+        let p = OpticalPalette(lightTable: lightTable)
+        Capsule().fill(diverged ? p.coral : p.inkSecondary.opacity(0.55)).frame(width: 2.5)
     }
 }
 
 struct Hairline: View {
     var vertical = false
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
-        Rectangle().fill(FilmIdentity.rule)
+        let p = OpticalPalette(lightTable: lightTable)
+        Rectangle().fill(p.line)
             .frame(width: vertical ? 0.5 : nil, height: vertical ? nil : 0.5)
     }
 }
@@ -248,6 +305,7 @@ struct VernierTape: View {
     var onAdjust: ((Int) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.opticalLightTable) private var lightTable
     @SwiftUI.State private var dragStart: Double?
     @SwiftUI.State private var didDrag = false
     @SwiftUI.State private var lastDragValue: Double?
@@ -310,6 +368,7 @@ struct VernierTape: View {
                 let tickTop: CGFloat = 7.5
 
                 Canvas { ctx, size in
+                    let p = OpticalPalette(lightTable: lightTable)
                     let halfSpan = Double(midX / stepPx) * step
                     let visLo = max(domain.lowerBound, value - halfSpan - minorStep)
                     let visHi = min(domain.upperBound, value + halfSpan + minorStep)
@@ -329,20 +388,20 @@ struct VernierTape: View {
                             let half = !major && (subdivisions % 2 == 0) && (k % (subdivisions / 2) == 0)
                             let isZero = k == 0
                             let isEnd = abs(v - domain.lowerBound) < minorStep * 0.45 || abs(v - domain.upperBound) < minorStep * 0.45
-                            let tickH: CGFloat = isEnd ? 13 : (major ? 11.5 : (half ? 8 : 4.5))
-                            let tickW: CGFloat = isEnd ? 2 : (isZero ? 1.5 : 1)
-                            let alpha = (isEnd || major ? 0.92 : (half ? 0.56 : 0.34)) * fade
+                            let tickH: CGFloat = isEnd ? 13 : (major ? 12 : (half ? 8 : 4.5))
+                            let tickW: CGFloat = isEnd ? 1.8 : (isZero ? 1.5 : 0.95)
+                            let alpha = (isEnd || major ? 0.90 : (half ? 0.50 : 0.28)) * fade
                             if alpha > 0.01 {
                                 ctx.fill(
                                     Path(CGRect(x: x - tickW / 2, y: tickTop, width: tickW, height: tickH)),
-                                    with: .color(.white.opacity(alpha))
+                                    with: .color(p.ink.opacity(alpha))
                                 )
                             }
                             if major && fade > 0.14 {
                                 let nearCenter = abs(v - value) < step * 0.12
                                 let text = Text(label(v))
-                                    .font(.system(size: fontSize, weight: nearCenter ? .semibold : .regular).monospacedDigit())
-                                    .foregroundStyle((nearCenter ? Color.white : FilmIdentity.silver).opacity(fade))
+                                    .font(.system(size: fontSize, weight: nearCenter ? .semibold : .regular, design: .monospaced).monospacedDigit())
+                                    .foregroundStyle((nearCenter ? p.ink : p.inkSecondary).opacity(fade))
                                 ctx.draw(text, at: CGPoint(x: x, y: labelY))
                             }
                         }
@@ -353,8 +412,8 @@ struct VernierTape: View {
                         let ex = midX + CGFloat((end - value) / step) * stepPx
                         guard ex >= 0, ex <= size.width else { continue }
                         let fade = min(1, max(0, min(ex, size.width - ex) / 24))
-                        ctx.fill(Path(CGRect(x: ex - 1, y: tickTop, width: 2, height: 13)),
-                                 with: .color(.white.opacity(0.92 * fade)))
+                        ctx.fill(Path(CGRect(x: ex - 0.9, y: tickTop, width: 1.8, height: 13)),
+                                 with: .color(p.ink.opacity(0.90 * fade)))
                     }
 
                     // Fixed centered index needle.
@@ -434,8 +493,10 @@ struct VernierRangeBar: View {
     let leftLabel: String
     let rightLabel: String
     var compact = false
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let span = max(1e-8, domain.upperBound - domain.lowerBound)
         Canvas { ctx, size in
             let midY = size.height * 0.5
@@ -445,7 +506,7 @@ struct VernierRangeBar: View {
                 inset + CGFloat(min(1, max(0, (v - domain.lowerBound) / span))) * railWidth
             }
             let font = Font.system(size: compact ? 9.5 : 10, design: .monospaced)
-            let endInk = FilmIdentity.silver.opacity(0.68)
+            let endInk = p.inkSecondary.opacity(0.75)
             ctx.draw(Text(leftLabel).font(font).foregroundStyle(endInk),
                      at: CGPoint(x: inset - 7, y: midY), anchor: .trailing)
             ctx.draw(Text(rightLabel).font(font).foregroundStyle(endInk),
@@ -453,24 +514,24 @@ struct VernierRangeBar: View {
 
             // Baseline rail.
             ctx.fill(Path(CGRect(x: inset, y: midY - 0.5, width: railWidth, height: 1)),
-                     with: .color(.white.opacity(0.18)))
+                     with: .color(p.ink.opacity(0.16)))
 
             // Zero mark if inside domain.
             if domain.contains(0) {
                 let zx = pos(0)
                 ctx.fill(Path(CGRect(x: zx - 0.5, y: midY - 3, width: 1, height: 6)),
-                         with: .color(.white.opacity(0.42)))
+                         with: .color(p.ink.opacity(0.42)))
             }
 
             // Soft window band for the 5 linked proof crops.
             let x0 = pos(window.lowerBound), x1 = pos(window.upperBound)
             let band = CGRect(x: x0, y: midY - 2, width: max(4, x1 - x0), height: 4)
-            ctx.fill(Path(roundedRect: band, cornerRadius: 2), with: .color(.white.opacity(0.22)))
+            ctx.fill(Path(roundedRect: band, cornerRadius: 2), with: .color(p.ink.opacity(0.20)))
 
             // Current value pip.
             let mx = pos(value)
             ctx.fill(Path(roundedRect: CGRect(x: mx - 1.25, y: midY - 4.5, width: 2.5, height: 9), cornerRadius: 1),
-                     with: .color(FilmIdentity.signal))
+                     with: .color(p.coral))
         }
         .frame(height: 15)
         .allowsHitTesting(false)
@@ -489,6 +550,7 @@ struct CalibratedScale: View {
     var minorPerMajor = 10
     var gradient: Gradient? = nil
     var height: CGFloat = 34
+    var focused: Bool = true
     let onPreview: (Double) -> Void
     let onCommit: () -> Void
     var onCancel: () -> Void = {}
@@ -496,6 +558,7 @@ struct CalibratedScale: View {
     @GestureState private var dragging = false
     @SwiftUI.State private var cursor = ScrollCursor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.opticalLightTable) private var lightTable
 
     private final class ScrollCursor {
         var value: Double?
@@ -522,6 +585,7 @@ struct CalibratedScale: View {
             let defX = pad + length * norm(defaultValue)
 
             Canvas { ctx, size in
+                let p = OpticalPalette(lightTable: lightTable)
                 let midY = size.height * 0.54
                 if let gradient {
                     let bar = CGRect(x: pad, y: midY - 1.5, width: length, height: 3)
@@ -534,14 +598,25 @@ struct CalibratedScale: View {
                     let major = i.isMultiple(of: minorPerMajor)
                     let mid = !major && minorPerMajor.isMultiple(of: 2) && i.isMultiple(of: minorPerMajor / 2)
                     let h: CGFloat = major ? 13 : (mid ? 9 : 5.5)
-                    let activeFill = gradient == nil && t <= norm(value) + 1e-4
+                    let activeFill = gradient == nil && t >= min(norm(defaultValue), norm(value)) - 1e-4 && t <= max(norm(defaultValue), norm(value)) + 1e-4
                     ctx.fill(Path(CGRect(x: x - 0.5, y: midY - h / 2, width: 1, height: h)),
-                             with: .color(.white.opacity(activeFill ? 0.84 : (major ? 0.52 : 0.30))))
+                             with: .color(p.ink.opacity(activeFill ? 0.85 : (major ? 0.44 : 0.24))))
                 }
                 // Subtle dot marking the default baseline.
                 ctx.fill(Path(ellipseIn: CGRect(x: defX - 1.5, y: size.height - 4.5, width: 3, height: 3)),
-                         with: .color(FilmIdentity.silver))
-                FilmIdentity.drawIndex(in: &ctx, x: curX, top: max(1, midY - 14), height: 22)
+                         with: .color(p.inkSecondary))
+                if focused {
+                    FilmIdentity.drawIndex(in: &ctx, x: curX, top: max(1, midY - 14), height: 22)
+                } else {
+                    var cap = Path()
+                    let top = max(1, midY - 14)
+                    cap.move(to: CGPoint(x: curX - 3.5, y: top))
+                    cap.addLine(to: CGPoint(x: curX + 3.5, y: top))
+                    cap.addLine(to: CGPoint(x: curX, y: top + 4.8))
+                    cap.closeSubpath()
+                    ctx.fill(cap, with: .color(p.ink))
+                    ctx.fill(Path(CGRect(x: curX - 0.75, y: top + 3.8, width: 1.5, height: 18)), with: .color(p.ink))
+                }
             }
             .contentShape(Rectangle())
             .gesture(

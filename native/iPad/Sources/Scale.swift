@@ -22,6 +22,7 @@ struct Ruler {
 struct VisualScale: View {
     let session: Session
     let layout: Layout
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var precise: Control?
     @GestureState private var sweeping = false
     @State private var scrubbing = false
@@ -47,6 +48,7 @@ struct VisualScale: View {
     }
 
     var controls: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let calibrating = session.calibratingFilm
         let single = session.stageControls.count == 1
         return HStack(spacing: 0) {
@@ -58,7 +60,7 @@ struct VisualScale: View {
                     }
                     .font(.system(size: layout.compact ? 13 : layout.type, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.72)
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(p.inkSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -78,6 +80,7 @@ struct VisualScale: View {
     }
 
     private func axisButton(_ c: Control, single: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let active = c == session.axis
         let stacked = layout.stripWidth < 540 && !single
         let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 9))
@@ -86,7 +89,7 @@ struct VisualScale: View {
         } label: {
             arrangement {
                 Text(session.title(for: c))
-                    .foregroundStyle(active ? Color.white : .silver)
+                    .foregroundStyle(active ? p.ink : p.inkSecondary)
                 HStack(spacing: 3) {
                     if session.edit.pins.contains(c) {
                         Image(systemName: "lock.fill").font(.caption2)
@@ -100,7 +103,7 @@ struct VisualScale: View {
                             Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
                         }
                     }
-                }.foregroundStyle(active ? Color.marker : .silver)
+                }.foregroundStyle(active ? p.coral : p.inkSecondary)
             }
             .font(.system(size: layout.compact ? 13 : layout.type, weight: active ? .semibold : .regular))
             .lineLimit(1).minimumScaleFactor(0.72)
@@ -115,15 +118,16 @@ struct VisualScale: View {
     }
 
     private var calibrationButton: some View {
-        Button { session.openFilmCalibration() } label: {
+        let p = OpticalPalette(lightTable: lightTable)
+        return Button { session.openFilmCalibration() } label: {
             HStack(spacing: 7) {
-                if session.hasFilmCalibration { Circle().fill(Color.marker).frame(width: 5, height: 5) }
+                if session.hasFilmCalibration { Circle().fill(p.coral).frame(width: 5, height: 5) }
                 Text("Advanced Film Calibration")
                 Image(systemName: "chevron.right").font(.caption)
             }
             .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.7)
-            .foregroundStyle(Color.silver)
+            .foregroundStyle(p.inkSecondary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -134,14 +138,15 @@ struct VisualScale: View {
     }
 
     private var outputButton: some View {
-        Button { session.selectStage(.output) } label: {
+        let p = OpticalPalette(lightTable: lightTable)
+        return Button { session.selectStage(.output) } label: {
             HStack(spacing: 6) {
                 Text(NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Output")
                 Image(systemName: "chevron.right").font(.caption)
             }
             .font(.system(size: layout.compact ? 13 : 15, weight: .medium))
             .lineLimit(1).minimumScaleFactor(0.7)
-            .foregroundStyle(Color.silver)
+            .foregroundStyle(p.inkSecondary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -242,10 +247,128 @@ struct VisualScale: View {
     }
 }
 
-private struct Precision: View {
+/// 5-frame Linked-Crop Audition Strip & Slide Output Strip for the Landscape Optical Instrument stage.
+/// Maintains an invariant tray height across Develop, Output, and Slide Calibration so photo and proof frames never shift.
+struct OpticalStageStrip: View {
+    let session: Session
+    let layout: Layout
+    @GestureState private var sweeping = false
+
+    private func tile(_ p: CGPoint) -> Int? {
+        guard p.x >= 0, p.x <= layout.stripWidth, p.y >= -8, p.y <= layout.tileHeight + 8 else { return nil }
+        return min(4, Int(p.x * 5 / layout.stripWidth))
+    }
+
+    var body: some View {
+        Group {
+            if session.editingStage == .output && session.stock.slide {
+                let size = layout.opticalSlideProofSize
+                let port = Viewport(size: size, aspect: session.aspect)
+                let fill = max(size.width / port.fitted.width, size.height / port.fitted.height)
+                let crop = port.detailCrop(session.point, size: size, power: fill)
+                HStack(spacing: 6) {
+                    slideTile(lightbox: true, crop: crop, size: size)
+                    slideTile(lightbox: false, crop: crop, size: size)
+                }
+                .frame(width: layout.stripWidth, height: layout.tileHeight)
+            } else {
+                let choices = session.choices
+                let port = Viewport(size: .zero, aspect: session.aspect)
+                let crop = port.crop(point: session.point, tileAspect: layout.tileAspect)
+                HStack(spacing: 3) {
+                    ForEach(Array(choices.enumerated()), id: \.offset) { i, stop in
+                        let trial = session.variant(stop, axis: session.axis)
+                        let selected = abs((session.audition ?? session.current) - stop) < 0.005
+                        PrintView(frame: trial.frame, edit: trial.edit, crop: crop, secondary: true)
+                            .id("\(session.axis.id)-\(stop)")
+                            .frame(width: layout.tileWidth, height: layout.tileHeight)
+                            .clipped()
+                            .overlay {
+                                if selected {
+                                    ProofOutline()
+                                } else {
+                                    Rectangle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                                }
+                            }
+                            .overlay(alignment: .bottomLeading) {
+                                HStack(spacing: 3) {
+                                    if selected {
+                                        Circle().fill(FilmIdentity.signal).frame(width: 4.5, height: 4.5)
+                                    }
+                                    Text(session.axis.shortLabel(stop, unit: session.axis.ev))
+                                        .font(.system(size: 9, weight: selected ? .semibold : .medium, design: .monospaced).monospacedDigit())
+                                        .foregroundStyle(Color.white.opacity(selected ? 0.96 : 0.80))
+                                }
+                                .padding(.horizontal, 5).padding(.vertical, 2)
+                                .background(Color.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 3))
+                                .padding(4)
+                                .allowsHitTesting(false)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityIdentifier("proof-\(i)")
+                            .accessibilityLabel("\(session.title(for: session.axis)) \(session.axis.label(stop, unit: true))")
+                            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction {
+                                session.preview(stop)
+                                session.apply()
+                            }
+                    }
+                }
+                .frame(width: layout.stripWidth, height: layout.tileHeight)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).updating($sweeping) { _, state, _ in state = true }
+                    .onChanged { value in session.preview(tile(value.location).map { choices[$0] }) }
+                    .onEnded { value in
+                        session.preview(tile(value.location).map { choices[$0] })
+                        session.apply()
+                    })
+                .onChange(of: sweeping) { _, active in
+                    if !active { session.preview(nil) }
+                }
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func slideTile(lightbox: Bool, crop: CGRect, size: CGSize) -> some View {
+        let title = lightbox ? "Lightbox" : "Lab Scan"
+        let selected = session.edit.lightbox == lightbox
+        let trial = session.slidePreview(lightbox: lightbox)
+        return Button { session.chooseSlideView(lightbox: lightbox) } label: {
+            PrintView(frame: session.frame, edit: trial, crop: crop, secondary: true)
+                .frame(width: size.width, height: size.height)
+                .clipped()
+                .overlay {
+                    if selected { ProofOutline() }
+                    else { Rectangle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75) }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 5) {
+                        if selected { Circle().fill(FilmIdentity.signal).frame(width: 5, height: 5) }
+                        Text(title.uppercased())
+                            .font(.system(size: 9.5, weight: selected ? .semibold : .medium, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Color.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 4))
+                    .padding(6)
+                    .allowsHitTesting(false)
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(lightbox ? "output-lightbox" : "output-lab_scan")
+        .accessibilityLabel(title)
+        .accessibilityHint(lightbox ? "View the transparency on a D50 lamp" : "Use clear film as white")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct Precision: View {
     let session: Session
     let axis: Control
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var entry = ""
     @State private var entered = false
     @State private var compensation: Double?
@@ -262,12 +385,13 @@ private struct Precision: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         ToolPanel(width: 360) {
             VStack(spacing: 12) {
                 HStack {
                     PanelHeading(title: session.title(for: axis), caption: axis.ev ? "Manual offset in EV" : "Manual offset")
                     Button("Apply") { apply() }
-                        .font(.body.weight(.semibold)).foregroundStyle(Color.marker)
+                        .font(.body.weight(.semibold)).foregroundStyle(p.coral)
                         .frame(minWidth: 56, minHeight: 44)
                         .disabled(numeric == nil)
                 }
@@ -275,6 +399,7 @@ private struct Precision: View {
                     step(-1)
                     TextField("Offset", text: Binding(get: { entry }, set: { entered = true; entry = $0 }))
                         .font(.system(size: 34, weight: .medium, design: .monospaced))
+                        .foregroundStyle(p.ink)
                         .multilineTextAlignment(.center)
                         .keyboardType(.numbersAndPunctuation)
                         .submitLabel(.done).onSubmit { apply() }
@@ -289,13 +414,14 @@ private struct Precision: View {
                 }
                 if numeric == nil {
                     Text("Enter a value from \(axis.label(-axis.limit)) to \(axis.label(axis.limit)).")
-                        .font(.footnote).foregroundStyle(Color.marker)
+                        .font(.footnote).foregroundStyle(p.coral)
                 }
                 if axis == .exposure && session.frame.raw { rawExposure }
                 HStack {
                     Button { session.pin(axis); dismiss() } label: {
                         let locked = session.edit.pins.contains(axis)
                         Label(locked ? "Unlock total" : "Lock total", systemImage: locked ? "lock.fill" : "lock.open")
+                            .foregroundStyle(locked ? p.coral : p.ink)
                             .frame(minHeight: 44)
                     }
                     .disabled(numeric != session.current || (session.edit.assisted && session.stock.decision == nil))
@@ -304,16 +430,18 @@ private struct Precision: View {
                         Button("Reset exposure") {
                             session.resetRAWExposure()
                             dismiss()
-                        }.frame(minHeight: 44)
+                        }
+                        .foregroundStyle(p.ink)
+                        .frame(minHeight: 44)
                             .accessibilityHint("Restore Camera Exposure, 0 EV and Auto off. Keep other edits.")
                     } else {
-                        Text("Step  0.01").monospacedDigit().foregroundStyle(Color.silver)
+                        Text("Step  0.01").monospacedDigit().foregroundStyle(p.inkSecondary)
                     }
                 }.font(.system(size: 14))
                 if axis == .exposure {
-                    Text("Adjust the light reaching the film before development.").font(.caption).foregroundStyle(Color.silver)
+                    Text("Adjust the light reaching the film before development.").font(.caption).foregroundStyle(p.inkSecondary)
                 } else if axis == .paper {
-                    Text(EditingStage.outputExposureHelp(session.edit.scanOutputID)).font(.caption).foregroundStyle(Color.silver)
+                    Text(EditingStage.outputExposureHelp(session.edit.scanOutputID)).font(.caption).foregroundStyle(p.inkSecondary)
                 }
             }.padding(20)
         }
@@ -325,6 +453,7 @@ private struct Precision: View {
     }
 
     private var rawExposure: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let automatic = session.edit.autoExposure == true
         let mode = session.edit.rawExposure ?? .camera
         let profile = session.edit.cameraExposure(session.frame)
@@ -349,11 +478,12 @@ private struct Precision: View {
                 }))
             }
             Text(mode.caption(auto: automatic, cameraEV: profile.anchor, toneCurve: profile.curve != nil))
-                .font(.footnote).foregroundStyle(Color.silver)
+                .font(.footnote).foregroundStyle(p.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup("RAW details", isExpanded: $showingRAWDetails) {
                 Text(mode.details(auto: automatic, cameraEV: profile.anchor, compensation: compensation,
                                   toneCurve: profile.curve != nil))
+                    .foregroundStyle(p.inkSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .task(id: session.frame.url) {
@@ -361,7 +491,7 @@ private struct Precision: View {
                         let value = await RAWExposure.compensation(at: session.frame.url)
                         if !Task.isCancelled { compensation = value }
                     }
-            }.font(.footnote)
+            }.font(.footnote).foregroundStyle(p.ink)
         }
     }
 
@@ -380,11 +510,15 @@ private struct Precision: View {
     }
 
     private func step(_ direction: Double) -> some View {
-        Button {
+        let p = OpticalPalette(lightTable: lightTable)
+        return Button {
             set(axis.bounded((numeric ?? 0) + direction * 0.01, from: session.current))
         } label: {
             Image(systemName: direction > 0 ? "plus" : "minus")
-                .frame(width: 48, height: 48).background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(p.ink)
+                .frame(width: 48, height: 48)
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
         }.accessibilityLabel(direction > 0 ? "Add one hundredth" : "Subtract one hundredth")
     }
 }

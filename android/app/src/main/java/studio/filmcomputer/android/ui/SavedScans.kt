@@ -2,6 +2,7 @@ package studio.filmcomputer.android.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,10 +18,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,8 +52,6 @@ internal data class SavedScan(
     val preset: ScanFinish? = null,
 )
 
-// Keep a separate file per item. A damaged or newer record must never be rewritten
-// just because another proof was saved or renamed.
 internal class SavedScanArchive(
     private val store: LibraryStore,
     private val catalog: Catalog,
@@ -66,7 +69,6 @@ internal class SavedScanArchive(
     private fun readProof(record: JSONObject): Edit {
         require(record.getString("stock") == stock.id && catalog.stocks.getOrNull(entry.index)?.id == stock.id)
         val json = record.getJSONObject("edit")
-        // Stock indices may move when the catalog grows. Match the stable stock and revision first.
         val edit = store.decodeEdit(json).copy(index = entry.index)
         require(edit.supportsScan(stock) && edit.scanStockKey(stock) == stockKey)
         require(edit.virtual?.validFor(stock, catalog) != false)
@@ -132,12 +134,13 @@ internal class SavedScanArchive(
 
     fun delete(item: SavedScan) = check(file(item.id).delete())
 
-    // Restoring this stock's outputs must preserve newer work on unrelated stocks.
     fun restored(proof: Edit, current: Edit): Edit {
         require(proof.scanStockKey(stock) == stockKey && proof.index == current.index)
         val prefix = "$stockKey::"
-        return proof.copy(scans = current.scans.filterKeys { !it.startsWith(prefix) } +
-            proof.scans.filterKeys { it.startsWith(prefix) })
+        return proof.copy(
+            scans = current.scans.filterKeys { !it.startsWith(prefix) } +
+                proof.scans.filterKeys { it.startsWith(prefix) },
+        )
     }
 }
 
@@ -145,6 +148,7 @@ private enum class SavedAction { LIST, SAVE, RENAME, DELETE, MIX }
 
 @Composable
 internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
+    val palette = LocalOpticalPalette.current
     val proofs = state.panel == ScanPanel.PROOFS
     val archive = remember(state, proofs) {
         SavedScanArchive(vm.store, vm.engine.catalog, frame, state.stock, state.entry, proofs)
@@ -206,110 +210,193 @@ internal fun SavedScans(vm: AppViewModel, frame: Frame, state: ScanState) {
         }
     }
 
+    val dialogShape = RoundedCornerShape(12.dp)
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.padding(12.dp).widthIn(max = 520.dp).fillMaxWidth().imePadding(),
-            shape = RoundedCornerShape(18.dp), color = FcColors.Panel) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                PanelHeading(when (action) {
-                    SavedAction.LIST -> if (proofs) "Proofs" else "Finish presets"
-                    SavedAction.SAVE -> "Save $noun"
-                    SavedAction.RENAME -> "Rename $noun"
-                    SavedAction.DELETE -> "Delete $noun?"
-                    SavedAction.MIX -> item?.name.orEmpty()
-                }) {
+        Surface(
+            Modifier
+                .padding(12.dp)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .imePadding()
+                .border(1.dp, palette.lineStrong, dialogShape),
+            shape = dialogShape,
+            color = palette.rail,
+            contentColor = palette.ink,
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                PanelHeading(
+                    when (action) {
+                        SavedAction.LIST -> if (proofs) "Proofs" else "Finish presets"
+                        SavedAction.SAVE -> "Save $noun"
+                        SavedAction.RENAME -> "Rename $noun"
+                        SavedAction.DELETE -> "Delete $noun?"
+                        SavedAction.MIX -> item?.name.orEmpty()
+                    },
+                ) {
                     TextButton(onClick = ::back, enabled = !busy) {
-                        Text(if (action == SavedAction.LIST) "Done" else "Cancel")
+                        Text(if (action == SavedAction.LIST) "Done" else "Cancel", color = palette.ink2)
                     }
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let { Text(it, color = FcColors.Danger, fontSize = 13.sp) }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = palette.coral)
+                error?.let { Text(it, color = palette.danger, fontSize = 12.5.sp) }
                 if (action == SavedAction.LIST) {
                     LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
                         item {
-                            Text(if (proofs) "This frame · ${state.entry.stockName(vm.engine.catalog)}"
-                                else "Use a saved finish on any stock or output.", style = MaterialTheme.typography.bodySmall)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    name = ""
-                                    selected = null
-                                    action = SavedAction.SAVE
-                                }, enabled = !busy && (!proofs || !state.draft.assisted || state.decision != null),
-                                    modifier = Modifier.testTag("scan-save-$noun")) { Text("Save $noun") }
+                            Text(
+                                if (proofs) "THIS FRAME · ${state.entry.stockName(vm.engine.catalog).uppercase()}"
+                                else "USE A SAVED FINISH ON ANY STOCK OR OUTPUT",
+                                fontSize = 9.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.8.sp,
+                                color = palette.ink2,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(bottom = 10.dp),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        name = ""
+                                        selected = null
+                                        action = SavedAction.SAVE
+                                    },
+                                    enabled = !busy && (!proofs || !state.draft.assisted || state.decision != null),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier.testTag("scan-save-$noun"),
+                                ) { Text("Save $noun", fontWeight = FontWeight.SemiBold) }
                                 if (proofs && state.pinned != null) {
-                                    TextButton(onClick = { state.unpinProof() }) { Text("Unpin") }
+                                    TextButton(onClick = { state.unpinProof() }) { Text("Unpin", color = palette.coral) }
                                 }
                             }
                             if (rows.isEmpty() && !busy && error == null) {
-                                Text("No saved ${noun}s yet.", style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(vertical = 10.dp))
+                                Text(
+                                    "No saved ${noun}s yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.ink2,
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                )
                             }
                         }
                         items(rows, key = { it.id }) { row ->
-                            HairlineDivider()
                             val proof = row.proof
                             val usable = proof != null || row.preset != null
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val label = when {
-                                        !usable -> "Unavailable in this version"
-                                        proof != null -> PrintPaper.fromCode(proof.scanOutputId(state.stock))?.label ?: "Lab Scan"
-                                        else -> null
+                            val isPinned = proofs && state.pinned != null && row.name == state.pinName
+                            val cardShape = RoundedCornerShape(7.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(cardShape)
+                                    .background(palette.surface)
+                                    .border(1.dp, if (isPinned) palette.coral else palette.line, cardShape)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = palette.ink)
+                                            if (isPinned) {
+                                                Text("● PINNED", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                                            }
+                                        }
+                                        val label = when {
+                                            !usable -> "Unavailable in this version"
+                                            proof != null -> PrintPaper.fromCode(proof.scanOutputId(state.stock))?.label ?: "Lab Scan"
+                                            else -> null
+                                        }
+                                        label?.let {
+                                            Text(it.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                        }
                                     }
-                                    label?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    IconButton(
+                                        onClick = {
+                                            selected = row
+                                            name = row.name
+                                            action = SavedAction.RENAME
+                                        },
+                                        enabled = usable,
+                                        modifier = Modifier.size(34.dp),
+                                    ) { Icon(Icons.Default.Edit, "Rename " + row.name, tint = palette.ink2, modifier = Modifier.size(16.dp)) }
+                                    IconButton(
+                                        onClick = {
+                                            selected = row
+                                            action = SavedAction.DELETE
+                                        },
+                                        modifier = Modifier.size(34.dp),
+                                    ) { Icon(Icons.Default.Delete, "Delete " + row.name, tint = palette.ink3, modifier = Modifier.size(16.dp)) }
                                 }
-                                IconButton(onClick = {
-                                    selected = row
-                                    name = row.name
-                                    action = SavedAction.RENAME
-                                }, enabled = usable) { Icon(Icons.Default.Edit, "Rename " + row.name) }
-                                IconButton(onClick = {
-                                    selected = row
-                                    action = SavedAction.DELETE
-                                }) { Icon(Icons.Default.Delete, "Delete " + row.name, tint = FcColors.Silver) }
-                            }
-                            if (proof != null) {
-                                Row {
-                                    TextButton(onClick = {
-                                        state.pinned = proof
-                                        state.pinName = row.name
-                                        state.select(ScanMode.PINNED)
-                                        state.panel = null
-                                    }) { Text("Pin & Compare") }
-                                    TextButton(onClick = {
-                                        state.change(archive.restored(proof, state.draft))
-                                        state.select(ScanMode.ADJUSTED)
-                                        state.panel = null
-                                    }) { Text("Restore") }
+                                if (proof != null) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                        OpticalPill(
+                                            text = "Pin & Compare",
+                                            active = isPinned,
+                                            onClick = {
+                                                state.pinned = proof
+                                                state.pinName = row.name
+                                                state.select(ScanMode.PINNED)
+                                                state.panel = null
+                                            },
+                                        )
+                                        OpticalPill(
+                                            text = "Restore",
+                                            active = false,
+                                            onClick = {
+                                                state.change(archive.restored(proof, state.draft))
+                                                state.select(ScanMode.ADJUSTED)
+                                                state.panel = null
+                                            },
+                                        )
+                                    }
+                                } else if (row.preset != null) {
+                                    OpticalPill(
+                                        text = "Use preset",
+                                        active = false,
+                                        onClick = {
+                                            selected = row
+                                            action = SavedAction.MIX
+                                        },
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
                                 }
-                            } else if (row.preset != null) {
-                                TextButton(onClick = {
-                                    selected = row
-                                    action = SavedAction.MIX
-                                }) { Text("Use preset") }
                             }
                         }
                     }
                 } else {
-                    Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         when (action) {
                             SavedAction.SAVE, SavedAction.RENAME -> {
                                 val duplicate = rows.any { it.id != item?.id && it.name.equals(name.trim(), ignoreCase = true) }
                                 val ready = name.isNotBlank() && !duplicate && !busy
-                                OutlinedTextField(name, onValueChange = { name = it.take(64) }, singleLine = true,
-                                    label = { Text("Name") }, enabled = !busy, isError = duplicate,
+                                OutlinedTextField(
+                                    name,
+                                    onValueChange = { name = it.take(64) },
+                                    singleLine = true,
+                                    label = { Text("Name") },
+                                    enabled = !busy,
+                                    isError = duplicate,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { if (ready) update() }),
-                                    modifier = Modifier.fillMaxWidth().testTag("scan-saved-name"))
-                                if (duplicate) Text("This name is already in use.", color = FcColors.Danger)
-                                Button(onClick = ::update, enabled = ready) {
-                                    Text(if (action == SavedAction.SAVE) "Save" else "Rename")
+                                    modifier = Modifier.fillMaxWidth().testTag("scan-saved-name"),
+                                )
+                                if (duplicate) Text("This name is already in use.", color = palette.danger, fontSize = 12.sp)
+                                Button(
+                                    onClick = ::update,
+                                    enabled = ready,
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                                    shape = RoundedCornerShape(7.dp),
+                                ) {
+                                    Text(if (action == SavedAction.SAVE) "Save" else "Rename", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             SavedAction.DELETE -> {
-                                Text("Remove “${item?.name}” from saved ${noun}s? Your working edit will stay as it is.")
-                                TextButton(onClick = ::update, enabled = !busy) { Text("Delete $noun", color = FcColors.Danger) }
+                                Text("Remove “${item?.name}” from saved ${noun}s? Your working edit will stay as it is.", color = palette.ink2)
+                                TextButton(onClick = ::update, enabled = !busy) { Text("Delete $noun", color = palette.danger) }
                             }
                             SavedAction.MIX -> item?.preset?.let { PresetStrength(it, state) }
                             else -> Unit
@@ -329,6 +416,7 @@ internal fun ScanState.unpinProof() {
 
 @Composable
 private fun PresetStrength(target: ScanFinish, state: ScanState) {
+    val palette = LocalOpticalPalette.current
     val entry = remember(state) { state.committed }
     var amount by remember(target) { mutableFloatStateOf(100f) }
     val result = if (amount == 100f) target else entry.blended(target, amount / 100.0)
@@ -337,14 +425,35 @@ private fun PresetStrength(target: ScanFinish, state: ScanState) {
         onDispose { state.cancelPreview() }
     }
     state.previewBitmap?.let {
-        Image(it.asImageBitmap(), "Preset preview", Modifier.fillMaxWidth().height(152.dp).background(FcColors.Stage))
+        Image(
+            it.asImageBitmap(),
+            "Preset preview",
+            Modifier
+                .fillMaxWidth()
+                .height(152.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.well),
+        )
     }
-    Text("Strength · ${amount.roundToInt()}%")
-    Slider(amount, { amount = it.roundToInt().toFloat() }, valueRange = 0f..100f,
-        modifier = Modifier.semantics { contentDescription = "Preset strength" })
-    Button(onClick = {
-        state.commit(result)
-        state.select(ScanMode.ADJUSTED)
-        state.panel = null
-    }) { Text("Apply preset") }
+    OpticalSectionHeader("01", "Preset strength", "${amount.roundToInt()}%")
+    OpticalCaliperSlider(
+        value = amount,
+        minVal = 0f,
+        maxVal = 100f,
+        defaultVal = 100f,
+        focused = true,
+        step = 1f,
+        onChange = { amount = it.roundToInt().toFloat() },
+        modifier = Modifier.semantics { contentDescription = "Preset strength" },
+    )
+    Button(
+        onClick = {
+            state.commit(result)
+            state.select(ScanMode.ADJUSTED)
+            state.panel = null
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+        shape = RoundedCornerShape(7.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Apply preset ✓", fontWeight = FontWeight.SemiBold) }
 }

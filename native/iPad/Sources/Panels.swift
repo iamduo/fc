@@ -5,30 +5,35 @@ import SwiftUI
 struct ToolPanel<Content: View>: View {
     var width: CGFloat = 376
     @ViewBuilder let content: Content
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         ViewThatFits(in: .vertical) {
             content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content }
         }
         .frame(idealWidth: width)
-        .presentationBackground(FilmIdentity.panel)
+        .presentationBackground(p.rail)
         .presentationCompactAdaptation(.popover)
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .tint(.marker)
+        .foregroundStyle(p.ink)
+        .tint(p.coral)
+        .preferredColorScheme(lightTable ? .light : .dark)
     }
 }
 
 struct PanelHeading: View {
     let title: String
     var caption: String? = nil
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 21, weight: .semibold)).tracking(-0.4)
+            Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.45).foregroundStyle(p.ink)
             if let caption {
-                Text(caption).font(.system(size: 14)).foregroundStyle(Color.silver).lineLimit(1)
+                Text(caption).font(.system(size: 13, design: .monospaced)).foregroundStyle(p.inkSecondary).lineLimit(1)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -40,24 +45,26 @@ struct PanelOption: View {
     var detail: String? = nil
     var navigation = false
     var action: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         Button(action: action) {
             VStack(spacing: 3) {
                 Text(title).font(.system(size: 15, weight: selected ? .semibold : .regular))
                 if let detail {
-                    Text(detail).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.silver)
+                    Text(detail).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(p.inkSecondary)
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.78)
-            .foregroundStyle(selected ? Color.white : .silver)
+            .foregroundStyle(selected ? p.ink : p.inkSecondary)
             .frame(maxWidth: .infinity).frame(height: detail == nil ? 44 : 56)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
                 if navigation && selected {
                     NavigationRule()
                 } else {
-                    Rectangle().fill(selected ? Color.marker : .rule).frame(height: selected ? 2 : 0.5)
+                    Rectangle().fill(selected ? p.coral : p.line).frame(height: selected ? 2 : 0.5)
                 }
             }
         }
@@ -97,10 +104,12 @@ struct PrintThumbnail: View {
 struct SectionCaption: View {
     let title: String
     init(_ title: String) { self.title = title }
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
-        Text(title.uppercased()).tracking(0.8)
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
-            .foregroundStyle(Color.silver)
+        let p = OpticalPalette(lightTable: lightTable)
+        Text(title.uppercased()).tracking(1.1)
+            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+            .foregroundStyle(p.inkSecondary)
     }
 }

@@ -1202,7 +1202,9 @@ enum Mode: String, CaseIterable, Identifiable {
 struct Layout {
     let size: CGSize
     var width: CGFloat { size.width }
-    var stacked: Bool { width < 990 || size.height > width }
+    var stacked: Bool { width < 980 || size.height > width }
+    var isOpticalLandscape: Bool { !stacked && width >= 980 }
+    var railWidth: CGFloat { 384 }
     var compact: Bool { width < 655 }
     var short: Bool { size.height < 620 }
     var margin: CGFloat { compact ? 14 : 24 }
@@ -1210,16 +1212,27 @@ struct Layout {
     var lab: CGFloat { min(296, width * 0.224) }
     var gutter: CGFloat { max(14, min(28, (width - 720) / 22)) }
     var stripWidth: CGFloat {
-        stacked ? width - 2 * margin : width - stock - lab - 2 * gutter - 2
+        if isOpticalLandscape {
+            return max(260, min(780, width - railWidth - 48))
+        }
+        return stacked ? width - 2 * margin : width - stock - lab - 2 * gutter - 2
     }
     var tileWidth: CGFloat { (stripWidth - 12) / 5 }
-    var tileHeight: CGFloat { min(short ? 50 : 94, max(48, tileWidth * 0.59)) }
-    var tileAspect: CGFloat { tileWidth / tileHeight }
+    var tileHeight: CGFloat {
+        if isOpticalLandscape {
+            return min(82, max(54, tileWidth * 0.56))
+        }
+        return min(short ? 50 : 94, max(48, tileWidth * 0.59))
+    }
+    var tileAspect: CGFloat { tileWidth / max(1, tileHeight) }
     var scaleTitleHeight: CGFloat { stripWidth < 540 ? 54 : 46 }
     var tapeHeight: CGFloat { short ? 40 : 44 }
     // Allocate the tape and its 15 pt range bar to the slide proofs.
     var slideProofSize: CGSize {
         CGSize(width: (stripWidth - 3) / 2, height: tileHeight + tapeHeight + 15)
+    }
+    var opticalSlideProofSize: CGSize {
+        CGSize(width: (stripWidth - 6) / 2, height: tileHeight)
     }
     var type: CGFloat { min(18, max(14, width / 72)) }
 }

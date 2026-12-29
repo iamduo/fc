@@ -123,20 +123,22 @@ private struct PickedPhoto: Transferable {
 
 struct ImportOptions: View {
     @Environment(Intake.self) private var intake
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var notices = false
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         ToolPanel(width: 340) {
             VStack(spacing: 12) {
                 HStack {
                     PanelHeading(title: "Import")
                     Button { notices = true } label: {
-                        Image(systemName: "info.circle").frame(width: 44, height: 44)
+                        Image(systemName: "info.circle").foregroundStyle(p.inkSecondary).frame(width: 44, height: 44)
                     }.accessibilityLabel("Software credits")
                 }
                 ImportSources()
                 Text("For camera RAW, choose the original in Files. Photos may provide a rendered copy.")
-                    .foregroundStyle(Color.silver).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(p.inkSecondary).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }.padding(20)
         }
         .sheet(isPresented: $notices) {
@@ -156,6 +158,7 @@ struct ImportOptions: View {
 
 struct ImportSources: View {
     @Environment(Intake.self) private var intake
+    @Environment(\.opticalLightTable) private var lightTable
     var body: some View {
         HStack(spacing: 10) {
             Button {
@@ -169,17 +172,20 @@ struct ImportSources: View {
         }
     }
     private func importAction(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(Color.marker)
-            Text(title)
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(p.coral)
+            Text(title).foregroundStyle(p.ink)
         }.font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity).frame(height: 48)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
             .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 }
 
 struct Library: View {
+    @AppStorage("opticalLightTable") private var lightTable = false
     @State private var library = PhotoLibrary()
     @State private var intake = Intake()
     @State private var loaded = false
@@ -187,9 +193,14 @@ struct Library: View {
 
     var body: some View {
         @Bindable var intake = intake
+        let p = OpticalPalette(lightTable: lightTable)
         Group {
-            if !loaded { ProgressView() }
-            else if let session = library.opened {
+            if !loaded {
+                ProgressView()
+                    .tint(p.coral)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(p.bg)
+            } else if let session = library.opened {
                 Studio(session: session).id(session.id)
             } else {
                 LibraryBrowser()
@@ -207,6 +218,7 @@ struct Library: View {
                 }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
+        .environment(\.opticalLightTable, lightTable)
         .environment(library).environment(intake)
         .environment(library.proofStore).environment(library.presetStore)
         .task(id: loadAttempt) {
@@ -244,6 +256,6 @@ struct Library: View {
             if loaded { Button("OK", role: .cancel) {} }
             else { Button("Retry") { loadAttempt += 1 } }
         } message: { Text(library.issue ?? "") }
-        .tint(.marker).preferredColorScheme(.dark)
+        .tint(p.coral).preferredColorScheme(lightTable ? .light : .dark)
     }
 }

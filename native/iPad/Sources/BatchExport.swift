@@ -1068,6 +1068,7 @@ struct BatchNamedProofChoice: Identifiable, Hashable {
 struct BatchExportSheet: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
 
     let initialScope: BatchExportScope
     let currentSession: Session?
@@ -1125,13 +1126,19 @@ struct BatchExportSheet: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let previews = runner.previewNames(in: runner.destinationURL)
         let content = AnyView(
             VStack(spacing: 0) {
                 AnyView(headerBar)
-                Divider().overlay(Color.rule)
+                OpticalHairline()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        OpticalLedger(items: [
+                            OpticalLedgerItem(label: "QUEUE ITEMS", value: "\(runner.items.count) \(runner.items.count == 1 ? "FRAME" : "FRAMES")"),
+                            OpticalLedgerItem(label: "OUTPUT FORMAT", value: runner.setup.format.shortTitle.uppercased()),
+                            OpticalLedgerItem(label: "SIDECAR RECIPES", value: runner.setup.includeRecipes ? ".FILM.JSON" : "IMAGES ONLY", tint: runner.setup.includeRecipes ? p.coral : nil),
+                        ])
                         if let notice = setupAppliedNotice {
                             noticeBanner(notice)
                         }
@@ -1149,11 +1156,13 @@ struct BatchExportSheet: View {
                     }
                     .padding(20)
                 }
-                Divider().overlay(Color.rule)
+                OpticalHairline()
                 AnyView(footerBar)
             }
-            .background(Color(white: 0.09))
-            .foregroundStyle(.white)
+            .background(p.bg)
+            .foregroundStyle(p.ink)
+            .preferredColorScheme(lightTable ? .light : .dark)
+            .tint(p.coral)
             .buttonStyle(.plain)
             .interactiveDismissDisabled(runner.isRunning)
         )
@@ -1209,48 +1218,55 @@ struct BatchExportSheet: View {
     // MARK: Header
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Batch Export")
-                    .font(.system(size: 21, weight: .semibold))
-                Text("\(runner.items.count) \(runner.items.count == 1 ? "item" : "items") · \(runner.setup.format.title) · \(runner.setup.includeRecipes ? "Recipes on" : "Images only")")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(Color.silver)
-            }
-            Spacer(minLength: 8)
-            if runner.hasLastSetup {
-                Button {
-                    if runner.applyLastSetup() {
-                        setupAppliedNotice = "Applied last export setup (source list and folder unchanged)."
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.clockwise").font(.caption)
-                        Text("Repeat last setup").font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(Color.marker)
-                    .padding(.horizontal, 10).frame(height: 34)
-                    .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.75))
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 8) {
+            OpticalSectionHeader(title: "PRINT ORDER · BATCH EXPORT", detail: "FROZEN QUEUE")
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Batch Export")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(p.ink)
+                    Text("\(runner.items.count) \(runner.items.count == 1 ? "item" : "items") · \(runner.setup.format.title) · \(runner.setup.includeRecipes ? "Recipes on" : "Images only")")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(p.inkSecondary)
                 }
-                .disabled(controlsLocked)
-                .opacity(controlsLocked ? 0.45 : 1)
-                .accessibilityIdentifier("batch-export-repeat-last")
+                Spacer(minLength: 8)
+                if runner.hasLastSetup {
+                    Button {
+                        if runner.applyLastSetup() {
+                            setupAppliedNotice = "Applied last export setup (source list and folder unchanged)."
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.clockwise").font(.caption)
+                            Text("Repeat last setup").font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(p.coral)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(p.coral.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.coral.opacity(0.45), lineWidth: 0.75))
+                    }
+                    .disabled(controlsLocked)
+                    .opacity(controlsLocked ? 0.45 : 1)
+                    .accessibilityIdentifier("batch-export-repeat-last")
+                }
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(p.inkSecondary)
+                        .frame(width: 36, height: 36)
+                        .background(p.surface, in: Circle())
+                        .overlay(Circle().strokeBorder(p.line, lineWidth: 0.7))
+                }
+                .disabled(runner.isRunning)
+                .opacity(runner.isRunning ? 0.35 : 1)
+                .accessibilityLabel("Close Batch Export")
             }
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.silver)
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.07), in: Circle())
-            }
-            .disabled(runner.isRunning)
-            .opacity(runner.isRunning ? 0.35 : 1)
-            .accessibilityLabel("Close Batch Export")
         }
         .padding(.horizontal, 20).padding(.vertical, 14)
+        .background(p.rail)
     }
 
     // MARK: Scope Section

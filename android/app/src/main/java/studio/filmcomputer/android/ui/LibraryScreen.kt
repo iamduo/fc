@@ -14,11 +14,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,6 +93,7 @@ private enum class LibraryFilter(val label: String) {
 
 @Composable
 fun LibraryScreen(vm: AppViewModel) {
+    val palette = LocalOpticalPalette.current
     val catalog = vm.catalog ?: return
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -106,15 +109,15 @@ fun LibraryScreen(vm: AppViewModel) {
     var confirmDeleteIds by remember { mutableStateOf<Set<String>?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia()
+        ActivityResultContracts.PickMultipleVisualMedia(),
     ) { uris -> vm.importUris(uris) }
 
     val filePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
+        ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris -> vm.importUris(uris) }
 
     val recipePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         val f = recipeTargetFrame
         if (uri != null && f != null) vm.loadRecipeFromUri(f, uri)
@@ -122,24 +125,23 @@ fun LibraryScreen(vm: AppViewModel) {
     }
 
     val backupFolderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
+        ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         if (uri != null) vm.linkBackupFolder(uri)
     }
 
     val docsFolderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
+        ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         if (uri != null) vm.linkDocumentsBackupFolder(uri)
     }
 
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
+        ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
             vm.restoreFromExternalStorage()
         } else {
-            // Fall back to SAF folder picker if media permission was declined
             backupFolderPicker.launch(vm.editBackup.initialPickerUri())
         }
     }
@@ -172,290 +174,395 @@ fun LibraryScreen(vm: AppViewModel) {
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(FcColors.Stage)
+            .background(palette.bg)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Top bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selecting) {
-                IconButton(onClick = { selecting = false; selectedIds = emptySet() }) {
-                    Icon(Icons.Default.Close, contentDescription = "Cancel", tint = FcColors.Ink)
-                }
-                Text(
-                    "${selectedIds.size} selected",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = FcColors.Ink,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { if (selectedIds.isNotEmpty()) addToRollTargetIds = selectedIds },
-                    enabled = selectedIds.isNotEmpty(),
-                ) { Text("Add to roll", color = FcColors.Marker) }
-                IconButton(
-                    onClick = { if (selectedIds.isNotEmpty()) confirmDeleteIds = selectedIds },
-                    enabled = selectedIds.isNotEmpty(),
-                ) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = FcColors.Danger) }
-            } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Swiss hairline architectural top bar
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.rail),
+            ) {
+                val wide = maxWidth >= 560.dp
                 Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FilmComputerMark(size = 23.dp)
-                    Text(
-                        "Film Computer",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.55).sp,
-                        color = FcColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                // Quiet darkroom Shoot action matching iPad LibraryBrowser chrome
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier
-                        .height(40.dp)
-                        .clickable { vm.openCamera() }
-                        .padding(horizontal = 10.dp),
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DarkroomShutterIcon(size = 16.dp)
-                    Text(
-                        "Shoot",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = FcColors.Ink,
-                    )
-                }
-
-                Box(modifier = Modifier.width(0.5.dp).height(20.dp).background(FcColors.Rule))
-
-                Box {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .height(40.dp)
-                            .clickable { showImportMenu = true }
-                            .padding(start = 10.dp, end = 4.dp),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Import", tint = FcColors.Marker, modifier = Modifier.size(18.dp))
+                    if (selecting) {
+                        IconButton(onClick = { selecting = false; selectedIds = emptySet() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.ink)
+                        }
                         Text(
-                            "Import",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = FcColors.Ink,
+                            "${selectedIds.size} SELECTED",
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = palette.ink,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                    DropdownMenu(
-                        expanded = showImportMenu,
-                        onDismissRequest = { showImportMenu = false },
-                        containerColor = FcColors.PanelElevated,
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Import from Files (RAW / TIFF)", color = FcColors.Ink) },
-                            leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = FcColors.Silver) },
-                            onClick = {
-                                showImportMenu = false
-                                filePicker.launch(arrayOf("*/*"))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Import from Photos", color = FcColors.Ink) },
-                            leadingIcon = { Icon(Icons.Default.PhotoLibrary, null, tint = FcColors.Silver) },
-                            onClick = {
-                                showImportMenu = false
-                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("New roll", color = FcColors.Ink) },
-                            leadingIcon = { Icon(Icons.Default.Add, null, tint = FcColors.Marker) },
-                            onClick = {
-                                showImportMenu = false
-                                showNewRollDialog = true
-                            },
-                        )
-                        if (vm.frames.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Select frames", color = FcColors.Ink) },
-                                leadingIcon = { Icon(Icons.Default.CheckCircle, null, tint = FcColors.Silver) },
-                                onClick = {
-                                    showImportMenu = false
-                                    selecting = true
-                                },
+                        OpticalModeToggleButton(compact = !wide)
+                    } else {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            FilmComputerMark(size = 20.dp)
+                            Text(
+                                "Film Computer",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = (-0.4).sp,
+                                color = palette.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Storage & Edit Backup", color = FcColors.Ink) },
-                            leadingIcon = { Icon(Icons.Default.CloudDone, null, tint = FcColors.Marker) },
-                            onClick = {
-                                showImportMenu = false
-                                showBackupDialog = true
-                            },
+
+                        OpticalModeToggleButton(compact = !wide)
+
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .width(1.dp)
+                                .height(16.dp)
+                                .background(palette.lineStrong),
                         )
-                        DropdownMenuItem(
-                            text = { Text("Software credits", color = FcColors.Silver) },
-                            leadingIcon = { Icon(Icons.Default.MoreVert, null, tint = FcColors.SilverDim) },
-                            onClick = {
-                                showImportMenu = false
-                                showCreditsDialog = true
-                            },
-                        )
-                    }
-                }
-            }
-        }
 
-        HairlineDivider()
+                        // Quiet darkroom Shoot trigger
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { vm.openCamera() }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            DarkroomShutterIcon(size = 15.dp)
+                            if (wide) {
+                                Text("Shoot", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                            }
+                        }
 
-        // Filter bar
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            LibraryFilter.entries.forEach { tab ->
-                PanelOption(
-                    title = tab.label,
-                    selected = filter == tab,
-                    modifier = Modifier.weight(1f),
-                    isTab = true,
-                ) { filter = tab }
-            }
-        }
-
-        vm.importProgress?.let { msg ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(FcColors.PanelElevated)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                Text(msg, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Marker)
-            }
-        }
-
-        if (vm.importProgress == null && vm.frames.isNotEmpty() && vm.recoverableExternalCount > 0 && !vm.dismissedRecoveryBanner) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(FcColors.PanelElevated)
-                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "${vm.recoverableExternalCount} photo(s) in Pictures/Film Computer not in Library",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = FcColors.Silver,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { triggerRestorePhotos() },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text("Restore", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Marker)
-                }
-                IconButton(onClick = { vm.dismissRecoveryBanner() }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = FcColors.SilverDim, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-
-        if (vm.importProgress == null && vm.frames.isNotEmpty() && vm.needsDocumentsSidecarRecovery) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(FcColors.PanelElevated)
-                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Saved .film.json edits may be in Documents/Film Computer/",
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = FcColors.Silver,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { docsFolderPicker.launch(vm.editBackup.initialDocumentsPickerUri()) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text("Recover edits", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Marker)
-                }
-                IconButton(onClick = { vm.dismissDocumentsSidecarRecovery() }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = FcColors.SilverDim, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-
-        if (vm.frames.isEmpty() && vm.index.rolls.isEmpty()) {
-            EmptyLibraryState(
-                recoverableCount = vm.recoverableExternalCount,
-                onShoot = { vm.openCamera() },
-                onRestore = { triggerRestorePhotos() },
-                onImportFiles = { filePicker.launch(arrayOf("*/*")) },
-                onImportPhotos = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            )
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                if ((filter == LibraryFilter.ALL || filter == LibraryFilter.ROLLS) && vm.index.rolls.isNotEmpty()) {
-                    item(span = { GridItemSpan(3) }) {
-                        SectionCaption("Rolls", modifier = Modifier.padding(top = 6.dp, bottom = 6.dp, start = 2.dp))
-                    }
-                    items(vm.index.rolls, key = { "roll_${it.id}" }) { roll ->
-                        RollCard(
-                            roll = roll,
-                            vm = vm,
-                            onClick = { vm.route = Route.RollDetail(roll.id) },
-                            onLongClick = { renameRollTarget = roll },
-                        )
-                    }
-                }
-
-                if (displayedFrames.isNotEmpty()) {
-                    if (filter == LibraryFilter.ALL && vm.index.rolls.isNotEmpty()) {
-                        item(span = { GridItemSpan(3) }) {
-                            SectionCaption("All frames", modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 2.dp))
+                        Box {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.invBg)
+                                    .clickable { showImportMenu = true }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Import", tint = palette.invInk, modifier = Modifier.size(15.dp))
+                                Text(
+                                    "Import",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.invInk,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showImportMenu,
+                                onDismissRequest = { showImportMenu = false },
+                                containerColor = palette.rail,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Import from Files (RAW / TIFF)", color = palette.ink) },
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = palette.ink2) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        filePicker.launch(arrayOf("*/*"))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import from Photos", color = palette.ink) },
+                                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, null, tint = palette.ink2) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("New roll", color = palette.ink) },
+                                    leadingIcon = { Icon(Icons.Default.Add, null, tint = palette.coral) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        showNewRollDialog = true
+                                    },
+                                )
+                                if (vm.frames.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Select frames", color = palette.ink) },
+                                        leadingIcon = { Icon(Icons.Default.CheckCircle, null, tint = palette.ink2) },
+                                        onClick = {
+                                            showImportMenu = false
+                                            selecting = true
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Storage & Edit Backup", color = palette.ink) },
+                                    leadingIcon = { Icon(Icons.Default.CloudDone, null, tint = palette.coral) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        showBackupDialog = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Software credits", color = palette.ink2) },
+                                    leadingIcon = { Icon(Icons.Default.MoreVert, null, tint = palette.ink3) },
+                                    onClick = {
+                                        showImportMenu = false
+                                        showCreditsDialog = true
+                                    },
+                                )
+                            }
                         }
                     }
-                    items(displayedFrames, key = { it.id }) { frame ->
-                        FrameTile(
-                            frame = frame,
-                            vm = vm,
-                            selected = frame.id in selectedIds,
-                            selecting = selecting,
-                            picked = frame.id in vm.index.picks,
-                            onClick = {
-                                if (selecting) {
-                                    selectedIds = if (frame.id in selectedIds) selectedIds - frame.id else selectedIds + frame.id
-                                } else {
-                                    vm.openDevelop(frame.id, displayedFrames.map { it.id })
-                                }
-                            },
-                            onLongClick = {
-                                if (!selecting) contextFrame = frame
-                            },
-                        )
+                }
+            }
+
+            HairlineDivider()
+
+            // Filter tabs on rail surface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.rail)
+                    .padding(horizontal = 12.dp),
+            ) {
+                LibraryFilter.entries.forEach { tab ->
+                    PanelOption(
+                        title = tab.label,
+                        selected = filter == tab,
+                        modifier = Modifier.weight(1f),
+                        isTab = true,
+                    ) { filter = tab }
+                }
+            }
+
+            vm.importProgress?.let { msg ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.elev)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(msg, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                }
+            }
+
+            if (vm.importProgress == null && vm.frames.isNotEmpty() && vm.recoverableExternalCount > 0 && !vm.dismissedRecoveryBanner) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "${vm.recoverableExternalCount} photo(s) in Pictures/Film Computer not in Library",
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = palette.ink2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { triggerRestorePhotos() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("Restore", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.coral)
                     }
+                    IconButton(onClick = { vm.dismissRecoveryBanner() }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = palette.ink3, modifier = Modifier.size(16.dp))
+                    }
+                }
+                HairlineDivider()
+            }
+
+            if (vm.importProgress == null && vm.frames.isNotEmpty() && vm.needsDocumentsSidecarRecovery) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Saved .film.json edits may be in Documents/Film Computer/",
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = palette.ink2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { docsFolderPicker.launch(vm.editBackup.initialDocumentsPickerUri()) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("Recover edits", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = palette.coral)
+                    }
+                    IconButton(onClick = { vm.dismissDocumentsSidecarRecovery() }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = palette.ink3, modifier = Modifier.size(16.dp))
+                    }
+                }
+                HairlineDivider()
+            }
+
+            if (vm.frames.isEmpty() && vm.index.rolls.isEmpty()) {
+                EmptyLibraryState(
+                    recoverableCount = vm.recoverableExternalCount,
+                    onShoot = { vm.openCamera() },
+                    onRestore = { triggerRestorePhotos() },
+                    onImportFiles = { filePicker.launch(arrayOf("*/*")) },
+                    onImportPhotos = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val wide = maxWidth >= 600.dp
+                    val gridColumns = if (wide) 4 else 2
+                    val rollSpan = if (wide) 2 else 2
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridColumns),
+                        contentPadding = PaddingValues(
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = 14.dp,
+                            bottom = if (selecting) 92.dp else 28.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        // Architectural headline banner
+                        item(span = { GridItemSpan(gridColumns) }) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                                Text(
+                                    text = "Photographs & Rolls",
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    letterSpacing = (-0.7).sp,
+                                    color = palette.ink,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = "${vm.index.rolls.size} ROLLS · ${vm.frames.size} FRAMES · ${vm.index.picks.size} PICKS · 81λ ENGINE",
+                                    fontSize = 9.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    letterSpacing = 1.0.sp,
+                                    color = palette.ink2,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                HairlineDivider()
+                            }
+                        }
+
+                        if ((filter == LibraryFilter.ALL || filter == LibraryFilter.ROLLS) && vm.index.rolls.isNotEmpty()) {
+                            item(span = { GridItemSpan(gridColumns) }) {
+                                OpticalSectionHeader(
+                                    index = "01",
+                                    title = "Film rolls",
+                                    trailing = "${vm.index.rolls.size} ARCHIVAL",
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            itemsIndexed(
+                                items = vm.index.rolls,
+                                key = { _, r -> "roll_${r.id}" },
+                                span = { _, _ -> GridItemSpan(rollSpan) },
+                            ) { _, roll ->
+                                RollTriptychCard(
+                                    roll = roll,
+                                    vm = vm,
+                                    onClick = { vm.route = Route.RollDetail(roll.id) },
+                                    onLongClick = { renameRollTarget = roll },
+                                )
+                            }
+                        }
+
+                        if (displayedFrames.isNotEmpty()) {
+                            item(span = { GridItemSpan(gridColumns) }) {
+                                OpticalSectionHeader(
+                                    index = if (filter == LibraryFilter.ALL && vm.index.rolls.isNotEmpty()) "02" else "01",
+                                    title = when (filter) {
+                                        LibraryFilter.SINGLES -> "Singles"
+                                        LibraryFilter.PICKS -> "Flagged picks"
+                                        else -> "Contact proofs"
+                                    },
+                                    trailing = "${displayedFrames.size} FRAMES",
+                                    modifier = Modifier.padding(top = if (vm.index.rolls.isNotEmpty() && filter == LibraryFilter.ALL) 10.dp else 2.dp),
+                                )
+                            }
+                            itemsIndexed(displayedFrames, key = { _, f -> f.id }) { idx, frame ->
+                                ContactProofCard(
+                                    frame = frame,
+                                    frameNumber = String.format(Locale.US, "%02dA", idx + 1),
+                                    vm = vm,
+                                    selected = frame.id in selectedIds,
+                                    selecting = selecting,
+                                    picked = frame.id in vm.index.picks,
+                                    onClick = {
+                                        if (selecting) {
+                                            selectedIds = if (frame.id in selectedIds) selectedIds - frame.id else selectedIds + frame.id
+                                        } else {
+                                            vm.openDevelop(frame.id, displayedFrames.map { it.id })
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (!selecting) contextFrame = frame
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating smoked-glass batch selection action dock
+        if (selecting) {
+            OpticalFloatingDock(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFFF3F2EE))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "${selectedIds.size} SEL",
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        color = Color(0xFF0A0A0C),
+                    )
+                }
+                OpticalDockButton(label = "Add to roll") {
+                    if (selectedIds.isNotEmpty()) addToRollTargetIds = selectedIds
+                }
+                OpticalDockDivider()
+                OpticalDockButton(label = "Delete", accent = selectedIds.isNotEmpty()) {
+                    if (selectedIds.isNotEmpty()) confirmDeleteIds = selectedIds
+                }
+                OpticalDockButton(label = "Done") {
+                    selecting = false
+                    selectedIds = emptySet()
                 }
             }
         }
@@ -486,57 +593,57 @@ fun LibraryScreen(vm: AppViewModel) {
         val isRaw = frame.isRaw(catalog)
         AlertDialog(
             onDismissRequest = { contextFrame = null },
-            containerColor = FcColors.Panel,
-            title = { Text(frame.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            containerColor = palette.rail,
+            title = { Text(frame.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         "${frame.width} × ${frame.height} · ${String.format(Locale.US, "%.1f", frame.megapixels)} MP · ${if (isRaw) "RAW" else frame.extension.uppercase()}",
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = FcColors.Silver,
+                        color = palette.ink2,
                     )
-                    Text("Film: ${edit.stockName(catalog)}", fontSize = 13.sp, color = FcColors.Silver)
+                    Text("Film: ${edit.stockName(catalog)}", fontSize = 13.sp, color = palette.ink2)
                     HairlineDivider(Modifier.padding(vertical = 4.dp))
                     TextButton(onClick = { vm.togglePick(frame.id); contextFrame = null }) {
-                        Text(if (frame.id in vm.index.picks) "Remove pick flag" else "Flag as pick", color = FcColors.Ink)
+                        Text(if (frame.id in vm.index.picks) "Remove pick flag" else "Flag as pick", color = palette.ink)
                     }
                     TextButton(onClick = { addToRollTargetIds = setOf(frame.id); contextFrame = null }) {
-                        Text("Add to roll…", color = FcColors.Ink)
+                        Text("Add to roll…", color = palette.ink)
                     }
                     if (vm.index.rollFor(frame.id) != null) {
                         TextButton(onClick = { vm.makeSingles(listOf(frame.id)); contextFrame = null }) {
-                            Text("Remove from roll (make single)", color = FcColors.Ink)
+                            Text("Remove from roll (make single)", color = palette.ink)
                         }
                     }
                     TextButton(onClick = {
                         recipeTargetFrame = frame
                         contextFrame = null
                         recipePicker.launch(arrayOf("application/json", "*/*"))
-                    }) { Text("Load .film.json recipe…", color = FcColors.Ink) }
+                    }) { Text("Load .film.json recipe…", color = palette.ink) }
                     TextButton(onClick = {
                         vm.updateEdit(frame) { frame.freshEdit(catalog) }
                         contextFrame = null
-                    }) { Text("Reset edits", color = FcColors.Marker) }
+                    }) { Text("Reset edits", color = palette.coral) }
                     TextButton(onClick = {
                         confirmDeleteIds = setOf(frame.id)
                         contextFrame = null
-                    }) { Text("Delete from Library", color = FcColors.Danger) }
+                    }) { Text("Delete from Library", color = palette.danger) }
                 }
             },
-            confirmButton = { TextButton(onClick = { contextFrame = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { contextFrame = null }) { Text("Close", color = palette.ink) } },
         )
     }
 
     addToRollTargetIds?.let { ids ->
         AlertDialog(
             onDismissRequest = { addToRollTargetIds = null },
-            containerColor = FcColors.Panel,
-            title = { Text("Add to roll") },
+            containerColor = palette.rail,
+            title = { Text("Add to roll", color = palette.ink) },
             text = {
                 Column {
                     if (vm.index.rolls.isEmpty()) {
-                        Text("No rolls yet. Create a new roll first.", color = FcColors.Silver)
+                        Text("No rolls yet. Create a new roll first.", color = palette.ink2)
                     } else {
                         vm.index.rolls.forEach { roll ->
                             TextButton(
@@ -548,7 +655,7 @@ fun LibraryScreen(vm: AppViewModel) {
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("${roll.name} (${roll.frames.size})", color = FcColors.Ink)
+                                Text("${roll.name} (${roll.frames.size})", color = palette.ink)
                             }
                         }
                     }
@@ -561,27 +668,27 @@ fun LibraryScreen(vm: AppViewModel) {
                     selecting = false
                     selectedIds = emptySet()
                     vm.showMessage("Created ${roll.name}")
-                }) { Text("New roll", color = FcColors.Marker) }
+                }) { Text("New roll", color = palette.coral) }
             },
-            dismissButton = { TextButton(onClick = { addToRollTargetIds = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { addToRollTargetIds = null }) { Text("Cancel", color = palette.ink2) } },
         )
     }
 
     confirmDeleteIds?.let { ids ->
         AlertDialog(
             onDismissRequest = { confirmDeleteIds = null },
-            containerColor = FcColors.Panel,
-            title = { Text("Delete ${ids.size} photograph(s)?") },
-            text = { Text("Removes the local copy and edits from Film Computer. Originals in DCIM remain untouched.", color = FcColors.Silver) },
+            containerColor = palette.rail,
+            title = { Text("Delete ${ids.size} photograph(s)?", color = palette.ink) },
+            text = { Text("Removes the local copy and edits from Film Computer. Originals in DCIM remain untouched.", color = palette.ink2) },
             confirmButton = {
                 TextButton(onClick = {
                     vm.deleteFrames(ids)
                     confirmDeleteIds = null
                     selecting = false
                     selectedIds = emptySet()
-                }) { Text("Delete", color = FcColors.Danger) }
+                }) { Text("Delete", color = palette.danger) }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteIds = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteIds = null }) { Text("Cancel", color = palette.ink2) } },
         )
     }
 
@@ -602,31 +709,36 @@ fun LibraryScreen(vm: AppViewModel) {
         }
         AlertDialog(
             onDismissRequest = { showCreditsDialog = false },
-            containerColor = FcColors.Panel,
-            title = { Text("Software credits") },
+            containerColor = palette.rail,
+            title = { Text("Software credits", color = palette.ink) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Film Computer uses LibRaw 0.22.2 (CDDL-1.0 / LGPL-2.1).", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Film Computer uses LibRaw 0.22.2 (CDDL-1.0 / LGPL-2.1).", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.ink)
                     Spacer(Modifier.height(8.dp))
-                    Text(text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver)
+                    Text(text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
                 }
             },
-            confirmButton = { TextButton(onClick = { showCreditsDialog = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showCreditsDialog = false }) { Text("Close", color = palette.ink) } },
         )
     }
 }
 
 @Composable
 fun RollDetailScreen(vm: AppViewModel, rollId: String) {
+    val palette = LocalOpticalPalette.current
     val roll = vm.index.rolls.firstOrNull { it.id == rollId }
     if (roll == null) {
         LaunchedEffect(Unit) { vm.route = Route.Library }
         return
     }
     val catalog = vm.catalog ?: return
-    val stockName = catalog.stockById(roll.stockId)?.name ?: roll.stockId
+    val stock = catalog.stockById(roll.stockId)
+    val stockName = stock?.name ?: roll.stockId
+    val rebateMeta = remember(stock?.id) { stockRebateMeta(stock) }
     var picksOnly by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selecting by remember { mutableStateOf(false) }
     val rollFrames = remember(roll.frames, vm.frames, picksOnly, vm.index.picks) {
         roll.frames.mapNotNull { vm.frameById(it) }
             .filter { !picksOnly || it.id in vm.index.picks }
@@ -636,56 +748,159 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
         vm.importUris(uris, targetRollId = roll.id, openIfSingle = false)
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(FcColors.Stage)
+            .background(palette.well)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { vm.route = Route.Library }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = FcColors.Ink)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Architectural Swiss rail header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.rail)
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { vm.route = Route.Library }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.ink)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { showRename = true },
+                ) {
+                    Text(
+                        roll.name,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = (-0.3).sp,
+                        color = palette.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 2.5.dp, height = 10.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(rebateMeta.edgeColor),
+                        )
+                        Text(
+                            "${stockName.uppercase()} · ${rebateMeta.chemistry} · ${roll.frames.size} FRAMES",
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.7.sp,
+                            color = palette.ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                OpticalModeToggleButton(compact = true)
+                TextButton(
+                    onClick = {
+                        vm.setCameraActiveRoll(roll.id)
+                        vm.updateCameraEdit { it.copy(index = catalog.indexOfStock(roll.stockId), paper = null) }
+                        vm.openCamera()
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("SHOOT", color = palette.coral, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                }
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = "Add", tint = palette.ink)
+                }
             }
-            Column(modifier = Modifier.weight(1f).clickable { showRename = true }) {
-                Text(roll.name, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
-                Text("$stockName · ${roll.frames.size} frames", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+            HairlineDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.rail)
+                    .padding(horizontal = 16.dp),
+            ) {
+                PanelOption("All (${roll.frames.size})", !picksOnly, Modifier.weight(1f), isTab = true) { picksOnly = false }
+                PanelOption("Picks", picksOnly, Modifier.weight(1f), isTab = true) { picksOnly = true }
             }
-            TextButton(onClick = {
-                vm.setCameraActiveRoll(roll.id)
-                vm.updateCameraEdit { it.copy(index = catalog.indexOfStock(roll.stockId), paper = null) }
-                vm.openCamera()
-            }) { Text("Shoot into", color = FcColors.Marker, fontSize = 12.sp) }
-            IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Default.Add, contentDescription = "Add", tint = FcColors.Ink)
+
+            // Calibrated darkroom contact sheet
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().background(palette.well)) {
+                val cols = if (maxWidth >= 600.dp) 4 else 2
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = if (selecting) 92.dp else 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(rollFrames, key = { _, f -> f.id }) { idx, frame ->
+                        ContactProofCard(
+                            frame = frame,
+                            frameNumber = String.format(Locale.US, "%02dA", idx + 1),
+                            vm = vm,
+                            selected = frame.id in selectedIds,
+                            selecting = selecting,
+                            picked = frame.id in vm.index.picks,
+                            darkSheet = true,
+                            onClick = {
+                                if (selecting) {
+                                    selectedIds = if (frame.id in selectedIds) selectedIds - frame.id else selectedIds + frame.id
+                                    if (selectedIds.isEmpty()) selecting = false
+                                } else {
+                                    vm.openDevelop(frame.id, rollFrames.map { it.id })
+                                }
+                            },
+                            onLongClick = {
+                                selecting = true
+                                selectedIds = selectedIds + frame.id
+                            },
+                        )
+                    }
+                }
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            PanelOption("All (${roll.frames.size})", !picksOnly, Modifier.weight(1f), isTab = true) { picksOnly = false }
-            PanelOption("Picks", picksOnly, Modifier.weight(1f), isTab = true) { picksOnly = true }
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(rollFrames, key = { it.id }) { frame ->
-                FrameTile(
-                    frame = frame,
-                    vm = vm,
-                    selected = false,
-                    selecting = false,
-                    picked = frame.id in vm.index.picks,
-                    onClick = { vm.openDevelop(frame.id, rollFrames.map { it.id }) },
-                    onLongClick = {},
-                )
+        if (selecting) {
+            OpticalFloatingDock(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xFFF3F2EE))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "${selectedIds.size} SEL",
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0A0A0C),
+                    )
+                }
+                OpticalDockButton(label = "Develop") {
+                    selectedIds.firstOrNull()?.let { first ->
+                        vm.openDevelop(first, rollFrames.map { it.id })
+                    }
+                }
+                OpticalDockDivider()
+                OpticalDockButton(label = "Make Single") {
+                    vm.makeSingles(selectedIds.toList())
+                    selecting = false
+                    selectedIds = emptySet()
+                }
+                OpticalDockButton(label = "Done") {
+                    selecting = false
+                    selectedIds = emptySet()
+                }
             }
         }
     }
@@ -699,99 +914,272 @@ fun RollDetailScreen(vm: AppViewModel, rollId: String) {
     }
 }
 
+/**
+ * Architectural 3-frame contact cover triptych roll card with stock rebate pill & color edge rule.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RollCard(roll: FilmRoll, vm: AppViewModel, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val coverFrame = roll.frames.firstOrNull()?.let { vm.frameById(it) }
-    val stockName = vm.catalog?.stockById(roll.stockId)?.name ?: roll.stockId
-    if (coverFrame != null) LaunchedEffect(coverFrame.id) { vm.ensureThumb(coverFrame) }
-    val bmp = coverFrame?.let { vm.thumbs[it.id] }
+private fun RollTriptychCard(
+    roll: FilmRoll,
+    vm: AppViewModel,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    val stock = vm.catalog?.stockById(roll.stockId)
+    val stockName = stock?.name ?: roll.stockId
+    val meta = remember(stock?.id) { stockRebateMeta(stock) }
+    val coverFrames = remember(roll.frames, vm.frames) {
+        roll.frames.take(3).mapNotNull { vm.frameById(it) }
+    }
+    coverFrames.forEach { f ->
+        LaunchedEffect(f.id) { vm.ensureThumb(f) }
+    }
+    val bmp0 = coverFrames.getOrNull(0)?.let { vm.thumbs[it.id] }
+    val bmp1 = coverFrames.getOrNull(1)?.let { vm.thumbs[it.id] }
+    val bmp2 = coverFrames.getOrNull(2)?.let { vm.thumbs[it.id] }
+    val pickCount = remember(roll.frames, vm.index.picks) {
+        roll.frames.count { it in vm.index.picks }
+    }
+    val cardShape = RoundedCornerShape(10.dp)
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(FcColors.Panel)
-            .border(0.5.dp, FcColors.Rule, RoundedCornerShape(4.dp))
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(palette.rail)
+            .border(1.dp, palette.line, cardShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(FcColors.Surround)) {
-            if (bmp != null) {
-                Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-            Text(
-                "${roll.frames.size}",
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                color = FcColors.Ink,
+        // 3-frame contact cover triptych inside calibrated dark well
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(166.dp)
+                .background(palette.well),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(3.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            )
+                    .weight(1.65f)
+                    .fillMaxHeight()
+                    .background(Color(0xFF111114)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bmp0 != null) {
+                    Image(bmp0.asImageBitmap(), roll.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Text("NO FRAMES", fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = Color(0x66F3F2EE))
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color(0xFF141418)),
+                ) {
+                    val side1 = bmp1 ?: bmp0
+                    if (side1 != null) {
+                        Image(side1.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color(0xFF141418)),
+                ) {
+                    val side2 = bmp2 ?: bmp1
+                    if (side2 != null) {
+                        Image(side2.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                }
+            }
         }
-        Column(modifier = Modifier.padding(6.dp)) {
-            Text(roll.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = FcColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stockName, fontSize = 10.sp, color = FcColors.SilverDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+        // Roll metadata + archival stock rebate pill with colored stock edge rule
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = roll.name,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = (-0.25).sp,
+                    color = palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${roll.frames.size} FRAMES · $pickCount PICKS · ${meta.chemistry}",
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.8.sp,
+                    color = palette.ink2,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 2.5.dp, height = 14.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(meta.edgeColor),
+                )
+                Text(
+                    text = stockName.uppercase(),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.75.sp,
+                    color = palette.ink,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
 
+/**
+ * Clean numbered contact proof card with pick flag, stock tag, and dual-edge ProofOutline.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FrameTile(
+private fun ContactProofCard(
     frame: Frame,
+    frameNumber: String,
     vm: AppViewModel,
     selected: Boolean,
     selecting: Boolean,
     picked: Boolean,
+    darkSheet: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     LaunchedEffect(frame.id) { vm.ensureThumb(frame) }
     val bmp = vm.thumbs[frame.id]
-    val isRaw = vm.catalog?.let { frame.isRaw(it) } == true
+    val catalog = vm.catalog
+    val isRaw = catalog?.let { frame.isRaw(it) } == true
+    val edit = vm.editFor(frame)
+    val stockShort = remember(edit.index, catalog) {
+        catalog?.stocks?.getOrNull(edit.index)?.name?.uppercase() ?: ""
+    }
+    val cardBg = if (darkSheet) Color(0xFF121215) else palette.rail
+    val cardBorder = if (darkSheet) Color(0x1AFFFFFF) else palette.line
+    val primaryInk = if (darkSheet) Color(0xFFF3F2EE) else palette.ink
+    val secondaryInk = if (darkSheet) Color(0x99F3F2EE) else palette.ink2
+    val shape = RoundedCornerShape(7.dp)
 
-    Box(
+    Column(
         modifier = Modifier
-            .aspectRatio(1f)
-            .background(FcColors.Surround)
-            .border(if (selected) 2.dp else 0.5.dp, if (selected) FcColors.Marker else Color.Transparent)
+            .clip(shape)
+            .background(cardBg)
+            .then(
+                if (selected) Modifier.proofBorder(true)
+                else Modifier.border(1.dp, cardBorder, shape),
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        if (bmp != null) {
-            Image(bmp.asImageBitmap(), frame.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.38f)
+                .background(palette.well),
+        ) {
+            if (bmp != null) {
+                Image(bmp.asImageBitmap(), frame.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            if (isRaw) {
+                Text(
+                    "RAW",
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.8.sp,
+                    color = Color(0xFFF3F2EE),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xC709090B))
+                        .border(0.75.dp, Color(0x24FFFFFF), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            if (picked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xB809090B))
+                        .padding(3.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Flag,
+                        contentDescription = "Pick",
+                        tint = palette.coral,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+            }
+            if (selecting) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) palette.coral else Color(0x8809090B))
+                        .border(1.2.dp, Color.White, CircleShape),
+                )
+            }
         }
-        if (isRaw) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text(
-                "RAW",
-                fontSize = 9.sp,
+                text = frameNumber,
+                fontSize = 9.5.sp,
                 fontFamily = FontFamily.Monospace,
-                color = FcColors.Silver,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(4.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
-                    .padding(horizontal = 3.dp, vertical = 1.dp),
+                fontWeight = FontWeight.SemiBold,
+                color = primaryInk,
+                maxLines = 1,
             )
-        }
-        if (picked) {
-            Icon(
-                Icons.Default.Flag,
-                contentDescription = "Pick",
-                tint = FcColors.Marker,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp),
-            )
-        }
-        if (selecting) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(5.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) FcColors.Marker else Color.Black.copy(alpha = 0.5f))
-                    .border(1.dp, Color.White, CircleShape),
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stockShort.ifBlank { frame.name },
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.5.sp,
+                color = secondaryInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -805,54 +1193,56 @@ private fun EmptyLibraryState(
     onImportFiles: () -> Unit,
     onImportPhotos: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     val hasRecovery = recoverableCount > 0
+    val shape = RoundedCornerShape(7.dp)
+
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Photographs", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.55).sp, color = FcColors.Ink)
-        Spacer(Modifier.height(10.dp))
+        Text("Photographs & Rolls", fontSize = 23.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.6).sp, color = palette.ink)
+        Spacer(Modifier.height(8.dp))
         Text(
-            "Shoot a frame or import photographs to start a roll.",
+            "Shoot a frame or import photographs to start an archival roll.",
             fontSize = 13.sp,
-            color = FcColors.Silver,
+            color = palette.ink2,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(26.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .background(FcColors.Panel)
-                .border(0.8.dp, FcColors.RuleStrong)
+                .height(46.dp)
+                .clip(shape)
+                .background(palette.invBg)
                 .clickable(onClick = onShoot)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            DarkroomShutterIcon(size = 17.dp)
-            Spacer(Modifier.width(10.dp))
-            Text("Open Spectral Camera", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = FcColors.Ink)
+            Text("Open Spectral Camera", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = palette.invInk)
         }
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
-                .background(if (hasRecovery) FcColors.PanelElevated else FcColors.Stage)
-                .border(0.8.dp, if (hasRecovery) FcColors.Marker.copy(alpha = 0.7f) else FcColors.Rule)
+                .height(44.dp)
+                .clip(shape)
+                .background(if (hasRecovery) palette.elev else palette.surface)
+                .border(1.dp, if (hasRecovery) palette.coral.copy(alpha = 0.7f) else palette.lineStrong, shape)
                 .clickable(onClick = onRestore)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Default.CloudDone, contentDescription = null, tint = if (hasRecovery) FcColors.Marker else FcColors.Silver, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.CloudDone, contentDescription = null, tint = if (hasRecovery) palette.coral else palette.ink2, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 if (hasRecovery) "Restore $recoverableCount previous photo(s)" else "Restore from Film Computer folder",
-                color = FcColors.Ink,
-                fontSize = 14.sp,
+                color = palette.ink,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -860,32 +1250,34 @@ private fun EmptyLibraryState(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
-                .background(FcColors.Stage)
-                .border(0.5.dp, FcColors.Rule)
+                .height(44.dp)
+                .clip(shape)
+                .background(palette.surface)
+                .border(1.dp, palette.line, shape)
                 .clickable(onClick = onImportFiles)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Text("Import RAW / TIFF from Files", color = FcColors.Silver, fontSize = 14.sp)
+            Text("Import RAW / TIFF from Files", color = palette.ink2, fontSize = 13.sp)
         }
         Spacer(Modifier.height(4.dp))
         TextButton(onClick = onImportPhotos) {
-            Text("Import from Photos", color = FcColors.SilverDim, fontSize = 13.sp)
+            Text("Import from Photos", color = palette.ink3, fontSize = 12.5.sp)
         }
     }
 }
 
 @Composable
 private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+    val palette = LocalOpticalPalette.current
     val catalog = vm.catalog ?: return
     var name by remember { mutableStateOf(vm.index.nextRollName()) }
     var stockId by remember { mutableStateOf("negative") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = FcColors.Panel,
-        title = { Text("New roll") },
+        containerColor = palette.rail,
+        title = { Text("New roll", color = palette.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Roll name") }, singleLine = true)
@@ -899,7 +1291,7 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
                                     "${cat.title.uppercase()} (${sub.size})",
                                     fontSize = 9.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = FcColors.SilverDim,
+                                    color = palette.ink3,
                                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                                 )
                                 sub.forEach { (_, s) ->
@@ -916,8 +1308,8 @@ private fun NewRollDialog(vm: AppViewModel, onDismiss: () -> Unit, onCreate: (St
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name, stockId) }) { Text("Create", color = FcColors.Marker) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onCreate(name, stockId) }) { Text("Create", color = palette.coral) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.ink2) } },
     )
 }
 
@@ -929,12 +1321,14 @@ private fun BackupSettingsDialog(
     onRecoverDocsEdits: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     val linked = vm.linkedFolderPath
     val linkedDocs = vm.linkedDocsPath
+    val shape = RoundedCornerShape(7.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = FcColors.Panel,
-        title = { Text("Storage & Edit Backup") },
+        containerColor = palette.rail,
+        title = { Text("Storage & Edit Backup", color = palette.ink) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -944,8 +1338,9 @@ private fun BackupSettingsDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(FcColors.Surround)
-                        .border(0.5.dp, if (linked != null) FcColors.Marker else FcColors.Rule)
+                        .clip(shape)
+                        .background(palette.surface)
+                        .border(1.dp, if (linked != null) palette.coral else palette.line, shape)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -954,7 +1349,7 @@ private fun BackupSettingsDialog(
                         else "Automatic mirror: ${FilmStoragePaths.DOCS_ROOT}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (linked != null) FcColors.Marker else FcColors.Ink,
+                        color = if (linked != null) palette.coral else palette.ink,
                     )
                     Text(
                         if (linked != null) {
@@ -963,14 +1358,14 @@ private fun BackupSettingsDialog(
                             "Live edits auto-mirror to ${FilmStoragePaths.DOCS_ROOT} and Google Cloud Backup. Link ${FilmStoragePaths.ROOT} below to keep .film.json literally side-by-side next to every RAW."
                         },
                         fontSize = 11.sp,
-                        color = FcColors.Silver,
+                        color = palette.ink2,
                     )
                 }
 
                 Button(
                     onClick = { onDismiss(); onLinkFolder() },
-                    colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-                    shape = RoundedCornerShape(3.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                    shape = shape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -983,18 +1378,18 @@ private fun BackupSettingsDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { onDismiss(); onRestorePhotos() },
-                        shape = RoundedCornerShape(3.dp),
+                        shape = shape,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Restore photos", fontSize = 11.sp, color = FcColors.Ink)
+                        Text("Restore photos", fontSize = 11.sp, color = palette.ink)
                     }
                     if (linked != null) {
                         OutlinedButton(
                             onClick = { vm.unlinkBackupFolder() },
-                            shape = RoundedCornerShape(3.dp),
+                            shape = shape,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Unlink", fontSize = 11.sp, color = FcColors.Silver)
+                            Text("Unlink", fontSize = 11.sp, color = palette.ink2)
                         }
                     }
                 }
@@ -1005,23 +1400,23 @@ private fun BackupSettingsDialog(
                         if (linkedDocs != null) vm.recoverSidecarsFromBackup()
                         else onRecoverDocsEdits()
                     },
-                    shape = RoundedCornerShape(3.dp),
+                    shape = shape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         if (linkedDocs != null) "Re-apply .film.json edits ($linkedDocs)"
                         else "Recover .film.json edits from Documents/Film Computer/",
                         fontSize = 11.sp,
-                        color = FcColors.Ink,
+                        color = palette.ink,
                     )
                 }
 
                 OutlinedButton(
                     onClick = { vm.syncLibraryRawsToExternal(); onDismiss() },
-                    shape = RoundedCornerShape(3.dp),
+                    shape = shape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Sync all RAWs & edits now", fontSize = 12.sp, color = FcColors.Ink)
+                    Text("Sync all RAWs & edits now", fontSize = 12.sp, color = palette.ink)
                 }
 
                 HairlineDivider()
@@ -1034,23 +1429,24 @@ private fun BackupSettingsDialog(
                         "• Android Cloud Backup — edits, rolls & Stock Lab stocks only",
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = FcColors.SilverDim,
+                    color = palette.ink3,
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = FcColors.Marker) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = palette.coral) } },
     )
 }
 
 @Composable
 private fun RenameRollDialog(initial: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    val palette = LocalOpticalPalette.current
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = FcColors.Panel,
-        title = { Text("Rename roll") },
+        containerColor = palette.rail,
+        title = { Text("Rename roll", color = palette.ink) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { onRename(name) }) { Text("Save", color = FcColors.Marker) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onRename(name) }) { Text("Save", color = palette.coral) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.ink2) } },
     )
 }

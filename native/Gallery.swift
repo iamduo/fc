@@ -158,19 +158,22 @@ private struct PrintCard: View {
 private struct MacRollCover: View {
     @ObservedObject var m: Studio
     let roll: FilmRoll
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let covers = roll.frames.prefix(3).compactMap { m.library.frames[$0] }
         let stockName = selectableStocks.first { $0.0 == roll.stockID }?.1 ?? roll.stockID
-        return VStack(alignment: .leading, spacing: 10) {
+        let pickCount = roll.frames.filter { m.library.index.picks.contains($0) }.count
+        return VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geo in
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     if let first = covers.first {
                         PrintCard(frame: first, picked: false, selected: false, fill: true)
-                            .frame(width: covers.count == 1 ? geo.size.width : (geo.size.width - 3) * 0.667)
+                            .frame(width: covers.count == 1 ? geo.size.width : (geo.size.width - 2) * 0.64)
                     }
                     if covers.count > 1 {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             ForEach(covers.dropFirst()) { frame in
                                 PrintCard(frame: frame, picked: false, selected: false, fill: true)
                             }
@@ -178,20 +181,41 @@ private struct MacRollCover: View {
                     }
                 }
             }
-            .aspectRatio(1.6, contentMode: .fit)
+            .aspectRatio(1.68, contentMode: .fit)
+            .background(p.photoWell)
             .clipped()
-            HStack(spacing: 8) {
+
+            HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(roll.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    Text("\(roll.created.formatted(date: .abbreviated, time: .omitted))  ·  \(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")")
-                        .font(.caption).foregroundStyle(silver)
+                    Text(roll.name)
+                        .font(.system(size: 15.5, weight: .medium))
+                        .tracking(-0.3)
+                        .foregroundStyle(p.ink)
+                        .lineLimit(1)
+                    Text("\(roll.created.formatted(date: .abbreviated, time: .omitted).uppercased())  ·  \(roll.frames.count) \(roll.frames.count == 1 ? "FRAME" : "FRAMES")\(pickCount > 0 ? "  ·  \(pickCount) PICKS" : "")")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .tracking(0.7)
+                        .foregroundStyle(p.inkSecondary)
                 }
                 Spacer(minLength: 4)
-                StockRule(diverged: false).frame(height: 14)
-                Text(stockName).font(.caption).foregroundStyle(silver).lineLimit(1)
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(silver)
+                HStack(spacing: 7) {
+                    StockRule(diverged: false).frame(height: 14)
+                    Text(stockName.uppercased())
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .tracking(0.7)
+                        .foregroundStyle(p.ink)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.7))
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
+        .background(p.rail, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(p.line, lineWidth: 0.85))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .contentShape(Rectangle())
     }
 }
@@ -199,6 +223,7 @@ private struct MacRollCover: View {
 struct Gallery: View {
     @ObservedObject var m: Studio
     let inset: CGFloat
+    @AppStorage("opticalLightTable") private var lightTable = false
     @ViewState private var tab = 0
     @ViewState private var density = 1
     @ViewState private var selecting = false
@@ -310,9 +335,9 @@ struct Gallery: View {
         .help("Adjust thumbnail density")
     }
     var toolbar: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             if let roll {
-                Button { m.browse() } label: { Label("Photographs", systemImage: "chevron.left") }
+                Button { m.browse() } label: { Label("Library", systemImage: "chevron.left").lineLimit(1).fixedSize() }
                 Button { renamingHeader = true } label: {
                     HStack(spacing: 6) {
                         Text(roll.name).font(.title3.bold()).lineLimit(1)
@@ -401,24 +426,29 @@ struct Gallery: View {
                         .font(.system(size: 11))
                 }.help("Redo \(lastRedo.label)")
             }
+            OpticalModeToggle(lightTable: $lightTable)
+            Hairline(vertical: true).frame(height: 18)
             densityStepper
             if !frames.isEmpty {
                 Button("Batch Export…") { showBatchExportSheet = true }
-                    .font(.system(size: 12))
+                    .font(.system(size: 12)).lineLimit(1).fixedSize()
             }
             Button(selecting ? "Done" : "Select") { if selecting { done() } else { selecting = true } }
-                .foregroundStyle(selecting ? accent : .white)
+                .lineLimit(1).fixedSize()
+                .foregroundStyle(selecting ? OpticalPalette(lightTable: lightTable).coral : OpticalPalette(lightTable: lightTable).ink)
             Hairline(vertical: true).frame(height: 20)
             Button { m.open() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus").foregroundStyle(accent)
-                    Text(roll == nil ? "Import" : "Add frames").fontWeight(.medium)
+                let p = OpticalPalette(lightTable: lightTable)
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                    Text(roll == nil ? "Import" : "Add").fontWeight(.semibold)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(hairline, lineWidth: 0.5))
+                .lineLimit(1).fixedSize()
+                .foregroundStyle(p.invInk)
+                .padding(.horizontal, 11).padding(.vertical, 6)
+                .background(p.invBg, in: RoundedRectangle(cornerRadius: 6))
             }
-        }.padding(.leading, inset).padding(.trailing, 28).frame(height: 58)
+        }.padding(.leading, inset).padding(.trailing, 28).frame(height: 58).background(OpticalPalette(lightTable: lightTable).rail)
     }
     var body: some View {
         VStack(spacing: 0) {
@@ -550,8 +580,13 @@ struct Gallery: View {
                 }
             }
         }
-        .buttonStyle(.plain).background(graphite).foregroundStyle(.white).tint(accent)
-        .preferredColorScheme(.dark).ignoresSafeArea().frame(minWidth: 1000, minHeight: 680)
+        .buttonStyle(.plain)
+        .background(OpticalPalette(lightTable: lightTable).bg)
+        .foregroundStyle(OpticalPalette(lightTable: lightTable).ink)
+        .tint(OpticalPalette(lightTable: lightTable).coral)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .environment(\.opticalLightTable, lightTable)
+        .ignoresSafeArea().frame(minWidth: 1000, minHeight: 680)
         .onChange(of: m.sheetID, initial: true) { tab = roll == nil ? 0 : 1; done() }
         .background {
             // Arrow keys move Primary focus while strictly preserving selection!
@@ -614,9 +649,10 @@ struct Gallery: View {
         }
     }
     func tabButton(_ value: Int, _ title: String) -> some View {
-        Button { tab = value; done() } label: {
+        let p = OpticalPalette(lightTable: lightTable)
+        return Button { tab = value; done() } label: {
             Text(title).fontWeight(tab == value ? .semibold : .regular)
-                .foregroundStyle(tab == value ? .white : silver).frame(height: 40)
+                .foregroundStyle(tab == value ? p.ink : p.inkSecondary).frame(height: 40)
                 .overlay(alignment: .bottom) { if tab == value { NavigationRule() } }
         }.accessibilityAddTraits(tab == value ? .isSelected : [])
     }
@@ -790,32 +826,66 @@ struct FrameNavigation: View {
 
 struct Filmstrip: View {
     @ObservedObject var m: Studio
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 8) {
-                    ForEach(Array((m.currentRoll?.frames ?? []).enumerated()), id: \.element) { idx, id in
-                        if let frame = m.library.frames[id] {
-                            Button { m.develop(id) } label: {
-                                VStack(spacing: 4) {
-                                    PrintCard(frame: frame, picked: false, selected: false)
-                                        .frame(width: 158, height: 106)
-                                        .overlay { if m.currentID == id { ProofOutline() } }
-                                    HStack(spacing: 4) {
-                                        Text(String(format: "%02d", idx + 1)).font(.caption2.monospaced()).foregroundStyle(silver)
-                                        Spacer(minLength: 0)
-                                        if m.library.index.picks.contains(id) {
-                                            Image(systemName: "flag.fill").font(.caption2).foregroundStyle(accent)
-                                        }
-                                    }.frame(width: 158)
-                                }
-                            }.buttonStyle(.plain).help(frame.url.lastPathComponent).id(id)
-                                .accessibilityAddTraits(m.currentID == id ? .isSelected : [])
-                        }
-                    }
-                }.padding(.horizontal, 24)
-            }.onAppear { if let id = m.currentID { proxy.scrollTo(id, anchor: .center) } }
+
+    private var sprockets: some View {
+        HStack(spacing: 10) {
+            ForEach(0..<32, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 9, height: 3.5)
+            }
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            sprockets
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 7) {
+                        ForEach(Array((m.currentRoll?.frames ?? []).enumerated()), id: \.element) { idx, id in
+                            if let frame = m.library.frames[id] {
+                                let active = m.currentID == id
+                                Button { m.develop(id) } label: {
+                                    ZStack(alignment: .bottomLeading) {
+                                        PrintCard(frame: frame, picked: false, selected: false, fill: true)
+                                            .frame(width: 112, height: 70)
+                                            .clipped()
+                                        Text(String(format: "%02dA", idx + 1))
+                                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(Color(red: 1.0, green: 0.81, blue: 0.48))
+                                            .padding(.horizontal, 4).padding(.vertical, 1.5)
+                                            .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 2.5))
+                                            .padding(4)
+                                    }
+                                    .overlay(alignment: .topTrailing) {
+                                        if m.library.index.picks.contains(id) {
+                                            Image(systemName: "flag.fill")
+                                                .font(.system(size: 8.5))
+                                                .foregroundStyle(FilmIdentity.signal)
+                                                .padding(4)
+                                        }
+                                    }
+                                    .overlay {
+                                        if active { ProofOutline() }
+                                        else { Rectangle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7) }
+                                    }
+                                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                                }.buttonStyle(.plain).help(frame.url.lastPathComponent).id(id)
+                                    .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                        }
+                    }.padding(.horizontal, 8)
+                }.onAppear { if let id = m.currentID { proxy.scrollTo(id, anchor: .center) } }
+            }
+            .frame(height: 72)
+            sprockets
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(red: 0.043, green: 0.043, blue: 0.055).opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
     }
 }
 

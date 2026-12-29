@@ -1,7 +1,665 @@
 import SwiftUI
 
+// MARK: - Landscape Asymmetric 384pt Optical Instrument Rail (v3)
+
+struct OpticalInstrumentRail: View {
+    @Environment(PhotoLibrary.self) private var library
+    @Environment(\.opticalLightTable) private var lightTable
+    let session: Session
+    let layout: Layout
+    let compareOutputs: () -> Void
+
+    @State private var precise: Control?
+    @State private var films = false
+    @State private var editingStock = false
+    @State private var lab = false
+    @State private var scrubbing = false
+    @State private var reticleDragOrigin: Double?
+    @State private var pendingColor: (warmth: Double, tint: Double)?
+
+    private var diverged: Bool {
+        library.editorRoll.map { !$0.follows(session) } == true
+    }
+
+    private var stockDetail: String {
+        let review = session.edit.virtual == nil && session.stock.isUnderReview ? "  Under review" : ""
+        let lens = session.stock.id != "neutral" ? session.edit.lens.map { "  " + $0.rawValue } ?? "" : ""
+        let gate = session.edit.oneLight == true ? "  One-light" : ""
+        let output = session.stock.slide && session.editingStage == .develop ? "  " + session.edit.slideViewName : ""
+        let scanTag = session.edit.activeScan != nil ? "  Finish" : ""
+        if let roll = library.editorRoll {
+            return (roll.follows(session) ? "Following roll" : "This frame only") + review + lens + gate + output + scanTag
+        }
+        if session.stock.id == "neutral" { return "sRGB" + gate }
+        return session.stock.family + String(format: "  /  %.0f mm", session.edit.finish.gate_mm) + review + lens + gate + output + scanTag
+    }
+
+    private var activeValue: Double { session.audition ?? session.current }
+
+    private var cell01Title: String {
+        if session.editingStage == .output && session.stock.slide {
+            return "01 / SLIDE VIEWING"
+        }
+        if session.calibratingFilm {
+            return "01 / FILM CALIBRATION"
+        }
+        if session.editingStage == .output {
+            return "01 / " + session.title(for: session.axis).uppercased()
+        }
+        return "01 / FILM EXPOSURE"
+    }
+
+    private var cell01Range: String {
+        if session.editingStage == .output && session.stock.slide {
+            return session.edit.lightbox ? "D50 LAMP" : "CLEAR BASE"
+        }
+        let dom = session.axis.domain(at: activeValue)
+        return "\(session.axis.shortLabel(dom.lowerBound)) … \(session.axis.shortLabel(dom.upperBound, unit: true))"
+    }
+
+    private var reticleMode: OpticalReticleMode {
+        let live = session.live
+        if (session.editingStage == .output && session.stock.paper) || session.calibratingFilm {
+            let w = pendingColor?.warmth ?? live.offset(.warmth)
+            let t = pendingColor?.tint ?? live.offset(.tint)
+            return .colorHead(
+                warmth: w,
+                tint: t,
+                value: activeValue,
+                domain: session.axis.domain(at: activeValue)
+            )
+        }
+        if session.editingStage == .output && session.stock.slide {
+            let ev = live.offset(.exposure)
+            return .sensitometer(ev: ev, domain: Control.exposure.domain(at: ev), slide: true)
+        }
+        return .sensitometer(
+            ev: activeValue,
+            domain: session.axis.domain(at: activeValue),
+            slide: session.stock.slide
+        )
+    }
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        ViewThatFits(in: .vertical) {
+            railStack(p)
+            ScrollView(.vertical, showsIndicators: false) {
+                railStack(p)
+            }
+        }
+        .frame(width: layout.railWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(p.rail)
+        .popover(item: $precise) { axis in
+            Precision(session: session, axis: axis)
+        }
+        .popover(isPresented: $films) {
+            FilmPanel(session: session, sideBySide: true, openLab: { editingStock = true })
+        }
+        .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
+        .popover(isPresented: $lab) { LabPanel(session: session) }
+        .onDisappear {
+            scrubbing = false
+            reticleDragOrigin = nil
+            pendingColor = nil
+            session.preview(nil)
+        }
+    }
+
+    private func railStack(_ p: OpticalPalette) -> some View {
+        VStack(spacing: 0) {
+            cell01(p)
+            OpticalHairline()
+            cell02(p)
+            OpticalHairline()
+            cell03(p)
+            OpticalHairline()
+            cell04(p)
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Cell 01 — Monumental Readout, Stage Axis Pills & Live Optical Reticle
+
+    private func cell01(_ p: OpticalPalette) -> some View {
+        let compactHeight = layout.size.height < 780
+        let reticleSize: CGFloat = compactHeight ? 108 : 122
+        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 11) {
+            OpticalSectionHeader(title: cell01Title, detail: cell01Range)
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: compactHeight ? 7 : 10) {
+                    if session.stageControls.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(session.edit.lightbox ? "D50" : "BASE")
+                                .font(.system(size: compactHeight ? 34 : 40, weight: .light).monospacedDigit())
+                                .tracking(-1.4)
+                                .foregroundStyle(p.ink)
+                            Text(session.edit.lightbox ? "TRANSPARENCY · LIGHTBOX" : "NORMALIZED · LAB SCAN")
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .tracking(0.9)
+                                .foregroundStyle(p.inkSecondary)
+                        }
+                    } else {
+                        Button {
+                            precise = session.axis
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                Text(session.axis.label(activeValue, unit: false))
+                                    .font(.system(size: compactHeight ? 34 : 40, weight: .light).monospacedDigit())
+                                    .tracking(-1.6)
+                                    .foregroundStyle(p.ink)
+                                    .lineLimit(1).minimumScaleFactor(0.72)
+                                Text(session.axis.ev ? "EV" : "CC")
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .tracking(1.0)
+                                    .foregroundStyle(p.inkSecondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityHidden(true)
+
+                        // Axis pills & calibration back button
+                        VStack(alignment: .leading, spacing: 6) {
+                            if session.calibratingFilm {
+                                Button { session.activate(.exposure) } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "chevron.left").font(.system(size: 9.5, weight: .semibold))
+                                        Text("FILM EXPOSURE")
+                                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                            .tracking(0.8)
+                                    }
+                                    .foregroundStyle(p.inkSecondary)
+                                    .frame(minHeight: 28, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .accessibilityIdentifier("back-to-exposure")
+                                .accessibilityHint("Return to the exposure scale and keep the film calibration")
+                            }
+
+                            HStack(spacing: 5) {
+                                ForEach(session.stageControls) { c in
+                                    railAxisPill(c, palette: p)
+                                }
+                            }
+
+                            if session.stageControls.count == 1 {
+                                if session.stock.slide {
+                                    Button { session.openFilmCalibration() } label: {
+                                        HStack(spacing: 5) {
+                                            if session.hasFilmCalibration {
+                                                Circle().fill(p.coral).frame(width: 5, height: 5)
+                                            }
+                                            Text("CALIBRATION")
+                                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                                .tracking(0.9)
+                                            Image(systemName: "chevron.right").font(.system(size: 9))
+                                        }
+                                        .foregroundStyle(p.inkSecondary)
+                                        .frame(minHeight: 28, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .accessibilityIdentifier("film-calibration")
+                                    .accessibilityLabel("Advanced Film Calibration")
+                                    .accessibilityValue(session.hasFilmCalibration ? "Adjusted" : "Default")
+                                    .accessibilityHint("Adjust the slide film’s warmth and tint")
+                                } else if session.stock.paper {
+                                    Button { session.selectStage(.output) } label: {
+                                        HStack(spacing: 5) {
+                                            Text("OUTPUT · \((NegativeOutputCode(rawValue: session.edit.scanOutputID)?.title ?? "Endura").uppercased())")
+                                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                                .tracking(0.8)
+                                                .lineLimit(1).minimumScaleFactor(0.8)
+                                            Image(systemName: "chevron.right").font(.system(size: 9))
+                                        }
+                                        .foregroundStyle(p.inkSecondary)
+                                        .frame(minHeight: 28, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .accessibilityIdentifier("current-output")
+                                    .accessibilityHint("Choose an output and change its balance")
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                OpticalReticleView(
+                    mode: reticleMode,
+                    size: reticleSize,
+                    onValueDelta: { delta in
+                        guard !session.stageControls.isEmpty else { return }
+                        let base = reticleDragOrigin ?? session.current
+                        if reticleDragOrigin == nil { reticleDragOrigin = base }
+                        let next = session.axis.bounded(base + delta * session.axis.limit * 0.55, from: session.current)
+                        reticleDragOrigin = next
+                        session.preview(next)
+                    },
+                    onColorDrag: { warmth, tint in
+                        let w = Control.warmth.bounded(warmth, from: session.edit.offset(.warmth))
+                        let t = Control.tint.bounded(tint, from: session.edit.offset(.tint))
+                        pendingColor = (w, t)
+                        if session.axis == .warmth { session.preview(w) }
+                        else if session.axis == .tint { session.preview(t) }
+                    },
+                    onCommit: {
+                        if let color = pendingColor {
+                            pendingColor = nil
+                            session.preview(nil)
+                            session.update(historyLabel: "Color balance", coalesceKey: "develop:colorhead") {
+                                $0.manual[.warmth] = color.warmth
+                                $0.manual[.tint] = color.tint
+                            }
+                        } else if reticleDragOrigin != nil {
+                            reticleDragOrigin = nil
+                            session.apply()
+                        }
+                    }
+                )
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, compactHeight ? 11 : 14)
+    }
+
+    private func railAxisPill(_ c: Control, palette p: OpticalPalette) -> some View {
+        let active = c == session.axis
+        let single = session.stageControls.count == 1
+        let shortName: String = {
+            switch c {
+            case .exposure: return "Film EV"
+            case .paper:
+                switch session.edit.scanOutputID {
+                case "kodak_2383": return "Printer"
+                case "lab_scan_m": return "Scan"
+                default: return "Print EV"
+                }
+            case .warmth: return "Warmth"
+            case .tint: return "Tint"
+            }
+        }()
+        let valText = c.label(session.live.offset(c), unit: c.ev && single)
+        let fullA11yLabel = "\(session.title(for: c)) \(c.label(session.live.offset(c), unit: c.ev))"
+            + (session.edit.pins.contains(c) ? ", locked" : "")
+            + (c == .exposure && session.frame.raw && session.edit.autoExposure == true ? ", Auto" : "")
+
+        return Button {
+            if active { precise = c } else { session.activate(c) }
+        } label: {
+            HStack(spacing: 4) {
+                if session.edit.pins.contains(c) {
+                    Image(systemName: "lock.fill").font(.system(size: 8.5))
+                }
+                Text(single ? "\(shortName)  \(valText)" : shortName)
+                    .font(.system(size: 10, weight: active ? .semibold : .medium, design: .monospaced).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.78)
+                if c == .exposure && session.frame.raw && session.edit.autoExposure == true {
+                    Text("AUTO").font(.system(size: 8, weight: .bold, design: .monospaced))
+                }
+            }
+            .foregroundStyle(active ? p.invInk : p.inkSecondary)
+            .padding(.horizontal, single ? 10 : 8)
+            .frame(height: 30)
+            .background(active ? p.invBg : p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(active ? p.invBg : p.line, lineWidth: 0.8)
+            )
+            .contentShape(Rectangle())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier(c.id)
+        .accessibilityLabel(fullA11yLabel)
+        .accessibilityHint(active && c == .exposure && session.frame.raw
+            ? "Set the offset, RAW exposure or Auto exposure" : active ? "Enter a precise value" : "Select this scale")
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+    }
+
+    // MARK: Cell 02 — Etched Vernier Tape + Range Bar (+ Output Bar in Negative Output)
+
+    private func cell02(_ p: OpticalPalette) -> some View {
+        let compactHeight = layout.size.height < 780
+        return VStack(spacing: compactHeight ? 6 : 8) {
+            if session.editingStage == .output && session.stock.paper {
+                outputSelectorBlock(p)
+                    .padding(.horizontal, 18)
+            }
+
+            if !session.stageControls.isEmpty {
+                let axis = session.axis
+                let active = activeValue
+                let domain = axis.domain(at: active)
+                let choices = session.choices
+                let canDec = abs(axis.bounded(session.current - axis.step, from: session.current) - session.current) >= 0.00001
+                let canInc = abs(axis.bounded(session.current + axis.step, from: session.current) - session.current) >= 0.00001
+                let window = (choices.first ?? domain.lowerBound)...(choices.last ?? domain.upperBound)
+
+                VernierTape(
+                    value: active,
+                    domain: domain,
+                    step: axis.step,
+                    subdivisions: 10,
+                    precision: 0.01,
+                    compact: true,
+                    height: compactHeight ? 40 : 44,
+                    canDecrement: canDec,
+                    canIncrement: canInc,
+                    decrementLabel: "Decrease " + session.title(for: axis),
+                    incrementLabel: "Increase " + session.title(for: axis),
+                    accessibilityLabel: session.title(for: axis) + " ruler",
+                    accessibilityValue: axis.label(active, unit: true),
+                    accessibilityId: "ruler",
+                    label: { axis.shortLabel($0) },
+                    onBegin: { scrubbing = true },
+                    onChange: { session.preview($0) },
+                    onCommit: { final in
+                        let outside = final < choices[0] - 1e-8 || final > choices[4] + 1e-8
+                        session.preview(final)
+                        session.apply(recenter: outside)
+                        scrubbing = false
+                    },
+                    onStep: { dir in session.nudge(Double(dir) * axis.step) },
+                    onAdjust: { dir in session.nudge(Double(dir) * 0.01) }
+                )
+                .padding(.horizontal, 4)
+
+                VernierRangeBar(
+                    value: active,
+                    domain: domain,
+                    window: window,
+                    leftLabel: axis.shortLabel(domain.lowerBound, unit: false),
+                    rightLabel: axis.shortLabel(domain.upperBound, unit: true),
+                    compact: true
+                )
+                .padding(.horizontal, 16)
+            } else if session.editingStage == .output && session.stock.slide {
+                VStack(alignment: .leading, spacing: 8) {
+                    OpticalSectionHeader(title: "02 / TRANSPARENCY VIEW", detail: "E-6 POSITIVE")
+                    HStack(spacing: 0) {
+                        slideSegment("LIGHTBOX · D50", lightbox: true, palette: p)
+                        OpticalHairline(vertical: true).frame(height: 30)
+                        slideSegment("LAB SCAN", lightbox: false, palette: p)
+                    }
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                    Text(session.edit.lightbox
+                         ? "Viewed over calibrated D50 illumination. Clear film base retains its optical cast."
+                         : "Clear film base balanced to white. Ready for digital Finish refinements.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(p.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+        .padding(.vertical, compactHeight ? 8 : 11)
+    }
+
+    private func slideSegment(_ title: String, lightbox: Bool, palette p: OpticalPalette) -> some View {
+        let selected = session.edit.lightbox == lightbox
+        return Button { session.chooseSlideView(lightbox: lightbox) } label: {
+            Text(title)
+                .font(.system(size: 9.5, weight: selected ? .semibold : .medium, design: .monospaced))
+                .tracking(0.8)
+                .foregroundStyle(selected ? p.invInk : p.inkSecondary)
+                .frame(maxWidth: .infinity).frame(height: 32)
+                .background(selected ? p.invBg : Color.clear)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(lightbox ? "rail-slide-lightbox" : "rail-slide-labscan")
+        .accessibilityLabel(lightbox ? "Switch to D50 Lightbox" : "Switch to Lab Scan")
+    }
+
+    private func outputSelectorBlock(_ p: OpticalPalette) -> some View {
+        let selection = NegativeOutputCode(rawValue: session.edit.scanOutputID) ?? .endura
+        let shortNames: [NegativeOutputCode: String] = [
+            .endura: "Endura",
+            .crystalArchive: "CA II",
+            .kodak2383: "2383",
+            .labScanM: "Scan M",
+        ]
+        return VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Output", selection: Binding(get: { selection }, set: { session.chooseOutput($0) })) {
+                        ForEach(NegativeOutputCode.allCases) { code in
+                            Text(code.title).tag(code)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    Divider()
+                    Button(action: compareOutputs) {
+                        Label("Compare 4", systemImage: "square.grid.2x2")
+                    }
+                    .accessibilityIdentifier("output-compare")
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("02 / OUTPUT")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .tracking(1.0)
+                            .foregroundStyle(p.inkSecondary)
+                        Text(selection.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(p.inkSecondary)
+                    }
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("output-menu")
+                .accessibilityHint("Choose or compare outputs. Change the film in Develop.")
+
+                Spacer(minLength: 4)
+
+                Button(action: compareOutputs) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.grid.2x2").font(.system(size: 10))
+                        Text("4×").font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    }
+                    .foregroundStyle(p.ink)
+                    .padding(.horizontal, 8).frame(height: 26)
+                    .background(p.elevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+                }
+                .accessibilityIdentifier("output-compare-rail")
+                .accessibilityLabel("Compare four outputs")
+            }
+
+            // Crisp 4-segment Endura | CA II | 2383 | Scan M bar
+            HStack(spacing: 0) {
+                ForEach(Array(NegativeOutputCode.allCases.enumerated()), id: \.element) { idx, code in
+                    if idx > 0 {
+                        OpticalHairline(vertical: true).frame(height: 28)
+                    }
+                    let active = selection == code
+                    Button { session.chooseOutput(code) } label: {
+                        Text((shortNames[code] ?? code.title).uppercased())
+                            .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))
+                            .tracking(0.6)
+                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
+                            .frame(maxWidth: .infinity).frame(height: 28)
+                            .background(active ? p.invBg : Color.clear)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("quick-output-\(code.rawValue)")
+                    .accessibilityLabel("Select output \(code.title)")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+    }
+
+    // MARK: Cell 03 — Archival Rebate, Format Gates, 81λ Spectral Sensitivity & Optical Filter Bay
+
+    private func cell03(_ p: OpticalPalette) -> some View {
+        let compactHeight = layout.size.height < 780
+        let meta = ArchivalRebateBadge.parseMetadata(stockID: session.stock.id, family: session.stock.family)
+        let gates = FilmOptions.gates
+        return VStack(alignment: .leading, spacing: compactHeight ? 8 : 11) {
+            OpticalSectionHeader(
+                title: "03 / FILM & OPTICS",
+                detail: diverged ? "FRAME OVERRIDE" : session.stock.family.uppercased()
+            )
+
+            HStack(alignment: .center, spacing: 11) {
+                ArchivalRebateBadge(
+                    chemistry: meta.chem,
+                    balance: meta.bal,
+                    speed: meta.speed,
+                    diverged: diverged
+                )
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Button { films = true } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(session.filmName)
+                                    .font(.system(size: 16.5, weight: .semibold))
+                                    .tracking(-0.35)
+                                    .foregroundStyle(p.ink)
+                                    .lineLimit(1).minimumScaleFactor(0.78)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(p.inkSecondary)
+                                Spacer(minLength: 0)
+                            }
+                            Text(stockDetail)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(diverged ? p.coral : p.inkSecondary)
+                                .lineLimit(1).minimumScaleFactor(0.78)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("stocks")
+                    .accessibilityLabel("\(session.filmName), \(stockDetail)")
+                    .accessibilityHint("Opens film stock and settings")
+
+                    if session.stock.id != "neutral" {
+                        HStack(spacing: 4) {
+                            ForEach(gates, id: \.self) { mm in
+                                let active = Double(mm) == session.edit.finish.gate_mm
+                                Button {
+                                    session.update { $0.finish.gate_mm = Double(mm) }
+                                } label: {
+                                    Text("\(mm)mm")
+                                        .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))
+                                        .foregroundStyle(active ? p.invInk : p.inkSecondary)
+                                        .frame(maxWidth: .infinity).frame(height: 24)
+                                        .background(active ? p.invBg : p.surface,
+                                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                .strokeBorder(active ? p.invBg : p.line, lineWidth: 0.7)
+                                        )
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityIdentifier("rail-gate-\(mm)")
+                                .accessibilityLabel("Format \(mm) mm")
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                            }
+                        }
+                    }
+                }
+            }
+
+            if session.stock.id != "neutral" {
+                SpectralSensitivityCard(
+                    stockID: session.stock.id,
+                    mountedFilter: session.edit.lens,
+                    chartHeight: compactHeight ? 42 : 50
+                )
+
+                OpticalFilterBayInline(
+                    mounted: Binding(
+                        get: { session.edit.lens },
+                        set: { lens in session.update { $0.lens = lens } }
+                    ),
+                    stockID: session.stock.id
+                ) {
+                    let port = Viewport(size: .zero, aspect: session.aspect)
+                    session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, compactHeight ? 10 : 13)
+    }
+
+    // MARK: Cell 04 — Precision Monochrome Meter Switch & 3-Column Optical Ledger
+
+    private func cell04(_ p: OpticalPalette) -> some View {
+        let compactHeight = layout.size.height < 780
+        let axis = session.axis
+        let values = session.live
+        let meterCaption: String = {
+            if !session.edit.assisted { return "Manual only" }
+            let src = session.edit.subject != nil ? "Spot" : (session.stock.decision?.source == "face" ? "Faces" : "Frame")
+            return "\(session.edit.intent.title) · \(src)"
+        }()
+        return VStack(alignment: .leading, spacing: compactHeight ? 7 : 10) {
+            HStack(spacing: 10) {
+                Button { lab = true } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("04 / LAB TECH")
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .tracking(1.0)
+                                .foregroundStyle(p.inkSecondary)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(p.inkTertiary)
+                        }
+                        Text(meterCaption)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(p.ink)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("lab")
+                .accessibilityLabel("Lab Tech")
+                .accessibilityValue(session.edit.assisted ? "On" : "Off")
+
+                OpticalMeterSwitch(isOn: session.edit.assisted) {
+                    session.update { $0.assisted.toggle() }
+                }
+                .accessibilityLabel("Toggle Lab Tech")
+                .accessibilityValue(session.edit.assisted ? "On" : "Off")
+            }
+
+            if !session.stageControls.isEmpty {
+                Button { lab = true } label: {
+                    OpticalLedger(items: [
+                        OpticalLedgerItem(label: "MANUAL", value: axis.label(values.offset(axis))),
+                        OpticalLedgerItem(label: "LAB", value: axis.label(values.contribution(axis, session.stock))),
+                        OpticalLedgerItem(label: "TOTAL", value: axis.label(values.total(axis, session.stock), unit: true), tint: p.coral),
+                    ])
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, compactHeight ? 10 : 13)
+    }
+}
+
+// MARK: - Responsive Portrait / Split-View Touch Deck (Optical Instrument v3 Refined)
+
 struct Deck: View {
     @Environment(PhotoLibrary.self) private var library
+    @Environment(\.opticalLightTable) private var lightTable
     var showFrames: () -> Void
     let compareOutputs: () -> Void
     @State private var grouping: GroupRequest?
@@ -12,6 +670,7 @@ struct Deck: View {
     @State private var films = false
     @State private var editingStock = false
     @State private var lab = false
+    @State private var showingBayonet = false
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -31,6 +690,7 @@ struct Deck: View {
     }
 
     private func slideTile(lightbox: Bool, crop: CGRect) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let title = lightbox ? "Lightbox" : "Lab Scan"
         let selected = session.edit.lightbox == lightbox
         let size = layout.slideProofSize
@@ -39,7 +699,7 @@ struct Deck: View {
             VStack(spacing: 0) {
                 Text(title)
                     .font(.system(size: layout.compact ? 13 : layout.type, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Color.white : .silver)
+                    .foregroundStyle(selected ? p.ink : p.inkSecondary)
                     .frame(height: layout.scaleTitleHeight)
                 PrintView(frame: session.frame, edit: trial, crop: crop, secondary: true)
                     .frame(width: size.width, height: size.height)
@@ -56,49 +716,71 @@ struct Deck: View {
     }
 
     var body: some View {
-        if layout.stacked {
-            VStack(spacing: 4) {
-                center
-                Rectangle().fill(Color.rule).frame(height: 0.5)
-                HStack(spacing: 0) {
-                    stock
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if !layout.compact { inspection.padding(.trailing, 20) }
-                    divider.frame(height: 52)
-                    readout.frame(width: layout.compact ? layout.width * 0.48 : min(425, layout.width * 0.5))
-                }
-                .frame(height: layout.compact ? 84 : 82)
-            }.padding(.horizontal, layout.margin)
-        } else {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(spacing: 4) {
+            center
+            OpticalHairline()
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: layout.short ? 4 : 9) {
+                HStack(spacing: 8) {
                     stock
-                    inspection
-                    if !layout.short {
-                        Button {
-                            if library.editorRoll != nil { showFrames() }
-                            else { grouping = GroupRequest(photos: [session]) }
-                        } label: {
-                            Label(library.editorRoll == nil ? "Add to roll" : "Frames",
-                                  systemImage: library.editorRoll == nil ? "plus.square.on.square" : "film")
-                                .font(.system(size: 15)).foregroundStyle(Color.silver)
-                                .frame(minHeight: 38).contentShape(Rectangle())
-                        }
-                        .sheet(item: $grouping) { GroupPanel(request: $0) }
+                    if !layout.compact && session.stock.id != "neutral" && !(session.editingStage == .output && session.stock.paper) {
+                        compactFilterPill(p)
                     }
                 }
-                .padding(.leading, layout.margin).padding(.trailing, 8)
-                .frame(width: layout.stock, alignment: .leading)
-                divider
-                center.padding(.horizontal, layout.gutter)
-                divider
-                readout.frame(width: layout.lab)
-            }.padding(.top, layout.short ? 0 : 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !layout.compact { inspection.padding(.trailing, 12) }
+                OpticalHairline(vertical: true).frame(height: 52)
+                readout(p).frame(width: layout.compact ? layout.width * 0.48 : min(370, layout.width * 0.46))
+            }
+            .frame(height: layout.compact ? 84 : 82)
         }
+        .padding(.horizontal, layout.margin)
+        .background(p.rail)
     }
 
-    var divider: some View {
-        Rectangle().fill(Color.rule).frame(width: 1, height: layout.stacked ? 52 : min(156, layout.tileHeight + 76))
+    private func compactFilterPill(_ p: OpticalPalette) -> some View {
+        let mounted = session.edit.lens
+        return Button { showingBayonet = true } label: {
+            HStack(spacing: 5) {
+                if let mounted {
+                    FilterRing(lens: mounted, seated: false)
+                        .frame(width: 18, height: 18)
+                } else {
+                    Circle()
+                        .strokeBorder(p.lineStrong, lineWidth: 1.5)
+                        .frame(width: 14, height: 14)
+                }
+                Text(mounted?.rawValue ?? "GLASS")
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(mounted != nil ? p.ink : p.inkSecondary)
+            }
+            .padding(.horizontal, 8).frame(height: 30)
+            .background(p.surface, in: Capsule(style: .continuous))
+            .overlay(Capsule(style: .continuous).strokeBorder(mounted != nil ? p.lineStrong : p.line, lineWidth: 0.8))
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("portrait-filter-pill")
+        .accessibilityLabel(mounted.map { "Mounted filter \($0.rawValue)" } ?? "Optical glass filters")
+        .popover(isPresented: $showingBayonet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("OPTICAL BAYONET MOUNT")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .tracking(1.1)
+                    .foregroundStyle(FilmIdentity.silver)
+                SpectralFilters(
+                    mounted: Binding(get: { session.edit.lens }, set: { lens in session.update { $0.lens = lens } }),
+                    stockID: session.stock.id
+                ) {
+                    let port = Viewport(size: .zero, aspect: session.aspect)
+                    session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                }
+                .frame(width: 344)
+            }
+            .padding(18)
+            .background(FilmIdentity.panel)
+            .foregroundStyle(.white)
+            .preferredColorScheme(.dark)
+        }
     }
 
     private var stockDetail: String {
@@ -115,22 +797,27 @@ struct Deck: View {
     }
 
     private func stockLabel(title: String, detail: String) -> some View {
-        HStack(spacing: 11) {
-            let diverged = library.editorRoll.map { !$0.follows(session) } == true
-            StockRule(diverged: diverged).frame(height: layout.compact ? 43 : 54)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
+        let p = OpticalPalette(lightTable: lightTable)
+        let diverged = library.editorRoll.map { !$0.follows(session) } == true
+        return HStack(spacing: 10) {
+            StockRule(diverged: diverged).frame(height: layout.compact ? 42 : 50)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
                     Text(title)
-                        .font(.system(size: layout.compact ? 17 : max(20, layout.type * 1.35), weight: .semibold))
-                        .tracking(-0.55)
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .medium))
+                        .font(.system(size: layout.compact ? 16 : 19, weight: .semibold))
+                        .tracking(-0.45)
+                        .foregroundStyle(p.ink)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(p.inkSecondary)
                 }
                 Text(detail)
-                    .font(.system(size: layout.compact ? 11 : 13, design: .monospaced))
-                    .foregroundStyle(diverged ? Color.marker : Color.silver)
+                    .font(.system(size: layout.compact ? 10.5 : 12, design: .monospaced))
+                    .foregroundStyle(diverged ? p.coral : p.inkSecondary)
             }
-        }.lineLimit(1).minimumScaleFactor(0.68)
-            .padding(.trailing, 9).frame(minHeight: 58).contentShape(Rectangle())
+        }
+        .lineLimit(1).minimumScaleFactor(0.68)
+        .padding(.trailing, 8).frame(minHeight: 56).contentShape(Rectangle())
     }
 
     @ViewBuilder private var stock: some View {
@@ -141,8 +828,6 @@ struct Deck: View {
         }
     }
 
-    // One choice occupies the stock position in either stage. Using the
-    // native menu leaves the main photograph and proof strip in place.
     private var outputMenu: some View {
         let selection = NegativeOutputCode(rawValue: session.edit.scanOutputID) ?? .endura
         return Menu {
@@ -171,111 +856,142 @@ struct Deck: View {
         .accessibilityIdentifier("stocks")
         .accessibilityHint("Opens film stock and settings")
         .popover(isPresented: $films) {
-            FilmPanel(session: session, sideBySide: !layout.stacked && layout.width >= 960,
-                      openLab: { editingStock = true })
+            FilmPanel(session: session, sideBySide: false, openLab: { editingStock = true })
         }
         .fullScreenCover(isPresented: $editingStock) { PadStockLab(session: session) }
     }
 
     var inspection: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let port = Viewport(size: viewport, aspect: session.aspect)
         let space = port.split(session.detailVisible)
-        return HStack(spacing: 4) {
+        return HStack(spacing: 2) {
             Button {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { zoom = Zoom() }
             } label: {
-                Text("Fit").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                Text("Fit").frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
             }
             .keyboardShortcut("0")
-            .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
+            .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? p.ink : p.inkSecondary)
             Button {
                 withAnimation(reduce ? nil : .easeOut(duration: 0.22)) {
                     zoom.actual(session.point, port: port.primary(space), pixels: session.printSize.width, scale: scale)
                 }
             } label: {
-                Text("1:1").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                Text("1:1").frame(minWidth: 40, minHeight: 44).contentShape(Rectangle())
             }
             .keyboardShortcut("1")
-            .foregroundStyle(zoom.showingPixels ? Color.white : .silver).accessibilityLabel("Actual proof pixels")
+            .foregroundStyle(zoom.showingPixels ? p.ink : p.inkSecondary).accessibilityLabel("Actual proof pixels")
             if port.split(true) != .none {
                 Button { session.detailVisible = space == .none } label: {
                     Image(systemName: "rectangle.split.2x1")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .frame(width: 40, height: 44).contentShape(Rectangle())
                 }
-                .foregroundStyle(space == .none ? Color.silver : .marker)
+                .foregroundStyle(space == .none ? p.inkSecondary : p.coral)
                 .accessibilityLabel("Detail")
                 .accessibilityAddTraits(space == .none ? [] : .isSelected)
             }
-            if zoom.factor > 1 && !layout.stacked && layout.stock > 220 {
-                Text(String(format: "%.1f×", zoom.factor))
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.silver)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-        }.font(.system(size: 15, weight: .medium))
+        }.font(.system(size: 14, weight: .medium, design: .monospaced))
     }
 
-    var readout: some View {
-        let inline = layout.stacked && !layout.compact
-        let arrangement = inline ? AnyLayout(HStackLayout(spacing: 26)) : AnyLayout(VStackLayout(alignment: .leading, spacing: layout.compact ? 0 : 8))
-        return arrangement {
-            HStack(spacing: 4) {
-                Button { lab = true } label: {
-                    HStack(spacing: 8) {
-                        Text("Lab Tech").font(.system(size: layout.compact ? 14 : max(16, layout.type * 1.1), weight: .semibold))
-                        if !session.edit.assisted { Text("Off").font(.caption).foregroundStyle(Color.silver) }
+    private func readout(_ p: OpticalPalette) -> some View {
+        let axis = session.axis
+        let values = session.live
+        let inline = !layout.compact
+        return Group {
+            if inline {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button { lab = true } label: {
+                            HStack(spacing: 6) {
+                                Text("Lab Tech")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(p.ink)
+                                if !session.edit.assisted {
+                                    Text("Off").font(.system(size: 10, design: .monospaced)).foregroundStyle(p.inkSecondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("lab")
+                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+
+                        OpticalMeterSwitch(isOn: session.edit.assisted) {
+                            session.update { $0.assisted.toggle() }
+                        }
+                        .accessibilityLabel("Toggle Lab Tech")
+                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    if !session.stageControls.isEmpty {
+                        Button { lab = true } label: {
+                            OpticalLedger(items: [
+                                OpticalLedgerItem(label: "MANUAL", value: axis.label(values.offset(axis))),
+                                OpticalLedgerItem(label: "LAB", value: axis.label(values.contribution(axis, session.stock))),
+                                OpticalLedgerItem(label: "TOTAL", value: axis.label(values.total(axis, session.stock), unit: true), tint: p.coral),
+                            ])
+                        }
+                    }
                 }
-                .accessibilityIdentifier("lab")
-                .accessibilityValue(session.edit.assisted ? "On" : "Off")
-                Button {
-                    session.update { $0.assisted.toggle() }
-                } label: {
-                    Circle().fill(session.edit.assisted ? Color.marker : .clear)
-                        .overlay(Circle().strokeBorder(session.edit.assisted ? Color.clear : .silver, lineWidth: 1.5))
-                        .frame(width: 12, height: 12)
-                        .frame(width: 36, height: 44).contentShape(Rectangle())
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Button { lab = true } label: {
+                            HStack(spacing: 5) {
+                                Text("Lab Tech")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(p.ink)
+                                if !session.edit.assisted {
+                                    Text("Off").font(.caption2).foregroundStyle(p.inkSecondary)
+                                }
+                            }
+                            .frame(minHeight: 32).contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("lab")
+                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                        Spacer(minLength: 4)
+                        OpticalMeterSwitch(isOn: session.edit.assisted) {
+                            session.update { $0.assisted.toggle() }
+                        }
+                        .accessibilityLabel("Toggle Lab Tech")
+                        .accessibilityValue(session.edit.assisted ? "On" : "Off")
+                    }
+                    if !session.stageControls.isEmpty {
+                        Button { lab = true } label: {
+                            HStack(spacing: 6) {
+                                compactFigure("MAN", axis.label(values.offset(axis)), p: p)
+                                compactFigure("LAB", axis.label(values.contribution(axis, session.stock)), p: p)
+                                compactFigure("TOT", axis.label(values.total(axis, session.stock)), total: true, p: p)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(p.line, lineWidth: 0.7))
+                        }
+                    }
                 }
-                .accessibilityLabel("Toggle Lab Tech")
-                .accessibilityValue(session.edit.assisted ? "On" : "Off")
-            }
-            if !session.stageControls.isEmpty {
-                Button { lab = true } label: { figures }
             }
         }
-        .padding(.leading, layout.compact ? 12 : layout.gutter)
-        .padding(.trailing, layout.stacked ? 0 : layout.gutter)
-        .padding(.bottom, layout.stacked ? 0 : 18)
+        .padding(.leading, layout.compact ? 10 : 16)
         .popover(isPresented: $lab) { LabPanel(session: session) }
     }
 
-    private var figures: some View {
-        let axis = session.axis
-        let values = session.live
-        return HStack(spacing: 4) {
-            figure("Manual", values.offset(axis))
-            Spacer(minLength: 2)
-            figure("Lab", values.contribution(axis, session.stock))
-            Spacer(minLength: 2)
-            figure("Total", values.total(axis, session.stock), true)
-        }.frame(minHeight: 46).contentShape(Rectangle())
-    }
-
-    func figure(_ title: String, _ n: Double, _ total: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: layout.compact ? 3 : 5) {
-            Text(title).font(.system(size: layout.compact ? 11 : max(12, layout.type * 0.84))).foregroundStyle(Color.silver)
-            Hairline()
-            Text(session.axis.label(n, unit: total && !layout.compact))
-                .font(.system(size: layout.compact ? 12 : max(14, layout.type * 0.99),
-                              weight: total ? .semibold : .regular, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.78)
+    private func compactFigure(_ title: String, _ value: String, total: Bool = false, p: OpticalPalette) -> some View {
+        VStack(alignment: .leading, spacing: 1.5) {
+            Text(title)
+                .font(.system(size: 7.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(total ? p.coral : p.inkSecondary)
+            Text(value)
+                .font(.system(size: 11, weight: total ? .semibold : .regular, design: .monospaced).monospacedDigit())
+                .foregroundStyle(p.ink)
+                .lineLimit(1).minimumScaleFactor(0.75)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 struct LabPanel: View {
     let session: Session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
 
     private var source: String {
         if session.edit.subject != nil { return "Selected area" }
@@ -283,8 +999,10 @@ struct LabPanel: View {
     }
 
     var body: some View {
-        ToolPanel(width: 410) {
+        let p = OpticalPalette(lightTable: lightTable)
+        ToolPanel(width: 420) {
             VStack(alignment: .leading, spacing: 14) {
+                OpticalSectionHeader(title: "LAB TECH TELEMETRY", detail: session.edit.assisted ? "ACTIVE" : "BYPASSED")
                 HStack {
                     PanelHeading(title: "Lab Tech", caption: session.filmName)
                     PanelSwitch(label: "Lab Tech", enabled: Binding(get: { session.edit.assisted }, set: { enabled in
@@ -293,9 +1011,9 @@ struct LabPanel: View {
                 }
                 if session.edit.assisted {
                     Text(session.stock.reason)
-                        .font(.system(size: 15)).foregroundStyle(Color.silver)
+                        .font(.system(size: 14.5)).foregroundStyle(p.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
                         SectionCaption("Intent")
                         ForEach(0..<2) { row in
                             HStack(spacing: 0) {
@@ -308,42 +1026,42 @@ struct LabPanel: View {
                         }
                     }
                     HStack {
-                        Label(source, systemImage: "viewfinder").foregroundStyle(Color.silver)
+                        Label(source, systemImage: "viewfinder").foregroundStyle(p.inkSecondary)
                         Spacer()
                         Button(session.edit.subject == nil ? "Spot-meter here" : "Clear selection") {
                             if session.edit.subject == nil { session.selectSubject() }
                             else { session.update { $0.subject = nil } }
-                        }.foregroundStyle(Color.marker).frame(minHeight: 44)
-                    }.font(.system(size: 15, weight: .medium))
+                        }.foregroundStyle(p.coral).frame(minHeight: 44)
+                    }.font(.system(size: 14.5, weight: .medium))
                     if session.canReEvaluateLabTech {
                         HStack(spacing: 10) {
                             Label("Totals held", systemImage: "pin.fill")
                                 .font(.system(size: 13.5, weight: .medium))
-                                .foregroundStyle(Color.silver)
+                                .foregroundStyle(p.inkSecondary)
                             Spacer()
                             Button("Re-evaluate Lab Tech") {
                                 session.reEvaluateLabTechForCurrentOutput()
                             }
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(p.coral)
                             .frame(minHeight: 36)
                             .accessibilityIdentifier("lab-panel-re-evaluate")
                         }
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                        .background(p.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.coral.opacity(0.35), lineWidth: 0.75))
                     }
                 } else {
-                    Text("Only your manual settings are active.").font(.subheadline).foregroundStyle(Color.silver)
+                    Text("Only your manual settings are active.").font(.subheadline).foregroundStyle(p.inkSecondary)
                 }
-                readings
+                readings(p)
                 Text("Lock a total to keep it when changing film.")
-                    .font(.footnote).foregroundStyle(Color.silver)
+                    .font(.footnote).foregroundStyle(p.inkSecondary)
             }.padding(20)
         }
     }
 
-    private var readings: some View {
+    private func readings(_ p: OpticalPalette) -> some View {
         Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 0) {
             GridRow {
                 SectionCaption("Control").frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
@@ -356,7 +1074,7 @@ struct LabPanel: View {
                 let active = session.stageControls.contains(c) && session.axis == c
                 let locked = session.edit.pins.contains(c)
                 let reading = session.edit.assisted && session.stock.decision == nil
-                Divider().gridCellUnsizedAxes(.horizontal)
+                OpticalHairline().gridCellUnsizedAxes(.horizontal)
                 GridRow {
                     Button {
                         let stage = session.editingStage
@@ -364,27 +1082,32 @@ struct LabPanel: View {
                         if session.editingStage != stage { dismiss() }
                     } label: {
                         Text(session.title(for: c)).frame(minHeight: 44)
-                    }.foregroundStyle(active ? Color.marker : .white)
-                    Text(c.label(session.edit.offset(c)))
+                    }.foregroundStyle(active ? p.coral : p.ink)
+                    Text(c.label(session.edit.offset(c))).foregroundStyle(p.ink)
                     Text(reading && !locked ? "…" : c.label(session.edit.contribution(c, session.stock)))
-                        .foregroundStyle(Color.silver)
-                    Text(reading && !locked ? "…" : c.label(session.edit.total(c, session.stock))).bold()
+                        .foregroundStyle(p.inkSecondary)
+                    Text(reading && !locked ? "…" : c.label(session.edit.total(c, session.stock))).bold().foregroundStyle(p.ink)
                     Button { session.pin(c) } label: {
                         Image(systemName: locked ? "lock.fill" : "lock.open")
-                            .foregroundStyle(locked ? Color.marker : .silver)
+                            .foregroundStyle(locked ? p.coral : p.inkSecondary)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }.disabled(reading)
                     .accessibilityLabel("\(locked ? "Unlock" : "Lock") \(session.title(for: c)) total")
-                }.font(.system(size: 15).monospacedDigit())
+                }.font(.system(size: 14.5, design: .monospaced).monospacedDigit())
             }
-        }.lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity)
+        }
+        .lineLimit(1).minimumScaleFactor(0.72)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
     }
 }
 
-private struct FilmPanel: View {
+struct FilmPanel: View {
     let session: Session
     let sideBySide: Bool
     let openLab: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var showFinish = false
 
     private var hasActiveFinish: Bool {
@@ -393,12 +1116,13 @@ private struct FilmPanel: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         if sideBySide {
             ToolPanel(width: 792) {
                 HStack(alignment: .top, spacing: 0) {
                     StockList(session: session, openLab: openLab, embedded: true)
                         .frame(width: 416)
-                    Rectangle().fill(Color.rule).frame(width: 0.5)
+                    OpticalHairline(vertical: true)
                     FinishPanel(session: session, embedded: true)
                         .frame(width: 376)
                 }
@@ -411,7 +1135,7 @@ private struct FilmPanel: View {
                         PanelOption(title: "Film Settings", selected: showFinish, navigation: true) { showFinish = true }
                             .overlay(alignment: .topTrailing) {
                                 if hasActiveFinish && !showFinish {
-                                    Circle().fill(Color.marker).frame(width: 6, height: 6)
+                                    Circle().fill(p.coral).frame(width: 6, height: 6)
                                         .offset(x: -10, y: 10)
                                 }
                             }
@@ -430,6 +1154,7 @@ private struct FilmPanel: View {
 
 struct StockList: View {
     @Environment(PhotoLibrary.self) private var library
+    @Environment(\.opticalLightTable) private var lightTable
     let session: Session
     var defaultFor: FilmRoll? = nil
     var batch: [Session] = []
@@ -455,259 +1180,261 @@ struct StockList: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
-                                 caption: !changingRoll && batch.isEmpty ? session.filmName : activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 12) {
+            OpticalSectionHeader(title: changingRoll ? "ROLL EMULSION" : "EMULSION CATALOG", detail: "81λ SPECTRAL")
+            HStack {
+                PanelHeading(title: changingRoll ? "Roll stock" : batch.isEmpty ? "Film stock" : "Set film",
+                             caption: !changingRoll && batch.isEmpty ? session.filmName : activeIndex.map { session.frame.stocks[$0].name } ?? "Mixed stocks")
+                HStack(spacing: 0) {
+                    PanelOption(title: "Frame", selected: !detail, navigation: true) { detail = false }
+                    PanelOption(title: "Detail", selected: detail, navigation: true) { detail = true }
+                        .accessibilityIdentifier("stock-detail")
+                }.frame(width: 152)
+            }
+            if let roll, batch.isEmpty {
+                let members = library.members(roll)
+                let linkedCount = members.filter(roll.follows).count
+                let overrides = members.filter { !roll.follows($0) }
+                if defaultFor == nil {
                     HStack(spacing: 0) {
-                        PanelOption(title: "Frame", selected: !detail, navigation: true) { detail = false }
-                        PanelOption(title: "Detail", selected: detail, navigation: true) { detail = true }
-                            .accessibilityIdentifier("stock-detail")
-                    }.frame(width: 152)
+                        PanelOption(title: "This frame", selected: !applyRoll) { applyRoll = false }
+                        PanelOption(title: "Roll default", selected: applyRoll) { applyRoll = true }
+                    }
                 }
-                if let roll, batch.isEmpty {
-                    let members = library.members(roll)
-                    let linkedCount = members.filter(roll.follows).count
-                    let overrides = members.filter { !roll.follows($0) }
-                    if defaultFor == nil {
-                        HStack(spacing: 0) {
-                            PanelOption(title: "This frame", selected: !applyRoll) { applyRoll = false }
-                            PanelOption(title: "Roll default", selected: applyRoll) { applyRoll = true }
-                        }
-                    }
-                    if changingRoll {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("\(linkedCount) linked · \(overrides.count) individual. Each frame keeps its adjustments.")
-                                .font(.subheadline).foregroundStyle(Color.silver).fixedSize(horizontal: false, vertical: true)
-                            if !overrides.isEmpty {
-                                Button {
-                                    library.relink(overrides, to: roll)
-                                    dismiss()
-                                    completed()
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "arrow.counterclockwise")
-                                            .font(.subheadline)
-                                        Text("Apply \(roll.stockName) to all \(roll.frames.count) frames")
-                                            .font(.system(size: 14, weight: .medium))
-                                        Spacer(minLength: 0)
-                                    }
-                                    .foregroundStyle(Color.marker)
-                                    .padding(.horizontal, 12).frame(minHeight: 40)
-                                    .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
-                                }
-                                .accessibilityIdentifier("relink-all")
-                            }
-                        }
-                    } else if roll.follows(session) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(Color.marker)
-                            Text("Following roll stock")
-                            Spacer()
-                            Text(roll.stockName).foregroundStyle(Color.silver)
-                        }
-                        .font(.system(size: 14))
-                        .frame(minHeight: 34)
-                        .accessibilityIdentifier("follow-roll")
-                    } else {
-                        let otherOverrides = overrides.filter { $0.id != session.id }.count
-                        let canPromote = session.edit.canBeRollStock && session.edit.index != roll.stockIndex
-                        VStack(spacing: 0) {
-                            Button {
-                                library.relink([session], to: roll)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "arrow.uturn.backward").font(.caption.bold()).foregroundStyle(Color.marker)
-                                    Text("Use roll stock").font(.system(size: 15, weight: .medium))
-                                    Spacer()
-                                    Text(roll.stockName).font(.subheadline).foregroundStyle(Color.silver)
-                                }
-                                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
-                            }
-                            .accessibilityIdentifier("follow-roll")
-                            if canPromote {
-                                Divider().overlay(Color.rule)
-                                Button {
-                                    library.makeRollDefault(session.edit.index, for: roll, including: session)
-                                    dismiss()
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "square.stack.3d.up.fill").font(.caption).foregroundStyle(Color.marker)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Make \(session.stock.name) roll default")
-                                                .font(.system(size: 15, weight: .medium))
-                                            Text(otherOverrides == 0
-                                                 ? "Updates all \(roll.frames.count) frames"
-                                                 : "Updates this frame and \(linkedCount) linked · keeps \(otherOverrides) other \(otherOverrides == 1 ? "override" : "overrides")")
-                                                .font(.caption).foregroundStyle(Color.silver)
-                                        }
-                                        Spacer(minLength: 0)
-                                    }
-                                    .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44).contentShape(Rectangle())
-                                }
-                                .accessibilityIdentifier("make-roll-default")
-                            }
-                        }
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
-                    }
-                } else if !batch.isEmpty {
+                if changingRoll {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("\(batch.count) selected · Set an individual stock on each photograph.")
-                            .font(.subheadline).foregroundStyle(Color.silver)
-                        if let sheet = library.sheet, batch.contains(where: { !sheet.follows($0) }) {
+                        Text("\(linkedCount) linked · \(overrides.count) individual. Each frame keeps its adjustments.")
+                            .font(.subheadline).foregroundStyle(p.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                        if !overrides.isEmpty {
                             Button {
-                                library.relink(batch, to: sheet)
+                                library.relink(overrides, to: roll)
                                 dismiss()
                                 completed()
                             } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "arrow.uturn.backward").font(.caption.bold()).foregroundStyle(Color.marker)
-                                    Text("Use roll stock").font(.system(size: 15, weight: .medium))
-                                    Spacer()
-                                    Text(sheet.stockName).font(.subheadline).foregroundStyle(Color.silver)
+                                    Image(systemName: "arrow.counterclockwise")
+                                        .font(.subheadline)
+                                    Text("Apply \(roll.stockName) to all \(roll.frames.count) frames")
+                                        .font(.system(size: 14, weight: .medium))
+                                    Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, 12).frame(minHeight: 44)
-                                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+                                .foregroundStyle(p.coral)
+                                .padding(.horizontal, 12).frame(minHeight: 40)
+                                .background(p.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.coral.opacity(0.35), lineWidth: 0.75))
                             }
-                            .accessibilityIdentifier("follow-roll")
+                            .accessibilityIdentifier("relink-all")
                         }
                     }
-                }
-                let stocks = session.frame.stocks
-                if let openLab, !changingRoll {
-                    if session.edit.virtual == nil {
-                        StockVersionPicker(versions: session.edit.versions, isRaw: session.frame.raw) { version in
-                            session.update { $0.selectVersion(version) }
+                } else if roll.follows(session) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(p.coral)
+                        Text("Following roll stock").foregroundStyle(p.ink)
+                        Spacer()
+                        Text(roll.stockName).foregroundStyle(p.inkSecondary)
+                    }
+                    .font(.system(size: 14))
+                    .frame(minHeight: 34)
+                    .accessibilityIdentifier("follow-roll")
+                } else {
+                    let otherOverrides = overrides.filter { $0.id != session.id }.count
+                    let canPromote = session.edit.canBeRollStock && session.edit.index != roll.stockIndex
+                    VStack(spacing: 0) {
+                        Button {
+                            library.relink([session], to: roll)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.uturn.backward").font(.caption.bold()).foregroundStyle(p.coral)
+                                Text("Use roll stock").font(.system(size: 15, weight: .medium)).foregroundStyle(p.ink)
+                                Spacer()
+                                Text(roll.stockName).font(.subheadline).foregroundStyle(p.inkSecondary)
+                            }
+                            .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
                         }
-                    }
-                    if session.edit.stockVariant != nil {
-                        Text(session.edit.supportsHalation
-                             ? "Choose a released version to use Stock Lab."
-                             : "Choose a released version to use Stock Lab or halation.")
-                            .font(.subheadline).foregroundStyle(Color.silver)
-                    } else {
-                        Button { dismiss(); openLab() } label: {
-                            Label("Open in Stock Lab", systemImage: "square.3.layers.3d")
-                                .frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
-                        }.foregroundStyle(Color.marker).disabled(session.stock.axes == nil)
-                            .accessibilityIdentifier("open-stock-lab")
-                    }
-                    let validVirtual = savedStocks.filter { film in stocks.contains { film.valid(for: $0) } }
-                    if !validVirtual.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            SectionCaption("My Stocks")
-                            ForEach(validVirtual, id: \.self) { film in
-                                if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
-                                    HStack(spacing: 8) {
-                                        Button {
-                                            session.update {
-                                                $0.selectStock(index)
-                                                $0.virtual = film
-                                            }
-                                            dismiss()
-                                        } label: {
-                                            Text(film.name)
-                                                .foregroundStyle(session.edit.virtual == film ? Color.marker : .white)
-                                                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                                                .contentShape(Rectangle())
-                                        }
-                                        Button {
-                                            savedStocks = VirtualStock.remove(film)
-                                            if session.edit.virtual == film {
-                                                session.update { $0.virtual = nil }
-                                            }
-                                        } label: {
-                                            Image(systemName: "xmark").font(.caption).foregroundStyle(Color.silver)
-                                                .frame(width: 36, height: 40).contentShape(Rectangle())
-                                        }.accessibilityLabel("Delete \(film.name)")
+                        .accessibilityIdentifier("follow-roll")
+                        if canPromote {
+                            OpticalHairline()
+                            Button {
+                                library.makeRollDefault(session.edit.index, for: roll, including: session)
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "square.stack.3d.up.fill").font(.caption).foregroundStyle(p.coral)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Make \(session.stock.name) roll default")
+                                            .font(.system(size: 15, weight: .medium)).foregroundStyle(p.ink)
+                                        Text(otherOverrides == 0
+                                             ? "Updates all \(roll.frames.count) frames"
+                                             : "Updates this frame and \(linkedCount) linked · keeps \(otherOverrides) other \(otherOverrides == 1 ? "override" : "overrides")")
+                                            .font(.caption).foregroundStyle(p.inkSecondary)
                                     }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("make-roll-default")
+                        }
+                    }
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
+                }
+            } else if !batch.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(batch.count) selected · Set an individual stock on each photograph.")
+                        .font(.subheadline).foregroundStyle(p.inkSecondary)
+                    if let sheet = library.sheet, batch.contains(where: { !sheet.follows($0) }) {
+                        Button {
+                            library.relink(batch, to: sheet)
+                            dismiss()
+                            completed()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.uturn.backward").font(.caption.bold()).foregroundStyle(p.coral)
+                                Text("Use roll stock").font(.system(size: 15, weight: .medium)).foregroundStyle(p.ink)
+                                Spacer()
+                                Text(sheet.stockName).font(.subheadline).foregroundStyle(p.inkSecondary)
+                            }
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
+                        }
+                        .accessibilityIdentifier("follow-roll")
+                    }
+                }
+            }
+            let stocks = session.frame.stocks
+            if let openLab, !changingRoll {
+                if session.edit.virtual == nil {
+                    StockVersionPicker(versions: session.edit.versions, isRaw: session.frame.raw) { version in
+                        session.update { $0.selectVersion(version) }
+                    }
+                }
+                if session.edit.stockVariant != nil {
+                    Text(session.edit.supportsHalation
+                         ? "Choose a released version to use Stock Lab."
+                         : "Choose a released version to use Stock Lab or halation.")
+                        .font(.subheadline).foregroundStyle(p.inkSecondary)
+                } else {
+                    Button { dismiss(); openLab() } label: {
+                        Label("Open in Stock Lab", systemImage: "square.3.layers.3d")
+                            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 44)
+                    }.foregroundStyle(p.coral).disabled(session.stock.axes == nil)
+                        .accessibilityIdentifier("open-stock-lab")
+                }
+                let validVirtual = savedStocks.filter { film in stocks.contains { film.valid(for: $0) } }
+                if !validVirtual.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        SectionCaption("My Stocks")
+                        ForEach(validVirtual, id: \.self) { film in
+                            if let index = stocks.firstIndex(where: { film.valid(for: $0) }) {
+                                HStack(spacing: 8) {
+                                    Button {
+                                        session.update {
+                                            $0.selectStock(index)
+                                            $0.virtual = film
+                                        }
+                                        dismiss()
+                                    } label: {
+                                        Text(film.name)
+                                            .foregroundStyle(session.edit.virtual == film ? p.coral : p.ink)
+                                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    Button {
+                                        savedStocks = VirtualStock.remove(film)
+                                        if session.edit.virtual == film {
+                                            session.update { $0.virtual = nil }
+                                        }
+                                    } label: {
+                                        Image(systemName: "xmark").font(.caption).foregroundStyle(p.inkSecondary)
+                                            .frame(width: 36, height: 40).contentShape(Rectangle())
+                                    }.accessibilityLabel("Delete \(film.name)")
                                 }
                             }
                         }
                     }
-                    if let virtual = session.edit.virtual {
-                        HStack {
-                            Text(virtual.name).font(.subheadline).foregroundStyle(Color.marker).lineLimit(1)
-                            Spacer()
-                            Button("Return to parent") {
-                                session.update { $0.virtual = nil }
-                            }.font(.subheadline).foregroundStyle(Color.silver).frame(minHeight: 36)
-                        }
+                }
+                if let virtual = session.edit.virtual {
+                    HStack {
+                        Text(virtual.name).font(.subheadline).foregroundStyle(p.coral).lineLimit(1)
+                        Spacer()
+                        Button("Return to parent") {
+                            session.update { $0.virtual = nil }
+                        }.font(.subheadline).foregroundStyle(p.inkSecondary).frame(minHeight: 36)
                     }
                 }
-                let wide = session.aspect >= 1.55
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
-                let sections: [(String, [Int])] = [
-                    ("Negative", stocks.indices.filter { stocks[$0].paper && !stocks[$0].isUnderReview }),
-                    ("Reversal", stocks.indices.filter { stocks[$0].slide && !stocks[$0].isUnderReview }),
-                    ("Instant", stocks.indices.filter { stocks[$0].instant && !stocks[$0].isUnderReview }),
-                    ("Original", stocks.indices.filter { stocks[$0].id == "original" }),
-                    ("Under Review", stocks.indices.filter { stocks[$0].isUnderReview }),
-                ].filter { !$0.1.isEmpty }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(sections, id: \.0) { title, indices in
-                            let isReview = title == "Under Review"
-                            VStack(alignment: .leading, spacing: 8) {
+            }
+            let wide = session.aspect >= 1.55
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: wide ? 2 : 3)
+            let sections: [(String, [Int])] = [
+                ("Negative", stocks.indices.filter { stocks[$0].paper && !stocks[$0].isUnderReview }),
+                ("Reversal", stocks.indices.filter { stocks[$0].slide && !stocks[$0].isUnderReview }),
+                ("Instant", stocks.indices.filter { stocks[$0].instant && !stocks[$0].isUnderReview }),
+                ("Original", stocks.indices.filter { stocks[$0].id == "original" }),
+                ("Under Review", stocks.indices.filter { stocks[$0].isUnderReview }),
+            ].filter { !$0.1.isEmpty }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(sections, id: \.0) { title, indices in
+                        let isReview = title == "Under Review"
+                        VStack(alignment: .leading, spacing: 8) {
+                            if isReview {
+                                Button { showUnderReview.toggle() } label: {
+                                    HStack {
+                                        SectionCaption("\(title) (\(indices.count))")
+                                        Spacer()
+                                        Image(systemName: showUnderReview ? "chevron.up" : "chevron.down")
+                                            .font(.caption2).foregroundStyle(p.inkSecondary)
+                                    }.frame(minHeight: 36).contentShape(Rectangle())
+                                }
+                            } else {
+                                SectionCaption(title)
+                            }
+                            if !isReview || showUnderReview {
                                 if isReview {
-                                    Button { showUnderReview.toggle() } label: {
-                                        HStack {
-                                            SectionCaption("\(title) (\(indices.count))")
-                                            Spacer()
-                                            Image(systemName: showUnderReview ? "chevron.up" : "chevron.down")
-                                                .font(.caption2).foregroundStyle(Color.silver)
-                                        }.frame(minHeight: 36).contentShape(Rectangle())
+                                    VStack(alignment: .leading, spacing: 14) {
+                                        ForEach(Stock.underReviewSubgroups(in: stocks), id: \.0) { category, subIndices in
+                                            VStack(alignment: .leading, spacing: 8) {
+                                                Text("\(category.title.uppercased()) (\(subIndices.count))")
+                                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                                    .tracking(1.1)
+                                                    .foregroundStyle(p.inkSecondary)
+                                                stockGrid(subIndices, columns: columns, wide: wide, activeIndex: activeIndex, palette: p)
+                                            }
+                                        }
                                     }
                                 } else {
-                                    SectionCaption(title)
-                                }
-                                if !isReview || showUnderReview {
-                                    if isReview {
-                                        VStack(alignment: .leading, spacing: 14) {
-                                            ForEach(Stock.underReviewSubgroups(in: stocks), id: \.0) { category, subIndices in
-                                                VStack(alignment: .leading, spacing: 8) {
-                                                    Text("\(category.title.uppercased()) (\(subIndices.count))")
-                                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                                        .tracking(1.1)
-                                                        .foregroundStyle(Color.silver.opacity(0.75))
-                                                    stockGrid(subIndices, columns: columns, wide: wide, activeIndex: activeIndex)
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        stockGrid(indices, columns: columns, wide: wide, activeIndex: activeIndex)
-                                    }
+                                    stockGrid(indices, columns: columns, wide: wide, activeIndex: activeIndex, palette: p)
                                 }
                             }
                         }
                     }
-                }.frame(maxHeight: 500)
-                .onAppear {
-                    savedStocks = VirtualStock.library(.standard)
-                    if session.stock.isUnderReview { showUnderReview = true }
                 }
-                if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
-                    let active = activeIndex == index
-                    Divider()
-                    Button { choose(index) } label: {
-                        HStack(spacing: 14) {
-                            thumbnail(stocks[index], size: CGSize(width: 78, height: 48), active: active)
-                            Text("Neutral").font(.system(size: 15, weight: .medium))
-                            Text("sRGB").font(.caption.monospaced()).foregroundStyle(Color.silver)
-                            Spacer()
-                            if active { Image(systemName: "checkmark") }
-                        }.foregroundStyle(active ? Color.marker : .white).contentShape(Rectangle())
-                    }.accessibilityIdentifier("neutral")
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                }
-            }.padding(20)
+            }.frame(maxHeight: 500)
+            .onAppear {
+                savedStocks = VirtualStock.library(.standard)
+                if session.stock.isUnderReview { showUnderReview = true }
+            }
+            if let index = stocks.firstIndex(where: { $0.id == "neutral" }) {
+                let active = activeIndex == index
+                OpticalHairline()
+                Button { choose(index) } label: {
+                    HStack(spacing: 14) {
+                        thumbnail(stocks[index], size: CGSize(width: 78, height: 48), active: active, palette: p)
+                        Text("Neutral").font(.system(size: 15, weight: .medium))
+                        Text("sRGB").font(.caption.monospaced()).foregroundStyle(p.inkSecondary)
+                        Spacer()
+                        if active { Image(systemName: "checkmark") }
+                    }.foregroundStyle(active ? p.coral : p.ink).contentShape(Rectangle())
+                }.accessibilityIdentifier("neutral")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }.padding(20)
     }
 
-    private func stockGrid(_ indices: [Int], columns: [GridItem], wide: Bool, activeIndex: Int?) -> some View {
+    private func stockGrid(_ indices: [Int], columns: [GridItem], wide: Bool, activeIndex: Int?, palette p: OpticalPalette) -> some View {
         let stocks = session.frame.stocks
         return LazyVGrid(columns: columns, spacing: 13) {
             ForEach(indices, id: \.self) { index in
@@ -716,14 +1443,14 @@ struct StockList: View {
                 Button { choose(index) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         GeometryReader { geo in
-                            thumbnail(item, size: geo.size, active: active)
+                            thumbnail(item, size: geo.size, active: active, palette: p)
                         }.frame(height: wide ? 92 : min(148, max(88, 120 / session.aspect)))
                         HStack(spacing: 4) {
                             Text(item.name).font(.system(size: 15, weight: .medium))
                             Spacer(minLength: 0)
                             if active { Image(systemName: "checkmark").font(.caption.bold()) }
                         }
-                        .foregroundStyle(active ? Color.marker : .white)
+                        .foregroundStyle(active ? p.coral : p.ink)
                         .lineLimit(1).minimumScaleFactor(0.75)
                     }.contentShape(Rectangle())
                 }
@@ -734,13 +1461,13 @@ struct StockList: View {
         }
     }
 
-    func thumbnail(_ item: Stock, size: CGSize, active: Bool) -> some View {
+    func thumbnail(_ item: Stock, size: CGSize, active: Bool, palette p: OpticalPalette) -> some View {
         let port = Viewport(size: size, aspect: session.aspect)
         let region = port.crop(point: session.point, tileAspect: size.width / max(1, size.height))
         let print = detail ? session.printView(stock: item, crop: region) : session.printView(stock: item)
         return print.aspectRatio(detail ? size.width / max(1, size.height) : print.aspect, contentMode: .fit)
             .frame(width: size.width, height: size.height).clipped()
-            .background(Color.surround)
+            .background(p.photoWell)
             .overlay { if active { ProofOutline() } }
             .allowsHitTesting(false).accessibilityHidden(true)
     }

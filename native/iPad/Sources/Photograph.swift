@@ -451,6 +451,12 @@ struct LightTable: View {
             direction {
                 Photograph(session: session, tileAspect: layout.tileAspect, immersive: immersive, zoom: $zoom)
                     .frame(width: main.size.width, height: main.size.height)
+                    .overlay {
+                        if !immersive {
+                            OpticalPhotoFiducials()
+                                .padding(2)
+                        }
+                    }
                 if space != .none {
                     DetailView(session: session, main: main, power: $power)
                 }
@@ -458,8 +464,10 @@ struct LightTable: View {
             .overlay(alignment: .bottomTrailing) {
                 if layout.compact && !immersive && space == .none && port.split(true) != .none {
                     Button { session.detailVisible = true } label: {
-                        Label("Detail", systemImage: "viewfinder").padding(12).contentShape(Rectangle())
-                    }.background(.black.opacity(0.7))
+                        Label("Detail", systemImage: "viewfinder")
+                            .foregroundStyle(.white)
+                            .padding(12).contentShape(Rectangle())
+                    }.background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
@@ -485,6 +493,7 @@ private struct DetailView: View {
                     .aspectRatio(crop.width * main.aspect / max(0.0001, crop.height), contentMode: .fit)
                     .frame(width: size.width, height: size.height)
                     .clipped().contentShape(Rectangle())
+                    .overlay { OpticalPhotoFiducials().padding(2) }
                     .gesture(DragGesture(minimumDistance: 3)
                         .updating($dragging) { _, active, _ in active = true }
                         .onChanged { gesture in
@@ -528,23 +537,25 @@ private struct DetailView: View {
     func controls(_ stops: [Int]) -> some View {
         HStack(spacing: 0) {
             Text(String(format: "%.1f×", level))
-                .font(.system(size: 14, design: .monospaced)).foregroundStyle(Color.silver)
+                .font(.system(size: 13, design: .monospaced)).foregroundStyle(Color.white.opacity(0.68))
                 .fixedSize()
             Spacer(minLength: 8)
             ForEach(stops, id: \.self) { stop in
                 let selected = abs(level - CGFloat(stop)) < 0.05
                 Button { power = CGFloat(stop) } label: {
-                    Text("\(stop)×").foregroundStyle(selected ? Color.marker : .silver)
+                    Text("\(stop)×").foregroundStyle(selected ? Color.marker : Color.white.opacity(0.68))
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("detail-\(stop)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            Rectangle().fill(Color.rule).frame(width: 1, height: 17).padding(.horizontal, 6)
+            Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 17).padding(.horizontal, 6)
             Button { session.detailVisible = false } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "xmark")
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Hide detail")
-        }.font(.system(size: 15, weight: .medium))
+        }.font(.system(size: 14, weight: .medium, design: .monospaced))
     }
 }
 

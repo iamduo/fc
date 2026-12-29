@@ -1308,6 +1308,40 @@ struct ScanStudio: View {
             divider
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    // Optical Instrument v3 Finish Hero: Tabular Exposure Readout + Live Circular Tone Loupe Reticle
+                    VStack(alignment: .leading, spacing: 8) {
+                        OpticalSectionHeader(title: "01 / DIGITAL FINISH", detail: "DRAFT")
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                    Text(String(format: s.draft.exposure >= 0 ? "%+.2f" : "%.2f", abs(s.draft.exposure) < 0.005 ? 0 : s.draft.exposure))
+                                        .font(.system(size: 38, weight: .light).monospacedDigit())
+                                        .tracking(-1.6)
+                                        .foregroundStyle(.white)
+                                    Text("EV")
+                                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(silver)
+                                }
+                                Text(s.outputLabel.uppercased())
+                                    .font(.system(size: 8.5, design: .monospaced))
+                                    .tracking(0.8)
+                                    .foregroundStyle(silver)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            OpticalReticleView(
+                                mode: .toneLoupe(
+                                    ev: s.draft.exposure,
+                                    contrast: s.draft.contrast,
+                                    shadows: s.draft.shadows,
+                                    highlights: s.draft.highlights
+                                ),
+                                size: 108
+                            )
+                        }
+                    }
+                    .padding(.bottom, 4)
+                    OpticalHairline()
                     if let name = s.personalDefaultNotice {
                         HStack {
                             Text("Default · \(name)").lineLimit(1)

@@ -1017,6 +1017,7 @@ struct ProofsHistorySheet: View {
     var onRestored: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var tab: SectionTab = .proofs
     @State private var proofName = ""
     @State private var renamingProof: NamedProof?
@@ -1029,9 +1030,11 @@ struct ProofsHistorySheet: View {
     private var saveDecision: Decision? { draftDecision ?? session.effectiveDecisionForSnapshot() }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         NavigationStack {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
+                    OpticalSectionHeader(title: "ARCHIVAL PROOFS & HISTORY", detail: "\(record.proofs.count) SAVED · \(record.entries.count) STEPS")
                     SavedItemsGlossaryCard()
 
                     // Save a new Named Proof
@@ -1039,9 +1042,10 @@ struct ProofsHistorySheet: View {
                         TextField("Name this proof (e.g. Portrait warm Lab Scan)", text: $proofName)
                             .textFieldStyle(.plain)
                             .font(.system(size: 14))
+                            .foregroundStyle(p.ink)
                             .padding(.horizontal, 12).frame(height: 40)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.7))
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
                             .accessibilityIdentifier("proof-name-field")
 
                         Button {
@@ -1061,7 +1065,7 @@ struct ProofsHistorySheet: View {
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(.black)
                                 .padding(.horizontal, 14).frame(height: 40)
-                                .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
+                                .background(p.coral, in: RoundedRectangle(cornerRadius: 8))
                         }
                         .accessibilityIdentifier("save-named-proof-button")
                     }
@@ -1069,33 +1073,34 @@ struct ProofsHistorySheet: View {
                     if draftEdit != nil {
                         Text("Saving a proof captures your current Finish view with frozen Lab Tech totals without modifying earlier proofs.")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(Color.silver)
+                            .foregroundStyle(p.inkSecondary)
                     }
 
                     if let pinned = session.pinnedProof {
                         HStack(spacing: 8) {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: 12))
-                                .foregroundStyle(Color.marker)
+                                .foregroundStyle(p.coral)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("Pinned: \(pinned.title)")
                                     .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(p.ink)
                                     .lineLimit(1)
                                 Text("\(pinned.kind.rawValue) · \(pinned.subtitle)")
                                     .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Color.silver)
+                                    .foregroundStyle(p.inkSecondary)
                                     .lineLimit(1)
                             }
                             Spacer()
                             Button("Unpin") { session.unpinProof() }
                                 .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(Color.marker)
+                                .foregroundStyle(p.coral)
                                 .padding(.horizontal, 10).frame(height: 30)
-                                .background(Color.marker.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                                .background(p.coral.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
                         }
                         .padding(10)
-                        .background(Color.marker.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.45), lineWidth: 0.7))
+                        .background(p.coral.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.coral.opacity(0.45), lineWidth: 0.7))
                     }
 
                     // Section selector
@@ -1115,25 +1120,26 @@ struct ProofsHistorySheet: View {
                                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
                                     Text("\(count)")
                                         .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(selected ? .black.opacity(0.75) : Color.silver)
+                                        .foregroundStyle(selected ? p.invInk.opacity(0.75) : p.inkSecondary)
                                 }
-                                .foregroundStyle(selected ? .black : Color.silver)
+                                .foregroundStyle(selected ? p.invInk : p.inkSecondary)
                                 .frame(maxWidth: .infinity).frame(height: 34)
-                                .background(selected ? Color.marker : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                                .background(selected ? p.invBg : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                                 .contentShape(Rectangle())
                             }
                             .accessibilityIdentifier("proofs-tab-\(item.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))")
                         }
                     }
                     .padding(3)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule.opacity(0.7), lineWidth: 0.6))
+                    .background(p.surface, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(p.line, lineWidth: 0.7))
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
                 .padding(.bottom, 10)
+                .background(p.rail)
 
-                Rectangle().fill(Color.rule).frame(height: 0.5)
+                OpticalHairline()
 
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -1149,15 +1155,15 @@ struct ProofsHistorySheet: View {
                     .padding(18)
                 }
             }
-            .background(Color.surround)
-            .foregroundStyle(.white)
+            .background(p.bg)
+            .foregroundStyle(p.ink)
             .buttonStyle(.plain)
             .navigationTitle("Proofs & History · \(session.frame.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.coral)
                 }
             }
             .alert("Rename Named Proof", isPresented: Binding(
@@ -1182,8 +1188,8 @@ struct ProofsHistorySheet: View {
                 Text(alertMessage ?? "")
             }
         }
-        .preferredColorScheme(.dark)
-        .tint(.marker)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.coral)
     }
 
     @ViewBuilder
@@ -1537,18 +1543,21 @@ struct FinishPresetsSheet: View {
         return isNegative && NegativeOutputCode(rawValue: pref) != nil
     }
 
+    @Environment(\.opticalLightTable) private var lightTable
+
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         NavigationStack {
             AnyView(presetsScrollContent)
-                .background(Color.surround)
-                .foregroundStyle(.white)
+                .background(p.bg)
+                .foregroundStyle(p.ink)
                 .buttonStyle(.plain)
                 .navigationTitle("Finish Presets")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(p.coral)
                     }
                 }
                 .onAppear {
@@ -1604,8 +1613,8 @@ struct FinishPresetsSheet: View {
                     Text(errorMessage ?? "")
                 }
         }
-        .preferredColorScheme(.dark)
-        .tint(.marker)
+        .preferredColorScheme(lightTable ? .light : .dark)
+        .tint(p.coral)
     }
 
     private func handleImportResult(_ result: Result<[URL], Error>) {
@@ -1631,6 +1640,7 @@ struct FinishPresetsSheet: View {
     private var presetsScrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                OpticalSectionHeader(title: "FINISH PRESET LIBRARY", detail: "\(presetStore.presets.count) SAVED")
                 SavedItemsGlossaryCard()
                 if let def = presetStore.personalDefault {
                     personalDefaultBanner(def)

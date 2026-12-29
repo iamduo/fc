@@ -2,6 +2,7 @@ package studio.filmcomputer.android.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,17 +48,25 @@ private val scanSteps = listOf(
 
 @Composable
 fun ScanGuide(onDismiss: () -> Unit) {
+    val palette = LocalOpticalPalette.current
+    val shape = RoundedCornerShape(12.dp)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.padding(12.dp).widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(18.dp),
-            color = FcColors.Panel,
+            modifier = Modifier
+                .padding(12.dp)
+                .widthIn(max = 620.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .border(1.dp, palette.lineStrong, shape),
+            shape = shape,
+            color = palette.rail,
+            contentColor = palette.ink,
         ) {
             Column(Modifier.padding(horizontal = 18.dp)) {
-                Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-                    PanelHeading("Finish guide") {
+                Box(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
+                    PanelHeading("Finish guide", "OPTICAL WORKFLOW") {
                         TextButton(onClick = onDismiss, modifier = Modifier.testTag("scan-guide-done")) {
-                            Text("Done")
+                            Text("Done", color = palette.coral)
                         }
                     }
                 }
@@ -76,10 +85,10 @@ fun ScanGuide(onDismiss: () -> Unit) {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.semantics(mergeDescendants = true) { heading() },
                                 ) {
-                                    Text("0" + (index + 1), color = FcColors.Marker, style = MaterialTheme.typography.labelMedium)
-                                    Text(title, style = MaterialTheme.typography.titleMedium)
+                                    Text("0" + (index + 1), color = palette.coral, style = MaterialTheme.typography.labelMedium)
+                                    Text(title, style = MaterialTheme.typography.titleMedium, color = palette.ink)
                                 }
-                                Text(body, style = MaterialTheme.typography.bodyMedium, color = FcColors.Silver, lineHeight = 20.sp)
+                                Text(body, style = MaterialTheme.typography.bodyMedium, color = palette.ink2, lineHeight = 20.sp)
                             }
                         }
                     }
@@ -91,11 +100,12 @@ fun ScanGuide(onDismiss: () -> Unit) {
 
 @Composable
 private fun ScanDiagram(index: Int, modifier: Modifier) {
-    Canvas(modifier.background(FcColors.Stage, RoundedCornerShape(8.dp)).padding(6.dp)) {
+    val palette = LocalOpticalPalette.current
+    Canvas(modifier.background(palette.well, RoundedCornerShape(7.dp)).padding(6.dp)) {
         val w = size.width
         val h = size.height
         fun landscape(x: Float, y: Float, width: Float, height: Float, sky: Color) {
-            val brush = Brush.verticalGradient(listOf(sky, FcColors.CurveAmber), y, y + height)
+            val brush = Brush.verticalGradient(listOf(sky, DarkroomPalette.curveAmber), y, y + height)
             drawRect(brush, Offset(x, y), Size(width, height))
             drawCircle(Color.White, width.coerceAtMost(height) * 0.09f, Offset(x + width * 0.73f, y + height * 0.3f))
             val ridge = Path().apply {
@@ -112,31 +122,31 @@ private fun ScanDiagram(index: Int, modifier: Modifier) {
         val line = 1.5.dp.toPx()
         when (index) {
             0 -> {
-                landscape(0f, 0f, w * 0.64f, h, FcColors.CurveBlue)
+                landscape(0f, 0f, w * 0.64f, h, DarkroomPalette.curveBlue)
                 repeat(3) { row ->
                     val y = h * (row + 1) / 4
-                    drawLine(FcColors.Silver, Offset(w * 0.72f, y), Offset(w, y), line)
-                    drawCircle(FcColors.Marker, w * 0.043f, Offset(w * (if (row == 1) 0.8f else 0.92f), y))
+                    drawLine(DarkroomPalette.ink2, Offset(w * 0.72f, y), Offset(w, y), line)
+                    drawCircle(palette.coral, w * 0.043f, Offset(w * (if (row == 1) 0.8f else 0.92f), y))
                 }
             }
             1 -> {
-                val skies = listOf(FcColors.CurveBlue, Color(0xFF559FA0), Color(0xFFA685C8), FcColors.Silver)
+                val skies = listOf(DarkroomPalette.curveBlue, Color(0xFF559FA0), Color(0xFFA685C8), DarkroomPalette.ink2)
                 skies.forEachIndexed { i, sky ->
                     landscape(w * 0.53f * (i % 2), h * 0.54f * (i / 2), w * 0.47f, h * 0.46f, sky)
                 }
-                drawRect(FcColors.Marker, size = Size(w * 0.47f, h * 0.46f), style = Stroke(line))
+                drawRect(palette.coral, size = Size(w * 0.47f, h * 0.46f), style = Stroke(line))
             }
             2 -> repeat(5) { i ->
                 val x = i * w * 0.205f
-                landscape(x, h * 0.13f, w * 0.18f, h * 0.74f, FcColors.CurveBlue)
+                landscape(x, h * 0.13f, w * 0.18f, h * 0.74f, DarkroomPalette.curveBlue)
                 val tint = if (i > 2) Color.White else Color.Black
                 drawRect(tint.copy(alpha = kotlin.math.abs(i - 2) * 0.2f), Offset(x, h * 0.13f), Size(w * 0.18f, h * 0.74f))
-                if (i == 2) drawLine(FcColors.Marker, Offset(x, h), Offset(x + w * 0.18f, h), line)
+                if (i == 2) drawLine(palette.coral, Offset(x, h), Offset(x + w * 0.18f, h), line)
             }
             3 -> {
                 val bands = listOf(
-                    listOf(FcColors.CurveBlue, FcColors.CurveAmber),
-                    listOf(FcColors.CurveGreen, Color(0xFFD78ED6)),
+                    listOf(DarkroomPalette.curveBlue, DarkroomPalette.curveAmber),
+                    listOf(DarkroomPalette.curveGreen, Color(0xFFD78ED6)),
                 )
                 bands.forEachIndexed { i, colors ->
                     val y = h * (if (i == 0) 0.33f else 0.67f)
@@ -145,23 +155,23 @@ private fun ScanDiagram(index: Int, modifier: Modifier) {
                 }
             }
             4 -> {
-                landscape(0f, 0f, w, h, FcColors.CurveBlue)
-                drawCircle(FcColors.Marker, h * 0.22f, Offset(w * 0.34f, h * 0.31f), style = Stroke(line))
-                drawLine(FcColors.Marker, Offset(w * 0.45f, h * 0.48f), Offset(w * 0.67f, h * 0.79f), line * 2, StrokeCap.Round)
+                landscape(0f, 0f, w, h, DarkroomPalette.curveBlue)
+                drawCircle(palette.coral, h * 0.22f, Offset(w * 0.34f, h * 0.31f), style = Stroke(line))
+                drawLine(palette.coral, Offset(w * 0.45f, h * 0.48f), Offset(w * 0.67f, h * 0.79f), line * 2, StrokeCap.Round)
             }
             5 -> {
                 val levels = listOf(2, 3, 5, 9, 6, 4, 5, 7, 8, 6, 4, 2, 1)
                 val step = w / levels.size
                 levels.forEachIndexed { i, level ->
-                    val color = if (i == 0 || i == levels.lastIndex) FcColors.Marker else FcColors.Silver
+                    val color = if (i == 0 || i == levels.lastIndex) palette.coral else DarkroomPalette.ink2
                     drawLine(color, Offset(i * step + step / 2, h), Offset(i * step + step / 2, h * (1 - level / 10f)), step * 0.7f)
                 }
             }
             else -> {
-                landscape(0f, 0f, w, h, FcColors.CurveBlue)
+                landscape(0f, 0f, w, h, DarkroomPalette.curveBlue)
                 drawRect(Color.Black.copy(alpha = 0.36f), size = Size(w / 2, h))
                 drawLine(Color.White, Offset(w / 2, 0f), Offset(w / 2, h), line)
-                drawCircle(FcColors.Marker, h * 0.105f)
+                drawCircle(palette.coral, h * 0.105f)
             }
         }
     }

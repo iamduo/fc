@@ -2,10 +2,10 @@ package studio.filmcomputer.android.ui
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -18,12 +18,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -76,7 +76,7 @@ internal fun Stock.controlHelp(axis: Control, edit: Edit): String? = when (axis)
         else -> "More light on the paper makes the print darker."
     }
     else -> if (paper) "Balance the selected output without changing film exposure."
-        else if (slide) "Calibrate the slide before development. For digital color, use Finish." else null
+    else if (slide) "Calibrate the slide before development. For digital color, use Finish." else null
 }
 
 internal fun Edit.selectOutput(stock: Stock, output: PrintPaper): Edit {
@@ -87,36 +87,55 @@ internal fun Edit.selectOutput(stock: Stock, output: PrintPaper): Edit {
 
 @Composable
 private fun AdjustmentMark() {
-    Box(Modifier.size(5.dp).background(FcColors.Marker, CircleShape))
+    val palette = LocalOpticalPalette.current
+    Box(Modifier.size(5.dp).background(palette.coral, CircleShape))
 }
 
 @Composable
 internal fun EditorStages(
     stage: EditingStage, stock: Stock, edit: Edit, select: (EditingStage) -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    val palette = LocalOpticalPalette.current
+    Box(Modifier.fillMaxWidth().background(palette.rail).padding(horizontal = 12.dp)) {
         HairlineDivider(Modifier.align(Alignment.BottomCenter))
         Row {
             EditingStage.entries.forEach { item ->
                 val active = stage == item
                 val enabled = item == EditingStage.DEVELOP || stock.paper || stock.slide
                 val finished = item == EditingStage.FINISH && !edit.activeScan(stock).isIdentity
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).testTag("stage-" + item.name.lowercase())
-                    .semantics {
-                        selected = active
-                        if (finished) stateDescription = "Finish applied"
-                    }
-                    .clickable(enabled = enabled, role = Role.Tab) { select(item) },
-                    contentAlignment = Alignment.Center) {
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(item.title, fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) FcColors.Ink else if (enabled) FcColors.Silver else FcColors.SilverDim)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .testTag("stage-" + item.name.lowercase())
+                        .semantics {
+                            selected = active
+                            if (finished) stateDescription = "Finish applied"
+                        }
+                        .clickable(enabled = enabled, role = Role.Tab) { select(item) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            item.title,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) palette.ink else if (enabled) palette.ink2 else palette.ink3.copy(alpha = 0.5f),
+                        )
                         if (finished) AdjustmentMark()
                     }
-                    if (active) Box(Modifier.align(Alignment.BottomCenter).width(54.dp)
-                        .height(1.5.dp).background(FcColors.Marker))
+                    if (active) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .width(52.dp)
+                                .height(2.dp)
+                                .background(palette.ink),
+                        )
+                    }
                 }
             }
         }
@@ -128,66 +147,139 @@ internal fun DevelopmentAxes(
     stock: Stock, edit: Edit, stage: EditingStage, axis: Control,
     displayValue: Double, choose: (Control) -> Unit, precise: () -> Unit, openOutput: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     val calibrating = stage == EditingStage.DEVELOP && stock.slide && axis in calibrationAxes
-    Row(Modifier.fillMaxWidth().heightIn(min = AxisHeaderHeight), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = AxisHeaderHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         if (calibrating) {
-            Row(Modifier.weight(1.48f).heightIn(min = AxisHeaderHeight)
-                .clickable(role = Role.Button) { choose(Control.EXPOSURE) },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null,
-                    tint = FcColors.Silver, modifier = Modifier.size(16.dp))
-                Text("Film Exposure", color = FcColors.Silver, fontSize = 12.sp, lineHeight = 14.sp)
+            Row(
+                Modifier
+                    .weight(1.35f)
+                    .heightIn(min = AxisHeaderHeight)
+                    .clickable(role = Role.Button) { choose(Control.EXPOSURE) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    null,
+                    tint = palette.ink2,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text("Film Exposure", color = palette.ink2, fontSize = 11.5.sp, lineHeight = 14.sp)
             }
         }
         stock.axesFor(stage, calibrating).forEach { control ->
             val active = axis == control
             val value = if (active) displayValue else edit.offset(control)
-            Column(Modifier.weight(if (control.ev) 1.48f else 1f).heightIn(min = AxisHeaderHeight)
-                .semantics { selected = active }
-                .clickable(role = Role.Button, onClickLabel = if (active) "Enter precise value" else null) {
-                    if (active) precise() else choose(control)
-                },
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stock.controlTitle(control, edit), fontSize = 12.sp, lineHeight = 14.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) FcColors.Ink else FcColors.Silver)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val pillShape = RoundedCornerShape(6.dp)
+            Column(
+                Modifier
+                    .weight(if (control.ev) 1.45f else 1f)
+                    .heightIn(min = AxisHeaderHeight)
+                    .clip(pillShape)
+                    .background(if (active) palette.invBg else palette.surface)
+                    .semantics { selected = active }
+                    .clickable(role = Role.Button, onClickLabel = if (active) "Enter precise value" else null) {
+                        if (active) precise() else choose(control)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    stock.controlTitle(control, edit),
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) palette.invInk else palette.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     if (control == Control.EXPOSURE && edit.autoExposure) {
-                        Text("Auto", fontSize = 9.sp, color = FcColors.Marker)
+                        Text(
+                            "Auto",
+                            fontSize = 8.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (active) palette.coral else palette.coral,
+                        )
                     }
                     if (control in edit.pins) {
-                        Icon(Icons.Default.Lock, null, tint = if (active) FcColors.Marker else FcColors.SilverDim,
-                            modifier = Modifier.size(9.dp))
+                        Icon(
+                            Icons.Default.Lock,
+                            null,
+                            tint = if (active) palette.coral else palette.ink3,
+                            modifier = Modifier.size(9.dp),
+                        )
                     }
-                    Text(control.label(value, unit = active && control.ev),
-                        fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace,
-                        color = if (active) FcColors.Marker else FcColors.SilverDim)
+                    Text(
+                        control.label(value, unit = active && control.ev),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) palette.invInk.copy(alpha = 0.85f) else palette.ink3,
+                    )
                 }
             }
         }
         if (stage == EditingStage.DEVELOP && !calibrating && (stock.slide || stock.paper)) {
             val adjusted = if (stock.slide) edit.adjustedCalibration() else null
             val output = PrintPaper.fromCode(edit.scanOutputId(stock))?.label ?: "Output"
-            Row(Modifier.weight(1.48f).heightIn(min = AxisHeaderHeight)
-                .semantics {
-                    if (stock.slide) contentDescription = "Advanced Film Calibration"
-                    if (adjusted != null) stateDescription = "Calibration applied"
-                }
-                .clickable(role = Role.Button, onClickLabel = if (stock.slide) null else "Open Output") {
-                    if (stock.slide) choose(adjusted ?: Control.WARMTH)
-                    else openOutput()
-                },
+            val pillShape = RoundedCornerShape(6.dp)
+            Row(
+                Modifier
+                    .weight(1.38f)
+                    .heightIn(min = AxisHeaderHeight)
+                    .clip(pillShape)
+                    .background(palette.surface)
+                    .semantics {
+                        if (stock.slide) contentDescription = "Advanced Film Calibration"
+                        if (adjusted != null) stateDescription = "Calibration applied"
+                    }
+                    .clickable(role = Role.Button, onClickLabel = if (stock.slide) null else "Open Output") {
+                        if (stock.slide) choose(adjusted ?: Control.WARMTH)
+                        else openOutput()
+                    }
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End)) {
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
+            ) {
                 if (adjusted != null) AdjustmentMark()
                 Column(horizontalAlignment = Alignment.End) {
-                    if (stock.slide) Text("ADVANCED", color = FcColors.SilverDim, fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.6.sp)
-                    Text(if (stock.slide) "Film Calibration" else output,
-                        color = FcColors.Silver, fontSize = 12.sp, lineHeight = 15.sp)
+                    if (stock.slide) {
+                        Text(
+                            "ADVANCED",
+                            color = palette.ink3,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 8.sp,
+                            lineHeight = 11.sp,
+                            letterSpacing = 0.7.sp,
+                        )
+                    }
+                    Text(
+                        if (stock.slide) "Film Calibration" else output,
+                        color = palette.ink,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                    tint = FcColors.Silver, modifier = Modifier.size(16.dp))
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    null,
+                    tint = palette.ink2,
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
     }
@@ -198,20 +290,47 @@ internal fun DevelopmentAxes(
 internal fun DeckSelector(
     title: String, subtitle: String, diverged: Boolean, modifier: Modifier, open: () -> Unit,
 ) {
-    Row(modifier.fillMaxHeight().clickable(role = Role.Button, onClick = open).padding(end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.width(3.dp).height(40.dp)
-            .background(if (diverged) FcColors.Marker else Color.White.copy(alpha = 0.55f), CircleShape))
+    val palette = LocalOpticalPalette.current
+    Row(
+        modifier
+            .fillMaxHeight()
+            .clickable(role = Role.Button, onClick = open)
+            .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            Modifier
+                .width(2.5.dp)
+                .height(34.dp)
+                .background(if (diverged) palette.coral else palette.ink.copy(alpha = 0.55f), CircleShape),
+        )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp,
-                    color = FcColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false))
-                Icon(Icons.Default.KeyboardArrowDown, null, tint = FcColors.Silver, modifier = Modifier.size(14.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = (-0.3).sp,
+                    color = palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(Icons.Default.KeyboardArrowDown, null, tint = palette.ink2, modifier = Modifier.size(14.dp))
             }
-            Text(subtitle, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
-                color = if (diverged) FcColors.Marker else FcColors.SilverDim,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                subtitle,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.5.sp,
+                color = if (diverged) palette.coral else palette.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -220,27 +339,39 @@ internal fun DeckSelector(
 internal fun OutputPicker(
     stock: Stock, edit: Edit, stockName: String, modifier: Modifier, update: (Edit) -> Unit, compare: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     val active = PrintPaper.fromCode(edit.scanOutputId(stock)) ?: return
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         DeckSelector(active.label, stockName, false, Modifier.fillMaxWidth().testTag("output-picker")) {
             expanded = true
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }, containerColor = FcColors.Panel) {
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, containerColor = palette.rail) {
             PrintPaper.entries.forEach { output ->
-                DropdownMenuItem(text = {
-                    Text(output.label, color = if (active == output) FcColors.Marker else FcColors.Ink)
-                }, modifier = Modifier.semantics { selected = active == output }, onClick = {
-                    expanded = false
-                    update(edit.selectOutput(stock, output))
-                })
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            output.label,
+                            color = if (active == output) palette.coral else palette.ink,
+                            fontWeight = if (active == output) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    modifier = Modifier.semantics { selected = active == output },
+                    onClick = {
+                        expanded = false
+                        update(edit.selectOutput(stock, output))
+                    },
+                )
             }
             HairlineDivider()
-            DropdownMenuItem(text = { Text("Compare 4", color = FcColors.Silver) },
-                modifier = Modifier.testTag("compare-outputs"), onClick = {
+            DropdownMenuItem(
+                text = { Text("Compare 4", color = palette.ink2) },
+                modifier = Modifier.testTag("compare-outputs"),
+                onClick = {
                     expanded = false
                     compare()
-                })
+                },
+            )
         }
     }
 }
@@ -250,22 +381,38 @@ internal fun SlideProofs(
     edit: Edit, decision: Decision, point: Offset, modifier: Modifier,
     render: suspend (Edit) -> Bitmap?, update: (Edit) -> Unit,
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val palette = LocalOpticalPalette.current
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (mode in listOf("lightbox", "lab_scan")) {
             val active = edit.slideView == mode
             val proof = edit.copy(slideView = mode)
-            // A change of view alone reuses both proofs. A changed edit or lab decision refreshes both.
             val image by produceState<Bitmap?>(null, proof, decision) { value = render(proof) }
-            Column(Modifier.weight(1f).fillMaxHeight().semantics { selected = active }
-                .clickable(role = Role.RadioButton) { if (!active) update(proof) },
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(AxisHeaderHeight), contentAlignment = Alignment.Center) {
-                    Text(if (mode == "lightbox") "Lightbox" else "Lab Scan", fontSize = 12.sp, lineHeight = 14.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) FcColors.Ink else FcColors.Silver)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .semantics { selected = active }
+                    .clickable(role = Role.RadioButton) { if (!active) update(proof) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (mode == "lightbox") "Lightbox" else "Lab Scan",
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.6.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) palette.ink else palette.ink2,
+                    )
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().background(FcColors.Panel)
-                    .border(1.dp, if (active) FcColors.Ink else FcColors.Rule)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.well)
+                        .proofBorder(active),
+                ) {
                     image?.let { DetailCrop(it, point, Modifier.fillMaxSize(), fraction = .42f) }
                 }
             }
