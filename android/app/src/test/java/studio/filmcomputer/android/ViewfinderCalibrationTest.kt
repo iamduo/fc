@@ -1,11 +1,13 @@
 package studio.filmcomputer.android
 
+import android.hardware.camera2.CameraMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import studio.filmcomputer.android.camera.PreviewTonemapChoice
 import studio.filmcomputer.android.camera.SpectralGlRenderer
 import studio.filmcomputer.android.camera.ViewfinderCalibration
 import kotlin.math.abs
@@ -262,5 +264,69 @@ class ViewfinderCalibrationTest {
         assertEquals(1.0f, r, 1e-4f)
         assertEquals(1.0f, g, 1e-4f)
         assertEquals(1.0f, b, 1e-4f)
+    }
+
+    @Test
+    fun s24UltraCapabilitiesSelectSrgbContrastCurveNotHighQuality() {
+        // Galaxy S24 Ultra exposes [CONTRAST_CURVE=0, FAST=1, HIGH_QUALITY=2] with maxCurvePoints=64
+        // and omits PRESET_CURVE=4. Must select CONTRAST_SRGB to avoid vendor adaptive HDR overexposure.
+        val s24Modes = intArrayOf(
+            CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE,
+            CameraMetadata.TONEMAP_MODE_FAST,
+            CameraMetadata.TONEMAP_MODE_HIGH_QUALITY,
+        )
+        assertEquals(
+            PreviewTonemapChoice.CONTRAST_SRGB,
+            ViewfinderCalibration.selectPreviewTonemap(s24Modes, maxCurvePoints = 64),
+        )
+
+        // Devices supporting PRESET_CURVE prefer PRESET_SRGB.
+        val fullModes = intArrayOf(
+            CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE,
+            CameraMetadata.TONEMAP_MODE_FAST,
+            CameraMetadata.TONEMAP_MODE_HIGH_QUALITY,
+            CameraMetadata.TONEMAP_MODE_PRESET_CURVE,
+        )
+        assertEquals(
+            PreviewTonemapChoice.PRESET_SRGB,
+            ViewfinderCalibration.selectPreviewTonemap(fullModes, maxCurvePoints = 64),
+        )
+
+        // Only fall back to HIGH_QUALITY when neither PRESET_CURVE nor a >=16-point CONTRAST_CURVE exists.
+        assertEquals(
+            PreviewTonemapChoice.HIGH_QUALITY,
+            ViewfinderCalibration.selectPreviewTonemap(s24Modes, maxCurvePoints = 8),
+        )
+        assertEquals(
+            PreviewTonemapChoice.HIGH_QUALITY,
+            ViewfinderCalibration.selectPreviewTonemap(intArrayOf(CameraMetadata.TONEMAP_MODE_HIGH_QUALITY), 64),
+        )
+    }
+
+    @Test
+    fun srgbTonemapPointsAreMonotonicAndMatchIecSrgb() {
+        val pts = ViewfinderCalibration.buildSrgbTonemapPoints(64)
+        assertEquals(128, pts.size)
+        assertEquals(0f, pts[0], 0f)
+        assertEquals(0f, pts[1], 0f)
+        assertEquals(1f, pts[126], 0f)
+        assertEquals(1f, pts[127], 0f)
+        // Extra density near black for the linear toe
+        assertTrue("Expected quadratic density near black, got x[1]=${pts[2]}", pts[2] < 0.001f)
+
+        var prevX = -1f
+        var prevY = -1f
+        for (i in 0 until 64) {
+            val x = pts[2 * i]
+            val y = pts[2 * i + 1]
+            assertTrue("x must be strictly increasing at $i", x > prevX)
+            assertTrue("y must be strictly increasing at $i", y > prevY)
+            val expectedY = if (x <= 0.0031308f) 12.92 * x else 1.055 * x.toDouble().pow(1.0 / 2.4) - 0.055
+            assertEquals("sRGB curve mismatch at i=$i (x=$x)", expectedY, y.toDouble(), 1e-5)
+            prevX = x
+            prevY = y
+        }
+        // Standard sRGB curve must be recognized as already sRGB by invertTonemapChannels (no extra LUT needed)
+        assertNull(ViewfinderCalibration.invertTonemapChannels(pts, pts, pts))
     }
 }

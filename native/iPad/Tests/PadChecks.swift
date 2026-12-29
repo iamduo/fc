@@ -935,6 +935,9 @@ import XCTest
     }
 
     func testRAWExposureDefaultsAndReplay() throws {
+        for model in ["sm-s928b", "sm-s928n", "sm-s928u", "sm-s928u1", "sm-s928w", "sm-s9280", "sm-s928q"] {
+            XCTAssertEqual(Catalog.shared.cameraProfiles["dng/samsung/\(model)"], 1.75, "Missing S24 Ultra profile \(model)")
+        }
         let raw = Frame(id: "raw", name: "Raw", file: "source.3fr", width: 120, height: 90,
                         anchor: 0.75, example: false, cameraEV: 0.75)
         let session = Session(raw, savedData: nil)

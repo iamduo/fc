@@ -16,6 +16,7 @@ import studio.filmcomputer.android.core.Decision
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
+import studio.filmcomputer.android.core.LibraryStore
 import studio.filmcomputer.android.core.PrintPaper
 import studio.filmcomputer.android.core.RAWExposure
 import studio.filmcomputer.android.core.RecipeCodec
@@ -467,5 +468,53 @@ class ModelsTest {
         assertEquals("FC_20261222_121344_4x3_ektachrome100.dng", f.externalDisplayName)
         assertEquals(24999532L, f.sourceSize)
         assertEquals("Pictures/Film Computer/Camera/RAW", f.sourceRelativePath)
+    }
+
+    @Test
+    fun staleS24UltraFrameRefreshesFromCatalogAndPersistsCameraMetadata() {
+        val catalog = Catalog(
+            stocks = emptyList(),
+            raw = setOf("dng"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "",
+            balanceModel = "",
+            paperModels = emptyMap(),
+            inputVersion = "",
+            transform = "",
+            cameraProfiles = mapOf("dng/samsung/sm-s928n" to 1.75),
+        )
+        // Even if an existing frame previously cached cameraEV = 0.0, cameraModel lets Camera Exposure
+        // resolve the updated +1.75 EV profile live while Linear RAW and Auto remain distinct.
+        val stale = Frame(
+            id = "s24frame",
+            name = "FC_20261229_192755_4x3_ektachrome100",
+            file = "original.dng",
+            width = 4000,
+            height = 3000,
+            anchor = 0.0,
+            createdMs = 1700000000000L,
+            sourceUri = "content://media/external/images/media/99",
+            cameraEV = 0.0,
+            cameraModel = "samsung/SM-S928N",
+            dngBaselineEV = 0.0,
+        )
+        val cameraEdit = stale.freshEdit(catalog)
+        assertEquals(1.75, cameraEdit.inputAnchor(stale, catalog)!!, 1e-9)
+        assertEquals(0.0, cameraEdit.selectRawExposure(RAWExposure.LINEAR).inputAnchor(stale, catalog)!!, 1e-9)
+        assertNull(cameraEdit.withAutoExposure(true).inputAnchor(stale, catalog))
+
+        // LibraryStore must persist cameraModel and dngBaselineEV across save/reload.
+        val tmpDir = kotlin.io.path.createTempDirectory("fc-store-test").toFile()
+        try {
+            val store = LibraryStore(tmpDir)
+            store.saveFrame(stale)
+            val loaded = store.loadFrames().single { it.id == stale.id }
+            assertEquals("samsung/SM-S928N", loaded.cameraModel)
+            assertEquals(0.0, loaded.dngBaselineEV!!, 1e-9)
+            assertEquals(1.75, cameraEdit.inputAnchor(loaded, catalog)!!, 1e-9)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
     }
 }

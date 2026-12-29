@@ -182,6 +182,10 @@ class RawExposure(unittest.TestCase):
             self.assertEqual(photo.load(source).anchor, float(expected))
             self.assertEqual(photo.load(source, raw_exposure='linear').anchor, 0)
         # Galaxy S24 Ultra Camera2 DNG profile combines with DNG BaselineExposure.
+        s24_models = ('SM-S928B', 'SM-S928N', 'SM-S928U', 'SM-S928U1', 'SM-S928W', 'SM-S9280', 'SM-S928Q')
+        for model in s24_models:
+            key = f'dng/samsung/{model.lower()}'
+            self.assertEqual(camera_exposure.PROFILES.get(key), 1.75)
         s24_tags = {**tags, 271: 'samsung', 272: 'SM-S928N', 50730: rational(0, 100)}
         Image.new('L', (4, 4)).save(source, format='TIFF', tiffinfo=s24_tags)
         self.assertEqual(photo.load(source).anchor, 1.75)
@@ -189,6 +193,16 @@ class RawExposure(unittest.TestCase):
         s24_boost = {**s24_tags, 50730: rational(50, 100)}
         Image.new('L', (4, 4)).save(source, format='TIFF', tiffinfo=s24_boost)
         self.assertEqual(photo.load(source).anchor, 2.25)
+
+    def test_spectral_filter_81b_is_exposure_compensated(self):
+        # Spectral filters include Kodak exposure compensation inside their transmission table;
+        # raw exposure must not add a second filter gain.
+        from filmcomputer import filters, spectra
+        cmf, d55, _ = spectra._cie()
+        trans = filters.transmission('81B')
+        lum = cmf[:, 1]
+        ratio = float(np.sum(d55 * trans * lum) / np.sum(d55 * lum))
+        self.assertLess(abs(np.log2(ratio)), 0.1)
 
     @patch('filmcomputer.metal.available', return_value=False)
     @patch('filmcomputer.camera_exposure.resolve', return_value=(2., False))

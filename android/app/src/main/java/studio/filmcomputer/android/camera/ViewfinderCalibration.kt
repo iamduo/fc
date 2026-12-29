@@ -25,6 +25,18 @@ data class SensorDngCalibration(
 )
 
 /**
+ * Preview Camera2 tonemap selection priority to prevent vendor adaptive HDR overexposure:
+ * prefer standard sRGB preset, fall back to an explicit IEC sRGB contrast curve on devices
+ * lacking `TONEMAP_MODE_PRESET_CURVE` (such as Galaxy S24 Ultra), and only use HIGH_QUALITY
+ * when neither deterministic mode is supported.
+ */
+enum class PreviewTonemapChoice {
+    PRESET_SRGB,
+    CONTRAST_SRGB,
+    HIGH_QUALITY,
+}
+
+/**
  * Per-frame color & tone calibration pairing a live Camera2 preview frame's
  * [CaptureResult.SENSOR_TIMESTAMP] with exact 3x3 matrices mapping linearized
  * preview RGB directly into LibRaw's linear Rec.2020 space for both:
@@ -486,6 +498,39 @@ object ViewfinderCalibration {
             (m[1] * m[6] - m[0] * m[7]) * invDet,
             (m[0] * m[4] - m[1] * m[3]) * invDet,
         )
+    }
+
+    /**
+     * Selects the Camera2 preview tonemap mode in strict preference order:
+     * `PRESET_CURVE` (sRGB) -> `CONTRAST_CURVE` (explicit IEC sRGB curve when `maxCurvePoints >= 16`)
+     * -> `HIGH_QUALITY` only when neither deterministic sRGB mode is exposed by the HAL.
+     */
+    fun selectPreviewTonemap(availableModes: IntArray, maxCurvePoints: Int): PreviewTonemapChoice {
+        if (CameraMetadata.TONEMAP_MODE_PRESET_CURVE in availableModes) {
+            return PreviewTonemapChoice.PRESET_SRGB
+        }
+        if (CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE in availableModes && maxCurvePoints >= 16) {
+            return PreviewTonemapChoice.CONTRAST_SRGB
+        }
+        return PreviewTonemapChoice.HIGH_QUALITY
+    }
+
+    /**
+     * Builds paired `(in, out)` points for `TonemapCurve` encoding the IEC 61966-2-1 sRGB
+     * transfer curve. Quadratic input spacing packs extra control points near black where
+     * sRGB bends steeply.
+     */
+    fun buildSrgbTonemapPoints(pointCount: Int): FloatArray {
+        val n = pointCount.coerceIn(2, 64)
+        val pts = FloatArray(n * 2)
+        for (i in 0 until n) {
+            val t = i.toDouble() / (n - 1).toDouble()
+            val x = if (i == n - 1) 1.0 else t * t
+            val y = if (x <= 0.0031308) 12.92 * x else 1.055 * x.pow(1.0 / 2.4) - 0.055
+            pts[2 * i] = x.toFloat().coerceIn(0f, 1f)
+            pts[2 * i + 1] = y.toFloat().coerceIn(0f, 1f)
+        }
+        return pts
     }
 
     private fun toFloatArray(d: DoubleArray): FloatArray = FloatArray(9) { d[it].toFloat() }
