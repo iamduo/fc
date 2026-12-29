@@ -2,7 +2,7 @@
 
 **Want to brighten a photo you already like?** Go straight to **Finish → Tone → Digital Exposure**. Try **+0.50 EV**, drag **Wipe** across the image, then choose **Apply** to keep it or **Cancel** to return to your previous edit.
 
-[Slide calibration](#advanced-film-calibration) · [Mac](output.jpg) · [iPad](touch/ipad-output.png) · [Android phone](touch/android-output.png) · [Android tablet](touch/android-tablet.png) · [Compare outputs](#compare-outputs) · [Save and export](#compare-and-save)
+[User Guide & Simulation Reference](../User-Guide.md) · [Slide calibration](#advanced-film-calibration) · [Mac](output.jpg) · [iPad](touch/ipad-output.png) · [Android phone](touch/android-output.png) · [Android tablet](touch/android-tablet.png) · [Compare outputs](#compare-outputs) · [Save and export](#compare-and-save)
 
 ## Which control should I use?
 
@@ -108,4 +108,4 @@ Choose **Pin & Compare**, then try another adjustment. Here the pinned proof is 
 - **Apply** saves changes across outputs as one undoable edit. **Cancel** leaves the saved finishes alone.
 - **Export** writes the picture. Include the recipe to replay the active output later.
 
-[Back to the control guide](#which-control-should-i-use) · [Mac color](color.jpg) · [Mac detail](detail.jpg) · [Mac scopes](inspect.jpg) · [Mac wipe](wipe.jpg)
+[Back to the control guide](#which-control-should-i-use) · [Full User Guide & Simulation Reference](../User-Guide.md) · [Mac color](color.jpg) · [Mac detail](detail.jpg) · [Mac scopes](inspect.jpg) · [Mac wipe](wipe.jpg)

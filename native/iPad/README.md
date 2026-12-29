@@ -1,6 +1,6 @@
 # Film Computer for iPad
 
-A native iPadOS 17+ darkroom. The iPad decodes, meters, develops and exports photographs locally. The Mac supplies the calibration data at build time. After installation the editor works offline with originals available on the device.
+A native iPadOS 17+ darkroom. The iPad decodes, meters, develops and exports photographs locally. The Mac supplies the calibration data at build time. After installation the editor works offline with originals available on the device. See the **[User Guide & Platform Reference](../../docs/User-Guide.md)** for the complete feature set and 8-stage physical simulation pipeline.
 
 ## Build
 
