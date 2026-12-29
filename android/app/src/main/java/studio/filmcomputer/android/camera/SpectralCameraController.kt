@@ -16,6 +16,7 @@ import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
+import android.hardware.camera2.params.TonemapCurve
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
@@ -30,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.pow
 
 /**
  * Serialized Camera2 controller with:
@@ -68,6 +70,7 @@ class SpectralCameraController(
     private var characteristics: CameraCharacteristics? = null
     private var sensorCalibration: SensorDngCalibration? = null
     private var supportsPresetSrgbTonemap: Boolean = false
+    private var srgbContrastTonemap: TonemapCurve? = null
     private var activeLens: CameraLensInfo? = null
     private var activeRawOption: RawSizeOption? = null
     private var aeCompIndex: Int = 0
@@ -230,6 +233,13 @@ class SpectralCameraController(
         sensorCalibration = characteristics?.let { ViewfinderCalibration.fromCharacteristics(it) }
         val availTonemaps = characteristics?.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES) ?: IntArray(0)
         supportsPresetSrgbTonemap = CameraMetadata.TONEMAP_MODE_PRESET_CURVE in availTonemaps
+        val maxCurvePts = characteristics?.get(CameraCharacteristics.TONEMAP_MAX_CURVE_POINTS) ?: 0
+        srgbContrastTonemap = if (!supportsPresetSrgbTonemap &&
+            CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE in availTonemaps &&
+            maxCurvePts >= 16
+        ) {
+            buildSrgbTonemapCurve(maxCurvePts.coerceAtMost(64))
+        } else null
         lastCalLogNs = 0L
 
         runCatching {
@@ -409,6 +419,9 @@ class SpectralCameraController(
         if (supportsPresetSrgbTonemap) {
             builder.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_PRESET_CURVE)
             builder.set(CaptureRequest.TONEMAP_PRESET_CURVE, CameraMetadata.TONEMAP_PRESET_CURVE_SRGB)
+        } else if (srgbContrastTonemap != null) {
+            builder.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
+            builder.set(CaptureRequest.TONEMAP_CURVE, srgbContrastTonemap)
         } else {
             builder.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_HIGH_QUALITY)
         }
@@ -631,5 +644,19 @@ class SpectralCameraController(
         pendingImages.values.forEach { runCatching { it.close() } }
         pendingImages.clear()
         pendingResults.clear()
+    }
+
+    private fun buildSrgbTonemapCurve(pointCount: Int): TonemapCurve {
+        val n = pointCount.coerceIn(2, 64)
+        val pts = FloatArray(n * 2)
+        for (i in 0 until n) {
+            val t = i.toDouble() / (n - 1).toDouble()
+            // Quadratic spacing packs extra control points near black where IEC sRGB bends steeply.
+            val x = if (i == n - 1) 1.0 else t * t
+            val y = if (x <= 0.0031308) 12.92 * x else 1.055 * x.pow(1.0 / 2.4) - 0.055
+            pts[2 * i] = x.toFloat().coerceIn(0f, 1f)
+            pts[2 * i + 1] = y.toFloat().coerceIn(0f, 1f)
+        }
+        return TonemapCurve(pts, pts, pts)
     }
 }

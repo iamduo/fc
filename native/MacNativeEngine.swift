@@ -176,8 +176,11 @@ private struct MacCameraExposure: Equatable {
         guard pad_camera_metadata(url.path, &camera, Int32(camera.count), &dngEV) == 1 else {
             return MacCameraExposure()
         }
-        if ext == "dng" { return MacCameraExposure(legacyEV: dngEV, curve: nil) }
         let key = ext + "/" + String(cString: camera).lowercased()
+        if ext == "dng" {
+            let total = (cat.cameraProfiles[key] ?? 0) + dngEV
+            return MacCameraExposure(legacyEV: total.isFinite && abs(total) <= 8 ? total : 0, curve: nil)
+        }
         let curve = version >= RAWExposure.currentProfileVersion ? cat.cameraCurves[key] : nil
         return MacCameraExposure(legacyEV: cat.cameraProfiles[key] ?? 0, curve: curve)
     }

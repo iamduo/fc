@@ -949,7 +949,7 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
         var exifCompensation by remember(frame.id) { mutableStateOf<Double?>(null) }
         LaunchedEffect(frame.id, isRawExposure) {
             if (isRawExposure) {
-                if (frame.cameraEV == null) {
+                if (frame.cameraModel == null || frame.cameraEV == null) {
                     withContext(Dispatchers.IO) { vm.engine.ensureCameraProfile(frame) }
                 }
                 exifCompensation = vm.engine.readExposureCompensation(frame)

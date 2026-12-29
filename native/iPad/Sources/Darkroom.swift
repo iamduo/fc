@@ -17,8 +17,11 @@ struct CameraExposure: Equatable {
         var camera = [CChar](repeating: 0, count: 130)
         var dngEV = 0.0
         guard pad_camera_metadata(url.path, &camera, Int32(camera.count), &dngEV) == 1 else { return .init() }
-        if ext == "dng" { return .init(legacyEV: dngEV) }
         let key = ext + "/" + String(cString: camera).lowercased()
+        if ext == "dng" {
+            let total = (profiles[key] ?? 0) + dngEV
+            return .init(legacyEV: total.isFinite && abs(total) <= 8 ? total : 0)
+        }
         return .init(legacyEV: profiles[key] ?? 0, curve: Catalog.shared.cameraCurves[key])
     }
 }

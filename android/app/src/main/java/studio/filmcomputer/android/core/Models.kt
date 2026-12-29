@@ -637,12 +637,17 @@ data class CameraExposure(
     companion object {
         fun resolve(extension: String, cameraMakeModel: String?, dngEV: Double, catalog: Catalog): CameraExposure {
             val ext = extension.lowercase(Locale.US)
+            val key = if (!cameraMakeModel.isNullOrBlank()) "$ext/${cameraMakeModel.lowercase(Locale.US)}" else null
             if (ext == "dng") {
-                val safeEv = if (dngEV.isFinite() && abs(dngEV) <= 8.0) dngEV else 0.0
-                return CameraExposure(legacyEV = safeEv, curve = null)
+                val safeDng = if (dngEV.isFinite() && abs(dngEV) <= 8.0) dngEV else 0.0
+                val profEv = key?.let { catalog.cameraProfiles[it] } ?: 0.0
+                val total = profEv + safeDng
+                return CameraExposure(
+                    legacyEV = if (total.isFinite() && abs(total) <= 8.0) total else 0.0,
+                    curve = null,
+                )
             }
-            if (cameraMakeModel.isNullOrBlank()) return CameraExposure()
-            val key = "$ext/${cameraMakeModel.lowercase(Locale.US)}"
+            if (key == null) return CameraExposure()
             return CameraExposure(
                 legacyEV = catalog.cameraProfiles[key] ?: 0.0,
                 curve = catalog.cameraCurves[key],
@@ -712,9 +717,14 @@ data class Edit(
 
     fun cameraExposure(frame: Frame, catalog: Catalog): CameraExposure {
         if (!frame.isRaw(catalog) || autoExposure || rawExposure != RAWExposure.CAMERA) return CameraExposure()
+        val resolved = if (frame.cameraModel != null) {
+            CameraExposure.resolve(frame.extension, frame.cameraModel, frame.dngBaselineEV ?: 0.0, catalog)
+        } else {
+            CameraExposure(legacyEV = frame.cameraEV ?: 0.0, curve = frame.cameraCurve)
+        }
         return CameraExposure(
-            legacyEV = frame.cameraEV ?: 0.0,
-            curve = if (rawProfileVersion == RAWExposure.CURRENT_PROFILE_VERSION) frame.cameraCurve else null,
+            legacyEV = resolved.legacyEV,
+            curve = if (rawProfileVersion == RAWExposure.CURRENT_PROFILE_VERSION) resolved.curve else null,
         )
     }
 
@@ -862,6 +872,8 @@ data class Frame(
     val defaultAutoExposure: Boolean = false,
     val cameraEV: Double? = null,
     val cameraCurve: List<Double>? = null,
+    val cameraModel: String? = null,
+    val dngBaselineEV: Double? = null,
 ) {
     val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
     val externalDisplayName: String get() = "$name.$extension"

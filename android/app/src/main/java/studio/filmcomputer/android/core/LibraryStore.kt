@@ -49,6 +49,8 @@ class LibraryStore internal constructor(filesDir: File) {
                     sourceSize = o.optLong("sourceSize", 0L),
                     cameraEV = if (o.has("cameraEV") && !o.isNull("cameraEV")) o.optDouble("cameraEV").takeIf { it.isFinite() } else null,
                     cameraCurve = o.optJSONArray("cameraCurve")?.let { a -> List(a.length()) { a.getDouble(it) } },
+                    cameraModel = o.optString("cameraModel", "").ifBlank { null },
+                    dngBaselineEV = if (o.has("dngBaselineEV") && !o.isNull("dngBaselineEV")) o.optDouble("dngBaselineEV").takeIf { it.isFinite() } else null,
                 )
                 if (f.id == dir.name && (frameFile(f).exists() || !f.sourceUri.isNullOrBlank())) f else null
             }.getOrNull()
@@ -72,6 +74,8 @@ class LibraryStore internal constructor(filesDir: File) {
             if (frame.sourceSize > 0L) put("sourceSize", frame.sourceSize)
             frame.cameraEV?.let { put("cameraEV", it) }
             frame.cameraCurve?.let { put("cameraCurve", JSONArray(it)) }
+            frame.cameraModel?.let { put("cameraModel", it) }
+            frame.dngBaselineEV?.let { put("dngBaselineEV", it) }
         }
         atomicWrite(File(dir, "frame.json"), o.toString())
     }

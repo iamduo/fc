@@ -25,8 +25,17 @@ PROFILES = {
     'rw2/panasonic/dc-g9': 2.5,
     'rw2/panasonic/dc-lx100m2': 2.25,
     'cr2/canon/eos 40d': 2.0,
+    # Galaxy S24 Ultra Camera2 DNGs report postRawSensitivityBoostRange=[100, 100]
+    # (BaselineExposure = 0) while sitting ~1.75 EV dark under LibRaw highlight=2.
+    'dng/samsung/sm-s928b': 1.75,
+    'dng/samsung/sm-s928n': 1.75,
+    'dng/samsung/sm-s928u': 1.75,
+    'dng/samsung/sm-s928u1': 1.75,
+    'dng/samsung/sm-s928w': 1.75,
+    'dng/samsung/sm-s9280': 1.75,
+    'dng/samsung/sm-s928q': 1.75,
 }
-_FORMATS = {key.split('/')[0] for key in PROFILES}
+_NON_DNG_FORMATS = {key.split('/')[0] for key in PROFILES if not key.startswith('dng/')}
 
 
 def _profile(extension, make, model, version):
@@ -77,7 +86,7 @@ def resolve(path, version=CURRENT_VERSION):
     validate_version(version)
     path = Path(path)
     ext = path.suffix[1:].lower()
-    if ext in _FORMATS:
+    if ext in _NON_DNG_FORMATS:
         model = _identify(path)
         if model is not None:
             return _profile(ext, *model, version)
@@ -89,13 +98,16 @@ def resolve(path, version=CURRENT_VERSION):
         exif = Image.Exif()
         with path.open('rb') as fp:
             exif.load_from_fp(fp)
-            if ext == 'dng':
-                ev = float(exif.get(50730, 0)) if exif.get(50706) else 0.0
-                # Match LibRaw's single-precision value on iPad for exact replay.
-                return (c.c_float(ev).value if math.isfinite(ev) and -8 <= ev <= 8 else 0.0), False
             make, model = str(exif.get(271, '')), str(exif.get(272, ''))
             if model.lower().startswith(make.lower() + ' '):
                 model = model[len(make)+1:]
+            if ext == 'dng':
+                ev = float(exif.get(50730, 0)) if exif.get(50706) else 0.0
+                # Match LibRaw's single-precision value on iPad for exact replay.
+                dng_ev = c.c_float(ev).value if math.isfinite(ev) and -8 <= ev <= 8 else 0.0
+                prof_ev = _profile(ext, make, model, version)[0]
+                total = prof_ev + dng_ev
+                return (total if math.isfinite(total) and -8 <= total <= 8 else 0.0), False
             return _profile(ext, make, model, version)
     except (OSError, SyntaxError, TypeError, ValueError, OverflowError, ZeroDivisionError, struct.error):
         return 0.0, False

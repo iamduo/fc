@@ -181,6 +181,14 @@ class RawExposure(unittest.TestCase):
             Image.new('L', (4, 4)).save(source, format='TIFF', tiffinfo={**tags, **fields})
             self.assertEqual(photo.load(source).anchor, float(expected))
             self.assertEqual(photo.load(source, raw_exposure='linear').anchor, 0)
+        # Galaxy S24 Ultra Camera2 DNG profile combines with DNG BaselineExposure.
+        s24_tags = {**tags, 271: 'samsung', 272: 'SM-S928N', 50730: rational(0, 100)}
+        Image.new('L', (4, 4)).save(source, format='TIFF', tiffinfo=s24_tags)
+        self.assertEqual(photo.load(source).anchor, 1.75)
+        self.assertEqual(photo.load(source, raw_exposure='linear').anchor, 0)
+        s24_boost = {**s24_tags, 50730: rational(50, 100)}
+        Image.new('L', (4, 4)).save(source, format='TIFF', tiffinfo=s24_boost)
+        self.assertEqual(photo.load(source).anchor, 2.25)
 
     @patch('filmcomputer.metal.available', return_value=False)
     @patch('filmcomputer.camera_exposure.resolve', return_value=(2., False))

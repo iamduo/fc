@@ -41,16 +41,19 @@ class ModelsTest {
             cameraProfiles = mapOf(
                 "3fr/hasselblad/x2d 100c" to 2.0,
                 "rw2/panasonic/dc-g9" to 2.5,
+                "dng/samsung/sm-s928n" to 1.75,
             ),
             cameraCurves = mapOf(
                 "3fr/hasselblad/x2d 100c" to listOf(5.84484541, 0.04684022),
             ),
         )
 
-        // DNG signed BaselineExposure resolution
-        assertEquals(1.75, CameraExposure.resolve("DNG", "samsung/SM-S928B", 1.75, catalog).anchor, 1e-9)
+        // DNG signed BaselineExposure and camera profile resolution
+        assertEquals(1.75, CameraExposure.resolve("DNG", "samsung/SM-S928N", 0.0, catalog).anchor, 1e-9)
+        assertEquals(2.25, CameraExposure.resolve("DNG", "samsung/SM-S928N", 0.5, catalog).anchor, 1e-9)
+        assertEquals(1.75, CameraExposure.resolve("DNG", "google/Pixel 9", 1.75, catalog).anchor, 1e-9)
         assertEquals(-0.33, CameraExposure.resolve("dng", "leica/q", -0.33, catalog).anchor, 1e-9)
-        assertEquals(0.0, CameraExposure.resolve("dng", "samsung/SM-S928B", 12.0, catalog).anchor, 1e-9)
+        assertEquals(0.0, CameraExposure.resolve("dng", "google/Pixel 9", 12.0, catalog).anchor, 1e-9)
 
         // Profiled camera curve (v2) vs scalar gain
         val x2dProfile = CameraExposure.resolve("3FR", "Hasselblad/X2D 100C", 0.0, catalog)

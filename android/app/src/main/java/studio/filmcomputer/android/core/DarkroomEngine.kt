@@ -252,31 +252,62 @@ class DarkroomEngine(
     private val baseStocks = LinkedHashMap<StockKey, Long>(16, 0.75f, true)
     private val workingCache = LinkedHashMap<WorkingKey, WorkingNegative>(4, 0.75f, true)
     private val facesCache = ConcurrentHashMap<String, DoubleArray>()
-    private val cameraProfileCache = ConcurrentHashMap<String, CameraExposure>()
+    private data class CameraMeta(
+        val exposure: CameraExposure,
+        val cameraModel: String,
+        val dngBaselineEV: Double,
+    )
 
-    fun readCameraExposure(file: File, extension: String): CameraExposure {
+    private val cameraProfileCache = ConcurrentHashMap<String, CameraMeta>()
+
+    private fun readCameraMetadata(file: File, extension: String): CameraMeta {
         val ext = extension.lowercase(Locale.US)
         if (ext != "dng" && catalog.cameraProfiles.keys.none { it.startsWith("$ext/") }) {
-            return CameraExposure()
+            return CameraMeta(CameraExposure(), "", 0.0)
         }
         val outDngEv = DoubleArray(1)
-        val camera = NativeEngine.nativeReadCameraMetadata(file.absolutePath, outDngEv) ?: return CameraExposure()
-        return CameraExposure.resolve(ext, camera, outDngEv[0], catalog)
+        val camera = NativeEngine.nativeReadCameraMetadata(file.absolutePath, outDngEv)
+            ?: return CameraMeta(CameraExposure(), "", 0.0)
+        val dngEv = outDngEv[0].takeIf { it.isFinite() && abs(it) <= 8.0 } ?: 0.0
+        val exp = CameraExposure.resolve(ext, camera, dngEv, catalog)
+        return CameraMeta(exp, camera, dngEv)
     }
 
+    fun readCameraExposure(file: File, extension: String): CameraExposure =
+        readCameraMetadata(file, extension).exposure
+
     fun ensureCameraProfile(frame: Frame): Frame {
-        if (!frame.isRaw(catalog) || frame.cameraEV != null) return frame
-        cameraProfileCache[frame.id]?.let { cached ->
-            return frame.copy(cameraEV = cached.legacyEV, cameraCurve = cached.curve)
+        if (!frame.isRaw(catalog)) return frame
+        if (frame.cameraModel != null) {
+            val resolved = CameraExposure.resolve(frame.extension, frame.cameraModel, frame.dngBaselineEV ?: 0.0, catalog)
+            if (frame.cameraEV == resolved.legacyEV && frame.cameraCurve == resolved.curve) return frame
+            val refreshed = frame.copy(cameraEV = resolved.legacyEV, cameraCurve = resolved.curve)
+            store.saveFrame(refreshed)
+            onFrameMetadataUpdated?.invoke(refreshed)
+            return refreshed
         }
-        val profile = runCatching {
-            withSourceFile(frame) { readCameraExposure(it, frame.extension) }
+        cameraProfileCache[frame.id]?.let { cached ->
+            val resolved = CameraExposure.resolve(frame.extension, cached.cameraModel, cached.dngBaselineEV, catalog)
+            return frame.copy(
+                cameraEV = resolved.legacyEV,
+                cameraCurve = resolved.curve,
+                cameraModel = cached.cameraModel,
+                dngBaselineEV = cached.dngBaselineEV,
+            )
+        }
+        val meta = runCatching {
+            withSourceFile(frame) { readCameraMetadata(it, frame.extension) }
         }.getOrElse {
             Log.w(tag, "Could not read camera metadata for ${frame.name}", it)
             return frame
         }
-        cameraProfileCache[frame.id] = profile
-        val updated = frame.copy(cameraEV = profile.legacyEV, cameraCurve = profile.curve)
+        cameraProfileCache[frame.id] = meta
+        val updated = frame.copy(
+            cameraEV = meta.exposure.legacyEV,
+            cameraCurve = meta.exposure.curve,
+            cameraModel = meta.cameraModel,
+            dngBaselineEV = meta.dngBaselineEV,
+        )
         store.saveFrame(updated)
         onFrameMetadataUpdated?.invoke(updated)
         return updated
@@ -463,10 +494,15 @@ class DarkroomEngine(
             if (existing != null) {
                 var hydrated = existing
                 var changed = false
-                if (hydrated.isRaw(catalog) && hydrated.cameraEV == null) {
-                    val profile = readCameraExposure(sourceFile, hydrated.extension)
-                    cameraProfileCache[hydrated.id] = profile
-                    hydrated = hydrated.copy(cameraEV = profile.legacyEV, cameraCurve = profile.curve)
+                if (hydrated.isRaw(catalog) && (hydrated.cameraModel == null || hydrated.cameraEV == null)) {
+                    val camMeta = readCameraMetadata(sourceFile, hydrated.extension)
+                    cameraProfileCache[hydrated.id] = camMeta
+                    hydrated = hydrated.copy(
+                        cameraEV = camMeta.exposure.legacyEV,
+                        cameraCurve = camMeta.exposure.curve,
+                        cameraModel = camMeta.cameraModel,
+                        dngBaselineEV = camMeta.dngBaselineEV,
+                    )
                     changed = true
                 }
                 if (externalSourceUri != null && hydrated.sourceUri == null) {
@@ -498,12 +534,13 @@ class DarkroomEngine(
         var height = 0
         var anchor = 0.0
         var cameraCrop: List<Double>? = initialCropOverride
-        var cameraProfile: CameraExposure? = null
+        var cameraMeta: CameraMeta? = null
 
         if (isRaw) {
-            val profile = readCameraExposure(workFile, cleanExt)
-            cameraProfile = profile
-            cameraProfileCache[id] = profile
+            val metaInfo = readCameraMetadata(workFile, cleanExt)
+            cameraMeta = metaInfo
+            cameraProfileCache[id] = metaInfo
+            val profile = metaInfo.exposure
             val curveArr = profile.curve?.toDoubleArray()
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
@@ -584,8 +621,10 @@ class DarkroomEngine(
             sourceUri = externalSourceUri?.toString(),
             sourceRelativePath = externalRelativePath,
             sourceSize = sourceSize,
-            cameraEV = cameraProfile?.legacyEV,
-            cameraCurve = cameraProfile?.curve,
+            cameraEV = cameraMeta?.exposure?.legacyEV,
+            cameraCurve = cameraMeta?.exposure?.curve,
+            cameraModel = cameraMeta?.cameraModel,
+            dngBaselineEV = cameraMeta?.dngBaselineEV,
         )
         store.saveFrame(frame)
         frame to true
@@ -1528,11 +1567,12 @@ class DarkroomEngine(
         val nativeRaster: NativeRaster
         var anchor = 0.0
         var sceneWB: DoubleArray? = null
-        var cameraProfile: CameraExposure? = null
+        var cameraMeta: CameraMeta? = null
 
         if (isRaw) {
-            val profile = readCameraExposure(sourceFile, "dng")
-            cameraProfile = profile
+            val metaInfo = readCameraMetadata(sourceFile, "dng")
+            cameraMeta = metaInfo
+            val profile = metaInfo.exposure
             val useProfile = !effectiveEdit.autoExposure && effectiveEdit.rawExposure == RAWExposure.CAMERA
             val targetAnchor = when {
                 effectiveEdit.autoExposure -> Double.NaN
@@ -1659,8 +1699,10 @@ class DarkroomEngine(
                 height = nativeRaster.height,
                 anchor = anchor,
                 createdMs = System.currentTimeMillis(),
-                cameraEV = cameraProfile?.legacyEV,
-                cameraCurve = cameraProfile?.curve,
+                cameraEV = cameraMeta?.exposure?.legacyEV,
+                cameraCurve = cameraMeta?.exposure?.curve,
+                cameraModel = cameraMeta?.cameraModel,
+                dngBaselineEV = cameraMeta?.dngBaselineEV,
             )
             val wbForRecipe = if (!finalEdit.oneLight && stock.usesLabTiming && isRaw) sceneWB else null
             val json = RecipeCodec.encode(ephemeralFrame, finalEdit, decision, catalog, anchor, wbForRecipe)
