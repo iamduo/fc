@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FILM COMPUTER (1) — Nothing Art Direction Prototype</title>
+<link rel="stylesheet" href="fonts.css" />
+<style>
+  :root {
+    --bg: #000000;
+    --surface: #0a0a0c;
+    --elev: #141417;
+    --elev-hover: #1c1c21;
+    --well: #050506;
+    --ink: #f5f5f3;
+    --ink-2: #8a8d94;
+    --ink-3: #4c4f56;
+    --line: rgba(255, 255, 255, 0.11);
+    --line-strong: rgba(255, 255, 255, 0.24);
+    --inv-bg: #f5f5f3;
+    --inv-ink: #050506;
+    --red: #d71921;
+    --red-led: #ff252e;
+    --glass: rgba(16, 16, 19, 0.72);
+    --glass-line: rgba(255, 255, 255, 0.13);
+    --dot-sub: rgba(255, 255, 255, 0.045);
+    --font-dot: "Doto", ui-monospace, monospace;
+    --font-sans: "Space Grotesk", -apple-system, "Helvetica Neue", sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+  }
+
+  [data-theme="chalk"] {
+    --bg: #f1f1ec;
+    --surface: #f8f8f4;
+    --elev: #e6e6df;
+    --elev-hover: #dcdcd4;
+    --well: #08080a;
+    --ink: #0d0e10;
+    --ink-2: #5d6068;
+    --ink-3: #9a9da5;
+    --line: rgba(13, 14, 16, 0.12);
+    --line-strong: rgba(13, 14, 16, 0.28);
+    --inv-bg: #0d0e10;
+    --inv-ink: #f7f7f3;
+    --glass: rgba(18, 18, 20, 0.78);
+    --glass-line: rgba(255, 255, 255, 0.16);
+    --dot-sub: rgba(13, 14, 16, 0.055);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Edge-to-Edge Architectural Swiss Grid Shell */
+  .app {
+    display: grid;
+    grid-template-columns: 1fr 428px;
+    grid-template-rows: 54px 1fr;
+    width: 100vw; height: 100vh;
+    background: var(--bg);
+  }
+
+  /* TOP ARCHITECTURAL RAIL (spans full width with 1px structural rule) */
+  .topbar {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 428px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+    z-index: 20;
+  }
+  .topbar-left {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 28px;
+    border-right: 1px solid var(--line);
+  }
+  .brand-lockup {
+    display: flex; align-items: baseline; gap: 16px;
+  }
+  .brand-name {
+    font-family: var(--font-dot);
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .file-meta {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    color: var(--ink-2);
+    text-transform: uppercase;
+  }
+
+  .stage-nav {
+    display: flex; align-items: center; gap: 30px; height: 100%;
+  }
+  .stage-btn {
+    position: relative;
+    background: none; border: none; color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 11px; font-weight: 500;
+    letter-spacing: 0.14em; text-transform: uppercase;
+    height: 100%; cursor: pointer;
+    display: flex; align-items: center;
+    transition: color 0.16s ease;
+  }
+  .stage-btn:hover { color: var(--ink); }
+  .stage-btn.active { color: var(--ink); font-weight: 600; }
+  .stage-btn.active::after {
+    content: "";
+    position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 24px; height: 2px; background: var(--ink);
+  }
+
+  .topbar-right {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px;
+  }
+  .surface-toggle {
+    display: flex; align-items: center; gap: 8px;
+    background: none; border: none; cursor: pointer;
+    font-family: var(--font-mono); font-size: 10.5px;
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2);
+    transition: color 0.15s ease;
+  }
+  .surface-toggle:hover { color: var(--ink); }
+  .surface-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    border: 1px solid var(--line-strong);
+    background: var(--inv-bg);
+  }
+  .status-pill {
+    font-family: var(--font-mono); font-size: 10px;
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-2);
+    display: flex; align-items: center; gap: 7px;
+  }
+  .status-dot {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--ink);
+  }
+
+  /* LEFT ZONE: PURE NOTHING GALLERY STAGE */
+  .gallery-stage {
+    position: relative;
+    background: var(--well);
+    border-right: 1px solid var(--line);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 36px 44px 86px;
+    overflow: hidden;
+  }
+
+  .photo-frame {
+    position: relative;
+    max-width: 100%; max-height: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .photo-wrap {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+  }
+  .photo-wrap img {
+    display: block;
+    max-width: calc(100vw - 428px - 96px);
+    max-height: calc(100vh - 54px - 138px);
+    width: auto; height: auto;
+    object-fit: contain;
+    transition: filter 0.08s linear;
+  }
+  .photo-wrap.strip-open img {
+    max-height: calc(100vh - 54px - 224px);
+  }
+
+  /* Subtle corner architectural fiducials around the frame */
+  .fiducial {
+    position: absolute; width: 10px; height: 10px; pointer-events: none;
+    border-color: rgba(255,255,255,0.22); border-style: solid; border-width: 0;
+  }
+  .fid-tl { top: -10px; left: -10px; border-top-width: 1px; border-left-width: 1px; }
+  .fid-tr { top: -10px; right: -10px; border-top-width: 1px; border-right-width: 1px; }
+  .fid-bl { bottom: -10px; left: -10px; border-bottom-width: 1px; border-left-width: 1px; }
+  .fid-br { bottom: -10px; right: -10px; border-bottom-width: 1px; border-right-width: 1px; }
+
+  /* Split Comparison Curtain Overlay */
+  .split-overlay {
+    position: absolute; inset: 0; overflow: hidden; display: none;
+  }
+  .split-overlay.visible { display: block; cursor: ew-resize; }
+  .split-overlay img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    clip-path: inset(0 50% 0 0);
+  }
+  .split-line {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
+    background: rgba(255,255,255,0.9); pointer-events: none;
+  }
+  .split-tag {
+    position: absolute; top: 12px; padding: 4px 9px; border-radius: 999px;
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
+    background: rgba(0,0,0,0.72); color: #fff; border: 1px solid rgba(255,255,255,0.16);
+    pointer-events: none;
+  }
+
+  /* 4-Output Compare Grid */
+  .quad-grid {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    width: min(920px, 100%);
+  }
+  .quad-grid.visible { display: grid; }
+  .quad-tile {
+    position: relative; border: 1px solid rgba(255,255,255,0.14);
+    cursor: pointer; overflow: hidden; background: #000;
+    transition: border-color 0.15s ease;
+  }
+  .quad-tile.selected { border-color: #fff; }
+  .quad-tile img { width: 100%; display: block; aspect-ratio: 3 / 2; object-fit: cover; }
+  .quad-label {
+    position: absolute; bottom: 10px; left: 10px;
+    background: rgba(0,0,0,0.78); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 999px;
+    padding: 4px 10px; font-family: var(--font-mono); font-size: 10px;
+    letter-spacing: 0.1em; color: #fff; display: flex; align-items: center; gap: 6px;
+  }
+  .quad-tile.selected .quad-label::before {
+    content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--red-led);
+  }
+
+  /* 1:1 Optical Loupe */
+  .loupe {
+    position: absolute; width: 172px; height: 172px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.85);
+    box-shadow: 0 18px 44px rgba(0,0,0,0.8), inset 0 0 0 1px rgba(0,0,0,0.6);
+    pointer-events: none; display: none; overflow: hidden;
+    background-repeat: no-repeat;
+  }
+  .loupe.visible { display: block; }
+  .loupe::after {
+    content: "1:1"; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.12em;
+    background: rgba(0,0,0,0.72); color: #fff; padding: 2px 7px; border-radius: 999px;
+  }
+
+  /* Collapsible 5-Frame Live Exposure Strip inside Gallery */
+  .contact-strip {
+    position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+    display: none; gap: 6px;
+    width: min(760px, calc(100% - 88px));
+  }
+  .contact-strip.visible { display: flex; }
+  .strip-tile {
+    flex: 1; position: relative; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.14);
+    overflow: hidden; background: #000;
+    transition: border-color 0.15s ease;
+  }
+  .strip-tile.active { border-color: #ffffff; }
+  .strip-tile img { width: 100%; height: 64px; object-fit: cover; display: block; }
+  .strip-stop {
+    position: absolute; top: 5px; left: 6px;
+    font-family: var(--font-dot); font-weight: 700; font-size: 11px;
+    color: #fff; background: rgba(0,0,0,0.72); padding: 1px 5px;
+    letter-spacing: 0.04em;
+  }
+  .strip-tile.active .strip-stop::before {
+    content: "• "; color: var(--red-led);
+  }
+
+  /* Floating Smoked-Glass Gallery Pill */
+  .gallery-dock {
+    position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 4px;
+    padding: 5px 6px;
+    background: var(--glass);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--glass-line);
+    border-radius: 999px;
+  }
+  .dock-btn {
+    background: transparent; border: none; color: rgba(255,255,255,0.68);
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+    letter-spacing: 0.11em; text-transform: uppercase;
+    padding: 7px 12px; border-radius: 999px; cursor: pointer;
+    display: flex; align-items: center; gap: 6px;
+    transition: all 0.14s ease;
+  }
+  .dock-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+  .dock-btn.active { background: #f5f5f3; color: #050506; font-weight: 600; }
+  .dock-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.14); margin: 0 2px; }
+
+  /* Subtle bottom-left gallery telemetry */
+  .gallery-caption {
+    position: absolute; bottom: 26px; left: 28px;
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em;
+    color: rgba(255,255,255,0.44); text-transform: uppercase;
+  }
+  .gallery-caption strong { color: rgba(255,255,255,0.86); font-weight: 500; }
+
+  /* RIGHT ZONE: NOTHING OS 3.0 ARCHITECTURAL INSTRUMENT RAIL */
+  .rail {
+    display: flex; flex-direction: column;
+    background: var(--bg);
+    height: calc(100vh - 54px);
+    overflow: hidden;
+  }
+  .cell {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+  }
+  .cell-label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2);
+    margin-bottom: 12px;
+  }
+
+  /* CELL 1: MONUMENTAL HERO EXPOSURE + 25x25 CIRCULAR GLYPH MATRIX */
+  .hero-cell {
+    padding: 22px 24px 20px;
+    background-image: radial-gradient(var(--dot-sub) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  .hero-split {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .hero-left {
+    display: flex; flex-direction: column; gap: 12px; flex: 1;
+  }
+  .hero-readout {
+    display: flex; align-items: baseline; gap: 6px; cursor: pointer;
+  }
+  .hero-value {
+    font-family: var(--font-dot);
+    font-weight: 600;
+    font-size: 56px;
+    line-height: 0.94;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .hero-unit {
+    font-family: var(--font-mono);
+    font-size: 11px; font-weight: 500;
+    letter-spacing: 0.12em; color: var(--ink-2);
+  }
+  .axis-pills {
+    display: flex; flex-wrap: wrap; gap: 5px;
+  }
+  .mini-pill {
+    background: var(--elev); color: var(--ink-2);
+    border: 1px solid var(--line); border-radius: 999px;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 500;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 5px 10px; cursor: pointer; transition: all 0.14s ease;
+  }
+  .mini-pill:hover { color: var(--ink); border-color: var(--line-strong); }
+  .mini-pill.active {
+    background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg);
+    font-weight: 600;
+  }
+
+  /* 25x25 Circular Glyph Matrix Hardware Dial */
+  .glyph-dial-wrap {
+    position: relative; width: 152px; height: 152px; flex-shrink: 0;
+    cursor: grab;
+  }
+  .glyph-dial-wrap:active { cursor: grabbing; }
+  .glyph-dial-wrap canvas { width: 152px; height: 152px; display: block; }
+
+  /* CELL 2: DOT-MATRIX VERNIER & STAGE CONTROLS */
+  .vernier-cell { padding: 16px 24px 18px; }
+  .output-bar {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+    margin-bottom: 14px;
+  }
+  .out-seg {
+    background: transparent; border: none; border-right: 1px solid var(--line);
+    color: var(--ink-2); padding: 8px 4px;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 500;
+    letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .out-seg:last-child { border-right: none; }
+  .out-seg:hover { color: var(--ink); background: var(--elev); }
+  .out-seg.active { background: var(--inv-bg); color: var(--inv-ink); font-weight: 600; }
+
+  .vernier-canvas-wrap {
+    position: relative; width: 100%; height: 52px; cursor: ew-resize;
+  }
+  .vernier-canvas-wrap canvas { width: 100%; height: 52px; display: block; }
+
+  /* Finish Dot-Matrix Sliders Stack */
+  .finish-stack { display: none; flex-direction: column; gap: 11px; }
+  .finish-stack.visible { display: flex; }
+  .dot-slider-row { display: flex; flex-direction: column; gap: 5px; }
+  .dot-slider-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .dot-slider-head span:first-child { color: var(--ink-2); }
+  .dot-slider-head span:last-child { color: var(--ink); font-weight: 500; }
+  .dot-track {
+    width: 100%; height: 16px; cursor: ew-resize; display: block;
+  }
+
+  /* CELL 3: ACHROMATIC EMULSION SPECIMEN */
+  .emulsion-cell {
+    flex: 1; display: flex; flex-direction: column; justify-content: space-between;
+    padding: 18px 24px; overflow: hidden;
+  }
+  .emulsion-card {
+    display: flex; align-items: stretch; gap: 16px;
+    cursor: pointer;
+  }
+  .iso-block {
+    width: 96px; flex-shrink: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    padding: 10px 10px 8px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: var(--surface);
+  }
+  .iso-chem {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.12em;
+    color: var(--ink-2); display: flex; justify-content: space-between; align-items: center;
+  }
+  .iso-num {
+    font-family: var(--font-dot); font-weight: 700; font-size: 30px;
+    line-height: 1; letter-spacing: -0.02em; color: var(--ink);
+    margin: 6px 0 8px;
+  }
+  .iso-num.compact { font-size: 24px; }
+
+  /* Minimalist Monochrome 81λ Spectral Strip & Wratten Filter Bay (shown when Catalog collapsed) */
+  .optical-bay {
+    display: flex; flex-direction: column; gap: 12px;
+    margin-top: 16px;
+  }
+  .optical-bay.hidden { display: none; }
+  .spectral-wrap {
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 12px 8px; background: var(--surface);
+  }
+  .spectral-head {
+    display: flex; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.12em;
+    color: var(--ink-2); text-transform: uppercase; margin-bottom: 6px;
+  }
+  .spectral-wrap canvas { width: 100%; height: 42px; display: block; }
+  .filter-row {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
+  }
+  .flt-btn {
+    background: var(--elev); border: 1px solid var(--line); border-radius: 999px;
+    color: var(--ink-2); padding: 5px 0;
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .flt-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+  .flt-btn.active { background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg); font-weight: 600; }
+  .dx-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+  .dx-bit { height: 4px; border-radius: 1px; background: var(--line); }
+  .dx-bit.on { background: var(--ink); }
+
+  .emulsion-info {
+    flex: 1; display: flex; flex-direction: column; justify-content: space-between;
+    padding: 2px 0;
+  }
+  .emulsion-title-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .emulsion-name {
+    font-family: var(--font-sans); font-size: 20px; font-weight: 500;
+    letter-spacing: -0.02em; color: var(--ink);
+  }
+  .emulsion-sub {
+    font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
+    color: var(--ink-2); text-transform: uppercase; margin-top: 3px;
+  }
+  .format-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 12px;
+  }
+  .fmt-btn {
+    background: var(--elev); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--ink-2); padding: 6px 0;
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.06em;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .fmt-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+  .fmt-btn.active { background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg); font-weight: 600; }
+
+  /* Stock Matrix Picker (inline expandable achromatic drawer) */
+  .stock-matrix {
+    display: none;
+    grid-template-columns: repeat(4, 1fr); gap: 6px;
+    margin-top: 12px;
+  }
+  .stock-matrix.visible { display: grid; }
+  .stock-chip {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 8px 7px; text-align: left; cursor: pointer;
+    display: flex; flex-direction: column; gap: 4px;
+    transition: all 0.14s ease;
+  }
+  .stock-chip:hover { border-color: var(--line-strong); background: var(--elev); }
+  .stock-chip.active { background: var(--inv-bg); border-color: var(--inv-bg); }
+  .stock-chip .sc-iso {
+    font-family: var(--font-dot); font-weight: 700; font-size: 16px; line-height: 1;
+    color: var(--ink);
+  }
+  .stock-chip .sc-name {
+    font-family: var(--font-mono); font-size: 8.5px; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .stock-chip.active .sc-iso, .stock-chip.active .sc-name { color: var(--inv-ink); }
+
+  /* Emulsion Texture Micro-Row */
+  .texture-strip {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    padding-top: 12px; border-top: 1px solid var(--line); margin-top: 12px;
+  }
+  .tex-item {
+    display: flex; flex-direction: column; gap: 3px; cursor: pointer;
+  }
+  .tex-item span:first-child {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.12em; color: var(--ink-2);
+  }
+  .tex-item span:last-child {
+    font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink);
+  }
+
+  /* CELL 4: NOTHING OS 3.0 LAB TECH CIRCULAR WIDGET + EXPORT */
+  .lab-cell {
+    padding: 18px 24px 20px;
+    border-bottom: none;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .lab-row {
+    display: flex; align-items: center; gap: 16px;
+  }
+  .lab-disc {
+    width: 56px; height: 56px; border-radius: 50%; flex-shrink: 0;
+    border: 1px solid var(--line-strong);
+    background: var(--elev); color: var(--ink-2);
+    font-family: var(--font-dot); font-weight: 700; font-size: 14px;
+    letter-spacing: 0.06em; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.18s ease;
+  }
+  .lab-disc.active {
+    background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg);
+  }
+  .lab-meta { flex: 1; }
+  .lab-title-row {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  }
+  .lab-title {
+    font-family: var(--font-sans); font-size: 14px; font-weight: 500; color: var(--ink);
+  }
+  .rec-led {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ink-3); transition: all 0.18s ease;
+  }
+  .rec-led.on {
+    background: var(--red-led);
+    box-shadow: 0 0 8px rgba(255, 37, 46, 0.7);
+  }
+  .lab-state-txt {
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
+    color: var(--ink-2); text-transform: uppercase; margin-left: auto;
+  }
+  .ledger {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  }
+  .ledger-col span {
+    display: block; font-family: var(--font-mono); font-size: 8.5px;
+    letter-spacing: 0.12em; color: var(--ink-2); margin-bottom: 2px;
+  }
+  .ledger-col strong {
+    font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink);
+  }
+
+  .export-cta {
+    width: 100%; height: 42px; border-radius: 999px;
+    background: var(--inv-bg); color: var(--inv-ink); border: none;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    letter-spacing: 0.14em; text-transform: uppercase;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+  }
+  .export-cta:hover { opacity: 0.9; }
+  .export-cta:active { transform: scale(0.99); }
+
+  /* Sharp 1px Custom Architectural SVG Icons */
+  svg.ico { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.25; stroke-linecap: square; stroke-linejoin: miter; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP ARCHITECTURAL RAIL -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-lockup">
+        <div class="brand-name">FILM COMPUTER (1)</div>
+        <div class="file-meta" id="fileMeta">COAST_36MM.RAW · 1536×1024</div>
+      </div>
+      <nav class="stage-nav" id="stageNav">
+        <button class="stage-btn active" data-stage="develop">Develop</button>
+        <button class="stage-btn" data-stage="output">Output</button>
+        <button class="stage-btn" data-stage="finish">Finish</button>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <button class="surface-toggle" id="themeBtn" title="Switch Obsidian / Chalk">
+        <span class="surface-dot"></span>
+        <span id="themeLabel">OBSIDIAN</span>
+      </button>
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span id="statusText">SETTLED · 81λ</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- LEFT: NOTHING GALLERY STAGE -->
+  <main class="gallery-stage" id="galleryStage">
+    <div class="photo-frame" id="singleFrame">
+      <div class="photo-wrap" id="photoWrap">
+        <span class="fiducial fid-tl"></span>
+        <span class="fiducial fid-tr"></span>
+        <span class="fiducial fid-bl"></span>
+        <span class="fiducial fid-br"></span>
+        <img id="mainPhoto" src="plates/portra400_p05.jpg" alt="Film Computer Render" />
+        <div class="split-overlay" id="splitOverlay">
+          <img id="neutralPhoto" src="plates/neutral.jpg" alt="Neutral Reference" />
+          <div class="split-line" id="splitLine"></div>
+          <div class="split-tag" style="left:12px;">NEUTRAL</div>
+          <div class="split-tag" style="right:12px;" id="splitFilmTag">PORTRA 400</div>
+        </div>
+        <div class="loupe" id="loupe"></div>
+      </div>
+    </div>
+
+    <!-- 4-Output Compare Matrix -->
+    <div class="quad-grid" id="quadGrid">
+      <div class="quad-tile selected" data-out="endura"><img src="plates/portra400_00.jpg" alt="Endura" /><div class="quad-label">ENDURA</div></div>
+      <div class="quad-tile" data-out="ca2"><img src="plates/portra400_ca2.jpg" alt="Crystal Archive" /><div class="quad-label">CRYSTAL ARCHIVE II</div></div>
+      <div class="quad-tile" data-out="2383"><img src="plates/portra400_2383.jpg" alt="Kodak 2383" /><div class="quad-label">KODAK 2383</div></div>
+      <div class="quad-tile" data-out="scanm"><img src="plates/portra400_scanm.jpg" alt="Lab Scan M" /><div class="quad-label">LAB SCAN M</div></div>
+    </div>
+
+    <!-- Collapsible 5-Frame Live Real Exposure Strip -->
+    <div class="contact-strip" id="contactStrip">
+      <div class="strip-tile" data-ev="-1.0"><img src="plates/portra400_m10.jpg" alt="-1.0" /><span class="strip-stop">-1.0</span></div>
+      <div class="strip-tile" data-ev="-0.5"><img src="plates/portra400_m05.jpg" alt="-0.5" /><span class="strip-stop">-0.5</span></div>
+      <div class="strip-tile" data-ev="0.0"><img src="plates/portra400_00.jpg" alt="0.0" /><span class="strip-stop">0.0</span></div>
+      <div class="strip-tile active" data-ev="0.5"><img src="plates/portra400_p05.jpg" alt="+0.5" /><span class="strip-stop">+0.5</span></div>
+      <div class="strip-tile" data-ev="1.0"><img src="plates/portra400_p10.jpg" alt="+1.0" /><span class="strip-stop">+1.0</span></div>
+    </div>
+
+    <div class="gallery-caption" id="galleryCaption">
+      <strong id="capStock">PORTRA 400</strong> · <span id="capOut">ENDURA</span> · <span id="capGate">36MM</span>
+    </div>
+
+    <!-- Floating Frosted Smoked-Glass Dock (100% custom 1px SVG icons) -->
+    <div class="gallery-dock">
+      <button class="dock-btn active" id="btnFit" title="Fit frame">
+        <svg class="ico" viewBox="0 0 16 16"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/></svg>
+        FIT
+      </button>
+      <button class="dock-btn" id="btnLoupe" title="1:1 Optical Loupe">
+        <svg class="ico" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14M7 5v4M5 7h4"/></svg>
+        1:1
+      </button>
+      <div class="dock-sep"></div>
+      <button class="dock-btn" id="btnSplit" title="Split compare vs Neutral">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10"/><path d="M8 1v14"/></svg>
+        SPLIT
+      </button>
+      <button class="dock-btn" id="btnStrip" title="5-Stop Exposure Strip">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8"/><path d="M6 4v8M10 4v8"/></svg>
+        STRIP
+      </button>
+      <button class="dock-btn" id="btnQuad" title="Compare 4 Outputs">
+        <svg class="ico" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>
+        4×
+      </button>
+    </div>
+  </main>
+
+  <!-- RIGHT: NOTHING OS 3.0 INSTRUMENT RAIL -->
+  <aside class="rail">
+    <!-- CELL 1: HERO READOUT + 25x25 CIRCULAR GLYPH MATRIX -->
+    <section class="cell hero-cell">
+      <div class="cell-label">
+        <span id="heroTag">01 / FILM EXPOSURE</span>
+        <span id="heroRange">−1.5 … +1.5 EV</span>
+      </div>
+      <div class="hero-split">
+        <div class="hero-left">
+          <div class="hero-readout" id="heroReadout" title="Double-click to zero">
+            <span class="hero-value" id="heroVal">+0.50</span>
+            <span class="hero-unit" id="heroUnit">EV</span>
+          </div>
+          <div class="axis-pills" id="axisPills">
+            <button class="mini-pill active" data-axis="ev">Film EV</button>
+            <button class="mini-pill" data-axis="warmth">Warmth</button>
+            <button class="mini-pill" data-axis="tint">Tint</button>
+          </div>
+        </div>
+        <div class="glyph-dial-wrap" id="glyphDial" title="Drag circular ring to scrub value">
+          <canvas id="glyphCanvas" width="304" height="304"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- CELL 2: DOT-MATRIX VERNIER / OUTPUT / FINISH SLIDERS -->
+    <section class="cell vernier-cell">
+      <div class="output-bar" id="outputBar" style="display:none;">
+        <button class="out-seg active" data-out="endura">Endura</button>
+        <button class="out-seg" data-out="ca2">CA II</button>
+        <button class="out-seg" data-out="2383">2383</button>
+        <button class="out-seg" data-out="scanm">Scan M</button>
+      </div>
+
+      <div id="vernierBlock">
+        <div class="vernier-canvas-wrap" id="vernierWrap">
+          <canvas id="vernierCanvas" width="760" height="104"></canvas>
+        </div>
+      </div>
+
+      <div class="finish-stack" id="finishStack">
+        <div class="dot-slider-row">
+          <div class="dot-slider-head"><span>Digital Exposure</span><span id="finEvVal">+0.15 EV</span></div>
+          <canvas class="dot-track" data-fin="ev" width="760" height="32"></canvas>
+        </div>
+        <div class="dot-slider-row">
+          <div class="dot-slider-head"><span>Contrast</span><span id="finConVal">+18</span></div>
+          <canvas class="dot-track" data-fin="contrast" width="760" height="32"></canvas>
+        </div>
+        <div class="dot-slider-row">
+          <div class="dot-slider-head"><span>Shadows</span><span id="finShdVal">+12</span></div>
+          <canvas class="dot-track" data-fin="shadows" width="760" height="32"></canvas>
+        </div>
+        <div class="dot-slider-row">
+          <div class="dot-slider-head"><span>Highlights</span><span id="finHltVal">−14</span></div>
+          <canvas class="dot-track" data-fin="highlights" width="760" height="32"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- CELL 3: ACHROMATIC EMULSION SPECIMEN -->
+    <section class="cell emulsion-cell">
+      <div>
+        <div class="cell-label">
+          <span>02 / EMULSION</span>
+          <span id="stockToggleHint" style="cursor:pointer; color:var(--ink);">CATALOG (8) ▾</span>
+        </div>
+
+        <div class="emulsion-card" id="emulsionTrigger">
+          <div class="iso-block">
+            <div class="iso-chem">
+              <span id="isoChem">C-41</span>
+              <span id="isoBal">5500K</span>
+            </div>
+            <div class="iso-num" id="isoNum">400</div>
+            <div class="dx-row" id="dxRow"></div>
+          </div>
+          <div class="emulsion-info">
+            <div>
+              <div class="emulsion-title-row">
+                <div class="emulsion-name" id="stockName">Portra 400</div>
+                <svg class="ico" style="color:var(--ink-2)" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg>
+              </div>
+              <div class="emulsion-sub" id="stockSub">COLOR NEGATIVE · ENDURA · AREA GRAIN</div>
+            </div>
+            <div class="format-row" id="formatRow">
+              <button class="fmt-btn" data-mm="16">16MM</button>
+              <button class="fmt-btn active" data-mm="36">36MM</button>
+              <button class="fmt-btn" data-mm="56">56MM</button>
+              <button class="fmt-btn" data-mm="90">90MM</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stock-matrix" id="stockMatrix"></div>
+
+        <div class="optical-bay" id="opticalBay">
+          <div class="spectral-wrap">
+            <div class="spectral-head"><span>81λ SPECTRAL RESPONSE</span><span>380 — 780 NM</span></div>
+            <canvas id="spectralCanvas" width="720" height="84"></canvas>
+          </div>
+          <div>
+            <div class="cell-label" style="margin-bottom:7px;"><span>WRATTEN LENS GLASS</span><span id="filterActiveLbl">BARE LENS</span></div>
+            <div class="filter-row" id="filterRow">
+              <button class="flt-btn active" data-flt="none">NONE</button>
+              <button class="flt-btn" data-flt="81a">81A</button>
+              <button class="flt-btn" data-flt="81c">81C</button>
+              <button class="flt-btn" data-flt="85b">85B</button>
+              <button class="flt-btn" data-flt="80a">80A</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="texture-strip" id="textureStrip">
+        <div class="tex-item" data-tex="grain"><span>GRAIN</span><span id="texGrain">1.00×</span></div>
+        <div class="tex-item" data-tex="halation"><span>HALATION</span><span id="texHal">1.00×</span></div>
+        <div class="tex-item" data-tex="diffusion"><span>DIFFUSION</span><span id="texDif">1.00×</span></div>
+      </div>
+    </section>
+
+    <!-- CELL 4: NOTHING OS 3.0 LAB TECH CIRCULAR WIDGET + EXPORT -->
+    <section class="cell lab-cell">
+      <div class="lab-row">
+        <button class="lab-disc active" id="labToggle">ON</button>
+        <div class="lab-meta">
+          <div class="lab-title-row">
+            <span class="lab-title">Lab Tech</span>
+            <span class="rec-led on" id="labLed"></span>
+            <span class="lab-state-txt" id="labState">STANDBY</span>
+          </div>
+          <div class="ledger">
+            <div class="ledger-col"><span>MANUAL</span><strong id="ledManual">+0.50</strong></div>
+            <div class="ledger-col"><span>LAB</span><strong id="ledLab">0.00</strong></div>
+            <div class="ledger-col"><span>TOTAL</span><strong id="ledTotal">+0.50 EV</strong></div>
+          </div>
+        </div>
+      </div>
+      <button class="export-cta" id="exportBtn">
+        EXPORT 16-BIT + RECIPE
+        <svg class="ico" viewBox="0 0 16 16"><path d="M4 12L12 4M6 4h6v6"/></svg>
+      </button>
+    </section>
+  </aside>
+</div>
+
+<canvas id="histSampleCanvas" width="128" height="86" style="display:none;"></canvas>
+
+<script>
+(() => {
+  const STOCKS = [
+    { id: "portra400", name: "Portra 400", short: "PORTRA 400", iso: "400", chem: "C-41", bal: "5500K", proc: "COLOR NEGATIVE", out: "ENDURA", plate: "plates/portra400_00.jpg", dx: [1,0,1,1,0,1,0,1], hasStops: true },
+    { id: "cinestill800t", name: "CineStill 800T", short: "800T", iso: "800T", chem: "CS-41", bal: "3200K", proc: "TUNGSTEN NEGATIVE", out: "ENDURA", plate: "plates/cinestill800t.jpg", dx: [1,1,0,1,0,0,1,1] },
+    { id: "pro400h", name: "Pro 400H", short: "PRO 400H", iso: "400H", chem: "C-41", bal: "5500K", proc: "COLOR NEGATIVE", out: "CA II", plate: "plates/pro400h.jpg", dx: [1,0,1,0,1,1,0,1] },
+    { id: "ektar100", name: "Ektar 100", short: "EKTAR 100", iso: "100", chem: "C-41", bal: "5500K", proc: "COLOR NEGATIVE", out: "ENDURA", plate: "plates/ektar100.jpg", dx: [1,0,0,1,1,0,1,0] },
+    { id: "ektachrome100", name: "Ektachrome 100", short: "E100", iso: "100", chem: "E-6", bal: "D50", proc: "REVERSAL SLIDE", out: "LIGHTBOX", plate: "plates/ektachrome100.jpg", dx: [1,0,1,0,0,1,1,0] },
+    { id: "velvia50", name: "Velvia 50", short: "VELVIA 50", iso: "50", chem: "E-6", bal: "D50", proc: "REVERSAL SLIDE", out: "LIGHTBOX", plate: "plates/velvia50.jpg", dx: [0,1,1,1,1,0,1,0] },
+    { id: "kodachrome64", name: "Kodachrome 64", short: "K64", iso: "64", chem: "K-14", bal: "D50", proc: "REVERSAL SLIDE", out: "LIGHTBOX", plate: "plates/kodachrome64.jpg", dx: [0,1,1,1,0,1,0,0] },
+    { id: "original01", name: "Original 01", short: "ORIG 01", iso: "01", chem: "POS", bal: "D50", proc: "AUTHORED POSITIVE", out: "D50", plate: "plates/original01.jpg", dx: [1,0,1,0,1,0,1,0] }
+  ];
+
+  const STOP_PLATES = [
+    { ev: -1.5, src: "plates/portra400_m15.jpg" },
+    { ev: -1.0, src: "plates/portra400_m10.jpg" },
+    { ev: -0.5, src: "plates/portra400_m05.jpg" },
+    { ev: 0.0,  src: "plates/portra400_00.jpg" },
+    { ev: 0.5,  src: "plates/portra400_p05.jpg" },
+    { ev: 1.0,  src: "plates/portra400_p10.jpg" },
+    { ev: 1.5,  src: "plates/portra400_p15.jpg" }
+  ];
+
+  const OUT_PLATES = {
+    endura: { label: "ENDURA", src: "plates/portra400_00.jpg" },
+    ca2:    { label: "CRYSTAL ARCHIVE II", src: "plates/portra400_ca2.jpg" },
+    "2383": { label: "KODAK 2383", src: "plates/portra400_2383.jpg" },
+    scanm:  { label: "LAB SCAN M", src: "plates/portra400_scanm.jpg" }
+  };
+
+  const state = {
+    theme: "obsidian",
+    stage: "develop",
+    axis: "ev",
+    ev: 0.50,
+    warmth: 0.0,
+    tint: 0.0,
+    printEv: 0.20,
+    output: "endura",
+    stockId: "portra400",
+    gate: 36,
+    grain: 1.0,
+    halation: 1.0,
+    diffusion: 1.0,
+    lab: true,
+    split: false,
+    strip: false,
+    quad: false,
+    loupe: false,
+    stocksOpen: false,
+    filter: "none",
+    activeFinKey: "ev",
+    fin: { ev: 0.15, contrast: 18, shadows: 12, highlights: -14 },
+    hist: new Array(25).fill(0.25)
+  };
+
+  // URL query overrides for clean automated Retina captures
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("theme") === "chalk") state.theme = "chalk";
+  if (["develop", "output", "finish"].includes(qs.get("stage"))) state.stage = qs.get("stage");
+  if (qs.get("stock") && STOCKS.some(s => s.id === qs.get("stock"))) state.stockId = qs.get("stock");
+  if (qs.get("strip") === "1") state.strip = true;
+  if (qs.get("stocks") === "1") state.stocksOpen = true;
+  if (qs.get("quad") === "1") state.quad = true;
+  if (qs.get("split") === "1") state.split = true;
+  if (qs.get("ev") !== null) state.ev = parseFloat(qs.get("ev")) || 0;
+
+  const $ = id => document.getElementById(id);
+  const mainPhoto = $("mainPhoto");
+  const glyphCanvas = $("glyphCanvas");
+  const gCtx = glyphCanvas.getContext("2d");
+  const vernierCanvas = $("vernierCanvas");
+  const vCtx = vernierCanvas.getContext("2d");
+
+  function activeStock() { return STOCKS.find(s => s.id === state.stockId) || STOCKS[0]; }
+  function fmtSigned(v, dec = 2) {
+    const clean = Math.abs(v) < 0.004 ? 0 : v;
+    return (clean > 0 ? "+" : clean < 0 ? "−" : "") + Math.abs(clean).toFixed(dec);
+  }
+  function activeValue() {
+    if (state.stage === "finish") return state.fin.ev;
+    if (state.stage === "output") {
+      if (state.axis === "warmth") return state.warmth;
+      if (state.axis === "tint") return state.tint;
+      return state.printEv;
+    }
+    if (state.axis === "warmth") return state.warmth;
+    if (state.axis === "tint") return state.tint;
+    return state.ev;
+  }
+  function activeRange() {
+    if (state.stage === "finish") return { min: -2.0, max: 2.0, step: 0.5, unit: "EV" };
+    if (state.axis === "warmth") return { min: -0.6, max: 0.6, step: 0.1, unit: "" };
+    if (state.axis === "tint") return { min: -0.45, max: 0.45, step: 0.05, unit: "" };
+    return { min: -1.5, max: 1.5, step: 0.5, unit: "EV" };
+  }
+  function setActiveValue(val) {
+    const r = activeRange();
+    const clamped = Math.round(Math.max(r.min, Math.min(r.max, val)) * 100) / 100;
+    if (state.stage === "finish") state.fin.ev = clamped;
+    else if (state.axis === "warmth") state.warmth = clamped;
+    else if (state.axis === "tint") state.tint = clamped;
+    else if (state.stage === "output") state.printEv = clamped;
+    else state.ev = clamped;
+    renderAll();
+  }
+
+  // Real Histogram Sampler from actual displayed plate
+  function sampleHistogramFromImage() {
+    const c = $("histSampleCanvas");
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!mainPhoto.complete || !mainPhoto.naturalWidth) return;
+    try {
+      ctx.drawImage(mainPhoto, 0, 0, c.width, c.height);
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      const bins = new Array(25).fill(0);
+      const gain = Math.pow(2, (state.stage === "finish" ? state.fin.ev : 0) * 0.45);
+      const con = 1 + (state.stage === "finish" ? state.fin.contrast : 0) / 140;
+      for (let i = 0; i < data.length; i += 4) {
+        let l = (0.2126 * data[i] + 0.7152 * data[i+1] + 0.0722 * data[i+2]) / 255;
+        l = Math.max(0, Math.min(1, ((l * gain - 0.5) * con) + 0.5));
+        const b = Math.min(24, Math.floor(l * 25));
+        bins[b]++;
+      }
+      const sorted = [...bins].sort((a,b) => a - b);
+      const p95 = Math.max(1, sorted[23]);
+      state.hist = bins.map(v => Math.min(1, Math.pow(v / p95, 0.55)));
+    } catch (_) {
+      // Fallback smooth realistic photographic histogram if file:// canvas taint occurs
+      const base = [0.22,0.58,0.86,0.74,0.62,0.50,0.44,0.48,0.56,0.64,0.59,0.52,0.46,0.41,0.48,0.62,0.78,0.92,0.85,0.72,0.66,0.74,0.82,0.68,0.42];
+      const shift = Math.round((state.fin.ev) * 3);
+      state.hist = base.map((_, i) => base[Math.max(0, Math.min(24, i - shift))]);
+    }
+  }
+
+  function updatePhoto() {
+    const stock = activeStock();
+    let src = stock.plate;
+    let extraEv = 0;
+
+    if (state.stage === "output" && stock.id === "portra400") {
+      src = OUT_PLATES[state.output].src;
+      extraEv = -state.printEv * 0.55; // Higher print exposure darkens paper
+    } else if (stock.hasStops) {
+      let best = STOP_PLATES[3];
+      for (const s of STOP_PLATES) {
+        if (Math.abs(s.ev - state.ev) < Math.abs(best.ev - state.ev)) best = s;
+      }
+      src = best.src;
+      extraEv = state.ev - best.ev;
+    } else {
+      extraEv = state.ev * 0.65;
+    }
+
+    if (mainPhoto.getAttribute("src") !== src) {
+      mainPhoto.setAttribute("src", src);
+    }
+
+    // Subtle real-time optical micro-interpolation between pre-rendered Metal plates
+    let bright = Math.pow(2, extraEv * 0.36);
+    let con = 1.0;
+    let sepia = Math.max(0, state.warmth * 0.25);
+    let hue = state.tint * 28 + Math.min(0, state.warmth * 22);
+    if (state.stage === "finish") {
+      bright *= Math.pow(2, state.fin.ev * 0.35);
+      con *= (1 + state.fin.contrast / 160);
+    }
+    mainPhoto.style.filter = `brightness(${bright.toFixed(3)}) contrast(${con.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg)`;
+    sampleHistogramFromImage();
+  }
+
+  // =========================================================================
+  // 25x25 CIRCULAR MICRO-LED GLYPH MATRIX (Authentic Nothing Phone (3) DNA)
+  // =========================================================================
+  function drawGlyphMatrix() {
+    const W = glyphCanvas.width, H = glyphCanvas.height;
+    const cx = W / 2, cy = H / 2;
+    const isChalk = state.theme === "chalk";
+    gCtx.clearRect(0, 0, W, H);
+
+    // Recessed circular dark anodized Glyph housing
+    const housingR = W * 0.47;
+    gCtx.save();
+    gCtx.beginPath();
+    gCtx.arc(cx, cy, housingR, 0, Math.PI * 2);
+    gCtx.fillStyle = isChalk ? "#0f1012" : "#08080a";
+    gCtx.fill();
+    gCtx.lineWidth = 2;
+    gCtx.strokeStyle = isChalk ? "rgba(0,0,0,0.22)" : "rgba(255,255,255,0.14)";
+    gCtx.stroke();
+    gCtx.restore();
+
+    // Outer radial 48-tick optical bezel
+    const rTickOut = W * 0.435;
+    const rTickIn = W * 0.405;
+    const r = activeRange();
+    const val = activeValue();
+    const norm = (val - r.min) / (r.max - r.min); // 0..1
+    const indicatorAngle = (-135 + norm * 270 - 90) * Math.PI / 180;
+
+    for (let i = 0; i < 48; i++) {
+      const deg = -135 + (i / 47) * 270;
+      const a = (deg - 90) * Math.PI / 180;
+      const major = i % 8 === 0;
+      const len = major ? 9 : 4.5;
+      gCtx.beginPath();
+      gCtx.moveTo(cx + Math.cos(a) * rTickOut, cy + Math.sin(a) * rTickOut);
+      gCtx.lineTo(cx + Math.cos(a) * (rTickOut - len), cy + Math.sin(a) * (rTickOut - len));
+      gCtx.strokeStyle = major ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.14)";
+      gCtx.lineWidth = major ? 1.8 : 1.1;
+      gCtx.stroke();
+    }
+
+    // SINGULAR NOTHING RED ORBITAL LED ON PERIMETER
+    const rx = cx + Math.cos(indicatorAngle) * (rTickOut - 3);
+    const ry = cy + Math.sin(indicatorAngle) * (rTickOut - 3);
+    gCtx.save();
+    gCtx.shadowColor = "rgba(255, 37, 46, 0.85)";
+    gCtx.shadowBlur = 14;
+    gCtx.beginPath();
+    gCtx.arc(rx, ry, 5.2, 0, Math.PI * 2);
+    gCtx.fillStyle = "#ff252e";
+    gCtx.fill();
+    gCtx.restore();
+
+    // INNER 21x21 CIRCULAR MICRO-LED GLYPH MATRIX
+    const gridN = 21;
+    const matrixR = W * 0.345;
+    const pitch = (matrixR * 2) / (gridN - 1);
+    const ox = cx - matrixR, oy = cy - matrixR;
+    const mid = (gridN - 1) / 2;
+
+    for (let gy = 0; gy < gridN; gy++) {
+      for (let gx = 0; gx < gridN; gx++) {
+        const dx = gx - mid, dy = gy - mid;
+        const dist = Math.hypot(dx, dy);
+        if (dist > mid + 0.3) continue; // strict circular LED matrix mask
+
+        const px = ox + gx * pitch;
+        const py = oy + gy * pitch;
+        let intensity = 0;
+        let isRedDot = false;
+
+        if (state.stage === "finish") {
+          // Real live quantized dot-matrix histogram inside the circle!
+          const colIdx = Math.min(24, Math.floor((gx / (gridN - 1)) * 25));
+          const hVal = state.hist[colIdx] || 0.1;
+          const rowFromBottom = (gridN - 1 - gy) / (gridN - 1);
+          if (rowFromBottom <= hVal * 0.82) {
+            intensity = 0.88;
+            if (gx >= gridN - 3 && rowFromBottom > 0.55) isRedDot = true;
+          }
+        } else if (state.stage === "output") {
+          // Minimalist geometric optical enlarger beam cone in LED dots
+          const ny = gy / (gridN - 1); // 0 top .. 1 bottom
+          const halfCone = 0.16 + ny * (0.48 + state.printEv * 0.08);
+          const nx = Math.abs(dx / mid);
+          if (gy === 2 && Math.abs(dx) <= 2) intensity = 1.0; // lamp
+          else if (gy === gridN - 3 && Math.abs(dx) <= 7) intensity = 0.92; // easel
+          else if (gy > 2 && gy < gridN - 3 && nx <= halfCone) {
+            intensity = Math.abs(nx - halfCone) < 0.13 ? 0.92 : 0.24;
+          }
+        } else {
+          // Iconic Nothing Aperture / Optical Exposure Ring morphing with EV
+          const targetR = 3.2 + norm * 4.4;
+          const ringDelta = Math.abs(dist - targetR);
+          if (ringDelta < 0.78) {
+            intensity = 0.96;
+          } else if (dist < 1.35) {
+            intensity = 0.95; // center optical core
+          } else {
+            // 8 optical rays extending outward proportional to exposure
+            const ang = Math.atan2(dy, dx);
+            const raySnap = Math.abs(((ang + Math.PI) / (Math.PI / 4)) - Math.round((ang + Math.PI) / (Math.PI / 4)));
+            if (raySnap < 0.10 && dist > targetR + 0.8 && dist < targetR + 1.8 + norm * 2.2) {
+              intensity = 0.65;
+            }
+          }
+        }
+
+        const dotR = intensity > 0 ? 3.2 : 1.75;
+        gCtx.save();
+        if (intensity > 0.5) {
+          gCtx.shadowColor = isRedDot ? "rgba(255,37,46,0.75)" : "rgba(255,255,255,0.45)";
+          gCtx.shadowBlur = 7;
+        }
+        gCtx.beginPath();
+        gCtx.arc(px, py, dotR, 0, Math.PI * 2);
+        if (isRedDot) {
+          gCtx.fillStyle = "#ff252e";
+        } else if (intensity > 0) {
+          gCtx.fillStyle = `rgba(246, 246, 244, ${intensity})`;
+        } else {
+          gCtx.fillStyle = "rgba(255, 255, 255, 0.085)";
+        }
+        gCtx.fill();
+        gCtx.restore();
+      }
+    }
+  }
+
+  // =========================================================================
+  // CONTINUOUS DOT-MATRIX VERNIER RULER
+  // =========================================================================
+  function drawVernier() {
+    const W = vernierCanvas.width, H = vernierCanvas.height;
+    const isChalk = state.theme === "chalk";
+    const ink = isChalk ? [13,14,16] : [245,245,243];
+    vCtx.clearRect(0, 0, W, H);
+
+    const r = activeRange();
+    const val = activeValue();
+    const midX = W / 2;
+    const stepPx = 148;
+    const minorStep = r.step / 10;
+    const halfSpan = (midX / stepPx) * r.step;
+    const kMin = Math.ceil((Math.max(r.min, val - halfSpan) - 1e-6) / minorStep);
+    const kMax = Math.floor((Math.min(r.max, val + halfSpan) + 1e-6) / minorStep);
+
+    for (let k = kMin; k <= kMax; k++) {
+      const v = k * minorStep;
+      const x = midX + ((v - val) / r.step) * stepPx;
+      const fade = Math.max(0, Math.min(1, Math.min(x, W - x) / 64));
+      const major = k % 10 === 0;
+      const half = !major && k % 5 === 0;
+      const rows = major ? 3 : (half ? 2 : 1);
+      const rad = major ? 2.6 : (half ? 2.0 : 1.5);
+      const alpha = (major ? 0.92 : (half ? 0.48 : 0.24)) * fade;
+
+      for (let row = 0; row < rows; row++) {
+        const y = 24 + row * 9;
+        vCtx.beginPath();
+        vCtx.arc(x, y, rad, 0, Math.PI * 2);
+        vCtx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${alpha})`;
+        vCtx.fill();
+      }
+
+      if (major && fade > 0.2) {
+        const near = Math.abs(v - val) < r.step * 0.14;
+        vCtx.font = `${near ? 600 : 400} 20px "IBM Plex Mono", monospace`;
+        vCtx.textAlign = "center";
+        vCtx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${(near ? 0.96 : 0.45) * fade})`;
+        const lbl = Math.abs(v) < 0.005 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(r.step < 0.1 ? 2 : 1).replace(/\.0$/, "");
+        vCtx.fillText(lbl, x, 86);
+      }
+    }
+
+    // Surgical Nothing Red Center Index Needle
+    vCtx.fillStyle = "#d71921";
+    vCtx.beginPath();
+    vCtx.moveTo(midX - 7, 4);
+    vCtx.lineTo(midX + 7, 4);
+    vCtx.lineTo(midX, 13);
+    vCtx.closePath();
+    vCtx.fill();
+    for (let row = 0; row < 4; row++) {
+      vCtx.beginPath();
+      vCtx.arc(midX, 24 + row * 9, 2.8, 0, Math.PI * 2);
+      vCtx.fill();
+    }
+  }
+
+  // Finish Dot-Matrix Sliders
+  function drawFinishSliders() {
+    const isChalk = state.theme === "chalk";
+    const ink = isChalk ? [13,14,16] : [245,245,243];
+    const specs = {
+      ev:         { val: state.fin.ev, min: -2, max: 2, def: 0 },
+      contrast:   { val: state.fin.contrast, min: -100, max: 100, def: 0 },
+      shadows:    { val: state.fin.shadows, min: -100, max: 100, def: 0 },
+      highlights: { val: state.fin.highlights, min: -100, max: 100, def: 0 }
+    };
+    document.querySelectorAll(".dot-track").forEach(cv => {
+      const key = cv.dataset.fin;
+      const sp = specs[key];
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height;
+      ctx.clearRect(0, 0, W, H);
+      const count = 37;
+      const pad = 10;
+      const norm = (sp.val - sp.min) / (sp.max - sp.min);
+      const defNorm = (sp.def - sp.min) / (sp.max - sp.min);
+      const curIdx = Math.round(norm * (count - 1));
+      const defIdx = Math.round(defNorm * (count - 1));
+
+      for (let i = 0; i < count; i++) {
+        const x = pad + (i / (count - 1)) * (W - pad * 2);
+        const isCur = i === curIdx;
+        const inSpan = i >= Math.min(defIdx, curIdx) && i <= Math.max(defIdx, curIdx);
+        const rad = isCur ? 6 : (i === defIdx ? 3.5 : (inSpan ? 2.8 : 2));
+        ctx.beginPath();
+        ctx.arc(x, H / 2, rad, 0, Math.PI * 2);
+        if (isCur) ctx.fillStyle = (key === state.activeFinKey) ? "#d71921" : `rgba(${ink[0]},${ink[1]},${ink[2]},1)`;
+        else if (inSpan) ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},0.78)`;
+        else ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},0.16)`;
+        ctx.fill();
+      }
+    });
+    $("finEvVal").textContent = fmtSigned(state.fin.ev) + " EV";
+    $("finConVal").textContent = fmtSigned(state.fin.contrast, 0);
+    $("finShdVal").textContent = fmtSigned(state.fin.shadows, 0);
+    $("finHltVal").textContent = fmtSigned(state.fin.highlights, 0);
+  }
+
+  function drawSpectralSignature() {
+    const cv = $("spectralCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const isChalk = state.theme === "chalk";
+    const ink = isChalk ? [13, 14, 16] : [245, 245, 243];
+    ctx.clearRect(0, 0, W, H);
+
+    const curves = {
+      portra400:     [0.24,0.68,0.72,0.44,0.52,0.82,0.60,0.34,0.88,0.62,0.28],
+      cinestill800t: [0.58,0.88,0.62,0.38,0.64,0.78,0.52,0.44,0.96,0.78,0.40],
+      pro400h:       [0.34,0.74,0.84,0.72,0.86,0.64,0.44,0.38,0.72,0.42,0.18],
+      ektar100:      [0.22,0.82,0.46,0.28,0.62,0.92,0.48,0.26,0.98,0.64,0.22],
+      ektachrome100: [0.48,0.92,0.70,0.40,0.68,0.86,0.52,0.34,0.82,0.46,0.20],
+      velvia50:      [0.42,0.94,0.56,0.26,0.64,0.98,0.46,0.26,0.98,0.70,0.28],
+      kodachrome64:  [0.28,0.78,0.48,0.36,0.62,0.82,0.56,0.46,0.94,0.72,0.34],
+      original01:    [0.40,0.80,0.68,0.48,0.66,0.76,0.62,0.52,0.86,0.60,0.30]
+    };
+    const pts = curves[state.stockId] || curves.portra400;
+    const cols = 38, rows = 8;
+    const padX = 10, padY = 8;
+    const stepX = (W - padX * 2) / (cols - 1);
+    const stepY = (H - padY * 2) / (rows - 1);
+
+    for (let c = 0; c < cols; c++) {
+      const u = (c / (cols - 1)) * (pts.length - 1);
+      const i0 = Math.floor(u), i1 = Math.min(pts.length - 1, i0 + 1);
+      const frac = u - i0;
+      const amp = pts[i0] * (1 - frac) + pts[i1] * frac;
+      const litRows = Math.max(1, Math.round(amp * rows));
+      const x = padX + c * stepX;
+      for (let r = 0; r < rows; r++) {
+        const y = H - padY - r * stepY;
+        const lit = r < litRows;
+        ctx.beginPath();
+        ctx.arc(x, y, lit ? 2.2 : 1.15, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${ink[0]},${ink[1]},${ink[2]},${lit ? (r === litRows - 1 ? 0.92 : 0.42) : 0.08})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  function renderStockMatrix() {
+    const grid = $("stockMatrix");
+    grid.innerHTML = "";
+    STOCKS.forEach(s => {
+      const btn = document.createElement("button");
+      btn.className = "stock-chip" + (s.id === state.stockId ? " active" : "");
+      btn.innerHTML = `<span class="sc-iso">${s.iso}</span><span class="sc-name">${s.short}</span>`;
+      btn.addEventListener("click", () => {
+        state.stockId = s.id;
+        renderAll();
+      });
+      grid.appendChild(btn);
+    });
+  }
+
+  function renderAll() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    $("themeLabel").textContent = state.theme.toUpperCase();
+
+    // Stage nav
+    document.querySelectorAll(".stage-btn").forEach(b => b.classList.toggle("active", b.dataset.stage === state.stage));
+    $("outputBar").style.display = state.stage === "output" ? "grid" : "none";
+    $("vernierBlock").style.display = state.stage === "finish" ? "none" : "block";
+    $("finishStack").classList.toggle("visible", state.stage === "finish");
+
+    // Hero text
+    const r = activeRange();
+    const val = activeValue();
+    const tagMap = {
+      develop: state.axis === "ev" ? "01 / FILM EXPOSURE" : (state.axis === "warmth" ? "01 / FILM WARMTH" : "01 / FILM TINT"),
+      output:  state.axis === "ev" ? "01 / PRINT EXPOSURE" : (state.axis === "warmth" ? "01 / ENLARGER WARMTH" : "01 / ENLARGER TINT"),
+      finish:  "01 / DIGITAL FINISH"
+    };
+    $("heroTag").textContent = tagMap[state.stage];
+    $("heroRange").textContent = `${fmtSigned(r.min, 1)} … ${fmtSigned(r.max, 1)} ${r.unit}`.trim();
+    $("heroVal").textContent = fmtSigned(val, 2);
+    $("heroUnit").textContent = r.unit;
+
+    // Axis pills
+    const pills = $("axisPills");
+    pills.style.display = state.stage === "finish" ? "none" : "flex";
+    pills.querySelectorAll(".mini-pill").forEach(p => {
+      if (p.dataset.axis === "ev") p.textContent = state.stage === "output" ? "Print EV" : "Film EV";
+      p.classList.toggle("active", p.dataset.axis === state.axis);
+    });
+
+    // Output segments
+    document.querySelectorAll(".out-seg").forEach(b => b.classList.toggle("active", b.dataset.out === state.output));
+
+    // Stock card
+    const stock = activeStock();
+    $("isoChem").textContent = stock.chem;
+    $("isoBal").textContent = stock.bal;
+    $("isoNum").textContent = stock.iso;
+    $("isoNum").classList.toggle("compact", stock.iso.length >= 4);
+    $("stockName").textContent = stock.name;
+    const activeOutLbl = (stock.id === "portra400" ? OUT_PLATES[state.output].label : stock.out);
+    $("stockSub").textContent = `${stock.proc} · ${activeOutLbl}`;
+    $("capStock").textContent = stock.short;
+    $("capOut").textContent = activeOutLbl;
+    $("capGate").textContent = `${state.gate}MM`;
+    $("splitFilmTag").textContent = stock.short;
+
+    $("dxRow").innerHTML = stock.dx.map(b => `<span class="dx-bit ${b ? "on" : ""}"></span>`).join("");
+    $("stockMatrix").classList.toggle("visible", state.stocksOpen);
+    $("opticalBay").classList.toggle("hidden", state.stocksOpen);
+    $("stockToggleHint").textContent = state.stocksOpen ? "CATALOG (8) ▴" : "CATALOG (8) ▾";
+    renderStockMatrix();
+    drawSpectralSignature();
+    const fltNames = { none: "BARE LENS", "81a": "WRATTEN 81A (+18 MIRED)", "81c": "WRATTEN 81C (+35 MIRED)", "85b": "WRATTEN 85B (TUNGSTEN)", "80a": "WRATTEN 80A (COOLING)" };
+    $("filterActiveLbl").textContent = fltNames[state.filter] || "BARE LENS";
+    document.querySelectorAll(".flt-btn").forEach(b => b.classList.toggle("active", b.dataset.flt === state.filter));
+
+    document.querySelectorAll(".fmt-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.mm) === state.gate));
+    $("texGrain").textContent = state.grain.toFixed(2) + "×";
+    $("texHal").textContent = state.halation.toFixed(2) + "×";
+    $("texDif").textContent = state.diffusion.toFixed(2) + "×";
+
+    // Lab Tech widget
+    $("labToggle").classList.toggle("active", state.lab);
+    $("labToggle").textContent = state.lab ? "ON" : "OFF";
+    $("labLed").classList.toggle("on", state.lab);
+    const labContrib = state.lab ? (state.stage === "output" ? -0.10 : 0.00) : 0.00;
+    $("labState").textContent = state.lab ? (Math.abs(labContrib) > 0.005 ? "ADJUSTED" : "STANDBY") : "MANUAL";
+    $("ledManual").textContent = fmtSigned(val);
+    $("ledLab").textContent = fmtSigned(labContrib);
+    $("ledTotal").textContent = fmtSigned(val + labContrib) + (r.unit ? " " + r.unit : "");
+
+    // Gallery view modes
+    $("singleFrame").style.display = state.quad ? "none" : "flex";
+    $("quadGrid").classList.toggle("visible", state.quad);
+    $("splitOverlay").classList.toggle("visible", state.split && !state.quad);
+    $("contactStrip").classList.toggle("visible", state.strip && !state.quad);
+    $("photoWrap").classList.toggle("strip-open", state.strip && !state.quad);
+    $("btnFit").classList.toggle("active", !state.loupe && !state.quad && !state.split);
+    $("btnLoupe").classList.toggle("active", state.loupe);
+    $("btnSplit").classList.toggle("active", state.split);
+    $("btnStrip").classList.toggle("active", state.strip);
+    $("btnQuad").classList.toggle("active", state.quad);
+
+    document.querySelectorAll(".strip-tile").forEach(t => {
+      t.classList.toggle("active", Math.abs(parseFloat(t.dataset.ev) - state.ev) < 0.25);
+    });
+    document.querySelectorAll(".quad-tile").forEach(t => {
+      t.classList.toggle("selected", t.dataset.out === state.output);
+    });
+
+    updatePhoto();
+    drawGlyphMatrix();
+    drawVernier();
+    drawFinishSliders();
+  }
+
+  // Interactive Bindings
+  $("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "obsidian" ? "chalk" : "obsidian";
+    renderAll();
+  });
+  document.querySelectorAll(".stage-btn").forEach(b => b.addEventListener("click", () => {
+    state.stage = b.dataset.stage;
+    state.axis = "ev";
+    state.quad = false;
+    renderAll();
+  }));
+  document.querySelectorAll(".mini-pill").forEach(b => b.addEventListener("click", () => {
+    state.axis = b.dataset.axis;
+    renderAll();
+  }));
+  document.querySelectorAll(".out-seg").forEach(b => b.addEventListener("click", () => {
+    state.output = b.dataset.out;
+    renderAll();
+  }));
+  $("heroReadout").addEventListener("dblclick", () => setActiveValue(0));
+
+  // Circular Glyph Dial drag & wheel
+  let dialDrag = null;
+  $("glyphDial").addEventListener("mousedown", e => { dialDrag = { x: e.clientX, y: e.clientY, start: activeValue() }; });
+  window.addEventListener("mousemove", e => {
+    if (!dialDrag) return;
+    const r = activeRange();
+    const delta = ((e.clientX - dialDrag.x) - (e.clientY - dialDrag.y)) / 180;
+    setActiveValue(dialDrag.start + delta * (r.max - r.min));
+  });
+  window.addEventListener("mouseup", () => { dialDrag = null; });
+  $("glyphDial").addEventListener("wheel", e => {
+    e.preventDefault();
+    const r = activeRange();
+    setActiveValue(activeValue() - e.deltaY * 0.002 * (r.max - r.min));
+  }, { passive: false });
+
+  // Vernier drag
+  let vDrag = null;
+  $("vernierWrap").addEventListener("mousedown", e => { vDrag = { x: e.clientX, start: activeValue() }; });
+  window.addEventListener("mousemove", e => {
+    if (!vDrag) return;
+    const r = activeRange();
+    setActiveValue(vDrag.start - ((e.clientX - vDrag.x) / 74) * r.step);
+  });
+  window.addEventListener("mouseup", () => { vDrag = null; });
+
+  // Finish Dot Sliders drag
+  document.querySelectorAll(".dot-track").forEach(cv => {
+    const key = cv.dataset.fin;
+    const bounds = { ev: [-2, 2], contrast: [-100, 100], shadows: [-100, 100], highlights: [-100, 100] }[key];
+    const apply = e => {
+      const rect = cv.getBoundingClientRect();
+      const t = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const raw = bounds[0] + t * (bounds[1] - bounds[0]);
+      state.activeFinKey = key;
+      state.fin[key] = key === "ev" ? Math.round(raw * 20) / 20 : Math.round(raw);
+      renderAll();
+    };
+    cv.addEventListener("mousedown", e => {
+      apply(e);
+      const mv = ev => apply(ev);
+      const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+      window.addEventListener("mousemove", mv);
+      window.addEventListener("mouseup", up);
+    });
+  });
+
+  // Emulsion catalog & format
+  const toggleCatalog = () => { state.stocksOpen = !state.stocksOpen; renderAll(); };
+  $("emulsionTrigger").addEventListener("click", e => { if (!e.target.closest(".fmt-btn")) toggleCatalog(); });
+  $("stockToggleHint").addEventListener("click", toggleCatalog);
+  document.querySelectorAll(".fmt-btn").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    state.gate = Number(b.dataset.mm);
+    renderAll();
+  }));
+  document.querySelectorAll(".flt-btn").forEach(b => b.addEventListener("click", () => {
+    state.filter = b.dataset.flt;
+    if (state.filter === "81a") state.warmth = 0.08;
+    else if (state.filter === "81c") state.warmth = 0.16;
+    else if (state.filter === "85b") state.warmth = 0.28;
+    else if (state.filter === "80a") state.warmth = -0.22;
+    else state.warmth = 0.0;
+    renderAll();
+  }));
+  document.querySelectorAll(".tex-item").forEach(el => el.addEventListener("click", () => {
+    const k = el.dataset.tex;
+    state[k] = state[k] >= 1.5 ? 0.5 : +(state[k] + 0.25).toFixed(2);
+    renderAll();
+  }));
+
+  // Lab Tech & Gallery controls
+  $("labToggle").addEventListener("click", () => { state.lab = !state.lab; renderAll(); });
+  $("btnFit").addEventListener("click", () => { state.loupe = false; state.quad = false; state.split = false; renderAll(); });
+  $("btnLoupe").addEventListener("click", () => { state.loupe = !state.loupe; state.quad = false; $("loupe").classList.toggle("visible", state.loupe); renderAll(); });
+  $("btnSplit").addEventListener("click", () => { state.split = !state.split; state.quad = false; renderAll(); });
+  $("btnStrip").addEventListener("click", () => { state.strip = !state.strip; state.quad = false; renderAll(); });
+  $("btnQuad").addEventListener("click", () => { state.quad = !state.quad; renderAll(); });
+
+  document.querySelectorAll(".strip-tile").forEach(t => t.addEventListener("click", () => {
+    state.stage = "develop"; state.axis = "ev";
+    state.ev = parseFloat(t.dataset.ev);
+    renderAll();
+  }));
+  document.querySelectorAll(".quad-tile").forEach(t => t.addEventListener("click", () => {
+    state.output = t.dataset.out;
+    state.quad = false;
+    state.stage = "output";
+    renderAll();
+  }));
+
+  // Split curtain drag
+  $("splitOverlay").addEventListener("mousemove", e => {
+    if (e.buttons !== 1) return;
+    const rect = $("splitOverlay").getBoundingClientRect();
+    const pct = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+    $("neutralPhoto").style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+    $("splitLine").style.left = `${pct}%`;
+  });
+
+  // 1:1 Loupe follow
+  $("photoWrap").addEventListener("mousemove", e => {
+    if (!state.loupe) return;
+    const rect = mainPhoto.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    const lp = $("loupe");
+    lp.style.left = `${x - 86}px`;
+    lp.style.top = `${y - 86}px`;
+    lp.style.backgroundImage = `url(${mainPhoto.src})`;
+    lp.style.backgroundSize = `${rect.width * 2.2}px ${rect.height * 2.2}px`;
+    lp.style.backgroundPosition = `${-(x * 2.2 - 86)}px ${-(y * 2.2 - 86)}px`;
+  });
+
+  mainPhoto.addEventListener("load", () => { sampleHistogramFromImage(); drawGlyphMatrix(); });
+  renderAll();
+})();
+</script>
+</body>
+</html>

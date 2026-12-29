@@ -1,0 +1,1677 @@
+<!DOCTYPE html>
+<html lang="en" data-finish="field">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OP–FC — Teenage Engineering Art Direction Prototype</title>
+<link rel="stylesheet" href="fonts.css" />
+<style>
+  :root {
+    /* Studio desk backdrop */
+    --desk: #cfcdc7;
+    /* OP-1 Field CNC Natural Anodized Aluminum */
+    --alu-hi: #ecebe6;
+    --alu-mid: #e3e2dc;
+    --alu-lo: #d7d6cf;
+    --alu-edge-hi: rgba(255, 255, 255, 0.88);
+    --alu-edge-lo: rgba(0, 0, 0, 0.24);
+    --trench: #a6a59e;
+    --trench-deep: #242528;
+    --key-top: #f2f1ec;
+    --key-bot: #e3e2db;
+    --key-border-hi: rgba(255, 255, 255, 0.92);
+    --key-shadow: rgba(0, 0, 0, 0.24);
+    --ink: #17181a;
+    --ink-2: #5b5d62;
+    --ink-3: #8b8d92;
+    --groove-dk: rgba(0, 0, 0, 0.14);
+    --groove-lt: rgba(255, 255, 255, 0.85);
+    --accent: #e24e25; /* TE Field Vermilion */
+    --accent-led: #ff471f;
+    --font-silk: "Helvetica Neue", "Space Grotesk", -apple-system, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+  }
+
+  [data-finish="opxy"] {
+    /* OP-XY Stealth Matte Anodized Charcoal Aluminum */
+    --desk: #090a0c;
+    --alu-hi: #212226;
+    --alu-mid: #1a1b1f;
+    --alu-lo: #141518;
+    --alu-edge-hi: rgba(255, 255, 255, 0.12);
+    --alu-edge-lo: rgba(0, 0, 0, 0.72);
+    --trench: #08090b;
+    --trench-deep: #050607;
+    --key-top: #2b2d32;
+    --key-bot: #212327;
+    --key-border-hi: rgba(255, 255, 255, 0.11);
+    --key-shadow: rgba(0, 0, 0, 0.65);
+    --ink: #e8e8e4;
+    --ink-2: #8a8d94;
+    --ink-3: #56585e;
+    --groove-dk: rgba(0, 0, 0, 0.62);
+    --groove-lt: rgba(255, 255, 255, 0.065);
+    --accent: #e23225; /* OP-XY Safety Record Red */
+    --accent-led: #ff3126;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--desk);
+    color: var(--ink);
+    font-family: var(--font-silk);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    display: flex; align-items: center; justify-content: center;
+    padding: 18px;
+  }
+
+  /* CNC-Milled Unibody Hardware Slab */
+  .chassis {
+    position: relative;
+    width: 100%; height: 100%;
+    max-width: 1564px; max-height: 964px;
+    border-radius: 14px;
+    background: linear-gradient(155deg, var(--alu-hi) 0%, var(--alu-mid) 48%, var(--alu-lo) 100%);
+    box-shadow:
+      inset 0 1px 0 var(--alu-edge-hi),
+      inset 1px 0 0 var(--alu-edge-hi),
+      inset 0 -1px 0 var(--alu-edge-lo),
+      inset -1px 0 0 var(--alu-edge-lo),
+      0 26px 64px rgba(0, 0, 0, 0.34),
+      0 6px 16px rgba(0, 0, 0, 0.18);
+    display: grid;
+    grid-template-rows: 1fr 278px;
+    padding: 18px 20px 18px;
+    gap: 16px;
+    overflow: hidden;
+  }
+
+  /* Stationary ultra-fine bead-blast metallic sheen (ONLY on metal chassis, never over glass/photo) */
+  .chassis::before {
+    content: "";
+    position: absolute; inset: 0; border-radius: 14px; pointer-events: none;
+    opacity: 0.032;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* 4 Machined Counterbore Corner Hex Screws */
+  .screw {
+    position: absolute; width: 10px; height: 10px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, var(--alu-hi), var(--trench));
+    box-shadow: inset 0 1px 1.5px rgba(0,0,0,0.42), 0 0.75px 0 var(--groove-lt);
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none; z-index: 10;
+  }
+  .screw::after {
+    content: ""; width: 4.5px; height: 4.5px;
+    background: rgba(0,0,0,0.38);
+    clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  }
+  .sc-tl { top: 7px; left: 7px; }
+  .sc-tr { top: 7px; right: 7px; }
+  .sc-bl { bottom: 7px; left: 7px; }
+  .sc-br { bottom: 7px; right: 7px; }
+
+  /* =========================================================================
+     UPPER HALF: FLUSH ALL-GLASS OPTICAL FIELD MONITOR
+     ========================================================================= */
+  .monitor {
+    position: relative;
+    background: #040506;
+    border-radius: 8px;
+    box-shadow:
+      inset 0 0 0 1.5px rgba(0, 0, 0, 0.92),
+      0 1px 0 var(--groove-lt),
+      0 -1px 1px rgba(0, 0, 0, 0.25);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    z-index: 2;
+  }
+
+  .monitor-head {
+    height: 30px;
+    padding: 0 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
+    color: rgba(255, 255, 255, 0.52);
+    text-transform: uppercase;
+  }
+  .mon-left { display: flex; align-items: center; gap: 10px; }
+  .mon-led {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: #6ab76b; box-shadow: 0 0 6px rgba(106,183,107,0.7);
+  }
+  .mon-strong { color: rgba(255, 255, 255, 0.92); font-weight: 500; }
+  .mon-right { display: flex; align-items: center; gap: 14px; }
+  .mon-chip {
+    background: none; border: none; color: rgba(255,255,255,0.48);
+    font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
+    text-transform: uppercase; cursor: pointer; padding: 2px 0;
+  }
+  .mon-chip:hover { color: #fff; }
+  .mon-chip.active { color: var(--accent-led); font-weight: 600; }
+
+  .monitor-stage {
+    position: relative; flex: 1;
+    display: flex; align-items: center; justify-content: center;
+    padding: 14px 28px;
+    overflow: hidden;
+  }
+  .monitor-photo-wrap {
+    position: relative; display: inline-flex; line-height: 0;
+  }
+  .monitor-photo-wrap img {
+    display: block;
+    max-width: calc(100vw - 120px);
+    max-height: calc(100vh - 386px);
+    width: auto; height: auto;
+    object-fit: contain;
+    transition: filter 0.08s linear;
+  }
+  .monitor-photo-wrap.strip-open img {
+    max-height: calc(100vh - 462px);
+  }
+
+  /* Split Curtain & Quad View inside Glass Monitor */
+  .te-split {
+    position: absolute; inset: 0; display: none; cursor: ew-resize;
+  }
+  .te-split.visible { display: block; }
+  .te-split img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; clip-path: inset(0 50% 0 0); }
+  .te-split-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--accent-led); pointer-events: none; }
+  .te-split-lbl {
+    position: absolute; top: 10px; font-family: var(--font-mono); font-size: 9px;
+    letter-spacing: 0.12em; padding: 3px 7px; background: rgba(0,0,0,0.8); color: #fff;
+    border: 1px solid rgba(255,255,255,0.16); pointer-events: none;
+  }
+
+  .te-quad {
+    display: none; grid-template-columns: repeat(2, 1fr); gap: 12px; width: 100%; max-width: 820px;
+  }
+  .te-quad.visible { display: grid; }
+  .te-quad-card {
+    border: 1px solid rgba(255,255,255,0.15); cursor: pointer; position: relative; background: #000;
+  }
+  .te-quad-card.active { border-color: var(--accent-led); }
+  .te-quad-card img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; }
+  .te-quad-card span {
+    position: absolute; bottom: 6px; left: 6px;
+    background: rgba(0,0,0,0.8); color: #fff; padding: 2px 6px;
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+  }
+
+  /* Collapsible 5-Stop Bracket Strip docked flush along lower glass */
+  .te-strip {
+    display: none; gap: 6px; padding: 0 28px 10px;
+  }
+  .te-strip.visible { display: grid; grid-template-columns: repeat(5, 1fr); }
+  .te-strip-tile {
+    position: relative; cursor: pointer; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  .te-strip-tile.active { border-color: var(--accent-led); }
+  .te-strip-tile img { width: 100%; height: 54px; object-fit: cover; display: block; }
+  .te-strip-tile span {
+    position: absolute; bottom: 4px; left: 5px;
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 600;
+    padding: 1px 5px; background: rgba(0,0,0,0.78); color: #fff;
+  }
+  .te-strip-tile.active span { background: var(--accent); }
+
+  /* =========================================================================
+     LOWER HALF: ORTHOGONAL CNC HARDWARE INSTRUMENT FACEPLATE
+     4 rigidly aligned hardware modules separated by milled seams
+     ========================================================================= */
+  .deck {
+    display: grid;
+    grid-template-columns: 184px 396px 356px 1fr;
+    gap: 18px;
+    align-items: stretch;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* MODULE 1: LASER-DRILLED GRILL + TP-7 MOTORIZED BRUSHED-ALUMINUM REEL */
+  .mod-reel {
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding-right: 16px;
+    border-right: 1px solid var(--groove-dk);
+    box-shadow: 1px 0 0 var(--groove-lt);
+  }
+  .brand-plate {
+    display: flex; align-items: flex-start; justify-content: space-between;
+  }
+  .te-wordmark {
+    font-family: var(--font-silk); font-weight: 300; font-size: 19px;
+    letter-spacing: -0.02em; line-height: 1; color: var(--ink);
+  }
+  .te-serial {
+    font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.1em;
+    color: var(--ink-2); margin-top: 4px; text-transform: uppercase;
+  }
+  .finish-switch {
+    background: var(--trench);
+    border: 1px solid var(--groove-dk);
+    box-shadow: 0 1px 0 var(--groove-lt);
+    border-radius: 4px; padding: 2px;
+    display: flex; gap: 2px;
+  }
+  .fin-btn {
+    background: transparent; border: none; border-radius: 3px;
+    font-family: var(--font-mono); font-size: 8px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--ink-2);
+    padding: 3px 5px; cursor: pointer;
+  }
+  .fin-btn.active {
+    background: var(--key-top); color: var(--ink); font-weight: 600;
+    box-shadow: 0 1px 2px var(--key-shadow);
+  }
+
+  /* Authentic OP-1 / OP-XY Laser-Drilled Acoustic Grill */
+  .speaker-grill {
+    display: grid; grid-template-columns: repeat(11, 1fr); gap: 5px;
+    padding: 8px 0 6px;
+  }
+  .grill-hole {
+    width: 3.5px; height: 3.5px; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.56);
+    box-shadow: 0 0.7px 0 var(--groove-lt);
+  }
+  [data-finish="opxy"] .grill-hole {
+    background: rgba(0, 0, 0, 0.85);
+    box-shadow: 0 0.7px 0 rgba(255,255,255,0.08);
+  }
+
+  .tp7-wrap {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .tp7-canvas {
+    width: 126px; height: 126px; cursor: grab; display: block;
+  }
+  .tp7-canvas:active { cursor: grabbing; }
+  .tp7-caption {
+    width: 100%; display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--font-silk); font-weight: 300; font-size: 10px;
+    color: var(--ink-2);
+  }
+  .tp7-caption strong {
+    font-family: var(--font-mono); font-weight: 500; font-size: 9.5px; color: var(--ink);
+  }
+
+  /* MODULE 2: FLUSH BLACK OLED ISOMETRIC INSTRUMENT SCREEN */
+  .mod-oled {
+    display: flex; flex-direction: column; justify-content: space-between;
+    gap: 8px;
+  }
+  .oled-bezel {
+    flex: 1;
+    background: #030405;
+    border-radius: 7px;
+    box-shadow:
+      inset 0 0 0 1.5px rgba(0,0,0,0.95),
+      0 1px 0 var(--groove-lt),
+      0 -1px 1px rgba(0,0,0,0.22);
+    overflow: hidden;
+    position: relative;
+  }
+  .oled-bezel canvas {
+    width: 100%; height: 100%; display: block;
+  }
+  .oled-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+    color: var(--ink-2); padding: 0 2px;
+  }
+  .gate-row { display: flex; gap: 10px; }
+  .gate-item {
+    background: none; border: none; font-family: var(--font-mono);
+    font-size: 9px; letter-spacing: 0.06em; color: var(--ink-2); cursor: pointer;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .gate-item .g-dot {
+    width: 4px; height: 4px; border-radius: 50%; background: var(--trench);
+  }
+  .gate-item.active { color: var(--ink); font-weight: 600; }
+  .gate-item.active .g-dot { background: var(--accent); box-shadow: 0 0 5px var(--accent-led); }
+
+  /* MODULE 3: 4 PHOTOREALISTIC 3D CYLINDRICAL ENCODERS + TELEMETRY */
+  .mod-encoders {
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 4px 16px 2px 4px;
+    border-right: 1px solid var(--groove-dk);
+    box-shadow: 1px 0 0 var(--groove-lt);
+  }
+  .enc-header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--font-silk); font-weight: 300; font-size: 10.5px;
+    color: var(--ink-2); padding: 0 6px;
+  }
+  .enc-header code {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; color: var(--ink);
+  }
+  .enc-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    align-items: center;
+  }
+  .enc-slot {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .enc-lbl {
+    font-family: var(--font-silk); font-weight: 400; font-size: 10px;
+    color: var(--ink); letter-spacing: 0.01em;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .enc-pip { width: 5px; height: 5px; border-radius: 50%; }
+  .enc-canvas {
+    width: 82px; height: 86px; cursor: grab; display: block;
+  }
+  .enc-canvas:active { cursor: grabbing; }
+  .enc-val {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+    color: var(--ink-2); letter-spacing: 0.02em;
+  }
+  .enc-val.mod { color: var(--ink); font-weight: 600; }
+
+  /* Engraved bottom calibration bar under encoders */
+  .enc-footer {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    padding: 8px 6px 2px;
+    border-top: 1px solid var(--groove-dk);
+    box-shadow: inset 0 1px 0 var(--groove-lt);
+  }
+  .meter-col span {
+    display: block; font-family: var(--font-silk); font-weight: 300;
+    font-size: 9px; color: var(--ink-2); text-transform: lowercase;
+  }
+  .meter-col strong {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--ink);
+  }
+
+  /* MODULE 4: CONTIGUOUS OP-1 / OP-XY SQUARE SCISSOR-SWITCH KEY MATRIX */
+  .mod-keys {
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .matrix-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--font-silk); font-weight: 300; font-size: 10px;
+    color: var(--ink-2); margin-bottom: 4px;
+  }
+  .matrix-head span:last-child {
+    font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+  }
+
+  /* Tight Contiguous Machined Keycap Trench (Zero floating pills!) */
+  .key-bank {
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .key-row-wrap {
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .key-legends {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+    padding: 0 2px;
+  }
+  .key-leg {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    font-family: var(--font-silk); font-weight: 300; font-size: 9px;
+    color: var(--ink-2); line-height: 1;
+  }
+  .pinhole {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0.6px 0 var(--groove-lt);
+    transition: all 0.14s ease;
+  }
+  .pinhole.on {
+    background: var(--accent-led);
+    box-shadow: 0 0 7px var(--accent-led);
+  }
+
+  .key-trench {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 2.5px;
+    padding: 3px;
+    border-radius: 6px;
+    background: var(--trench-deep);
+    box-shadow:
+      inset 0 1px 2px rgba(0,0,0,0.65),
+      0 1px 0 var(--groove-lt);
+  }
+  .te-key {
+    position: relative;
+    height: 46px;
+    border: none; border-radius: 4px;
+    background: linear-gradient(180deg, var(--key-top) 0%, var(--key-bot) 100%);
+    box-shadow:
+      inset 0 1px 0 var(--key-border-hi),
+      inset 0 -1px 0 rgba(0,0,0,0.16),
+      0 1.5px 2px var(--key-shadow);
+    color: var(--ink);
+    cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    transition: transform 0.06s ease, filter 0.1s ease;
+  }
+  .te-key:hover { filter: brightness(1.03); }
+  .te-key:active, .te-key.pressed {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.28);
+  }
+  .te-key.active-key {
+    box-shadow:
+      inset 0 1px 0 var(--key-border-hi),
+      inset 0 -1px 0 rgba(0,0,0,0.22),
+      0 1px 2px var(--key-shadow);
+  }
+  .te-key.export-key {
+    background: linear-gradient(180deg, #ee5e34 0%, var(--accent) 100%);
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.42),
+      inset 0 -1px 0 rgba(0,0,0,0.28),
+      0 1.5px 2.5px var(--key-shadow);
+  }
+  .te-key .k-num {
+    font-family: var(--font-mono); font-size: 9px; font-weight: 500; opacity: 0.55;
+    line-height: 1;
+  }
+  .te-key .k-code {
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.02em; line-height: 1;
+  }
+
+  /* Custom 1px Architectural Geometric TE Pictograms (ZERO SF Symbols!) */
+  svg.te-ico {
+    width: 16px; height: 16px;
+    stroke: currentColor; fill: none;
+    stroke-width: 1.2; stroke-linecap: square; stroke-linejoin: miter;
+  }
+</style>
+</head>
+<body>
+<div class="chassis">
+  <span class="screw sc-tl"></span>
+  <span class="screw sc-tr"></span>
+  <span class="screw sc-bl"></span>
+  <span class="screw sc-br"></span>
+
+  <!-- UPPER HALF: FLUSH ALL-GLASS OPTICAL VIEWFINDER -->
+  <section class="monitor">
+    <div class="monitor-head">
+      <div class="mon-left">
+        <span class="mon-led" id="monLed"></span>
+        <span class="mon-strong" id="monStageTitle">DEVELOP // PORTRA 400</span>
+        <span id="monMeta">C-41 · 36MM · ENDURA · 1536×1024</span>
+      </div>
+      <div class="mon-right">
+        <button class="mon-chip" id="monStripBtn">STRIP</button>
+        <button class="mon-chip" id="monSplitBtn">SPLIT</button>
+        <button class="mon-chip" id="monQuadBtn">4-OUT</button>
+        <span class="mon-strong" id="monEvBadge">+0.50 EV</span>
+      </div>
+    </div>
+
+    <div class="monitor-stage">
+      <div class="monitor-photo-wrap" id="monPhotoWrap">
+        <img id="monPhoto" src="plates/portra400_p05.jpg" alt="Film Computer Render" />
+        <div class="te-split" id="teSplit">
+          <img id="teNeutral" src="plates/neutral.jpg" alt="Neutral" />
+          <div class="te-split-line" id="teSplitLine"></div>
+          <span class="te-split-lbl" style="left:10px;">NEUTRAL</span>
+          <span class="te-split-lbl" style="right:10px;" id="teSplitStock">PORTRA 400</span>
+        </div>
+      </div>
+
+      <div class="te-quad" id="teQuad">
+        <div class="te-quad-card active" data-out="endura"><img src="plates/portra400_00.jpg" alt="Endura" /><span>01 ENDURA</span></div>
+        <div class="te-quad-card" data-out="ca2"><img src="plates/portra400_ca2.jpg" alt="Crystal Archive" /><span>02 CA II</span></div>
+        <div class="te-quad-card" data-out="2383"><img src="plates/portra400_2383.jpg" alt="2383" /><span>03 KODAK 2383</span></div>
+        <div class="te-quad-card" data-out="scanm"><img src="plates/portra400_scanm.jpg" alt="Scan M" /><span>04 LAB SCAN M</span></div>
+      </div>
+    </div>
+
+    <div class="te-strip" id="teStrip">
+      <div class="te-strip-tile" data-ev="-1.0"><img src="plates/portra400_m10.jpg" alt="-1.0" /><span>-1.0 EV</span></div>
+      <div class="te-strip-tile" data-ev="-0.5"><img src="plates/portra400_m05.jpg" alt="-0.5" /><span>-0.5 EV</span></div>
+      <div class="te-strip-tile" data-ev="0.0"><img src="plates/portra400_00.jpg" alt="0.0" /><span>0.0 EV</span></div>
+      <div class="te-strip-tile active" data-ev="0.5"><img src="plates/portra400_p05.jpg" alt="+0.5" /><span>+0.5 EV</span></div>
+      <div class="te-strip-tile" data-ev="1.0"><img src="plates/portra400_p10.jpg" alt="+1.0" /><span>+1.0 EV</span></div>
+    </div>
+  </section>
+
+  <!-- LOWER HALF: ORTHOGONAL STOCKHOLM CNC INSTRUMENT FACEPLATE -->
+  <section class="deck">
+    <!-- 1. LASER-DRILLED GRILL + TP-7 MOTORIZED BRUSHED-ALUMINUM FILM REEL -->
+    <div class="mod-reel">
+      <div>
+        <div class="brand-plate">
+          <div>
+            <div class="te-wordmark">op–fc</div>
+            <div class="te-serial">se-116 45 · 81λ</div>
+          </div>
+          <div class="finish-switch">
+            <button class="fin-btn active" data-fin="field">fld</button>
+            <button class="fin-btn" data-fin="opxy">xy</button>
+          </div>
+        </div>
+        <div class="speaker-grill" id="speakerGrill"></div>
+      </div>
+
+      <div class="tp7-wrap">
+        <canvas class="tp7-canvas" id="tp7Canvas" width="252" height="252" title="Spin motorized film reel to scrub EV"></canvas>
+        <div class="tp7-caption">
+          <span>reel scrub</span>
+          <strong id="tp7StockTag">P400 · C-41</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. FLUSH HIGH-RES BLACK OLED ISOMETRIC VECTOR DISPLAY -->
+    <div class="mod-oled">
+      <div class="oled-bezel">
+        <canvas id="oledCanvas" width="792" height="444"></canvas>
+      </div>
+      <div class="oled-foot">
+        <div class="gate-row" id="gateRow">
+          <button class="gate-item" data-mm="16"><span class="g-dot"></span>16mm</button>
+          <button class="gate-item active" data-mm="36"><span class="g-dot"></span>36mm</button>
+          <button class="gate-item" data-mm="56"><span class="g-dot"></span>56mm</button>
+          <button class="gate-item" data-mm="90"><span class="g-dot"></span>90mm</button>
+        </div>
+        <span id="oledFootRight">field system · rev 02</span>
+      </div>
+    </div>
+
+    <!-- 3. FOUR PHOTOREALISTIC 3D CYLINDRICAL ENCODERS -->
+    <div class="mod-encoders">
+      <div class="enc-header">
+        <span id="encSubtitle">emulsion &amp; optics</span>
+        <code id="encStageCode">CH 01 / DEV</code>
+      </div>
+
+      <div class="enc-row">
+        <div class="enc-slot">
+          <div class="enc-lbl"><span class="enc-pip" id="pip0"></span><span id="lbl0">film ev</span></div>
+          <canvas class="enc-canvas" id="enc0" width="164" height="172"></canvas>
+          <div class="enc-val mod" id="val0">+0.50</div>
+        </div>
+        <div class="enc-slot">
+          <div class="enc-lbl"><span class="enc-pip" id="pip1"></span><span id="lbl1">grain</span></div>
+          <canvas class="enc-canvas" id="enc1" width="164" height="172"></canvas>
+          <div class="enc-val" id="val1">1.00×</div>
+        </div>
+        <div class="enc-slot">
+          <div class="enc-lbl"><span class="enc-pip" id="pip2"></span><span id="lbl2">halation</span></div>
+          <canvas class="enc-canvas" id="enc2" width="164" height="172"></canvas>
+          <div class="enc-val" id="val2">1.00×</div>
+        </div>
+        <div class="enc-slot">
+          <div class="enc-lbl"><span class="enc-pip" id="pip3"></span><span id="lbl3">diffusion</span></div>
+          <canvas class="enc-canvas" id="enc3" width="164" height="172"></canvas>
+          <div class="enc-val" id="val3">1.00×</div>
+        </div>
+      </div>
+
+      <div class="enc-footer">
+        <div class="meter-col"><span>manual</span><strong id="mManual">+0.50</strong></div>
+        <div class="meter-col"><span>lab tech</span><strong id="mLab">0.00</strong></div>
+        <div class="meter-col"><span>total</span><strong id="mTotal">+0.50 ev</strong></div>
+      </div>
+    </div>
+
+    <!-- 4. CONTIGUOUS OP-1 / OP-XY SQUARE SCISSOR-SWITCH KEY MATRIX -->
+    <div class="mod-keys">
+      <div class="matrix-head">
+        <span>mode &amp; emulsion matrix</span>
+        <span id="matrixModeTag">8-BANK DIRECT</span>
+      </div>
+
+      <div class="key-bank">
+        <!-- Row 1: Mode & Optical Function Keys (8 contiguous square scissor keys) -->
+        <div class="key-row-wrap">
+          <div class="key-legends">
+            <div class="key-leg"><span class="pinhole on" id="led-develop"></span>dev</div>
+            <div class="key-leg"><span class="pinhole" id="led-output"></span>out</div>
+            <div class="key-leg"><span class="pinhole" id="led-finish"></span>fin</div>
+            <div class="key-leg"><span class="pinhole" id="led-strip"></span>str</div>
+            <div class="key-leg"><span class="pinhole" id="led-split"></span>spl</div>
+            <div class="key-leg"><span class="pinhole" id="led-quad"></span>4×</div>
+            <div class="key-leg"><span class="pinhole on" id="led-lab"></span>lab</div>
+            <div class="key-leg"><span class="pinhole"></span>exp</div>
+          </div>
+          <div class="key-trench" id="modeKeys">
+            <button class="te-key active-key" data-cmd="develop" title="Develop Stage">
+              <svg class="te-ico" viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12"/><path d="M5 3v12M13 3v12M2 6h3M2 9h3M2 12h3M13 6h3M13 9h3M13 12h3"/></svg>
+            </button>
+            <button class="te-key" data-cmd="output" title="Output / Enlarger Stage">
+              <svg class="te-ico" viewBox="0 0 18 18"><path d="M6 3h6v3H6zM7 6l-4 9h12l-4-9M2 15h14"/></svg>
+            </button>
+            <button class="te-key" data-cmd="finish" title="Finish / Signal Scope">
+              <svg class="te-ico" viewBox="0 0 18 18"><path d="M2 14C5 14 7 4 11 4c2 0 3 5 5 5M2 15h14"/></svg>
+            </button>
+            <button class="te-key" data-cmd="strip" title="5-Stop Exposure Strip">
+              <svg class="te-ico" viewBox="0 0 18 18"><rect x="2" y="4" width="14" height="10"/><path d="M6.6 4v10M11.3 4v10"/></svg>
+            </button>
+            <button class="te-key" data-cmd="split" title="Split Compare vs Neutral">
+              <svg class="te-ico" viewBox="0 0 18 18"><rect x="2" y="4" width="14" height="10"/><path d="M9 1.5v15"/></svg>
+            </button>
+            <button class="te-key" data-cmd="quad" title="4-Output Proof Sheet">
+              <svg class="te-ico" viewBox="0 0 18 18"><rect x="2" y="2" width="6" height="6"/><rect x="10" y="2" width="6" height="6"/><rect x="2" y="10" width="6" height="6"/><rect x="10" y="10" width="6" height="6"/></svg>
+            </button>
+            <button class="te-key active-key" data-cmd="lab" title="Toggle Lab Tech Metering">
+              <svg class="te-ico" viewBox="0 0 18 18"><circle cx="9" cy="9" r="5.5"/><circle cx="9" cy="9" r="1.5"/><path d="M9 1.5v2M9 14.5v2M1.5 9h2M14.5 9h2"/></svg>
+            </button>
+            <button class="te-key export-key" data-cmd="export" title="Export 16-bit + Recipe">
+              <svg class="te-ico" viewBox="0 0 18 18"><path d="M4.5 13.5L13.5 4.5M7 4.5h6.5V11"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 2: 8 Direct Emulsion Bank Keys (OP-XY smooth grayscale gradient in Stealth!) -->
+        <div class="key-row-wrap">
+          <div class="key-legends" id="stockLeds"></div>
+          <div class="key-trench" id="stockKeys"></div>
+        </div>
+      </div>
+
+      <div class="matrix-head" style="margin-top:4px; margin-bottom:0;">
+        <span id="activeStockSummary">portra 400 · color negative · endura</span>
+        <span id="labStatusFoot">lab: standby</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<canvas id="teHistCanvas" width="96" height="64" style="display:none;"></canvas>
+
+<script>
+(() => {
+  const STOCKS = [
+    { id: "portra400", num: "1", code: "P400", name: "Portra 400", chem: "C-41", proc: "color negative", out: "endura", plate: "plates/portra400_00.jpg", hasStops: true },
+    { id: "cinestill800t", num: "2", code: "800T", name: "CineStill 800T", chem: "CS-41", proc: "tungsten negative", out: "endura", plate: "plates/cinestill800t.jpg" },
+    { id: "pro400h", num: "3", code: "400H", name: "Pro 400H", chem: "C-41", proc: "color negative", out: "ca ii", plate: "plates/pro400h.jpg" },
+    { id: "ektar100", num: "4", code: "EK100", name: "Ektar 100", chem: "C-41", proc: "color negative", out: "endura", plate: "plates/ektar100.jpg" },
+    { id: "ektachrome100", num: "5", code: "E100", name: "Ektachrome 100", chem: "E-6", proc: "reversal slide", out: "lightbox", plate: "plates/ektachrome100.jpg" },
+    { id: "velvia50", num: "6", code: "V50", name: "Velvia 50", chem: "E-6", proc: "reversal slide", out: "lightbox", plate: "plates/velvia50.jpg" },
+    { id: "kodachrome64", num: "7", code: "K64", name: "Kodachrome 64", chem: "K-14", proc: "reversal slide", out: "lightbox", plate: "plates/kodachrome64.jpg" },
+    { id: "original01", num: "8", code: "O01", name: "Original 01", chem: "POS", proc: "authored positive", out: "d50", plate: "plates/original01.jpg" }
+  ];
+
+  const STOP_PLATES = [
+    { ev: -1.5, src: "plates/portra400_m15.jpg" },
+    { ev: -1.0, src: "plates/portra400_m10.jpg" },
+    { ev: -0.5, src: "plates/portra400_m05.jpg" },
+    { ev: 0.0,  src: "plates/portra400_00.jpg" },
+    { ev: 0.5,  src: "plates/portra400_p05.jpg" },
+    { ev: 1.0,  src: "plates/portra400_p10.jpg" },
+    { ev: 1.5,  src: "plates/portra400_p15.jpg" }
+  ];
+
+  const OUTPUTS = [
+    { id: "endura", label: "ENDURA", short: "endr", src: "plates/portra400_00.jpg" },
+    { id: "ca2",    label: "CRYSTAL ARCHIVE", short: "ca ii", src: "plates/portra400_ca2.jpg" },
+    { id: "2383",   label: "KODAK 2383", short: "2383", src: "plates/portra400_2383.jpg" },
+    { id: "scanm",  label: "LAB SCAN M", short: "scan m", src: "plates/portra400_scanm.jpg" }
+  ];
+
+  // Authentic muted Scandinavian OP-1 Field cap palette vs OP-XY 4-step monochrome grays!
+  const FIELD_CAPS = [
+    { fill: "#e24e25", hi: "#f47852", lo: "#b33414", notch: "#ffffff", oled: "#f05a2e" }, // Field Vermilion
+    { fill: "#5a9ac0", hi: "#82b7d7", lo: "#3b7598", notch: "#ffffff", oled: "#64acd6" }, // Pale Cerulean
+    { fill: "#d4983a", hi: "#e6b664", lo: "#a36f1f", notch: "#18191b", oled: "#e2a948" }, // Field Ochre
+    { fill: "#dfddd5", hi: "#f3f2ec", lo: "#b9b7ae", notch: "#1c1d20", oled: "#eae8e0" }  // Warm Matte Stone
+  ];
+  const OPXY_CAPS = [
+    { fill: "#d8d8d4", hi: "#efefec", lo: "#a8a8a3", notch: "#141518", oled: "#f2f2ef" },
+    { fill: "#9c9da1", hi: "#babbc0", lo: "#727478", notch: "#141518", oled: "#b4b6bc" },
+    { fill: "#5e6066", hi: "#7b7d84", lo: "#3e4046", notch: "#f2f2ef", oled: "#7f828a" },
+    { fill: "#2e3035", hi: "#474a51", lo: "#191a1d", notch: "#ff3126", oled: "#ff3a2e" }
+  ];
+
+  // OP-XY Iconic 8-step smooth dark-to-light grayscale key gradient
+  const OPXY_KEY_SHADES = [
+    ["#232428", "#1a1b1f", "#d6d7da"],
+    ["#32343a", "#26282d", "#dedfe2"],
+    ["#464850", "#383a41", "#e8e9ec"],
+    ["#5e6068", "#4d4f57", "#f2f2f4"],
+    ["#7b7d84", "#686a71", "#ffffff"],
+    ["#9c9ea4", "#888a90", "#141518"],
+    ["#c2c3c7", "#aeafb4", "#141518"],
+    ["#e8e8e4", "#d5d5d0", "#141518"]
+  ];
+
+  const state = {
+    finish: "field", // field | opxy
+    stage: "develop", // develop | output | finish
+    stockId: "portra400",
+    gate: 36,
+    ev: 0.50,
+    grain: 1.15,
+    halation: 1.25,
+    diffusion: 0.90,
+    printEv: 0.25,
+    warmth: 0.14,
+    tint: -0.06,
+    outputIdx: 0,
+    finEv: 0.15,
+    finCon: 22,
+    finShd: 14,
+    finHlt: -16,
+    lab: true,
+    strip: false,
+    split: false,
+    quad: false,
+    reelAngle: 0.42,
+    histR: [], histG: [], histB: []
+  };
+
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("finish") === "opxy") state.finish = "opxy";
+  if (["develop", "output", "finish"].includes(qs.get("stage"))) state.stage = qs.get("stage");
+  if (qs.get("stock") && STOCKS.some(s => s.id === qs.get("stock"))) state.stockId = qs.get("stock");
+  if (qs.get("strip") === "1") state.strip = true;
+  if (qs.get("split") === "1") state.split = true;
+  if (qs.get("quad") === "1") state.quad = true;
+  if (qs.get("ev") !== null) state.ev = parseFloat(qs.get("ev")) || 0;
+
+  const $ = id => document.getElementById(id);
+  const monPhoto = $("monPhoto");
+
+  // Populate 11x4 authentic micro-drilled acoustic grill holes
+  const grill = $("speakerGrill");
+  for (let i = 0; i < 44; i++) {
+    const h = document.createElement("span");
+    h.className = "grill-hole";
+    grill.appendChild(h);
+  }
+
+  function activeStock() { return STOCKS.find(s => s.id === state.stockId) || STOCKS[0]; }
+  function activeOutput() { return OUTPUTS[state.outputIdx] || OUTPUTS[0]; }
+  function caps() { return state.finish === "opxy" ? OPXY_CAPS : FIELD_CAPS; }
+  function fmtS(v, dec = 2) {
+    const c = Math.abs(v) < 0.004 ? 0 : v;
+    return (c > 0 ? "+" : c < 0 ? "−" : "") + Math.abs(c).toFixed(dec);
+  }
+
+  // Real RGB Histogram Sampler from actual displayed Film Computer plate
+  function sampleRGBHistogram() {
+    const cv = $("teHistCanvas");
+    const ctx = cv.getContext("2d", { willReadFrequently: true });
+    const bins = 48;
+    const hr = new Array(bins).fill(0), hg = new Array(bins).fill(0), hb = new Array(bins).fill(0);
+    let ok = false;
+    if (monPhoto.complete && monPhoto.naturalWidth) {
+      try {
+        ctx.drawImage(monPhoto, 0, 0, cv.width, cv.height);
+        const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        for (let i = 0; i < d.length; i += 4) {
+          hr[Math.min(bins - 1, Math.floor(d[i] / 256 * bins))]++;
+          hg[Math.min(bins - 1, Math.floor(d[i+1] / 256 * bins))]++;
+          hb[Math.min(bins - 1, Math.floor(d[i+2] / 256 * bins))]++;
+        }
+        const all = [...hr, ...hg, ...hb].sort((a,b) => a - b);
+        const p96 = Math.max(1, all[Math.floor(all.length * 0.96)]);
+        state.histR = hr.map(v => Math.min(1, Math.pow(v / p96, 0.58)));
+        state.histG = hg.map(v => Math.min(1, Math.pow(v / p96, 0.58)));
+        state.histB = hb.map(v => Math.min(1, Math.pow(v / p96, 0.58)));
+        ok = true;
+      } catch (_) {}
+    }
+    if (!ok) {
+      for (let i = 0; i < bins; i++) {
+        const t = i / (bins - 1);
+        state.histR[i] = Math.min(1, 0.25 + 0.55 * Math.exp(-Math.pow((t - 0.68) * 3.8, 2)) + 0.45 * Math.exp(-Math.pow((t - 0.14) * 7, 2)));
+        state.histG[i] = Math.min(1, 0.20 + 0.48 * Math.exp(-Math.pow((t - 0.52) * 3.5, 2)) + 0.55 * Math.exp(-Math.pow((t - 0.16) * 6, 2)));
+        state.histB[i] = Math.min(1, 0.18 + 0.52 * Math.exp(-Math.pow((t - 0.36) * 3.4, 2)) + 0.65 * Math.exp(-Math.pow((t - 0.12) * 7, 2)));
+      }
+    }
+  }
+
+  // =========================================================================
+  // 1. PHOTOREALISTIC TP-7 MOTORIZED BRUSHED-ALUMINUM FILM REEL (2x Canvas)
+  // =========================================================================
+  function drawTP7Reel() {
+    const cv = $("tp7Canvas");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const cx = W / 2, cy = H / 2;
+    const isXY = state.finish === "opxy";
+    ctx.clearRect(0, 0, W, H);
+
+    const R = W * 0.44;
+    // Recessed CNC pocket shadow
+    ctx.beginPath();
+    ctx.arc(cx, cy, R + 7, 0, Math.PI * 2);
+    ctx.fillStyle = isXY ? "#090a0d" : "#b8b7b0";
+    ctx.fill();
+    ctx.strokeStyle = isXY ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Directional 135° cast shadow under machined disc
+    ctx.save();
+    ctx.shadowColor = isXY ? "rgba(0,0,0,0.75)" : "rgba(0,0,0,0.28)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 5;
+    ctx.shadowOffsetY = 8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = isXY ? "#282a2f" : "#d8d7d1";
+    ctx.fill();
+    ctx.restore();
+
+    // TRUE CONICAL BRUSHED-METAL ANISOTROPIC REFLECTION!
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    const conic = ctx.createConicGradient(state.reelAngle - 0.6, cx, cy);
+    if (isXY) {
+      conic.addColorStop(0.00, "#3a3c42");
+      conic.addColorStop(0.16, "#1f2024");
+      conic.addColorStop(0.32, "#464951");
+      conic.addColorStop(0.48, "#1b1c20");
+      conic.addColorStop(0.66, "#3e4047");
+      conic.addColorStop(0.84, "#1a1b1f");
+      conic.addColorStop(1.00, "#3a3c42");
+    } else {
+      conic.addColorStop(0.00, "#f0efea");
+      conic.addColorStop(0.16, "#c6c5be");
+      conic.addColorStop(0.34, "#f5f4f0");
+      conic.addColorStop(0.50, "#bebdb6");
+      conic.addColorStop(0.68, "#eeeee9");
+      conic.addColorStop(0.85, "#c2c1ba");
+      conic.addColorStop(1.00, "#f0efea");
+    }
+    ctx.fillStyle = conic;
+    ctx.fillRect(0, 0, W, H);
+
+    // Fine lathe-turned concentric micro-grooves
+    for (let r = 24; r < R; r += 3.2) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = isXY ? "rgba(255,255,255,0.032)" : "rgba(0,0,0,0.045)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Chamfered outer rim highlight
+    ctx.beginPath();
+    ctx.arc(cx, cy, R - 1, 0, Math.PI * 2);
+    ctx.strokeStyle = isXY ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Rotating TP-7 machined finger dimple & laser index mark
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(state.reelAngle);
+
+    // Finger-scrub recessed dimple
+    const dx = 0, dy = -R * 0.56, dr = 16;
+    const dimp = ctx.createRadialGradient(dx + 4, dy + 5, 2, dx, dy, dr);
+    if (isXY) {
+      dimp.addColorStop(0, "#101114");
+      dimp.addColorStop(0.75, "#26282e");
+      dimp.addColorStop(1, "#3f424a");
+    } else {
+      dimp.addColorStop(0, "#b2b1aa");
+      dimp.addColorStop(0.75, "#d8d7d0");
+      dimp.addColorStop(1, "#f6f5f0");
+    }
+    ctx.beginPath();
+    ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+    ctx.fillStyle = dimp;
+    ctx.fill();
+    ctx.strokeStyle = isXY ? "rgba(0,0,0,0.5)" : "rgba(0,0,0,0.16)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Subtle engraved radial hairline
+    ctx.beginPath();
+    ctx.moveTo(0, -R + 5);
+    ctx.lineTo(0, -R + 18);
+    ctx.strokeStyle = isXY ? "#ff3126" : "#e24e25";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+
+    // Central anodized spindle cup
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fillStyle = isXY ? "#101114" : "#3a3c40";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+    ctx.fillStyle = isXY ? "#282a30" : "#c8c7c0";
+    ctx.fill();
+  }
+
+  // =========================================================================
+  // 2. PHOTOREALISTIC 3D CYLINDRICAL ENCODERS (135° Studio Lighting + Cast Shadow!)
+  // =========================================================================
+  function drawEncoder(index, fraction) {
+    const cv = $("enc" + index);
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const cx = W / 2, cy = H / 2 - 2;
+    const isXY = state.finish === "opxy";
+    const cap = caps()[index];
+    ctx.clearRect(0, 0, W, H);
+
+    const R = 52;
+    const angle = (-135 + Math.max(0, Math.min(1, fraction)) * 270) * Math.PI / 180;
+
+    // 1. Laser-etched 19-tick calibration arc on the aluminum chassis
+    for (let i = 0; i <= 18; i++) {
+      const a = (-135 + (i / 18) * 270 - 90) * Math.PI / 180;
+      const major = i % 9 === 0 || i === 3 || i === 6 || i === 12 || i === 15;
+      const r0 = R + 12;
+      const r1 = r0 + (major ? 7.5 : 4);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.strokeStyle = i === 9 ? (isXY ? "#ff3126" : "#e24e25") : (isXY ? "rgba(255,255,255,0.28)" : "rgba(23,24,26,0.34)");
+      ctx.lineWidth = i === 9 ? 2.2 : (major ? 1.5 : 1);
+      ctx.stroke();
+    }
+
+    // 2. Deep milled circular pocket recess
+    ctx.beginPath();
+    ctx.arc(cx, cy, R + 6, 0, Math.PI * 2);
+    ctx.fillStyle = isXY ? "#0c0d10" : "#b8b7b0";
+    ctx.fill();
+    ctx.strokeStyle = isXY ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 3. REALISTIC ELONGATED 135° DIRECTIONAL STUDIO CAST SHADOW!
+    ctx.save();
+    ctx.fillStyle = isXY ? "rgba(0,0,0,0.72)" : "rgba(20,21,24,0.26)";
+    ctx.filter = "blur(9px)";
+    ctx.beginPath();
+    ctx.ellipse(cx + 9, cy + 14, R * 0.96, R * 0.92, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Cylindrical Side Wall (offset slightly +3,+4 to create genuine 3D height extrusion!)
+    const wallGrad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+    wallGrad.addColorStop(0, cap.hi);
+    wallGrad.addColorStop(0.55, cap.fill);
+    wallGrad.addColorStop(1, cap.lo);
+    ctx.beginPath();
+    ctx.arc(cx + 2, cy + 4, R, 0, Math.PI * 2);
+    ctx.fillStyle = wallGrad;
+    ctx.fill();
+
+    // Subtle dark contact AO ring around base skirt
+    ctx.beginPath();
+    ctx.arc(cx + 2, cy + 4, R, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(0,0,0,0.30)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 5. Elevated Top Face of Cylindrical Shaft (shifted -2,-3 toward key light)
+    const tx = cx - 1.5, ty = cy - 2.5, topR = R - 5.5;
+    const topGrad = ctx.createRadialGradient(tx - topR * 0.38, ty - topR * 0.38, 4, tx, ty, topR * 1.15);
+    topGrad.addColorStop(0, cap.hi);
+    topGrad.addColorStop(0.62, cap.fill);
+    topGrad.addColorStop(1, cap.lo);
+
+    ctx.beginPath();
+    ctx.arc(tx, ty, topR, 0, Math.PI * 2);
+    ctx.fillStyle = topGrad;
+    ctx.fill();
+
+    // Crisp chamfered specular rim catching top-left studio light
+    const rimGrad = ctx.createLinearGradient(tx - topR, ty - topR, tx + topR, ty + topR);
+    rimGrad.addColorStop(0, "rgba(255,255,255,0.68)");
+    rimGrad.addColorStop(0.45, "rgba(255,255,255,0.08)");
+    rimGrad.addColorStop(1, "rgba(0,0,0,0.34)");
+    ctx.beginPath();
+    ctx.arc(tx, ty, topR, 0, Math.PI * 2);
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Subtle concave inner cap dish
+    const dishGrad = ctx.createLinearGradient(tx - 24, ty - 24, tx + 24, ty + 24);
+    dishGrad.addColorStop(0, "rgba(0,0,0,0.12)");
+    dishGrad.addColorStop(1, "rgba(255,255,255,0.12)");
+    ctx.beginPath();
+    ctx.arc(tx, ty, topR * 0.72, 0, Math.PI * 2);
+    ctx.fillStyle = dishGrad;
+    ctx.fill();
+
+    // Laser-etched machined indicator slot
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(angle);
+    ctx.fillStyle = cap.notch;
+    ctx.beginPath();
+    ctx.roundRect(-2.6, -topR + 6, 5.2, 18, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 3. ICONIC OP-1 / OP-XY ISOMETRIC BLACK OLED VECTOR INSTRUMENT DISPLAY!
+  // =========================================================================
+  function drawOLED() {
+    const cv = $("oledCanvas");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const cp = caps();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#030405";
+    ctx.fillRect(0, 0, W, H);
+
+    // Razor-thin architectural OLED coordinate grid
+    ctx.strokeStyle = "rgba(255,255,255,0.055)";
+    ctx.lineWidth = 1;
+    for (let x = 44; x < W; x += 44) {
+      ctx.beginPath(); ctx.moveTo(x, 38); ctx.lineTo(x, H - 48); ctx.stroke();
+    }
+    for (let y = 78; y < H - 48; y += 44) {
+      ctx.beginPath(); ctx.moveTo(16, y); ctx.lineTo(W - 16, y); ctx.stroke();
+    }
+
+    const stock = activeStock();
+
+    // Top OLED Status Line
+    ctx.fillStyle = cp[0].oled;
+    ctx.beginPath(); ctx.arc(24, 22, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = `600 18px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = "#f2f2ef";
+    ctx.textAlign = "left";
+    const headMap = {
+      develop: `IRIS & EMULSION // ${stock.code}`,
+      output:  `ENLARGER // ${activeOutput().label}`,
+      finish:  `SIGNAL SCOPE // ${stock.code}`
+    };
+    ctx.fillText(headMap[state.stage], 38, 28);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(255,255,255,0.48)";
+    ctx.font = `400 16px "IBM Plex Mono", monospace`;
+    ctx.fillText(`${stock.chem} · ${state.gate}MM · 81λ`, W - 20, 28);
+
+    // Hairline top divider
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    ctx.fillRect(16, 40, W - 32, 1);
+
+    if (state.stage === "develop") {
+      drawOLEDDevelop(ctx, W, H, cp);
+    } else if (state.stage === "output") {
+      drawOLEDEnlarger(ctx, W, H, cp);
+    } else {
+      drawOLEDFinish(ctx, W, H, cp);
+    }
+
+    // Bottom 4-column telemetry strip matched 1:1 to the 4 physical encoders
+    const footY = H - 46;
+    ctx.fillStyle = "rgba(255,255,255,0.04)";
+    ctx.fillRect(0, footY, W, 46);
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.fillRect(0, footY, W, 1);
+
+    const cells = encoderSpecs();
+    const colW = W / 4;
+    cells.forEach((c, i) => {
+      const x0 = i * colW + 18;
+      ctx.fillStyle = cp[i].oled;
+      ctx.fillRect(x0, footY + 14, 5, 18);
+      ctx.font = `600 15px "IBM Plex Mono", monospace`;
+      ctx.textAlign = "left";
+      ctx.fillStyle = cp[i].oled;
+      ctx.fillText(c.oledTag, x0 + 12, footY + 28);
+      ctx.fillStyle = "#f4f4f0";
+      ctx.fillText(c.valText, x0 + 62, footY + 28);
+    });
+  }
+
+  // DEVELOP OLED: Mechanical 8-Blade Shutter Iris + Isometric 3-Layer Silver Halide Emulsion Stack!
+  function drawOLEDDevelop(ctx, W, H, cp) {
+    // LEFT HALF: 8-BLADE MECHANICAL IRIS APERTURE reacting live to Film EV!
+    const ix = 185, iy = 216, outerR = 112;
+    const evNorm = (state.ev + 1.5) / 3.0; // 0..1
+    const irisOpen = 24 + evNorm * 58; // physical opening radius!
+
+    // Outer calibrated aperture ring
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(ix, iy, outerR, 0, Math.PI * 2); ctx.stroke();
+
+    // Exposure ticks around aperture
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const maj = i % 6 === 0;
+      ctx.beginPath();
+      ctx.moveTo(ix + Math.cos(a) * (outerR + 4), iy + Math.sin(a) * (outerR + 4));
+      ctx.lineTo(ix + Math.cos(a) * (outerR + (maj ? 13 : 8)), iy + Math.sin(a) * (outerR + (maj ? 13 : 8)));
+      ctx.strokeStyle = maj ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.2)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // 8 Interlocking Geometric Shutter Blades
+    ctx.save();
+    ctx.beginPath(); ctx.arc(ix, iy, outerR - 4, 0, Math.PI * 2); ctx.clip();
+    const blades = 8;
+    for (let b = 0; b < blades; b++) {
+      const a0 = (b / blades) * Math.PI * 2 + evNorm * 0.45;
+      const a1 = ((b + 1.65) / blades) * Math.PI * 2 + evNorm * 0.45;
+      const px = ix + Math.cos(a0) * irisOpen;
+      const py = iy + Math.sin(a0) * irisOpen;
+      const qx = ix + Math.cos(a1) * (outerR + 20);
+      const qy = iy + Math.sin(a1) * (outerR + 20);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(qx, qy);
+      ctx.strokeStyle = cp[0].oled;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Inner glowing optical gate ring
+    ctx.beginPath();
+    ctx.arc(ix, iy, irisOpen, 0, Math.PI * 2);
+    ctx.strokeStyle = "#f2f2ef";
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Center EV readout inside aperture
+    ctx.font = `600 26px "IBM Plex Mono", monospace`;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f2f2ef";
+    ctx.fillText(fmtS(state.ev), ix, iy + 8);
+    ctx.font = `400 13px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = cp[0].oled;
+    ctx.fillText("FILM EV", ix, iy + 27);
+
+    // Vertical hairline split
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(372, 54); ctx.lineTo(372, H - 58); ctx.stroke();
+
+    // RIGHT HALF: 30° ISOMETRIC 3-LAYER FLOATING EMULSION STACK!
+    const sx = 626, baseY = 282;
+    const planeW = 114, planeH = 38;
+    const layers = [
+      { dy: 0,    col: cp[2].oled, lbl: "03 HALATION" },
+      { dy: -68,  col: cp[3].oled, lbl: "02 MTF" },
+      { dy: -136, col: cp[1].oled, lbl: "01 GRAIN" }
+    ];
+
+    // Vertical optical ray passing through all 3 isometric emulsion planes (width scales with Diffusion!)
+    const beamR = 12 + state.diffusion * 22;
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.065)";
+    ctx.beginPath();
+    ctx.moveTo(sx - 6, baseY - 172);
+    ctx.lineTo(sx + 6, baseY - 172);
+    ctx.lineTo(sx + beamR, baseY + 12);
+    ctx.lineTo(sx - beamR, baseY + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.34)";
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+
+    layers.forEach((L, idx) => {
+      const cy = baseY + L.dy;
+      // Isometric diamond plate
+      ctx.beginPath();
+      ctx.moveTo(sx, cy - planeH);
+      ctx.lineTo(sx + planeW, cy);
+      ctx.lineTo(sx, cy + planeH);
+      ctx.lineTo(sx - planeW, cy);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255,255,255,0.025)";
+      ctx.fill();
+      ctx.strokeStyle = L.col;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Layer-specific live optical micro-physics!
+      if (idx === 0) {
+        // Halation concentric bounce ellipse on base layer
+        const hr = 14 + state.halation * 28;
+        ctx.beginPath();
+        ctx.ellipse(sx, cy, hr, hr * 0.32, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = cp[0].oled;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(sx, cy, hr * 0.52, hr * 0.16, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = cp[2].oled;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      } else if (idx === 1) {
+        // Diffusion MTF scatter ring
+        const dr = 12 + state.diffusion * 26;
+        ctx.beginPath();
+        ctx.ellipse(sx, cy, dr, dr * 0.30, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = cp[3].oled;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        // Silver halide grain crystals on top layer
+        const count = Math.round(12 + state.grain * 26);
+        let seed = 7331;
+        ctx.fillStyle = cp[1].oled;
+        for (let g = 0; g < count; g++) {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const u = ((seed & 0xffff) / 65535) * 2 - 1;
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const v = ((seed & 0xffff) / 65535) * 2 - 1;
+          if (Math.abs(u) + Math.abs(v) > 0.85) continue;
+          ctx.fillRect(sx + u * planeW * 0.82 - 1.5, cy + v * planeH * 0.82 - 1.5, 3, 3);
+        }
+      }
+
+      // Crisp micro callout tag with clean 1px leader line pointing to diamond vertex (zero text overlap!)
+      ctx.strokeStyle = L.col + "66";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(476, cy);
+      ctx.lineTo(sx - planeW - 8, cy);
+      ctx.stroke();
+
+      ctx.font = `500 12.5px "IBM Plex Mono", monospace`;
+      ctx.textAlign = "left";
+      ctx.fillStyle = L.col;
+      ctx.fillText(L.lbl, 386, cy + 4);
+    });
+  }
+
+  // OUTPUT OLED: Architectural Mechanical Color Enlarger with Moving Bellows & Dichroic Filter Blades!
+  function drawOLEDEnlarger(ctx, W, H, cp) {
+    const cx = W * 0.54;
+    const colX = 164;
+    const baseY = H - 74;
+
+    // Graduated vertical enlarger steel column
+    ctx.strokeStyle = "rgba(255,255,255,0.42)";
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(colX, 66); ctx.lineTo(colX, baseY); ctx.stroke();
+    for (let y = 76; y < baseY; y += 14) {
+      ctx.beginPath(); ctx.moveTo(colX - 8, y); ctx.lineTo(colX, y);
+      ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+
+    // Head height moves physically with Print Exposure!
+    const headY = 128 - state.printEv * 28;
+    // Cantilever arm from column to enlarger head
+    ctx.strokeStyle = "#eaeae5";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(colX, headY + 14);
+    ctx.lineTo(cx - 54, headY + 14);
+    ctx.stroke();
+
+    // Lamp Housing Box (3200K)
+    ctx.strokeStyle = cp[3].oled;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - 54, headY - 20, 108, 44);
+    ctx.fillStyle = cp[0].oled;
+    ctx.beginPath(); ctx.arc(cx, headY + 2, 7, 0, Math.PI * 2); ctx.fill();
+
+    // Accordion Bellows underneath head
+    const belTop = headY + 24, belBot = headY + 68;
+    ctx.beginPath();
+    for (let s = 0; s <= 4; s++) {
+      const y = belTop + (s / 4) * (belBot - belTop);
+      const half = 42 - s * 4 + (s % 2 === 0 ? 6 : -6);
+      if (s === 0) ctx.moveTo(cx - half, y); else ctx.lineTo(cx - half, y);
+    }
+    for (let s = 4; s >= 0; s--) {
+      const y = belTop + (s / 4) * (belBot - belTop);
+      const half = 42 - s * 4 + (s % 2 === 0 ? 6 : -6);
+      ctx.lineTo(cx + half, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = "rgba(255,255,255,0.68)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Sliding Dichroic Warmth (Blue) & Tint (Ochre/Green) Filter Blades!
+    const warmSlide = 48 - (state.warmth + 0.6) * 32;
+    const tintSlide = 48 - (state.tint + 0.45) * 42;
+    ctx.fillStyle = cp[1].oled;
+    ctx.fillRect(cx - 108 + warmSlide, headY + 28, 52, 8);
+    ctx.fillStyle = cp[2].oled;
+    ctx.fillRect(cx + 56 - tintSlide, headY + 42, 52, 8);
+
+    // Projected Enlarger Light Cone onto Baseboard Paper Easel
+    const coneW = 104 + state.printEv * 26;
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, belBot);
+    ctx.lineTo(cx + 22, belBot);
+    ctx.lineTo(cx + coneW, baseY - 12);
+    ctx.lineTo(cx - coneW, baseY - 12);
+    ctx.closePath();
+    ctx.fillStyle = state.finish === "opxy" ? "rgba(255,49,38,0.14)" : "rgba(240,90,46,0.16)";
+    ctx.fill();
+    ctx.strokeStyle = cp[0].oled;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Baseboard Paper Easel with crisp Stock Label
+    ctx.fillStyle = cp[3].oled;
+    ctx.fillRect(colX - 18, baseY - 10, W - colX - 42, 18);
+    ctx.fillStyle = "#040506";
+    ctx.font = `700 13px "IBM Plex Mono", monospace`;
+    ctx.textAlign = "center";
+    ctx.fillText(activeOutput().label, cx, baseY + 3);
+
+    // Technical column callouts on left
+    ctx.textAlign = "left";
+    ctx.font = `500 13px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fillText("3200K LAMP", 26, headY + 6);
+    ctx.fillStyle = cp[1].oled;
+    ctx.fillText(`Y/B ${fmtS(state.warmth)}`, 26, headY + 36);
+    ctx.fillStyle = cp[2].oled;
+    ctx.fillText(`M/G ${fmtS(state.tint)}`, 26, headY + 58);
+  }
+
+  // FINISH OLED: Live Real RGB Histogram + Precision Tone Transfer Curve + Parameter-Lock Pips
+  function drawOLEDFinish(ctx, W, H, cp) {
+    const padX = 28, topY = 58, botY = H - 64;
+    const pw = W - padX * 2, ph = botY - topY;
+
+    const channels = [
+      { arr: state.histB, col: cp[1].oled },
+      { arr: state.histG, col: cp[2].oled },
+      { arr: state.histR, col: cp[0].oled }
+    ];
+    channels.forEach(ch => {
+      if (!ch.arr.length) return;
+      ctx.beginPath();
+      ctx.moveTo(padX, botY);
+      ch.arr.forEach((v, i) => {
+        const x = padX + (i / (ch.arr.length - 1)) * pw;
+        const y = botY - v * ph * 0.88;
+        ctx.lineTo(x, y);
+      });
+      ctx.lineTo(padX + pw, botY);
+      ctx.closePath();
+      ctx.fillStyle = ch.col + "26";
+      ctx.fill();
+
+      ctx.beginPath();
+      ch.arr.forEach((v, i) => {
+        const x = padX + (i / (ch.arr.length - 1)) * pw;
+        const y = botY - v * ph * 0.88;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = ch.col;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    });
+
+    // Crisp Bone Tone Curve overlay
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      let y = Math.max(0, Math.min(1, t * Math.pow(2, state.finEv * 0.42)));
+      const s = y - 0.5;
+      y = Math.max(0, Math.min(1, y + (state.finCon / 100) * s * (1 - 4 * s * s) * 0.65));
+      y = Math.max(0, Math.min(1, y + (state.finShd / 260) * Math.pow(1 - t, 2.2) + (state.finHlt / 260) * Math.pow(t, 2.2)));
+      const px = padX + t * pw, py = botY - y * ph;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = "#f4f4f0";
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  }
+
+  // Context-Aware 4 Encoder Specifications
+  function encoderSpecs() {
+    if (state.stage === "output") {
+      return [
+        { lbl: "print ev", oledTag: "PRT", val: state.printEv, min: -1.5, max: 1.5, def: 0, valText: fmtS(state.printEv), set: v => state.printEv = v },
+        { lbl: "warmth",   oledTag: "WRM", val: state.warmth,  min: -0.6, max: 0.6, def: 0, valText: fmtS(state.warmth),  set: v => state.warmth = v },
+        { lbl: "tint",     oledTag: "TNT", val: state.tint,    min: -0.45, max: 0.45, def: 0, valText: fmtS(state.tint), set: v => state.tint = v },
+        { lbl: "paper",    oledTag: "OUT", val: state.outputIdx, min: 0, max: 3, def: 0, valText: activeOutput().short, set: v => state.outputIdx = Math.round(v) }
+      ];
+    }
+    if (state.stage === "finish") {
+      return [
+        { lbl: "exposure",   oledTag: "EV",  val: state.finEv,  min: -2, max: 2, def: 0, valText: fmtS(state.finEv), set: v => state.finEv = v },
+        { lbl: "contrast",   oledTag: "CON", val: state.finCon, min: -100, max: 100, def: 0, valText: fmtS(state.finCon, 0), set: v => state.finCon = Math.round(v) },
+        { lbl: "shadows",    oledTag: "SHD", val: state.finShd, min: -100, max: 100, def: 0, valText: fmtS(state.finShd, 0), set: v => state.finShd = Math.round(v) },
+        { lbl: "highlights", oledTag: "HLT", val: state.finHlt, min: -100, max: 100, def: 0, valText: fmtS(state.finHlt, 0), set: v => state.finHlt = Math.round(v) }
+      ];
+    }
+    return [
+      { lbl: "film ev",   oledTag: "EV",  val: state.ev,        min: -1.5, max: 1.5, def: 0, valText: fmtS(state.ev), set: v => state.ev = v },
+      { lbl: "grain",     oledTag: "GRN", val: state.grain,     min: 0, max: 2, def: 1, valText: state.grain.toFixed(2) + "×", set: v => state.grain = v },
+      { lbl: "halation",  oledTag: "HAL", val: state.halation,  min: 0, max: 2, def: 1, valText: state.halation.toFixed(2) + "×", set: v => state.halation = v },
+      { lbl: "diffusion", oledTag: "DIF", val: state.diffusion, min: 0, max: 2, def: 1, valText: state.diffusion.toFixed(2) + "×", set: v => state.diffusion = v }
+    ];
+  }
+
+  function renderStockKeyBank() {
+    const leds = $("stockLeds");
+    const bank = $("stockKeys");
+    leds.innerHTML = "";
+    bank.innerHTML = "";
+    const isXY = state.finish === "opxy";
+
+    STOCKS.forEach((s, idx) => {
+      const sel = s.id === state.stockId;
+      const leg = document.createElement("div");
+      leg.className = "key-leg";
+      leg.innerHTML = `<span class="pinhole ${sel ? "on" : ""}"></span>${s.num}`;
+      leds.appendChild(leg);
+
+      const btn = document.createElement("button");
+      btn.className = "te-key" + (sel ? " active-key" : "");
+      if (isXY) {
+        const [top, bot, txt] = OPXY_KEY_SHADES[idx];
+        btn.style.background = `linear-gradient(180deg, ${top} 0%, ${bot} 100%)`;
+        btn.style.color = txt;
+      }
+      btn.innerHTML = `<span class="k-code">${s.code}</span>`;
+      btn.title = `${s.name} (${s.chem})`;
+      btn.addEventListener("click", () => {
+        state.stockId = s.id;
+        state.reelAngle += 0.55;
+        renderAll();
+      });
+      bank.appendChild(btn);
+    });
+  }
+
+  function updatePhoto() {
+    const stock = activeStock();
+    let src = stock.plate;
+    let extraEv = 0;
+
+    if (state.stage === "output" && stock.id === "portra400") {
+      src = activeOutput().src;
+      extraEv = -state.printEv * 0.55;
+    } else if (stock.hasStops) {
+      let best = STOP_PLATES[3];
+      for (const s of STOP_PLATES) {
+        if (Math.abs(s.ev - state.ev) < Math.abs(best.ev - state.ev)) best = s;
+      }
+      src = best.src;
+      extraEv = state.ev - best.ev;
+    } else {
+      extraEv = state.ev * 0.65;
+    }
+
+    if (monPhoto.getAttribute("src") !== src) monPhoto.setAttribute("src", src);
+
+    let bright = Math.pow(2, extraEv * 0.36);
+    let con = 1.0;
+    let sepia = Math.max(0, state.warmth * 0.25);
+    let hue = state.tint * 28 + Math.min(0, state.warmth * 22);
+    if (state.stage === "finish") {
+      bright *= Math.pow(2, state.finEv * 0.35);
+      con *= (1 + state.finCon / 160);
+    }
+    monPhoto.style.filter = `brightness(${bright.toFixed(3)}) contrast(${con.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg)`;
+    sampleRGBHistogram();
+  }
+
+  function renderAll() {
+    document.documentElement.setAttribute("data-finish", state.finish);
+    document.querySelectorAll(".fin-btn").forEach(b => b.classList.toggle("active", b.dataset.fin === state.finish));
+
+    const stock = activeStock();
+    const out = activeOutput();
+    const cp = caps();
+    const specs = encoderSpecs();
+
+    // Monitor header
+    $("monStageTitle").textContent = `${state.stage.toUpperCase()} // ${stock.name.toUpperCase()}`;
+    $("monMeta").textContent = `${stock.chem} · ${state.gate}MM · ${stock.id === "portra400" ? out.label : stock.out.toUpperCase()} · 1536×1024`;
+    const primaryEv = state.stage === "output" ? state.printEv : (state.stage === "finish" ? state.finEv : state.ev);
+    $("monEvBadge").textContent = fmtS(primaryEv) + " EV";
+    $("tp7StockTag").textContent = `${stock.code} · ${stock.chem}`;
+    $("teSplitStock").textContent = stock.name.toUpperCase();
+    $("activeStockSummary").textContent = `${stock.name.toLowerCase()} · ${stock.proc} · ${stock.id === "portra400" ? out.short : stock.out}`;
+
+    // Encoder headers & 4 3D encoders
+    const subMap = { develop: ["emulsion & optics", "CH 01 / DEV"], output: ["enlarger & paper", "CH 02 / OUT"], finish: ["digital tone scope", "CH 03 / FIN"] };
+    $("encSubtitle").textContent = subMap[state.stage][0];
+    $("encStageCode").textContent = subMap[state.stage][1];
+
+    specs.forEach((sp, i) => {
+      $("pip" + i).style.background = cp[i].fill;
+      $("lbl" + i).textContent = sp.lbl;
+      $("val" + i).textContent = sp.valText;
+      $("val" + i).classList.toggle("mod", Math.abs(sp.val - sp.def) > 0.005);
+      drawEncoder(i, (sp.val - sp.min) / (sp.max - sp.min));
+    });
+
+    // Meter ledger
+    const labDelta = state.lab && state.stage === "output" ? -0.10 : 0.00;
+    $("mManual").textContent = fmtS(primaryEv);
+    $("mLab").textContent = fmtS(labDelta);
+    $("mTotal").textContent = fmtS(primaryEv + labDelta) + " ev";
+    $("labStatusFoot").textContent = state.lab ? (Math.abs(labDelta) > 0.005 ? "lab: adjusted" : "lab: standby") : "lab: manual";
+
+    // Mode LED pinholes & keys
+    ["develop", "output", "finish"].forEach(s => $("led-" + s).classList.toggle("on", state.stage === s));
+    $("led-strip").classList.toggle("on", state.strip);
+    $("led-split").classList.toggle("on", state.split);
+    $("led-quad").classList.toggle("on", state.quad);
+    $("led-lab").classList.toggle("on", state.lab);
+
+    document.querySelectorAll("#modeKeys .te-key").forEach(b => {
+      const cmd = b.dataset.cmd;
+      const isActive = (cmd === state.stage) || (cmd === "strip" && state.strip) || (cmd === "split" && state.split) || (cmd === "quad" && state.quad) || (cmd === "lab" && state.lab);
+      b.classList.toggle("active-key", isActive);
+    });
+
+    // Monitor views
+    $("monPhotoWrap").style.display = state.quad ? "none" : "inline-flex";
+    $("monPhotoWrap").classList.toggle("strip-open", state.strip && !state.quad);
+    $("teQuad").classList.toggle("visible", state.quad);
+    $("teSplit").classList.toggle("visible", state.split && !state.quad);
+    $("teStrip").classList.toggle("visible", state.strip && !state.quad);
+    $("monStripBtn").classList.toggle("active", state.strip);
+    $("monSplitBtn").classList.toggle("active", state.split);
+    $("monQuadBtn").classList.toggle("active", state.quad);
+
+    document.querySelectorAll(".gate-item").forEach(g => g.classList.toggle("active", Number(g.dataset.mm) === state.gate));
+    document.querySelectorAll(".te-strip-tile").forEach(t => t.classList.toggle("active", Math.abs(parseFloat(t.dataset.ev) - state.ev) < 0.25));
+    document.querySelectorAll(".te-quad-card").forEach((c, idx) => c.classList.toggle("active", idx === state.outputIdx));
+
+    renderStockKeyBank();
+    updatePhoto();
+    drawTP7Reel();
+    drawOLED();
+  }
+
+  // Interactive Encoder Drag & Scroll
+  for (let i = 0; i < 4; i++) {
+    const cv = $("enc" + i);
+    cv.addEventListener("mousedown", e => {
+      const sp = encoderSpecs()[i];
+      const startY = e.clientY, startX = e.clientX, startVal = sp.val;
+      const mv = ev => {
+        const cur = encoderSpecs()[i];
+        const delta = ((ev.clientX - startX) + (startY - ev.clientY)) / 180;
+        const next = Math.max(cur.min, Math.min(cur.max, startVal + delta * (cur.max - cur.min)));
+        cur.set(Math.round(next * 100) / 100);
+        if (i === 0) state.reelAngle += delta * 0.25;
+        renderAll();
+      };
+      const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+      window.addEventListener("mousemove", mv);
+      window.addEventListener("mouseup", up);
+    });
+    cv.addEventListener("dblclick", () => {
+      const sp = encoderSpecs()[i];
+      sp.set(sp.def);
+      renderAll();
+    });
+    cv.addEventListener("wheel", e => {
+      e.preventDefault();
+      const sp = encoderSpecs()[i];
+      const next = Math.max(sp.min, Math.min(sp.max, sp.val - e.deltaY * 0.002 * (sp.max - sp.min)));
+      sp.set(Math.round(next * 100) / 100);
+      renderAll();
+    }, { passive: false });
+  }
+
+  // TP-7 Brushed Reel Interactive Scrub
+  $("tp7Canvas").addEventListener("mousedown", e => {
+    const startX = e.clientX, startY = e.clientY, startAng = state.reelAngle, startEv = state.ev;
+    const mv = ev => {
+      const d = (ev.clientX - startX - (ev.clientY - startY)) / 80;
+      state.reelAngle = startAng + d;
+      state.ev = Math.round(Math.max(-1.5, Math.min(1.5, startEv + d * 0.6)) * 100) / 100;
+      renderAll();
+    };
+    const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", mv);
+    window.addEventListener("mouseup", up);
+  });
+
+  // Buttons & Keys
+  document.querySelectorAll(".fin-btn").forEach(b => b.addEventListener("click", () => { state.finish = b.dataset.fin; renderAll(); }));
+  document.querySelectorAll(".gate-item").forEach(b => b.addEventListener("click", () => { state.gate = Number(b.dataset.mm); renderAll(); }));
+  document.querySelectorAll("#modeKeys .te-key").forEach(b => b.addEventListener("click", () => {
+    const cmd = b.dataset.cmd;
+    if (["develop", "output", "finish"].includes(cmd)) { state.stage = cmd; state.quad = false; }
+    else if (cmd === "strip") { state.strip = !state.strip; state.quad = false; }
+    else if (cmd === "split") { state.split = !state.split; state.quad = false; }
+    else if (cmd === "quad")  { state.quad = !state.quad; }
+    else if (cmd === "lab")   { state.lab = !state.lab; }
+    renderAll();
+  }));
+  $("monStripBtn").addEventListener("click", () => { state.strip = !state.strip; state.quad = false; renderAll(); });
+  $("monSplitBtn").addEventListener("click", () => { state.split = !state.split; state.quad = false; renderAll(); });
+  $("monQuadBtn").addEventListener("click", () => { state.quad = !state.quad; renderAll(); });
+  document.querySelectorAll(".te-strip-tile").forEach(t => t.addEventListener("click", () => {
+    state.stage = "develop"; state.ev = parseFloat(t.dataset.ev); state.reelAngle += 0.4; renderAll();
+  }));
+  document.querySelectorAll(".te-quad-card").forEach((c, idx) => c.addEventListener("click", () => {
+    state.outputIdx = idx; state.quad = false; state.stage = "output"; renderAll();
+  }));
+  $("teSplit").addEventListener("mousemove", e => {
+    if (e.buttons !== 1) return;
+    const rect = $("teSplit").getBoundingClientRect();
+    const p = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+    $("teNeutral").style.clipPath = `inset(0 ${100 - p}% 0 0)`;
+    $("teSplitLine").style.left = `${p}%`;
+  });
+
+  monPhoto.addEventListener("load", () => { sampleRGBHistogram(); drawOLED(); });
+  renderAll();
+})();
+</script>
+</body>
+</html>
