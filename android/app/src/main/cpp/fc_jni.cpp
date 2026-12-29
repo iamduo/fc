@@ -207,8 +207,21 @@ JNI_FN(void, nativeCloseStock)(JNIEnv *, jobject, jlong ptr) {
     if (ptr) pad_close(reinterpret_cast<void *>(ptr));
 }
 
+JNI_FN(jstring, nativeReadCameraMetadata)(JNIEnv *env, jobject, jstring path, jdoubleArray outDngEv) {
+    auto p = jstr(env, path);
+    char camera[130] = {};
+    double dngEv = 0.0;
+    if (pad_camera_metadata(p.c_str(), camera, int(sizeof(camera)), &dngEv) != 1) return nullptr;
+    if (outDngEv && env->GetArrayLength(outDngEv) >= 1) {
+        jdouble v = dngEv;
+        env->SetDoubleArrayRegion(outDngEv, 0, 1, &v);
+    }
+    return env->NewStringUTF(camera);
+}
+
 JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewEdge,
-                               jint daylightGate, jdouble anchor, jdoubleArray outMeta, jdoubleArray outSceneWB) {
+                               jint daylightGate, jdouble anchor, jdoubleArray curveArr,
+                               jdoubleArray outMeta, jdoubleArray outSceneWB) {
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
     auto p = jstr(env, path);
     float *rgb = nullptr;
@@ -216,7 +229,17 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
     double wb[3] = {std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN()};
-    int code = pad_raw_timed(p.c_str(), previewEdge, daylightGate, &rgb, &w, &h, &nw, &nh, &anchor, wb);
+    std::vector<double> curve;
+    if (curveArr) {
+        jsize len = env->GetArrayLength(curveArr);
+        if (len > 0) {
+            curve.resize(size_t(len));
+            env->GetDoubleArrayRegion(curveArr, 0, len, curve.data());
+        }
+    }
+    int code = pad_raw_timed_profile(
+        p.c_str(), previewEdge, daylightGate, &rgb, &w, &h, &nw, &nh, &anchor, wb,
+        curve.empty() ? nullptr : curve.data(), int(curve.size()));
     if (outMeta && env->GetArrayLength(outMeta) >= 6) {
         jdouble meta[6] = {double(code), double(w), double(h), double(nw), double(nh), anchor};
         env->SetDoubleArrayRegion(outMeta, 0, 6, meta);
@@ -230,15 +253,26 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
 
 JNI_FN(jlong, nativeDecodeRawRegion)(JNIEnv *env, jobject, jstring path, jint daylightGate,
                                      jint cropX, jint cropY, jint cropW, jint cropH,
-                                     jlong cancelToken, jdouble anchor, jdoubleArray outMeta, jdoubleArray outSceneWB) {
+                                     jlong cancelToken, jdouble anchor, jdoubleArray curveArr,
+                                     jdoubleArray outMeta, jdoubleArray outSceneWB) {
     auto p = jstr(env, path);
     float *rgb = nullptr;
     int w = 0, h = 0, nw = 0, nh = 0;
     double wb[3] = {std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN(),
                     std::numeric_limits<double>::quiet_NaN()};
-    int code = pad_raw_region(p.c_str(), daylightGate, cropX, cropY, cropW, cropH,
-                              uint64_t(cancelToken), &rgb, &w, &h, &nw, &nh, &anchor, wb);
+    std::vector<double> curve;
+    if (curveArr) {
+        jsize len = env->GetArrayLength(curveArr);
+        if (len > 0) {
+            curve.resize(size_t(len));
+            env->GetDoubleArrayRegion(curveArr, 0, len, curve.data());
+        }
+    }
+    int code = pad_raw_region_profile(
+        p.c_str(), daylightGate, cropX, cropY, cropW, cropH,
+        uint64_t(cancelToken), &rgb, &w, &h, &nw, &nh, &anchor, wb,
+        curve.empty() ? nullptr : curve.data(), int(curve.size()));
     if (outMeta && env->GetArrayLength(outMeta) >= 6) {
         jdouble meta[6] = {double(code), double(w), double(h), double(nw), double(nh), anchor};
         env->SetDoubleArrayRegion(outMeta, 0, 6, meta);

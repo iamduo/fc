@@ -118,6 +118,14 @@ class MaterialsManager(private val context: Context) {
         root.getJSONObject("paperModels").let { obj ->
             obj.keys().forEach { k -> paperModels[k] = obj.getString(k) }
         }
+        val cameraProfiles = mutableMapOf<String, Double>()
+        root.optJSONObject("cameraProfiles")?.let { obj ->
+            obj.keys().forEach { k -> cameraProfiles[k] = obj.getDouble(k) }
+        }
+        val cameraCurves = mutableMapOf<String, List<Double>>()
+        root.optJSONObject("cameraCurves")?.let { obj ->
+            obj.keys().forEach { k -> cameraCurves[k] = parseDoubles(obj.getJSONArray(k)) }
+        }
         val stocksArr = root.getJSONArray("stocks")
         val stocks = List(stocksArr.length()) { i -> parseStock(stocksArr.getJSONObject(i)) }
         return Catalog(
@@ -132,6 +140,8 @@ class MaterialsManager(private val context: Context) {
             transform = root.getString("transform"),
             slideViewModel = root.getString("slideViewModel"),
             scanImplementation = root.getString("scan_implementation"),
+            cameraProfiles = cameraProfiles,
+            cameraCurves = cameraCurves,
         )
     }
 

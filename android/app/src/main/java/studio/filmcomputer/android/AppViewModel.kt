@@ -174,6 +174,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         engine.linkedSourceResolver = { f -> editBackup.findMediaUriInLinkedTree(f) }
+        engine.onFrameMetadataUpdated = { updated ->
+            viewModelScope.launch(Dispatchers.Main) {
+                frames = frames.map { if (it.id == updated.id) updated else it }
+            }
+        }
         viewModelScope.launch {
             runCatching {
                 val cat = materials.ensureReady()
@@ -272,7 +277,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun updateEdit(frame: Frame, recordUndo: Boolean = true, replay: Boolean = false, transform: (Edit) -> Edit) {
         val old = editFor(frame)
         var updated = transform(old)
-        if (!replay && old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog)) {
+        val anchorChanged = if (updated.autoExposure) {
+            old.daylightGate(engine.catalog) != updated.daylightGate(engine.catalog)
+        } else {
+            old.rawExposure != updated.rawExposure ||
+                old.cameraExposure(frame, engine.catalog) != updated.cameraExposure(frame, engine.catalog)
+        }
+        if (!replay && (old.autoExposure != updated.autoExposure || anchorChanged)) {
             updated = updated.copy(recipeAnchor = null, frozen = null)
         }
         if (updated == old) return
@@ -294,6 +305,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (isActiveDevelop) {
             scheduleDevelopRender(frame, updated)
         }
+    }
+
+    fun resetRawExposure(frame: Frame) {
+        if (!frame.isRaw(engine.catalog)) return
+        stripCenters[Control.EXPOSURE] = 0.0
+        updateEdit(frame) { it.resetRawExposure() }
     }
 
     fun undo(frame: Frame) {

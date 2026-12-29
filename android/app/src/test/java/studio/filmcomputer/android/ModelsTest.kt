@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import studio.filmcomputer.android.core.CameraAspect
+import studio.filmcomputer.android.core.CameraExposure
 import studio.filmcomputer.android.core.CameraShotFilename
 import studio.filmcomputer.android.core.CaptureCombo
 import studio.filmcomputer.android.core.Catalog
@@ -16,37 +17,165 @@ import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.PrintPaper
+import studio.filmcomputer.android.core.RAWExposure
+import studio.filmcomputer.android.core.RecipeCodec
 import studio.filmcomputer.android.core.Stock
 import studio.filmcomputer.android.core.UnderReviewCategory
 import studio.filmcomputer.android.core.VirtualStock
+import org.json.JSONObject
 import kotlin.math.abs
 
 class ModelsTest {
     @Test
-    fun rawImportsAreAsShotAndCorrectionsAreIndependent() {
+    fun rawImportsUseCameraExposureAndCorrectionsAreIndependent() {
         val catalog = Catalog(
-            stocks = emptyList(), raw = setOf("dng"), compatible = emptyList(), lenses = emptyList(),
-            lensModel = "", balanceModel = "", paperModels = emptyMap(), inputVersion = "", transform = "",
+            stocks = emptyList(),
+            raw = setOf("dng", "3fr", "rw2"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "",
+            balanceModel = "",
+            paperModels = emptyMap(),
+            inputVersion = "",
+            transform = "",
+            cameraProfiles = mapOf(
+                "3fr/hasselblad/x2d 100c" to 2.0,
+                "rw2/panasonic/dc-g9" to 2.5,
+            ),
+            cameraCurves = mapOf(
+                "3fr/hasselblad/x2d 100c" to listOf(5.84484541, 0.04684022),
+            ),
         )
-        val frame = Frame("id", "name", "original.DNG", 256, 192, 6.0, 0L)
-        val fresh = frame.freshEdit(catalog)
-        val legacy = frame.copy(defaultAutoExposure = true)
-        assertTrue(legacy.initialEdit(catalog, 0).autoExposure)
-        assertTrue(legacy.initialEdit(catalog, 0).assisted)
-        assertEquals(fresh, legacy.freshEdit(catalog))
-        assertEquals(fresh, frame.initialEdit(catalog, 0))
+
+        // DNG signed BaselineExposure resolution
+        assertEquals(1.75, CameraExposure.resolve("DNG", "samsung/SM-S928B", 1.75, catalog).anchor, 1e-9)
+        assertEquals(-0.33, CameraExposure.resolve("dng", "leica/q", -0.33, catalog).anchor, 1e-9)
+        assertEquals(0.0, CameraExposure.resolve("dng", "samsung/SM-S928B", 12.0, catalog).anchor, 1e-9)
+
+        // Profiled camera curve (v2) vs scalar gain
+        val x2dProfile = CameraExposure.resolve("3FR", "Hasselblad/X2D 100C", 0.0, catalog)
+        assertEquals(2.0, x2dProfile.legacyEV, 1e-9)
+        assertEquals(listOf(5.84484541, 0.04684022), x2dProfile.curve)
+        assertEquals(0.0, x2dProfile.anchor, 1e-9)
+        val g9Profile = CameraExposure.resolve("rw2", "Panasonic/DC-G9", 0.0, catalog)
+        assertEquals(2.5, g9Profile.anchor, 1e-9)
+        assertNull(g9Profile.curve)
+
+        val dng = Frame("id", "name", "original.DNG", 256, 192, 1.5, 0L, cameraEV = 1.5)
+        val fresh = dng.freshEdit(catalog)
+        assertEquals(fresh, dng.initialEdit(catalog, 0))
         assertFalse(fresh.autoExposure)
+        assertEquals(RAWExposure.CAMERA, fresh.rawExposure)
+        assertEquals(RAWExposure.CURRENT_PROFILE_VERSION, fresh.rawProfileVersion)
         assertFalse(fresh.assisted)
-        assertEquals(0.0, fresh.rawAnchor)
-        assertTrue(frame.copy(file = "original.jpg").freshEdit(catalog).assisted)
-        assertEquals(0.0, fresh.copy(assisted = true).rawAnchor)
+        assertEquals(1.5, fresh.inputAnchor(dng, catalog))
+        assertEquals(0.0, fresh.selectRawExposure(RAWExposure.LINEAR).inputAnchor(dng, catalog))
+        assertTrue(dng.copy(file = "original.jpg").freshEdit(catalog).assisted)
+        assertEquals(1.5, fresh.copy(assisted = true).inputAnchor(dng, catalog))
 
         val metered = fresh.withAutoExposure(true)
-        assertNull(metered.rawAnchor)
+        assertNull(metered.inputAnchor(dng, catalog))
         assertFalse(metered.assisted)
         val replayed = metered.copy(recipeAnchor = 6.0, frozen = Decision())
-        assertEquals(6.0, replayed.rawAnchor)
+        assertEquals(6.0, replayed.inputAnchor(dng, catalog))
         assertEquals(fresh, replayed.withAutoExposure(false))
+
+        // Reset exposure restores Camera Exposure, 0 EV, Auto off, preserving other edits
+        val dirty = fresh.copy(
+            rawExposure = RAWExposure.LINEAR,
+            rawProfileVersion = 1,
+            autoExposure = true,
+            manual = mapOf(Control.EXPOSURE to 1.25, Control.WARMTH to 0.2),
+            recipeAnchor = 3.0,
+        )
+        val reset = dirty.resetRawExposure()
+        assertEquals(RAWExposure.CAMERA, reset.rawExposure)
+        assertEquals(RAWExposure.CURRENT_PROFILE_VERSION, reset.rawProfileVersion)
+        assertFalse(reset.autoExposure)
+        assertEquals(0.0, reset.offset(Control.EXPOSURE), 1e-9)
+        assertEquals(0.2, reset.offset(Control.WARMTH), 1e-9)
+        assertNull(reset.recipeAnchor)
+
+        // Profile migration preserves manual edits at v1 and upgrades untouched edits to v2
+        val x2d = Frame(
+            "x2d", "shot", "original.3FR", 256, 192, 0.0, 0L,
+            cameraEV = x2dProfile.legacyEV, cameraCurve = x2dProfile.curve,
+        )
+        assertEquals(0.0, fresh.inputAnchor(x2d, catalog))
+        assertNotNull(fresh.cameraExposure(x2d, catalog).curve)
+        assertEquals(2.0, fresh.copy(rawProfileVersion = 1).inputAnchor(x2d, catalog))
+        assertNull(fresh.copy(rawProfileVersion = 1).cameraExposure(x2d, catalog).curve)
+        assertEquals(2, fresh.migrateRawProfile().rawProfileVersion)
+        assertEquals(1, fresh.copy(manual = mapOf(Control.EXPOSURE to 0.5)).migrateRawProfile().rawProfileVersion)
+    }
+
+    @Test
+    fun cameraExposureRecipeRoundTripAndLegacyReplay() {
+        val stock = Stock(
+            id = "negative", name = "Portra 400", family = "Negative",
+            model = "m-neg", fast = "f-neg", revision = "neg-v1",
+            defaultPaper = "endura", axes = null, baseline = null,
+            areaModel = "m-neg", areaRevision = "neg-v1",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+        )
+        val catalog = Catalog(
+            stocks = listOf(stock),
+            raw = setOf("dng", "3fr"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "lm",
+            balanceModel = "bm",
+            paperModels = mapOf("endura" to "pm-endura"),
+            inputVersion = "iv1",
+            transform = "tr1",
+            cameraProfiles = mapOf("3fr/hasselblad/x2d 100c" to 2.0),
+            cameraCurves = mapOf("3fr/hasselblad/x2d 100c" to listOf(5.84484541, 0.04684022)),
+        )
+
+        // DNG with BaselineExposure +1.5 EV round-trips under Camera Exposure and Linear RAW
+        val dng = Frame("dng-id", "shot", "original.dng", 4000, 3000, 1.5, 0L, cameraEV = 1.5)
+        val camEdit = dng.freshEdit(catalog, 0)
+        val camJson = RecipeCodec.encode(dng, camEdit, Decision(), catalog, anchorOverride = 1.5)
+        val camObj = JSONObject(camJson)
+        assertEquals(1.5, camObj.getDouble("anchor_ev"), 1e-9)
+        assertEquals("camera", camObj.getJSONObject("settings").getString("raw_exposure"))
+        assertEquals(2, camObj.getJSONObject("settings").getInt("raw_profile_version"))
+        val camReplay = RecipeCodec.decodeAndReplay(camJson, dng, catalog)
+        assertEquals(RAWExposure.CAMERA, camReplay.rawExposure)
+        assertEquals(2, camReplay.rawProfileVersion)
+        assertFalse(camReplay.autoExposure)
+        assertEquals(1.5, camReplay.inputAnchor(dng, catalog))
+
+        // Legacy recipe omitting raw_exposure with auto_exposure=false replays as Linear RAW
+        val linearJson = RecipeCodec.encode(
+            dng, camEdit.selectRawExposure(RAWExposure.LINEAR), Decision(), catalog, anchorOverride = 0.0,
+        )
+        val legacyLinearObj = JSONObject(linearJson)
+        legacyLinearObj.getJSONObject("settings").remove("raw_exposure")
+        legacyLinearObj.getJSONObject("settings").remove("raw_profile_version")
+        val legacyLinearReplay = RecipeCodec.decodeAndReplay(legacyLinearObj.toString(), dng, catalog)
+        assertEquals(RAWExposure.LINEAR, legacyLinearReplay.rawExposure)
+        assertEquals(1, legacyLinearReplay.rawProfileVersion)
+        assertEquals(0.0, legacyLinearReplay.inputAnchor(dng, catalog))
+
+        // X2D v1 recipe (scalar +2.0 EV) vs v2 recipe (tone curve, 0 EV anchor)
+        val x2d = Frame(
+            "x2d-id", "shot", "original.3fr", 4000, 3000, 0.0, 0L,
+            cameraEV = 2.0, cameraCurve = listOf(5.84484541, 0.04684022),
+        )
+        val v2Json = RecipeCodec.encode(x2d, x2d.freshEdit(catalog, 0), Decision(), catalog, anchorOverride = 0.0)
+        val v2Replay = RecipeCodec.decodeAndReplay(v2Json, x2d, catalog)
+        assertEquals(2, v2Replay.rawProfileVersion)
+        assertNotNull(v2Replay.cameraExposure(x2d, catalog).curve)
+        assertEquals(0.0, v2Replay.inputAnchor(x2d, catalog))
+
+        val v1Json = RecipeCodec.encode(
+            x2d, x2d.freshEdit(catalog, 0).copy(rawProfileVersion = 1), Decision(), catalog, anchorOverride = 2.0,
+        )
+        val v1Replay = RecipeCodec.decodeAndReplay(v1Json, x2d, catalog)
+        assertEquals(1, v1Replay.rawProfileVersion)
+        assertNull(v1Replay.cameraExposure(x2d, catalog).curve)
+        assertEquals(2.0, v1Replay.inputAnchor(x2d, catalog))
     }
 
     @Test

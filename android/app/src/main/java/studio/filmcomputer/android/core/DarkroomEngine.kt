@@ -116,6 +116,7 @@ class DarkroomEngine(
     private val thumbCacheDir = File(context.cacheDir, "Thumbs-v1").apply { mkdirs() }
     private val exportCacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
     var linkedSourceResolver: ((Frame) -> Uri?)? = null
+    var onFrameMetadataUpdated: ((Frame) -> Unit)? = null
 
     /**
      * Reclaims oversized (>32 MB) legacy unscaled `.fcr` working negatives and stale temp files
@@ -142,6 +143,7 @@ class DarkroomEngine(
     }
 
     fun deleteFrameCaches(frameId: String) {
+        cameraProfileCache.remove(frameId)
         synchronized(workingCache) {
             workingCache.keys.filter { it.frameId == frameId }.forEach { key ->
                 workingCache.remove(key)?.raster?.close()
@@ -233,15 +235,77 @@ class DarkroomEngine(
     }
 
     private data class StockKey(val stockId: String, val paper: String?, val oneLight: Boolean)
-    private data class WorkingKey(val frameId: String, val daylightGate: Boolean, val anchor: Double? = null) {
-        // The legacy, automatically metered cache has no EV suffix.
-        val name = "$frameId-${if (daylightGate) "dg" else "std"}" + (anchor?.let { "-ev$it" } ?: "")
+    private data class WorkingKey(
+        val frameId: String,
+        val daylightGate: Boolean,
+        val anchor: Double? = null,
+        val hasCameraCurve: Boolean = false,
+    ) {
+        // A null anchor requests a fresh meter. Separate Camera Exposure curves
+        // from Linear RAW even when both use a zero scalar anchor.
+        val name = "$frameId-${if (daylightGate) "dg" else "std"}" +
+            (anchor?.let { "-ev${java.lang.Double.doubleToLongBits(it).toULong().toString(16)}" } ?: "") +
+            if (hasCameraCurve) "-p${RAWExposure.CURRENT_PROFILE_VERSION}" else ""
     }
 
     private val engineMutex = Mutex()
     private val baseStocks = LinkedHashMap<StockKey, Long>(16, 0.75f, true)
     private val workingCache = LinkedHashMap<WorkingKey, WorkingNegative>(4, 0.75f, true)
     private val facesCache = ConcurrentHashMap<String, DoubleArray>()
+    private val cameraProfileCache = ConcurrentHashMap<String, CameraExposure>()
+
+    fun readCameraExposure(file: File, extension: String): CameraExposure {
+        val ext = extension.lowercase(Locale.US)
+        if (ext != "dng" && catalog.cameraProfiles.keys.none { it.startsWith("$ext/") }) {
+            return CameraExposure()
+        }
+        val outDngEv = DoubleArray(1)
+        val camera = NativeEngine.nativeReadCameraMetadata(file.absolutePath, outDngEv) ?: return CameraExposure()
+        return CameraExposure.resolve(ext, camera, outDngEv[0], catalog)
+    }
+
+    fun ensureCameraProfile(frame: Frame): Frame {
+        if (!frame.isRaw(catalog) || frame.cameraEV != null) return frame
+        cameraProfileCache[frame.id]?.let { cached ->
+            return frame.copy(cameraEV = cached.legacyEV, cameraCurve = cached.curve)
+        }
+        val profile = runCatching {
+            withSourceFile(frame) { readCameraExposure(it, frame.extension) }
+        }.getOrElse {
+            Log.w(tag, "Could not read camera metadata for ${frame.name}", it)
+            return frame
+        }
+        cameraProfileCache[frame.id] = profile
+        val updated = frame.copy(cameraEV = profile.legacyEV, cameraCurve = profile.curve)
+        store.saveFrame(updated)
+        onFrameMetadataUpdated?.invoke(updated)
+        return updated
+    }
+
+    suspend fun readExposureCompensation(frame: Frame): Double? = withContext(Dispatchers.IO) {
+        fun parseBias(exif: ExifInterface): Double? {
+            val v = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, Double.NaN)
+            return v.takeIf { it.isFinite() }
+        }
+        val local = store.frameFile(frame)
+        if (local.exists()) {
+            return@withContext runCatching { parseBias(ExifInterface(local.absolutePath)) }.getOrNull()
+        }
+        val candidates = buildList<Uri> {
+            frame.sourceUri?.let { raw -> runCatching { Uri.parse(raw) }.getOrNull()?.let(::add) }
+            findGalleryMediaUri(frame.externalDisplayName, frame.sourceRelativePath)?.let { if (it !in this) add(it) }
+            linkedSourceResolver?.invoke(frame)?.let { if (it !in this) add(it) }
+        }
+        for (uri in candidates) {
+            val found = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    parseBias(ExifInterface(stream))
+                }
+            }.getOrNull()
+            if (found != null) return@withContext found
+        }
+        null
+    }
 
     val catalog: Catalog get() = checkNotNull(materials.catalog) { "Materials not loaded yet." }
 
@@ -397,17 +461,25 @@ class DarkroomEngine(
         if (existingMeta.exists()) {
             val existing = store.loadFrames().firstOrNull { it.id == id }
             if (existing != null) {
-                if (externalSourceUri != null && existing.sourceUri == null) {
-                    val upgraded = existing.copy(
-                        sourceUri = externalSourceUri.toString(),
-                        sourceRelativePath = externalRelativePath ?: existing.sourceRelativePath,
-                        sourceSize = if (sourceSize > 0L) sourceSize else existing.sourceSize,
-                    )
-                    store.saveFrame(upgraded)
-                    if (!keepInternalCopy) store.frameFile(upgraded).delete()
-                    return@withContext upgraded to false
+                var hydrated = existing
+                var changed = false
+                if (hydrated.isRaw(catalog) && hydrated.cameraEV == null) {
+                    val profile = readCameraExposure(sourceFile, hydrated.extension)
+                    cameraProfileCache[hydrated.id] = profile
+                    hydrated = hydrated.copy(cameraEV = profile.legacyEV, cameraCurve = profile.curve)
+                    changed = true
                 }
-                return@withContext existing to false
+                if (externalSourceUri != null && hydrated.sourceUri == null) {
+                    hydrated = hydrated.copy(
+                        sourceUri = externalSourceUri.toString(),
+                        sourceRelativePath = externalRelativePath ?: hydrated.sourceRelativePath,
+                        sourceSize = if (sourceSize > 0L) sourceSize else hydrated.sourceSize,
+                    )
+                    changed = true
+                    if (!keepInternalCopy) store.frameFile(hydrated).delete()
+                }
+                if (changed) store.saveFrame(hydrated)
+                return@withContext hydrated to false
             }
         }
 
@@ -426,11 +498,18 @@ class DarkroomEngine(
         var height = 0
         var anchor = 0.0
         var cameraCrop: List<Double>? = initialCropOverride
+        var cameraProfile: CameraExposure? = null
 
         if (isRaw) {
+            val profile = readCameraExposure(workFile, cleanExt)
+            cameraProfile = profile
+            cameraProfileCache[id] = profile
+            val curveArr = profile.curve?.toDoubleArray()
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
-            val handle = NativeEngine.nativeDecodeRaw(workFile.absolutePath, workingMaxEdge, 0, 0.0, meta, wb)
+            val handle = NativeEngine.nativeDecodeRaw(
+                workFile.absolutePath, workingMaxEdge, 0, profile.anchor, curveArr, meta, wb,
+            )
             if (handle == 0L) {
                 dir.deleteRecursively()
                 throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -443,7 +522,10 @@ class DarkroomEngine(
             val rawRaster = NativeRaster(handle, w, h)
             val working = downscaleIfNeeded(rawRaster, workingMaxEdge)
             val validWb = if (wb.all { it.isFinite() }) wb else null
-            saveWorkingToDisk(WorkingKey(id, false, anchor), working, width, height, anchor, sourceSize, validWb)
+            saveWorkingToDisk(
+                WorkingKey(id, false, anchor, hasCameraCurve = curveArr != null),
+                working, width, height, anchor, sourceSize, validWb,
+            )
             if (working !== rawRaster) working.close()
             rawRaster.close()
             if (cameraCrop == null) {
@@ -502,6 +584,8 @@ class DarkroomEngine(
             sourceUri = externalSourceUri?.toString(),
             sourceRelativePath = externalRelativePath,
             sourceSize = sourceSize,
+            cameraEV = cameraProfile?.legacyEV,
+            cameraCurve = cameraProfile?.curve,
         )
         store.saveFrame(frame)
         frame to true
@@ -559,14 +643,19 @@ class DarkroomEngine(
     private fun needsDaylightGate(frame: Frame, edit: Edit) = frame.isRaw(catalog) && edit.daylightGate(catalog)
 
     private suspend fun getWorking(frame: Frame, edit: Edit): WorkingNegative = withContext(Dispatchers.IO) {
-        val daylightGate = needsDaylightGate(frame, edit)
-        val key = WorkingKey(frame.id, daylightGate, if (frame.isRaw(catalog)) edit.rawAnchor else null)
+        val f = ensureCameraProfile(frame)
+        val isRaw = f.isRaw(catalog)
+        val daylightGate = needsDaylightGate(f, edit)
+        val camExp = edit.cameraExposure(f, catalog)
+        val curveArr = camExp.curve?.toDoubleArray()
+        val targetAnchor = if (isRaw) edit.inputAnchor(f, catalog) else null
+        val key = WorkingKey(f.id, daylightGate, targetAnchor, hasCameraCurve = curveArr != null)
         synchronized(workingCache) {
             workingCache[key]?.let { if (!it.raster.isClosed) return@withContext it }
         }
-        val localFile = store.frameFile(frame)
+        val localFile = store.frameFile(f)
         val knownSourceSize = when {
-            frame.sourceSize > 0L -> frame.sourceSize
+            f.sourceSize > 0L -> f.sourceSize
             localFile.exists() -> localFile.length()
             else -> 0L
         }
@@ -598,14 +687,15 @@ class DarkroomEngine(
         }
 
         // Decode fresh from local or external source file
-        val ext = frame.extension
-        val (wn, actualSize) = withSourceFile(frame) { file ->
+        val ext = f.extension
+        val (wn, actualSize) = withSourceFile(f) { file ->
             val decoded: WorkingNegative = when {
-                frame.isRaw(catalog) -> {
+                isRaw -> {
                     val meta = DoubleArray(6)
                     val wb = DoubleArray(3)
                     val handle = NativeEngine.nativeDecodeRaw(
-                        file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0, edit.rawAnchor ?: Double.NaN, meta, wb,
+                        file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0,
+                        targetAnchor ?: Double.NaN, curveArr, meta, wb,
                     )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
                     val rawRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
@@ -637,7 +727,7 @@ class DarkroomEngine(
                     bmp.recycle()
                     if (h == 0L) throw IllegalStateException("Could not create raster.")
                     val r = NativeRaster(h, w, ht)
-                    WorkingNegative(r, frame.width, frame.height, 0.0, null)
+                    WorkingNegative(r, f.width, f.height, 0.0, null)
                 }
             }
             decoded to file.length()
@@ -780,9 +870,13 @@ class DarkroomEngine(
         val stock = catalog.stocks.getOrElse(edit.index) { return@withContext Decision() }
         if (stock.id == "neutral") return@withContext Decision(reason = "Neutral baseline.")
 
-        val wn = getWorking(frame, edit)
-        val faceKey = WorkingKey(frame.id, needsDaylightGate(frame, edit), wn.anchor).name
-        meterRaster(wn.raster, frame.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
+        val f = ensureCameraProfile(frame)
+        val wn = getWorking(f, edit)
+        val faceKey = WorkingKey(
+            f.id, needsDaylightGate(f, edit), wn.anchor,
+            hasCameraCurve = edit.cameraExposure(f, catalog).curve != null,
+        ).name
+        meterRaster(wn.raster, f.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
     }
 
     private fun buildControls(
@@ -972,18 +1066,20 @@ class DarkroomEngine(
         }
     }
 
-    private fun readScanRegion(frame: Frame, edit: Edit, wn: WorkingNegative, region: PixelRect): NativeRaster? =
-        withSourceFile(frame) { file ->
-            val handle = if (frame.isRaw(catalog)) {
+    private fun readScanRegion(frame: Frame, edit: Edit, wn: WorkingNegative, region: PixelRect): NativeRaster? {
+        val f = ensureCameraProfile(frame)
+        return withSourceFile(f) { file ->
+            val handle = if (f.isRaw(catalog)) {
                 val meta = DoubleArray(6)
+                val curveArr = edit.cameraExposure(f, catalog).curve?.toDoubleArray()
                 val raw = NativeEngine.nativeDecodeRawRegion(
-                    file.absolutePath, if (needsDaylightGate(frame, edit)) 1 else 0,
-                    region.x, region.y, region.w, region.h, 0L, wn.anchor, meta, DoubleArray(3),
+                    file.absolutePath, if (needsDaylightGate(f, edit)) 1 else 0,
+                    region.x, region.y, region.w, region.h, 0L, wn.anchor, curveArr, meta, DoubleArray(3),
                 )
                 if (raw == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
                 raw
-            } else if (frame.extension == "tif" || frame.extension == "tiff") {
-                decodeNativeImage(frame, file).use { full ->
+            } else if (f.extension == "tif" || f.extension == "tiff") {
+                decodeNativeImage(f, file).use { full ->
                     if (full.width != wn.nativeWidth || full.height != wn.nativeHeight) return@withSourceFile null
                     NativeEngine.nativeCropRaster(full.handle, region.x, region.y, region.w, region.h)
                 }
@@ -1004,6 +1100,7 @@ class DarkroomEngine(
             }
             if (handle == 0L) null else NativeRaster(handle, region.w, region.h)
         }
+    }
 
     /** Center is normalized within the current crop. One bitmap pixel is one source pixel. */
     suspend fun renderScanDetail(
@@ -1071,6 +1168,7 @@ class DarkroomEngine(
     }
 
     suspend fun getOrCreateContactThumb(frame: Frame, edit: Edit): Bitmap? = withContext(Dispatchers.IO) {
+        val f = ensureCameraProfile(frame)
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
         val scan = edit.activeScan(stock)
         val outputKey = when {
@@ -1078,15 +1176,17 @@ class DarkroomEngine(
             !scan.isIdentity -> "|${edit.scanStorageKey(stock)}|$scan|${catalog.scanImplementation}"
             else -> ""
         }
-        val key = sha256Hex("${frame.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|${edit.rawAnchor}$outputKey").take(20)
-        val f = File(thumbCacheDir, "$key.jpg")
-        if (f.exists()) {
-            BitmapFactory.decodeFile(f.absolutePath)?.let { return@withContext it }
+        val camExp = edit.cameraExposure(f, catalog)
+        val exposureKey = "${edit.autoExposure}|${edit.rawExposure.wire}|${edit.rawProfileVersion}|${edit.inputAnchor(f, catalog)}|${camExp.curve != null}"
+        val key = sha256Hex("${f.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|$exposureKey$outputKey").take(20)
+        val file = File(thumbCacheDir, "$key.jpg")
+        if (file.exists()) {
+            BitmapFactory.decodeFile(file.absolutePath)?.let { return@withContext it }
         }
-        val decision = runCatching { resolveDecision(frame, edit) }.getOrNull()
-        val bmp = renderThumbnail(frame, edit, decision, maxEdge = 480) ?: return@withContext null
+        val decision = runCatching { resolveDecision(f, edit) }.getOrNull()
+        val bmp = renderThumbnail(f, edit, decision, maxEdge = 480) ?: return@withContext null
         runCatching {
-            FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+            FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 88, out) }
         }
         bmp
     }
@@ -1165,21 +1265,24 @@ class DarkroomEngine(
     }
 
     suspend fun encodeRecipe(frame: Frame, edit: Edit): String = withContext(Dispatchers.IO) {
+        val f = ensureCameraProfile(frame)
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        val wn = getWorking(frame, edit)
-        val decision = resolveDecision(frame, edit)
-        val wbForRecipe = if (!edit.oneLight && stock.usesLabTiming && frame.isRaw(catalog)) wn.sceneWB else null
-        RecipeCodec.encode(frame, edit, decision, catalog, wn.anchor, wbForRecipe)
+        val wn = getWorking(f, edit)
+        val decision = resolveDecision(f, edit)
+        val wbForRecipe = if (!edit.oneLight && stock.usesLabTiming && f.isRaw(catalog)) wn.sceneWB else null
+        RecipeCodec.encode(f, edit, decision, catalog, wn.anchor, wbForRecipe)
     }
 
     suspend fun tryReplayRecipe(jsonText: String, frame: Frame): Edit? = withContext(Dispatchers.IO) {
         runCatching {
-            val edit = RecipeCodec.decodeAndReplay(jsonText, frame, catalog)
+            val f = ensureCameraProfile(frame)
+            val edit = RecipeCodec.decodeAndReplay(jsonText, f, catalog)
+            if (!edit.autoExposure) return@runCatching edit
             // Check the meter for the recipe's white balance, independently of the
             // initial import mode. Reuse the cached raster for an exact match.
             val saved = edit.recipeAnchor ?: return@runCatching edit
             val probe = edit.copy(recipeAnchor = null)
-            val measured = getWorking(frame, probe).anchor
+            val measured = getWorking(f, probe).anchor
             require(abs(saved - measured) <= 1e-7) { "The source meter differs from this recipe." }
             if (saved == measured) probe else edit
         }.getOrNull()
@@ -1269,38 +1372,44 @@ class DarkroomEngine(
         quality: Int = 96,
         preserveMetadata: Boolean = true,
     ): ExportResult = withContext(Dispatchers.IO) {
+        val f = ensureCameraProfile(frame)
         val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
-        val decision = resolveDecision(frame, edit)
-        val dg = needsDaylightGate(frame, edit)
+        val decision = resolveDecision(f, edit)
+        val dg = needsDaylightGate(f, edit)
         val clampedEdge = if (outputEdge <= 0) 0 else outputEdge.coerceIn(256, 20000)
         val clampedQuality = quality.coerceIn(60, 100)
 
         // Decode at full native resolution
         val nativeRaster: NativeRaster
-        var anchor = frame.anchor
+        var anchor = f.anchor
         var sceneWB: DoubleArray? = null
         var sourceExifTags: Map<String, String> = emptyMap()
 
         fun decodeNative(sourceFile: File): NativeRaster {
             if (preserveMetadata) sourceExifTags = readExportExifTags(sourceFile)
             return when {
-                frame.isRaw(catalog) -> {
+                f.isRaw(catalog) -> {
                     val meta = DoubleArray(6)
                     val wb = DoubleArray(3)
-                    val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, edit.rawAnchor ?: Double.NaN, meta, wb)
+                    val camExp = edit.cameraExposure(f, catalog)
+                    val targetAnchor = edit.inputAnchor(f, catalog)
+                    val handle = NativeEngine.nativeDecodeRaw(
+                        sourceFile.absolutePath, 0, if (dg) 1 else 0,
+                        targetAnchor ?: Double.NaN, camExp.curve?.toDoubleArray(), meta, wb,
+                    )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
                     anchor = meta[5]
                     if (wb.all { it.isFinite() }) sceneWB = wb
                     NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
                 }
-                else -> decodeNativeImage(frame, sourceFile)
+                else -> decodeNativeImage(f, sourceFile)
             }
         }
 
         nativeRaster = if (preStagedSourceFile != null && preStagedSourceFile.exists()) {
             decodeNative(preStagedSourceFile)
         } else {
-            withSourceFile(frame) { decodeNative(it) }
+            withSourceFile(f) { decodeNative(it) }
         }
 
         val stem = (customStem ?: "${frame.name} - ${edit.stockName(catalog)}").replace("/", "-")
@@ -1389,8 +1498,8 @@ class DarkroomEngine(
         }
 
         val sidecar = if (includeSidecar) {
-            val wbForRecipe = if (!edit.oneLight && stock.usesLabTiming && frame.isRaw(catalog)) sceneWB else null
-            val json = RecipeCodec.encode(frame, edit, decision, catalog, anchor, wbForRecipe)
+            val wbForRecipe = if (!edit.oneLight && stock.usesLabTiming && f.isRaw(catalog)) sceneWB else null
+            val json = RecipeCodec.encode(f, edit, decision, catalog, anchor, wbForRecipe)
             File(outDir, "${outFile.name}.film.json").also { it.writeText(json) }
         } else null
 
@@ -1419,11 +1528,25 @@ class DarkroomEngine(
         val nativeRaster: NativeRaster
         var anchor = 0.0
         var sceneWB: DoubleArray? = null
+        var cameraProfile: CameraExposure? = null
 
         if (isRaw) {
+            val profile = readCameraExposure(sourceFile, "dng")
+            cameraProfile = profile
+            val useProfile = !effectiveEdit.autoExposure && effectiveEdit.rawExposure == RAWExposure.CAMERA
+            val targetAnchor = when {
+                effectiveEdit.autoExposure -> Double.NaN
+                useProfile -> profile.anchor
+                else -> 0.0
+            }
+            val curveArr = if (useProfile && effectiveEdit.rawProfileVersion == RAWExposure.CURRENT_PROFILE_VERSION) {
+                profile.curve?.toDoubleArray()
+            } else null
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
-            val handle = NativeEngine.nativeDecodeRaw(sourceFile.absolutePath, 0, if (dg) 1 else 0, effectiveEdit.rawAnchor ?: Double.NaN, meta, wb)
+            val handle = NativeEngine.nativeDecodeRaw(
+                sourceFile.absolutePath, 0, if (dg) 1 else 0, targetAnchor, curveArr, meta, wb,
+            )
             if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
             nativeRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())
             anchor = meta[5]
@@ -1536,6 +1659,8 @@ class DarkroomEngine(
                 height = nativeRaster.height,
                 anchor = anchor,
                 createdMs = System.currentTimeMillis(),
+                cameraEV = cameraProfile?.legacyEV,
+                cameraCurve = cameraProfile?.curve,
             )
             val wbForRecipe = if (!finalEdit.oneLight && stock.usesLabTiming && isRaw) sceneWB else null
             val json = RecipeCodec.encode(ephemeralFrame, finalEdit, decision, catalog, anchor, wbForRecipe)

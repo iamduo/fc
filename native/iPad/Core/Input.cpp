@@ -875,11 +875,18 @@ extern "C" int pad_raw_timed_highlight(const char *path, int previewEdge, int da
     return decodeRaw(path, previewEdge, daylightGate, false, 0, 0, 0, 0, 0,
                      out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount, highlightPack, highlightRecovery);
 }
+extern "C" int pad_raw_region_profile(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
+                                      uint64_t cancelToken,float **out,int *width,int *height,
+                                      int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB,
+                                      const double *curve,int curveCount) {
+    return decodeRaw(path, 0, oneLight, true, cropX, cropY, cropW, cropH, cancelToken,
+                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, curve, curveCount);
+}
 extern "C" int pad_raw_region(const char *path,int oneLight,int cropX,int cropY,int cropW,int cropH,
                               uint64_t cancelToken,float **out,int *width,int *height,
                               int *nativeWidth,int *nativeHeight,double *anchor,double *sceneWB) {
-    return decodeRaw(path, 0, oneLight, true, cropX, cropY, cropW, cropH, cancelToken,
-                     out, width, height, nativeWidth, nativeHeight, anchor, sceneWB);
+    return pad_raw_region_profile(path, oneLight, cropX, cropY, cropW, cropH, cancelToken,
+                                  out, width, height, nativeWidth, nativeHeight, anchor, sceneWB, nullptr, 0);
 }
 extern "C" int pad_raw_mode(const char *path,int previewEdge,int oneLight,float **out,int *width,int *height,
                             int *nativeWidth,int *nativeHeight,double *anchor) {

@@ -588,6 +588,14 @@ class SpectralCameraController(
                 270 -> ExifInterface.ORIENTATION_ROTATE_270
                 else -> ExifInterface.ORIENTATION_NORMAL
             }
+            val boost = result.get(android.hardware.camera2.CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST)
+            val iso = result.get(android.hardware.camera2.CaptureResult.SENSOR_SENSITIVITY)
+            val expNs = result.get(android.hardware.camera2.CaptureResult.SENSOR_EXPOSURE_TIME)
+            val aeComp = result.get(android.hardware.camera2.CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION)
+            Log.i(
+                tag,
+                "Captured DNG: lens=${activeLens?.zoomLabel} iso=$iso expNs=$expNs postRawBoost=$boost aeComp=$aeComp",
+            )
             DngCreator(chars, result).use { dng ->
                 dng.setOrientation(exifOrient)
                 FileOutputStream(tmpFile).use { out ->

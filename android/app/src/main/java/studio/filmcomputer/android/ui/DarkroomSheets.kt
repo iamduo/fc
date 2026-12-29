@@ -59,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -92,6 +93,7 @@ import studio.filmcomputer.android.core.IntentMode
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.NormRect
 import studio.filmcomputer.android.core.PrintPaper
+import studio.filmcomputer.android.core.RAWExposure
 import studio.filmcomputer.android.core.StockLabVariation
 import studio.filmcomputer.android.core.VirtualStock
 import java.util.Locale
@@ -301,7 +303,15 @@ fun StockAndFinishSheet(
             } else {
                 // Film settings tab
                 if (frame == null && isRaw) {
-                    AutoExposureControl(edit.autoExposure) { on -> onUpdateEdit { it.withAutoExposure(on) } }
+                    RawExposureControls(
+                        edit = edit,
+                        cameraEV = null,
+                        hasToneCurve = false,
+                        compensation = null,
+                        showDetails = false,
+                        onSelectMode = { mode -> onUpdateEdit { it.selectRawExposure(mode) } },
+                        onToggleAuto = { on -> onUpdateEdit { it.withAutoExposure(on) } },
+                    )
                     HairlineDivider()
                 }
                 if (stock.id == "neutral") {
@@ -411,6 +421,77 @@ fun AutoExposureControl(enabled: Boolean, onChange: (Boolean) -> Unit) {
             Text(if (enabled) "Meter the RAW before film" else "Keep camera exposure", fontSize = 12.sp, color = FcColors.Silver)
         }
         PanelSwitch(checked = enabled, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+fun RawExposureControls(
+    edit: Edit,
+    cameraEV: Double?,
+    hasToneCurve: Boolean,
+    compensation: Double?,
+    showDetails: Boolean,
+    onSelectMode: (RAWExposure) -> Unit,
+    onToggleAuto: (Boolean) -> Unit,
+) {
+    var showRawDetails by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (edit.autoExposure) 0.5f else 1f),
+        ) {
+            RAWExposure.entries.forEach { option ->
+                PanelOption(
+                    title = option.title,
+                    selected = edit.rawExposure == option,
+                    modifier = Modifier.weight(1f),
+                    enabled = !edit.autoExposure,
+                ) { onSelectMode(option) }
+            }
+        }
+        AutoExposureControl(edit.autoExposure, onToggleAuto)
+        val caption = if (showDetails) {
+            edit.rawExposure.caption(auto = edit.autoExposure, cameraEV = cameraEV, toneCurve = hasToneCurve)
+        } else {
+            when {
+                edit.autoExposure -> "Auto meters the scene before your manual adjustment."
+                edit.rawExposure == RAWExposure.LINEAR -> "0 EV uses the linear RAW levels."
+                else -> "Uses each DNG’s camera exposure baseline."
+            }
+        }
+        Text(caption, fontSize = 12.sp, color = FcColors.Silver)
+        if (showDetails) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showRawDetails = !showRawDetails }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("RAW details", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = FcColors.Ink)
+                Text(
+                    if (showRawDetails) "Hide" else "Show",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = FcColors.Silver,
+                )
+            }
+            if (showRawDetails) {
+                Text(
+                    edit.rawExposure.details(
+                        auto = edit.autoExposure,
+                        cameraEV = cameraEV,
+                        compensation = compensation,
+                        toneCurve = hasToneCurve,
+                    ),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = FcColors.Silver,
+                )
+            }
+        }
     }
 }
 

@@ -99,8 +99,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.Route
 import studio.filmcomputer.android.core.Control
@@ -943,6 +945,18 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
 
     if (showNumericDialog) {
         var text by remember { mutableStateOf(String.format(Locale.US, "%.2f", currentVal)) }
+        val isRawExposure = axis == Control.EXPOSURE && frame.isRaw(catalog)
+        var exifCompensation by remember(frame.id) { mutableStateOf<Double?>(null) }
+        LaunchedEffect(frame.id, isRawExposure) {
+            if (isRawExposure) {
+                if (frame.cameraEV == null) {
+                    withContext(Dispatchers.IO) { vm.engine.ensureCameraProfile(frame) }
+                }
+                exifCompensation = vm.engine.readExposureCompensation(frame)
+            }
+        }
+        val activeFrame = vm.frameById(frame.id) ?: frame
+        val activeCamProfile = edit.cameraExposure(activeFrame, catalog)
         AlertDialog(
             onDismissRequest = { showNumericDialog = false },
             containerColor = FcColors.Panel,
@@ -957,8 +971,16 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                         singleLine = true,
                         suffix = { if (axis.ev) Text("EV") },
                     )
-                    if (axis == Control.EXPOSURE && frame.isRaw(catalog)) {
-                        AutoExposureControl(edit.autoExposure) { on -> vm.updateEdit(frame) { it.withAutoExposure(on) } }
+                    if (isRawExposure) {
+                        RawExposureControls(
+                            edit = edit,
+                            cameraEV = if (activeFrame.cameraEV != null) activeCamProfile.anchor else null,
+                            hasToneCurve = activeCamProfile.curve != null,
+                            compensation = exifCompensation,
+                            showDetails = true,
+                            onSelectMode = { mode -> vm.updateEdit(activeFrame) { it.selectRawExposure(mode) } },
+                            onToggleAuto = { on -> vm.updateEdit(activeFrame) { it.withAutoExposure(on) } },
+                        )
                     }
                 }
             },
@@ -967,17 +989,21 @@ fun DevelopScreen(vm: AppViewModel, frameId: String, scopeIds: List<String>) {
                     text.toDoubleOrNull()?.let { v ->
                         val b = axis.bounded(v, currentVal)
                         vm.stripCenters[axis] = axis.center(b)
-                        vm.updateEdit(frame) { it.copy(manual = it.manual + (axis to b)) }
+                        vm.updateEdit(activeFrame) { it.copy(manual = it.manual + (axis to b)) }
                     }
                     showNumericDialog = false
                 }) { Text("Apply", color = FcColors.Marker) }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    vm.stripCenters[axis] = 0.0
-                    vm.updateEdit(frame) { it.copy(manual = it.manual - axis) }
+                    if (isRawExposure) {
+                        vm.resetRawExposure(activeFrame)
+                    } else {
+                        vm.stripCenters[axis] = 0.0
+                        vm.updateEdit(activeFrame) { it.copy(manual = it.manual - axis) }
+                    }
                     showNumericDialog = false
-                }) { Text("Reset") }
+                }) { Text(if (isRawExposure) "Reset exposure" else "Reset") }
             },
         )
     }

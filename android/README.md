@@ -46,7 +46,7 @@ Run `./gradlew connectedDebugAndroidTest` from `android/` on a test emulator aft
 
 ## RAW exposure
 
-New RAW photographs start at the exposure recorded by the camera. In Develop, tap the active **Exposure** value to turn on **Auto exposure** for a RAW photograph. In Camera, find the same option under **Film finish** for future RAW captures. The camera EV dial already affects the DNG, so the app leaves the manual Exposure adjustment at zero by default. **Lab Tech** is a separate switch and starts off for new RAW imports. Earlier edits keep automatic metering and recipes replay their recorded exposure.
+**Camera Exposure** is the RAW default on Android, matching Mac and iPad. For `.dng` files (including Camera2 `DngCreator` captures), Film Computer reads the DNG’s signed `BaselineExposure` tag (`CONTROL_POST_RAW_SENSITIVITY_BOOST`) via the shared `pad_camera_metadata` C++ core; for profiled RAW formats (`3FR`, `RW2`, `CR2`), it applies the catalog’s fixed camera gain or tone curve before film development. In Develop, tap the active **Exposure** value to inspect **RAW details**, switch between **Camera Exposure** and **Linear RAW** (`0 EV`), turn on **Auto exposure**, or **Reset exposure**. In Camera, find the same **Camera Exposure / Linear RAW / Auto exposure** controls under **Film settings** for future RAW captures. The camera EV dial already affects the DNG, so the app leaves the manual Exposure adjustment at zero by default. **Lab Tech** is a separate switch and starts off for new RAW imports. Existing edits keep their manual adjustments and explicit Auto switches, and `.film.json` recipes record `raw_exposure` and `raw_profile_version` for cross-platform replay.
 
 ## Spectral Camera Mode (Galaxy S24 Ultra)
 

@@ -163,6 +163,10 @@ int pad_raw_timed_highlight(const char *path, int previewEdge, int daylightGate,
 int pad_raw_region(const char *path, int daylightGate, int cropX, int cropY, int cropW, int cropH,
                    uint64_t cancelToken, float **out, int *width, int *height,
                    int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB);
+int pad_raw_region_profile(const char *path, int daylightGate, int cropX, int cropY, int cropW, int cropH,
+                           uint64_t cancelToken, float **out, int *width, int *height,
+                           int *nativeWidth, int *nativeHeight, double *anchor, double *sceneWB,
+                           const double *curve, int curveCount);
 void pad_release(float *rgb);
 void pad_scale(const float *src, int w, int h, float *dst, int width, int height);
 void pad_frame_source_bounds(int srcW, int srcH, const double *crop4,

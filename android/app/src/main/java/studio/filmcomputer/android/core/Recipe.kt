@@ -59,6 +59,10 @@ object RecipeCodec {
             if (stock.instant && stock.id != "fp100c") put("instant_stock", stock.id)
             if (edit.oneLight) put("one_light", true)
             stock.overridePaper(edit.paper, catalog)?.let { put("paper", it) }
+            if (frame.isRaw(catalog)) {
+                put("raw_exposure", edit.rawExposure.wire)
+                put("raw_profile_version", edit.rawProfileVersion)
+            }
             put("slide_stock", if (stock.slide) stock.id else "ektachrome100")
             if (stock.slide && edit.slideView == "lightbox") put("slide_view", "lightbox")
             put("stock_grain", edit.stockGrain)
@@ -74,7 +78,7 @@ object RecipeCodec {
             put("subject_source", decision.source)
         }
         val root = JSONObject().apply {
-            put("anchor_ev", edit.rawAnchor ?: anchorOverride ?: frame.anchor)
+            put("anchor_ev", anchorOverride ?: edit.inputAnchor(frame, catalog) ?: frame.anchor)
             put("evidence", JSONObject().put("decision", decisionObj))
             put("input_version", catalog.inputVersion)
             put("platform", "android")
@@ -118,10 +122,24 @@ object RecipeCodec {
         val anchorEv = root.getDouble("anchor_ev")
         val s = root.getJSONObject("settings")
         val isRaw = frame.isRaw(catalog)
-        // Older RAW recipes always used automatic metering. Keep the exact recorded
-        // value, even if the currently open frame was imported with a different mode.
+        // Older RAW recipes always used automatic metering. Before Camera Exposure,
+        // disabling Auto always meant Linear RAW, and unversioned sidecars used v1.
         val autoExposure = isRaw && (!s.has("auto_exposure") || s.getBoolean("auto_exposure"))
-        require(anchorEv in -8.0..8.0 && (autoExposure || anchorEv == 0.0)) {
+        val rawExposure = if (!s.has("raw_exposure") || s.isNull("raw_exposure")) {
+            RAWExposure.LINEAR
+        } else {
+            requireNotNull(RAWExposure.fromWire(s.getString("raw_exposure"))) {
+                "Unknown RAW exposure mode."
+            }
+        }
+        val rawProfileVersion = if (!s.has("raw_profile_version") || s.isNull("raw_profile_version")) {
+            1
+        } else {
+            s.getInt("raw_profile_version")
+        }
+        val camera = isRaw && rawExposure == RAWExposure.CAMERA
+        require(rawProfileVersion in 1..RAWExposure.CURRENT_PROFILE_VERSION &&
+            anchorEv in -8.0..8.0 && (autoExposure || camera || anchorEv == 0.0)) {
             "The RAW exposure in this recipe is inconsistent."
         }
         val oneLight = s.optBoolean("one_light", false)
@@ -241,7 +259,7 @@ object RecipeCodec {
             risk = dObj.optDouble("risk", 0.0),
         )
 
-        val edit = Edit(
+        var edit = Edit(
             crop = crop,
             geometry = geometry,
             intent = intent,
@@ -253,7 +271,9 @@ object RecipeCodec {
             wideTIFF = s.optBoolean("wide_tiff", false),
             oneLight = oneLight,
             autoExposure = autoExposure,
-            recipeAnchor = anchorEv.takeIf { autoExposure },
+            rawExposure = rawExposure,
+            rawProfileVersion = rawProfileVersion,
+            recipeAnchor = null,
             paper = stock.overridePaper(paper, catalog),
             slideView = slideView,
             stockGrain = stockGrain,
@@ -264,6 +284,17 @@ object RecipeCodec {
             manual = manualMap,
             pins = pins,
         )
+
+        // The curve replaces gain entirely. Only a scalar profile or meter
+        // reading can carry the small rounding difference between platforms.
+        val tolerance = if (edit.cameraExposure(frame, catalog).curve == null) 1e-7 else 0.0
+        val expectedAnchor = edit.inputAnchor(frame, catalog)
+        require(expectedAnchor == null || abs(anchorEv - expectedAnchor) <= tolerance) {
+            "The source meter differs from this recipe."
+        }
+        if (autoExposure || camera) {
+            edit = edit.copy(recipeAnchor = anchorEv)
+        }
 
         val expectedModel = edit.model(stock, catalog, sceneWB)
         val expectedRev = edit.revision(stock, catalog, sceneWB)

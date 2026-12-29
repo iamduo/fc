@@ -47,6 +47,8 @@ class LibraryStore internal constructor(filesDir: File) {
                     sourceUri = o.optString("sourceUri", "").ifBlank { null },
                     sourceRelativePath = o.optString("sourceRelativePath", "").ifBlank { null },
                     sourceSize = o.optLong("sourceSize", 0L),
+                    cameraEV = if (o.has("cameraEV") && !o.isNull("cameraEV")) o.optDouble("cameraEV").takeIf { it.isFinite() } else null,
+                    cameraCurve = o.optJSONArray("cameraCurve")?.let { a -> List(a.length()) { a.getDouble(it) } },
                 )
                 if (f.id == dir.name && (frameFile(f).exists() || !f.sourceUri.isNullOrBlank())) f else null
             }.getOrNull()
@@ -68,6 +70,8 @@ class LibraryStore internal constructor(filesDir: File) {
             frame.sourceUri?.let { put("sourceUri", it) }
             frame.sourceRelativePath?.let { put("sourceRelativePath", it) }
             if (frame.sourceSize > 0L) put("sourceSize", frame.sourceSize)
+            frame.cameraEV?.let { put("cameraEV", it) }
+            frame.cameraCurve?.let { put("cameraCurve", JSONArray(it)) }
         }
         atomicWrite(File(dir, "frame.json"), o.toString())
     }
@@ -86,7 +90,24 @@ class LibraryStore internal constructor(filesDir: File) {
             else -> return frame.initialEdit(catalog, defaultIndex)
         }
         return runCatching {
-            decodeEdit(JSONObject(f.readText()), defaultIndex, frame.initialCrop, legacyAutoExposure = frame.isRaw(catalog))
+            val obj = JSONObject(f.readText())
+            val isRaw = frame.isRaw(catalog)
+            var edit = decodeEdit(obj, defaultIndex, frame.initialCrop, legacyAutoExposure = isRaw)
+            var migrated = false
+            if (isRaw && (!obj.has("rawExposure") || obj.isNull("rawExposure"))) {
+                val stock = catalog.stocks.getOrNull(edit.index)
+                edit = edit.migrateRawExposure(
+                    isSlide = stock?.slide == true,
+                    hasSavedAutoExposure = obj.has("autoExposure") && !obj.isNull("autoExposure"),
+                )
+                migrated = true
+            }
+            if (isRaw && (!obj.has("rawProfileVersion") || obj.isNull("rawProfileVersion"))) {
+                edit = edit.migrateRawProfile()
+                migrated = true
+            }
+            if (migrated) saveEdit(id, edit)
+            edit
         }.getOrElse { frame.initialEdit(catalog, defaultIndex) }
     }
 
@@ -152,6 +173,13 @@ class LibraryStore internal constructor(filesDir: File) {
             wideTIFF = o.optBoolean("wideTIFF", true),
             oneLight = o.optBoolean("oneLight", false),
             autoExposure = o.optBoolean("autoExposure", legacyAutoExposure),
+            rawExposure = if (o.has("rawExposure") && !o.isNull("rawExposure")) {
+                RAWExposure.fromWire(o.optString("rawExposure")) ?: RAWExposure.CAMERA
+            } else RAWExposure.CAMERA,
+            rawProfileVersion = if (o.has("rawProfileVersion") && !o.isNull("rawProfileVersion")) {
+                o.optInt("rawProfileVersion", RAWExposure.CURRENT_PROFILE_VERSION)
+                    .coerceIn(1, RAWExposure.CURRENT_PROFILE_VERSION)
+            } else RAWExposure.CURRENT_PROFILE_VERSION,
             recipeAnchor = o.optDouble("recipeAnchor").takeIf { it in -8.0..8.0 },
             paper = if (!o.has("paper") || o.isNull("paper")) null else o.getString("paper"),
             slideView = if (o.optString("slideView") == "lightbox") "lightbox" else "lab_scan",
@@ -192,6 +220,8 @@ class LibraryStore internal constructor(filesDir: File) {
         put("wideTIFF", edit.wideTIFF)
         put("oneLight", edit.oneLight)
         put("autoExposure", edit.autoExposure)
+        put("rawExposure", edit.rawExposure.wire)
+        put("rawProfileVersion", edit.rawProfileVersion)
         edit.recipeAnchor?.let { put("recipeAnchor", it) }
         edit.paper?.let { put("paper", it) }
         if (edit.slideView == "lightbox") put("slideView", edit.slideView)

@@ -59,13 +59,17 @@ object NativeEngine {
     external fun nativeCloseStock(ptr: Long)
     external fun nativeSlideView(stockPtr: Long, matrix: FloatArray?)
 
+    // Returns "Make/Model" and writes DNG BaselineExposure to outDngEv[0], or null if unreadable.
+    external fun nativeReadCameraMetadata(path: String, outDngEv: DoubleArray): String?
+
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
-    // Pass 0 for as shot, NaN to meter, or the saved EV for recipe replay.
+    // Pass 0 for linear, a profile/DNG baseline EV, NaN to meter, or a saved replay EV.
     external fun nativeDecodeRaw(
         path: String,
         previewEdge: Int,
         daylightGate: Int,
         anchor: Double,
+        curve: DoubleArray?,
         outMeta: DoubleArray,
         outSceneWB: DoubleArray,
     ): Long
@@ -79,6 +83,7 @@ object NativeEngine {
         cropH: Int,
         cancelToken: Long,
         anchor: Double,
+        curve: DoubleArray?,
         outMeta: DoubleArray,
         outSceneWB: DoubleArray,
     ): Long

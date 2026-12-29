@@ -400,6 +400,8 @@ data class Catalog(
     val transform: String,
     val slideViewModel: String = "",
     val scanImplementation: String = "",
+    val cameraProfiles: Map<String, Double> = emptyMap(),
+    val cameraCurves: Map<String, List<Double>> = emptyMap(),
 ) {
     fun stockById(id: String): Stock? = stocks.firstOrNull { it.id == id }
     fun indexOfStock(id: String): Int = stocks.indexOfFirst { it.id == id }.coerceAtLeast(0)
@@ -592,6 +594,63 @@ data class CropGeometry(
     }
 }
 
+enum class RAWExposure(val wire: String, val title: String) {
+    CAMERA("camera", "Camera Exposure"),
+    LINEAR("linear", "Linear RAW");
+
+    fun caption(auto: Boolean, cameraEV: Double?, toneCurve: Boolean = false): String {
+        if (auto) return "Auto meters the scene before your manual adjustment."
+        if (this == LINEAR) return "0 EV uses the linear RAW levels."
+        if (!toneCurve && cameraEV == 0.0) return "No profile gain for this file. 0 EV matches Linear RAW."
+        return "0 EV uses the camera profile. The film determines the final look."
+    }
+
+    fun details(auto: Boolean, cameraEV: Double?, compensation: Double?, toneCurve: Boolean = false): String {
+        fun ev(value: Double): String = if (abs(value) < 0.005) "0 EV" else String.format(Locale.US, "%+.2f EV", value)
+        val lines = mutableListOf<String>()
+        if (compensation != null && compensation.isFinite()) {
+            lines += "In-camera compensation ${ev(compensation)} is already in the capture."
+        }
+        when {
+            auto -> lines += "Auto replaces the selected RAW setting."
+            this == LINEAR -> lines += "RAW profile gain 0 EV."
+            toneCurve -> lines += "The X2D 100C tone curve applies before film exposure."
+            cameraEV != null -> lines += "RAW profile gain ${ev(cameraEV)} before film."
+            else -> lines += "Reading the camera profile…"
+        }
+        return lines.joinToString("\n")
+    }
+
+    companion object {
+        const val CURRENT_PROFILE_VERSION = 2
+        fun fromWire(wire: String?): RAWExposure? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+data class CameraExposure(
+    val legacyEV: Double = 0.0,
+    val curve: List<Double>? = null,
+) {
+    // The calibrated tone curve replaces the old flat exposure gain.
+    val anchor: Double get() = if (curve == null) legacyEV else 0.0
+
+    companion object {
+        fun resolve(extension: String, cameraMakeModel: String?, dngEV: Double, catalog: Catalog): CameraExposure {
+            val ext = extension.lowercase(Locale.US)
+            if (ext == "dng") {
+                val safeEv = if (dngEV.isFinite() && abs(dngEV) <= 8.0) dngEV else 0.0
+                return CameraExposure(legacyEV = safeEv, curve = null)
+            }
+            if (cameraMakeModel.isNullOrBlank()) return CameraExposure()
+            val key = "$ext/${cameraMakeModel.lowercase(Locale.US)}"
+            return CameraExposure(
+                legacyEV = catalog.cameraProfiles[key] ?: 0.0,
+                curve = catalog.cameraCurves[key],
+            )
+        }
+    }
+}
+
 data class Edit(
     val crop: List<Double>? = null,
     val geometry: CropGeometry? = null,
@@ -604,6 +663,8 @@ data class Edit(
     val wideTIFF: Boolean = true,
     val oneLight: Boolean = false,
     val autoExposure: Boolean = false,
+    val rawExposure: RAWExposure = RAWExposure.CAMERA,
+    val rawProfileVersion: Int = RAWExposure.CURRENT_PROFILE_VERSION,
     val recipeAnchor: Double? = null,
     val paper: String? = null,
     val stockGrain: Boolean = false,
@@ -649,12 +710,65 @@ data class Edit(
         return copy(scans = if (finish.isIdentity) scans - key else scans + (key to finish))
     }
 
-    // A null anchor requests the RAW meter. Zero is a fixed, uncorrected exposure.
-    val rawAnchor: Double? get() = if (autoExposure) recipeAnchor else 0.0
+    fun cameraExposure(frame: Frame, catalog: Catalog): CameraExposure {
+        if (!frame.isRaw(catalog) || autoExposure || rawExposure != RAWExposure.CAMERA) return CameraExposure()
+        return CameraExposure(
+            legacyEV = frame.cameraEV ?: 0.0,
+            curve = if (rawProfileVersion == RAWExposure.CURRENT_PROFILE_VERSION) frame.cameraCurve else null,
+        )
+    }
+
+    // Auto replaces the camera baseline. A null anchor requests a fresh meter.
+    // Preserve an imported recipe's exact anchor across unrelated edits.
+    fun inputAnchor(frame: Frame, catalog: Catalog): Double? {
+        if (!frame.isRaw(catalog)) return 0.0
+        if (autoExposure) {
+            if (recipeAnchor != null) return recipeAnchor
+            return if (!daylightGate(catalog) && frame.defaultAutoExposure) frame.anchor else null
+        }
+        return if (rawExposure == RAWExposure.LINEAR) 0.0 else recipeAnchor ?: cameraExposure(frame, catalog).anchor
+    }
 
     fun daylightGate(catalog: Catalog) = oneLight || catalog.stocks.getOrNull(index)?.usesLabTiming == true
 
     fun withAutoExposure(enabled: Boolean) = copy(autoExposure = enabled, recipeAnchor = null, frozen = null)
+
+    fun selectRawExposure(mode: RAWExposure) = copy(
+        rawExposure = mode,
+        rawProfileVersion = if (mode == RAWExposure.CAMERA) RAWExposure.CURRENT_PROFILE_VERSION else rawProfileVersion,
+        recipeAnchor = null,
+        frozen = null,
+    )
+
+    fun resetRawExposure() = copy(
+        rawExposure = RAWExposure.CAMERA,
+        rawProfileVersion = RAWExposure.CURRENT_PROFILE_VERSION,
+        autoExposure = false,
+        manual = if (offset(Control.EXPOSURE) != 0.0) manual + (Control.EXPOSURE to 0.0) else manual,
+        recipeAnchor = null,
+        frozen = null,
+    )
+
+    // Only local library edits pass through this migration. Recipe replay
+    // assigns the original baseline explicitly, including for older recipes.
+    fun migrateRawExposure(isSlide: Boolean, hasSavedAutoExposure: Boolean): Edit {
+        var next = copy(rawExposure = RAWExposure.CAMERA, recipeAnchor = null, frozen = null)
+        if (hasSavedAutoExposure) return next
+        next = next.copy(autoExposure = false)
+        if (intent == IntentMode.AUTO && subject == null && pins.isEmpty() && !isSlide) {
+            next = next.copy(assisted = false)
+        }
+        return next
+    }
+
+    // A saved exposure adjustment or replay was made against the old gain.
+    // Upgrade only untouched Camera Exposure settings, leaving the edit intact.
+    fun migrateRawProfile(): Edit {
+        val untouched = rawExposure == RAWExposure.CAMERA && !autoExposure &&
+            offset(Control.EXPOSURE) == 0.0 && Control.EXPOSURE !in pins &&
+            frozen == null && recipeAnchor == null
+        return copy(rawProfileVersion = if (untouched) RAWExposure.CURRENT_PROFILE_VERSION else 1)
+    }
 
     fun captureOffsets(shotEv: Float, isRaw: Boolean): Map<Control, Double> {
         // Camera2 already applied the dial to the DNG. Only a fresh meter cancels that bias.
@@ -746,14 +860,15 @@ data class Frame(
     val sourceRelativePath: String? = null,
     val sourceSize: Long = 0L,
     val defaultAutoExposure: Boolean = false,
+    val cameraEV: Double? = null,
+    val cameraCurve: List<Double>? = null,
 ) {
     val extension: String get() = file.substringAfterLast('.', "").lowercase(Locale.US)
     val externalDisplayName: String get() = "$name.$extension"
+    val cameraExposureEV: Double get() = CameraExposure(legacyEV = cameraEV ?: 0.0, curve = cameraCurve).anchor
     fun isRaw(catalog: Catalog): Boolean = extension in catalog.raw
     fun freshEdit(catalog: Catalog, index: Int = 0) = Edit(index = index, crop = initialCrop, assisted = !isRaw(catalog))
-    fun initialEdit(catalog: Catalog, index: Int): Edit =
-        if (defaultAutoExposure && isRaw(catalog)) Edit(index = index, crop = initialCrop, autoExposure = true)
-        else freshEdit(catalog, index)
+    fun initialEdit(catalog: Catalog, index: Int): Edit = freshEdit(catalog, index)
     val aspect: Double get() = if (height > 0) width.toDouble() / height.toDouble() else 1.5
     val megapixels: Double get() = (width.toDouble() * height.toDouble()) / 1_000_000.0
 }
