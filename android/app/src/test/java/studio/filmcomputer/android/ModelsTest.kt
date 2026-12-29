@@ -517,4 +517,77 @@ class ModelsTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun negativeFidelityRecipeRoundTripAndSavedEditPreservation() {
+        val portra = Stock(
+            id = "negative", name = "Portra 400", family = "Negative",
+            model = "m-neg", fast = "f-neg", revision = "portra400-endura-v1",
+            defaultPaper = "endura", axes = null, baseline = null,
+            areaModel = "area-neg", areaRevision = "portra400-endura-v2",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+            fidelityModel = "fid-neg", fidelityFast = "fid-fast-neg",
+            fidelityRevision = "portra400-endura-v3",
+        )
+        val slide = Stock(
+            id = "ektachrome100", name = "Ektachrome 100", family = "Reversal",
+            model = "m-e100", fast = "f-e100", revision = "ektachrome100-v1",
+            defaultPaper = null, axes = null, baseline = null,
+            areaModel = "area-e100", areaRevision = "ektachrome100-v2",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+        )
+        val catalog = Catalog(
+            stocks = listOf(portra, slide),
+            raw = setOf("dng"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "lm",
+            balanceModel = "bm",
+            paperModels = mapOf("endura" to "pm-endura"),
+            inputVersion = "iv1",
+            transform = "tr1",
+            fidelityModel = "nf-ref",
+            fidelityFastModel = "nf-fast",
+            partialHighlightModel = "ph-v2",
+            bayerChromaCleanModel = "bcc-v1",
+        )
+        val frame = Frame("neg-fid", "shot", "original.dng", 4000, 3000, 1.5, 0L, cameraEV = 1.5)
+
+        // Fresh Portra 400 edit enables all four negative fidelity flags and encodes v3.
+        val fresh = frame.freshEdit(catalog, 0)
+        assertTrue(fresh.useFullFidelity(portra))
+        assertFalse(fresh.useAnyFidelity(slide))
+        assertEquals("portra400-endura-v3", fresh.revision(portra, catalog))
+        val v3Json = RecipeCodec.encode(frame, fresh, Decision(), catalog, anchorOverride = 1.5)
+        val v3Obj = JSONObject(v3Json)
+        assertEquals("portra400-endura-v3", v3Obj.getString("stock_revision"))
+        val v3Settings = v3Obj.getJSONObject("settings")
+        assertTrue(v3Settings.getBoolean("asymmetric_dir"))
+        assertTrue(v3Settings.getBoolean("two_pop_grain"))
+        assertTrue(v3Settings.getBoolean("highlight_recovery"))
+        assertTrue(v3Settings.getBoolean("bayer_chroma_clean"))
+        val v3Replay = RecipeCodec.decodeAndReplay(v3Json, frame, catalog)
+        assertTrue(v3Replay.useFullFidelity(portra))
+        assertEquals(v3Obj.getString("renderer_sha256"), v3Replay.model(portra, catalog))
+
+        // Legacy saved Android edit without fidelity keys must NOT silently upgrade.
+        val tmpDir = kotlin.io.path.createTempDirectory("fc-fid-store").toFile()
+        try {
+            val store = LibraryStore(tmpDir)
+            val preFidelity = store.decodeEdit(JSONObject("""{"areaGrain":true,"index":0,"assisted":false}"""))
+            assertFalse(preFidelity.useAnyFidelity(portra))
+            assertEquals("portra400-endura-v2", preFidelity.revision(portra, catalog))
+            assertEquals("area-neg", preFidelity.model(portra, catalog))
+            // Legacy v2 recipe replays identically with fidelity disabled.
+            val v2Json = RecipeCodec.encode(frame, preFidelity, Decision(), catalog, anchorOverride = 1.5)
+            val v2Obj = JSONObject(v2Json)
+            assertEquals("portra400-endura-v2", v2Obj.getString("stock_revision"))
+            assertFalse(v2Obj.getJSONObject("settings").has("asymmetric_dir"))
+            val v2Replay = RecipeCodec.decodeAndReplay(v2Json, frame, catalog)
+            assertFalse(v2Replay.useAnyFidelity(portra))
+            assertEquals("portra400-endura-v2", v2Replay.revision(portra, catalog))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

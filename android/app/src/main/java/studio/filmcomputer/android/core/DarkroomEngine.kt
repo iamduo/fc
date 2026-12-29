@@ -234,18 +234,28 @@ class DarkroomEngine(
         )
     }
 
-    private data class StockKey(val stockId: String, val paper: String?, val oneLight: Boolean)
+    private data class StockKey(
+        val stockId: String,
+        val paper: String?,
+        val oneLight: Boolean,
+        val asymDir: Boolean = false,
+        val twoPopGrain: Boolean = false,
+    )
     private data class WorkingKey(
         val frameId: String,
         val daylightGate: Boolean,
         val anchor: Double? = null,
         val hasCameraCurve: Boolean = false,
+        val highlightRecovery: Boolean = false,
+        val bayerChromaClean: Boolean = false,
     ) {
         // A null anchor requests a fresh meter. Separate Camera Exposure curves
         // from Linear RAW even when both use a zero scalar anchor.
         val name = "$frameId-${if (daylightGate) "dg" else "std"}" +
             (anchor?.let { "-ev${java.lang.Double.doubleToLongBits(it).toULong().toString(16)}" } ?: "") +
-            if (hasCameraCurve) "-p${RAWExposure.CURRENT_PROFILE_VERSION}" else ""
+            (if (hasCameraCurve) "-p${RAWExposure.CURRENT_PROFILE_VERSION}" else "") +
+            (if (highlightRecovery) "-hr" else "") +
+            (if (bayerChromaClean) "-bcc" else "")
     }
 
     private val engineMutex = Mutex()
@@ -349,13 +359,23 @@ class DarkroomEngine(
         return h
     }
 
-    private fun getOrLoadBaseStockLocked(stock: Stock, paper: String?, oneLight: Boolean): Long {
+    private fun getOrLoadBaseStockLocked(
+        stock: Stock,
+        paper: String?,
+        oneLight: Boolean,
+        asymDir: Boolean = false,
+        twoPopGrain: Boolean = false,
+    ): Long {
         val validPaper = stock.overridePaper(paper, catalog)
         val ol = oneLight && stock.hasOneLightEnlarger
-        val key = StockKey(stock.id, validPaper, ol)
+        val ad = asymDir && stock.supportsNegativeFidelity
+        val tp = twoPopGrain && stock.supportsNegativeFidelity
+        val key = StockKey(stock.id, validPaper, ol, ad, tp)
         baseStocks[key]?.let { return it }
         val file = materials.stockFile(stock)
-        val ptr = NativeEngine.nativeLoadStock(file.absolutePath, validPaper, if (ol) 1 else 0)
+        val ptr = NativeEngine.nativeLoadStock(
+            file.absolutePath, validPaper, if (ol) 1 else 0, if (ad) 1 else 0, if (tp) 1 else 0,
+        )
         if (ptr == 0L) throw IllegalStateException("Could not load stock ${stock.name} (${file.name}).")
         baseStocks[key] = ptr
         // Evict oldest if too many base stocks loaded
@@ -393,7 +413,11 @@ class DarkroomEngine(
         block: (Long) -> T,
     ): T {
         val validPaper = stock.overridePaper(edit.paper, catalog)
-        val basePtr = getOrLoadBaseStockLocked(stock, validPaper, edit.oneLight)
+        val basePtr = getOrLoadBaseStockLocked(
+            stock, validPaper, edit.oneLight,
+            asymDir = edit.useAsymmetricDir(stock),
+            twoPopGrain = edit.useTwoPopGrain(stock),
+        )
         val virtual = edit.virtual
         if (virtual != null && virtual.validFor(stock, catalog)) {
             val file = materials.stockFile(stock, validPaper)
@@ -542,10 +566,15 @@ class DarkroomEngine(
             cameraProfileCache[id] = metaInfo
             val profile = metaInfo.exposure
             val curveArr = profile.curve?.toDoubleArray()
+            val defaultStock = catalog.stocks.firstOrNull()
+            val useHR = defaultStock?.supportsNegativeFidelity == true
+            val useBCC = useHR
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
             val handle = NativeEngine.nativeDecodeRaw(
-                workFile.absolutePath, workingMaxEdge, 0, profile.anchor, curveArr, meta, wb,
+                workFile.absolutePath, workingMaxEdge, 0,
+                if (useHR) 1 else 0, if (useBCC) 1 else 0,
+                profile.anchor, curveArr, meta, wb,
             )
             if (handle == 0L) {
                 dir.deleteRecursively()
@@ -560,7 +589,10 @@ class DarkroomEngine(
             val working = downscaleIfNeeded(rawRaster, workingMaxEdge)
             val validWb = if (wb.all { it.isFinite() }) wb else null
             saveWorkingToDisk(
-                WorkingKey(id, false, anchor, hasCameraCurve = curveArr != null),
+                WorkingKey(
+                    id, false, anchor, hasCameraCurve = curveArr != null,
+                    highlightRecovery = useHR, bayerChromaClean = useBCC,
+                ),
                 working, width, height, anchor, sourceSize, validWb,
             )
             if (working !== rawRaster) working.close()
@@ -684,11 +716,17 @@ class DarkroomEngine(
     private suspend fun getWorking(frame: Frame, edit: Edit): WorkingNegative = withContext(Dispatchers.IO) {
         val f = ensureCameraProfile(frame)
         val isRaw = f.isRaw(catalog)
+        val stock = catalog.stocks.getOrNull(edit.index)
         val daylightGate = needsDaylightGate(f, edit)
+        val useHR = isRaw && stock != null && edit.useHighlightRecovery(stock)
+        val useBCC = isRaw && stock != null && edit.useBayerChromaClean(stock)
         val camExp = edit.cameraExposure(f, catalog)
         val curveArr = camExp.curve?.toDoubleArray()
         val targetAnchor = if (isRaw) edit.inputAnchor(f, catalog) else null
-        val key = WorkingKey(f.id, daylightGate, targetAnchor, hasCameraCurve = curveArr != null)
+        val key = WorkingKey(
+            f.id, daylightGate, targetAnchor, hasCameraCurve = curveArr != null,
+            highlightRecovery = useHR, bayerChromaClean = useBCC,
+        )
         synchronized(workingCache) {
             workingCache[key]?.let { if (!it.raster.isClosed) return@withContext it }
         }
@@ -734,6 +772,7 @@ class DarkroomEngine(
                     val wb = DoubleArray(3)
                     val handle = NativeEngine.nativeDecodeRaw(
                         file.absolutePath, workingMaxEdge, if (daylightGate) 1 else 0,
+                        if (useHR) 1 else 0, if (useBCC) 1 else 0,
                         targetAnchor ?: Double.NaN, curveArr, meta, wb,
                     )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -914,6 +953,8 @@ class DarkroomEngine(
         val faceKey = WorkingKey(
             f.id, needsDaylightGate(f, edit), wn.anchor,
             hasCameraCurve = edit.cameraExposure(f, catalog).curve != null,
+            highlightRecovery = f.isRaw(catalog) && edit.useHighlightRecovery(stock),
+            bayerChromaClean = f.isRaw(catalog) && edit.useBayerChromaClean(stock),
         ).name
         meterRaster(wn.raster, f.isRaw(catalog), stock, edit, wn.sceneWB, cacheFrameId = faceKey)
     }
@@ -1109,10 +1150,14 @@ class DarkroomEngine(
         val f = ensureCameraProfile(frame)
         return withSourceFile(f) { file ->
             val handle = if (f.isRaw(catalog)) {
+                val stock = catalog.stocks.getOrNull(edit.index)
+                val useHR = stock != null && edit.useHighlightRecovery(stock)
+                val useBCC = stock != null && edit.useBayerChromaClean(stock)
                 val meta = DoubleArray(6)
                 val curveArr = edit.cameraExposure(f, catalog).curve?.toDoubleArray()
                 val raw = NativeEngine.nativeDecodeRawRegion(
                     file.absolutePath, if (needsDaylightGate(f, edit)) 1 else 0,
+                    if (useHR) 1 else 0, if (useBCC) 1 else 0,
                     region.x, region.y, region.w, region.h, 0L, wn.anchor, curveArr, meta, DoubleArray(3),
                 )
                 if (raw == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -1157,7 +1202,11 @@ class DarkroomEngine(
         val top = crop.y + (y.coerceIn(0f, 1f) * crop.h - h * 0.5).roundToInt().coerceIn(0, crop.h - h)
         val params = edit.scanParams(stock)
         val (controls, filter, margin) = engineMutex.withLock {
-            val ptr = getOrLoadBaseStockLocked(stock, edit.paper, edit.oneLight)
+            val ptr = getOrLoadBaseStockLocked(
+                stock, edit.paper, edit.oneLight,
+                asymDir = edit.useAsymmetricDir(stock),
+                twoPopGrain = edit.useTwoPopGrain(stock),
+            )
             val (values, index) = buildControls(stock, ptr, edit, decision, fw, fh, max(fw, fh))
             Triple(values, index, NativeEngine.nativeScanMargin(ptr, values, params, fw, fh))
         }
@@ -1217,7 +1266,8 @@ class DarkroomEngine(
         }
         val camExp = edit.cameraExposure(f, catalog)
         val exposureKey = "${edit.autoExposure}|${edit.rawExposure.wire}|${edit.rawProfileVersion}|${edit.inputAnchor(f, catalog)}|${camExp.curve != null}"
-        val key = sha256Hex("${f.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|$exposureKey$outputKey").take(20)
+        val fidelityKey = "${edit.useAsymmetricDir(stock)}|${edit.useTwoPopGrain(stock)}|${edit.useHighlightRecovery(stock)}|${edit.useBayerChromaClean(stock)}"
+        val key = sha256Hex("${f.id}|${stock.id}|${edit.paper}|${edit.lens?.code}|${edit.crop}|${edit.manual}|${edit.oneLight}|$exposureKey|$fidelityKey$outputKey").take(20)
         val file = File(thumbCacheDir, "$key.jpg")
         if (file.exists()) {
             BitmapFactory.decodeFile(file.absolutePath)?.let { return@withContext it }
@@ -1265,7 +1315,11 @@ class DarkroomEngine(
                 val crop = Framing.pixels(baseEdit.crop, small.width, small.height)
                 val bmp = Bitmap.createBitmap(crop.w, crop.h, Bitmap.Config.ARGB_8888)
                 val ok = engineMutex.withLock {
-                    val basePtr = getOrLoadBaseStockLocked(stock, validPaper, baseEdit.oneLight)
+                    val basePtr = getOrLoadBaseStockLocked(
+                        stock, validPaper, baseEdit.oneLight,
+                        asymDir = baseEdit.useAsymmetricDir(stock),
+                        twoPopGrain = baseEdit.useTwoPopGrain(stock),
+                    )
                     val draftPtr = NativeEngine.nativeCreateDraftFrom(basePtr, file.absolutePath, draft.controlsArray, profileData)
                     if (draftPtr == 0L) false
                     else try {
@@ -1434,6 +1488,8 @@ class DarkroomEngine(
                     val targetAnchor = edit.inputAnchor(f, catalog)
                     val handle = NativeEngine.nativeDecodeRaw(
                         sourceFile.absolutePath, 0, if (dg) 1 else 0,
+                        if (edit.useHighlightRecovery(stock)) 1 else 0,
+                        if (edit.useBayerChromaClean(stock)) 1 else 0,
                         targetAnchor ?: Double.NaN, camExp.curve?.toDoubleArray(), meta, wb,
                     )
                     if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
@@ -1585,7 +1641,10 @@ class DarkroomEngine(
             val meta = DoubleArray(6)
             val wb = DoubleArray(3)
             val handle = NativeEngine.nativeDecodeRaw(
-                sourceFile.absolutePath, 0, if (dg) 1 else 0, targetAnchor, curveArr, meta, wb,
+                sourceFile.absolutePath, 0, if (dg) 1 else 0,
+                if (effectiveEdit.useHighlightRecovery(stock)) 1 else 0,
+                if (effectiveEdit.useBayerChromaClean(stock)) 1 else 0,
+                targetAnchor, curveArr, meta, wb,
             )
             if (handle == 0L) throw IllegalStateException(NativeEngine.nativeRawError(meta[0].toInt()))
             nativeRaster = NativeRaster(handle, meta[1].toInt(), meta[2].toInt())

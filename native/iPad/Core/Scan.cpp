@@ -20,10 +20,21 @@ struct Pixel { float r, g, b; };
 extern "C" {
 void fc_expose(int n, const Pixel *in, Pixel *out, int grid, const pad::Texel *table);
 void fc_develop(int n, Pixel *field, const float *shifts, float strength, const float *film);
+void fc_develop_asym(int n, float *field, const float *shifts, const float *k9, const float *film);
 void fc_mix(float *field, float *plane, float *temp, int h, int w, int c,
             int radius, const float *kernel, float amount, int inhibition);
 void fc_grain(float *field, int h, int w, const uint64_t *keys, int radius, const float *weights,
               float gain, float corr, const float *inv_max);
+void fc_grain_twopop(float *field, int h, int w,
+                     int originX, int originY, int fullW,
+                     const uint64_t *keysFine, const uint64_t *keysCoarse,
+                     int rFine, const float *tapsFine,
+                     int rCoarse, const float *tapsCoarse,
+                     float amountRms,
+                     const float *calGain3, const float *pLo3, const float *pHi3,
+                     float rhoFine, float rhoCoarse,
+                     float pixRmsCoarse, float skewMax,
+                     const float *invMax3);
 }
 
 namespace pad {
@@ -125,7 +136,15 @@ int computeOpticalMargin(const Material &m, int fullW, int fullH, const double *
             exposePad += opticalKernelRadius(backS) + opticalKernelRadius(backS * 2.6);
         }
     }
-    return exposePad + rLocal;
+    int optPad = exposePad + rLocal;
+    if (m.useTwoPopGrain && controls[4] != 0.0 && controls[8] > 0.0) {
+        double tc = pitch / (2.0 * m.tpSigmaCoarse);
+        double rmsC = std::sqrt(std::acos(-1.0)) / tc * std::erf(tc) + std::expm1(-tc * tc) / (tc * tc);
+        vector<float> tapsC;
+        grainKernel(tapsC, tc, rmsC, 1.0);
+        optPad = std::max(optPad, int(tapsC.size()) - 1);
+    }
+    return optPad;
 }
 
 void applyGrainTile(float *field, int tileW, int tileH,
@@ -315,18 +334,46 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
                         outRgb[3 * i + c] = max(0.f, outRgb[3 * i + c]) * invD[c];
             });
         }
-        fc_develop(n, outPx, shift, float(m.strength), m.filmCurve.data());
+        if (m.useAsymDir) {
+            float k9[9];
+            for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) k9[r * 3 + c] = float(m.dirK[r][c]);
+            fc_develop_asym(n, outRgb, shift, k9, m.filmCurve.data());
+        } else {
+            fc_develop(n, outPx, shift, float(m.strength), m.filmCurve.data());
+        }
         for (int c = 0; c < 3; c++) mix(c, o.local / pitch, o.inhibition[c] * diffusion, true);
     }
     if (grain) {
-        auto keys = philox(seed);
-        vector<float> taps;
-        double t = pitch / (2 * o.grain);
-        double rms = sqrt(acos(-1.)) / t * erf(t) + expm1(-t * t) / (t * t);
-        double gain = grainKernel(taps, t, rms, scale) * grain * o.rms;
-        applyGrainTile(outRgb, w, h, originX, originY, fw, fh,
-                       keys.data(), int(taps.size()) - 1, taps.data(),
-                       float(gain), float(o.correlation), m.finv);
+        if (m.useTwoPopGrain && scale > 0.0) {
+            auto keysF = philox(seed);
+            auto keysC = philox(uint32_t(seed + 1000003u));
+            vector<float> tapsF, tapsC;
+            double tf = pitch / (2.0 * m.tpSigmaFine);
+            double rmsF = sqrt(acos(-1.)) / tf * erf(tf) + expm1(-tf * tf) / (tf * tf);
+            grainKernel(tapsF, tf, rmsF, 1.0);
+            double tc = pitch / (2.0 * m.tpSigmaCoarse);
+            double rmsC = sqrt(acos(-1.)) / tc * erf(tc) + expm1(-tc * tc) / (tc * tc);
+            grainKernel(tapsC, tc, rmsC, 1.0);
+            float calG[3] = {float(m.tpCalGain[0]), float(m.tpCalGain[1]), float(m.tpCalGain[2])};
+            float pLo[3] = {float(m.tpPLo[0]), float(m.tpPLo[1]), float(m.tpPLo[2])};
+            float pHi[3] = {float(m.tpPHi[0]), float(m.tpPHi[1]), float(m.tpPHi[2])};
+            fc_grain_twopop(outRgb, h, w, originX, originY, fw,
+                            keysF.data(), keysC.data(),
+                            int(tapsF.size()) - 1, tapsF.data(),
+                            int(tapsC.size()) - 1, tapsC.data(),
+                            float(grain * o.rms), calG, pLo, pHi,
+                            float(m.tpRhoFine), float(m.tpRhoCoarse),
+                            float(rmsC), float(m.tpSkewMax), m.finv);
+        } else {
+            auto keys = philox(seed);
+            vector<float> taps;
+            double t = pitch / (2 * o.grain);
+            double rms = sqrt(acos(-1.)) / t * erf(t) + expm1(-t * t) / (t * t);
+            double gain = grainKernel(taps, t, rms, scale) * grain * o.rms;
+            applyGrainTile(outRgb, w, h, originX, originY, fw, fh,
+                           keys.data(), int(taps.size()) - 1, taps.data(),
+                           float(gain), float(o.correlation), m.finv);
+        }
     }
 
     const fcscan::Quad *qlamp = m.paper ? reinterpret_cast<const fcscan::Quad *>(printerLUT(m, x)) : nullptr;

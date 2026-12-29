@@ -917,6 +917,10 @@ private fun CameraScreenContent(vm: AppViewModel) {
                                         virtual = null,
                                         paper = if (it.index == idx && stock.paper) it.paper else null,
                                         oneLight = if (stock.hasOneLightEnlarger) it.oneLight else false,
+                                        highlightRecovery = true,
+                                        asymmetricDir = true,
+                                        twoPopGrain = true,
+                                        bayerChromaClean = true,
                                     )
                                 }
                             },

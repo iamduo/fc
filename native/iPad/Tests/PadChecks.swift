@@ -317,6 +317,8 @@ import XCTest
                     XCTAssertEqual(recipe.stock_revision, stock.lightbox?.revision)
                 } else if version.stockGrain {
                     XCTAssertEqual(recipe.stock_revision, stock.grainRevision)
+                } else if version.negativeFidelity == true {
+                    XCTAssertEqual(recipe.stock_revision, stock.fidelityRevision)
                 } else {
                     XCTAssertEqual(recipe.stock_revision, version.areaGrain ? stock.areaRevision : stock.revision)
                 }
@@ -324,6 +326,58 @@ import XCTest
             session.update { $0.selectVersion(choices.releases[0]) }
             XCTAssertEqual(session.edit, fresh)
         }
+    }
+
+    func testNegativeFidelityAndSavedEditPreservation() async throws {
+        let frame = try await fixture()
+        let portra = try XCTUnwrap(Catalog.shared.stocks.first { $0.id == "negative" })
+        let csIdx = try XCTUnwrap(Catalog.shared.stocks.firstIndex { $0.id == "cinestill800t" })
+        let cs = Catalog.shared.stocks[csIdx]
+        XCTAssertTrue(portra.supportsNegativeFidelity)
+        XCTAssertEqual(portra.fidelityRevision, "portra400-endura-v3")
+        XCTAssertEqual(cs.fidelityRevision, "cinestill800t-v7")
+
+        // Fresh negative edit defaults to full fidelity across all four upgrades and round-trips cleanly.
+        let fresh = Edit.fresh(for: frame)
+        XCTAssertTrue(fresh.useFullFidelity)
+        XCTAssertEqual(fresh.revision(portra), "portra400-endura-v3")
+        let recipe = Recipe(frame, edit: fresh, decision: Decision())
+        XCTAssertEqual(recipe.stock_revision, "portra400-endura-v3")
+        XCTAssertEqual(recipe.settings.asymmetric_dir, true)
+        XCTAssertEqual(recipe.settings.two_pop_grain, true)
+        XCTAssertEqual(recipe.settings.highlight_recovery, true)
+        XCTAssertEqual(recipe.settings.bayer_chroma_clean, true)
+        let decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(recipe))
+        let replayed = try decoded.replay(on: frame)
+        XCTAssertTrue(replayed.useFullFidelity)
+        XCTAssertEqual(replayed.revision(portra), "portra400-endura-v3")
+
+        // Pre-fidelity saved iPad edit for Portra 400 (even with legacy highlightRecovery:true)
+        // must stay bit-identical to portra400-endura-v2 and never silently upgrade.
+        let legacyJSON = Data("""
+        {"areaGrain":true,"highlightRecovery":true,"index":0,"assisted":false,"manual":[],"pins":[]}
+        """.utf8)
+        let legacyEdit = try JSONDecoder().decode(Edit.self, from: legacyJSON)
+        XCTAssertFalse(legacyEdit.useHighlightRecovery)
+        XCTAssertFalse(legacyEdit.useAsymmetricDir)
+        XCTAssertFalse(legacyEdit.useTwoPopGrain)
+        XCTAssertFalse(legacyEdit.useBayerChromaClean)
+        XCTAssertEqual(legacyEdit.revision(portra), "portra400-endura-v2")
+        XCTAssertEqual(legacyEdit.model(portra), portra.areaModel)
+
+        // Legacy v2 recipe (omitting fidelity keys) replays identically as v2.
+        let v2Recipe = Recipe(frame, edit: legacyEdit, decision: Decision())
+        XCTAssertEqual(v2Recipe.stock_revision, "portra400-endura-v2")
+        let v2Decoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(v2Recipe))
+        let v2Replayed = try v2Decoded.replay(on: frame)
+        XCTAssertFalse(v2Replayed.useAnyFidelity)
+        XCTAssertEqual(v2Replayed.revision(portra), "portra400-endura-v2")
+
+        // CPU vs Metal parity on Portra 400 v3 (asymmetric DIR + two-pop grain).
+        let cpu = try await Darkroom(backend: .cpu).develop(frame, fresh)
+        let gpu = try await Darkroom(backend: .metal).develop(frame, fresh)
+        XCTAssertEqual(cpu.width, gpu.width)
+        XCTAssertEqual(cpu.height, gpu.height)
     }
 
     func testIndependentStockPersistence() async throws {
@@ -1191,6 +1245,10 @@ import XCTest
             XCTAssertFalse(automatic.assisted)
             var fresh = Edit(assisted: false)
             fresh.autoExposure = true
+            fresh.highlightRecovery = automatic.highlightRecovery
+            fresh.asymmetricDir = automatic.asymmetricDir
+            fresh.twoPopGrain = automatic.twoPopGrain
+            fresh.bayerChromaClean = automatic.bayerChromaClean
             let (anchor, _) = try await room.workingMeta(frame, fresh)
             XCTAssertEqual(anchor, try XCTUnwrap(automatic.inputAnchor(frame)), accuracy: 1e-7)
             let metered = try await room.develop(frame, fresh)
@@ -1490,11 +1548,14 @@ import XCTest
         let recipe = Recipe(frame, edit: edit, decision: decision)
         XCTAssertEqual(recipe.settings.material, "negative")
         XCTAssertEqual(recipe.settings.negative_stock, "cinestill800t")
-        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v6")
+        XCTAssertEqual(recipe.stock_revision, "cinestill800t-v7")
         XCTAssertEqual(recipe.settings.highlight_recovery, true)
-        // CineStill 800T version picker exposes v6 (default) and v5 (Standard)
-        XCTAssertEqual(edit.versions.releases.map(\.id), ["v6", "v5"])
-        XCTAssertEqual(edit.versions.current?.id, "v6")
+        XCTAssertEqual(recipe.settings.asymmetric_dir, true)
+        XCTAssertEqual(recipe.settings.two_pop_grain, true)
+        XCTAssertEqual(recipe.settings.bayer_chroma_clean, true)
+        // CineStill 800T version picker exposes v7 (default) and v5 (Standard)
+        XCTAssertEqual(edit.versions.releases.map(\.id), ["v7", "v5"])
+        XCTAssertEqual(edit.versions.current?.id, "v7")
         XCTAssertNil(edit.versions.badge)
         var v5Edit = edit
         v5Edit.selectVersion(edit.versions.releases[1])
@@ -1503,15 +1564,21 @@ import XCTest
         let v5Recipe = Recipe(frame, edit: v5Edit, decision: decision)
         XCTAssertEqual(v5Recipe.stock_revision, "cinestill800t-v5")
         XCTAssertNil(v5Recipe.settings.highlight_recovery)
+        XCTAssertNil(v5Recipe.settings.asymmetric_dir)
         let v5Restored = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(v5Recipe)).replay(on: frame)
         XCTAssertEqual(v5Restored.highlightRecovery, false)
+        XCTAssertEqual(v5Restored.asymmetricDir, false)
         XCTAssertEqual(v5Restored.revision(stock), "cinestill800t-v5")
-        // Legacy saved CineStill 800T edits without highlightRecovery stay on v5 without silent change
+        // Legacy saved CineStill 800T edits without fidelity keys stay on v5 without silent change
         var legacyV5Edit = Edit(index: index, assisted: true)
         legacyV5Edit.highlightRecovery = nil
+        legacyV5Edit.asymmetricDir = nil
+        legacyV5Edit.twoPopGrain = nil
+        legacyV5Edit.bayerChromaClean = nil
         let restoredLegacyV5 = await MainActor.run { Session(frame, savedData: try? JSONEncoder().encode(legacyV5Edit)).edit }
         XCTAssertNil(restoredLegacyV5.highlightRecovery)
         XCTAssertFalse(restoredLegacyV5.useHighlightRecovery)
+        XCTAssertFalse(restoredLegacyV5.useAnyFidelity)
         XCTAssertEqual(restoredLegacyV5.versions.current?.id, "v5")
         XCTAssertEqual(Finish().grain, 1.0)
         XCTAssertEqual(Finish().halation, 1.0)
@@ -1620,23 +1687,32 @@ import XCTest
             let balURLs = try await cpu.export(rawFrame, bal, format: .jpeg, sidecar: true)
             let balRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: balURLs[1]))
             XCTAssertEqual(balRecipe.settings.auto_exposure, true)
-            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v6")
+            XCTAssertEqual(balRecipe.stock_revision, "cinestill800t-v7")
             XCTAssertEqual(balRecipe.settings.highlight_recovery, true)
+            XCTAssertEqual(balRecipe.settings.asymmetric_dir, true)
+            XCTAssertEqual(balRecipe.settings.two_pop_grain, true)
+            XCTAssertEqual(balRecipe.settings.bayer_chroma_clean, true)
             XCTAssertEqual(balRecipe.scene_wb?.count, 3)
             XCTAssertNotEqual(balRecipe.scene_wb, [1.0, 1.0, 1.0])
             let balReplayed = try await cpu.readRecipe(balURLs[1], for: rawFrame)
             XCTAssertNotEqual(balReplayed.oneLight, true)
             XCTAssertEqual(balReplayed.highlightRecovery, true)
-            // Legacy v5 CineStill 800T on the same RAW replays as v5 without highlight recovery
+            XCTAssertTrue(balReplayed.useFullFidelity)
+            // Legacy v5 CineStill 800T on the same RAW replays as v5 without fidelity upgrades
             var v5Bal = bal
             v5Bal.highlightRecovery = false
+            v5Bal.asymmetricDir = false
+            v5Bal.twoPopGrain = false
+            v5Bal.bayerChromaClean = false
             let imgV5 = try await cpu.develop(rawFrame, v5Bal)
             let v5URLs = try await cpu.export(rawFrame, v5Bal, format: .jpeg, sidecar: true)
             let v5BalRecipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: v5URLs[1]))
             XCTAssertEqual(v5BalRecipe.stock_revision, "cinestill800t-v5")
             XCTAssertNil(v5BalRecipe.settings.highlight_recovery)
+            XCTAssertNil(v5BalRecipe.settings.asymmetric_dir)
             let v5BalReplayed = try await cpu.readRecipe(v5URLs[1], for: rawFrame)
             XCTAssertEqual(v5BalReplayed.highlightRecovery, false)
+            XCTAssertFalse(v5BalReplayed.useAnyFidelity)
             XCTAssertEqual(imgV5.bitsPerComponent, 16)
             let urls = try await cpu.export(rawFrame, ol85b, format: .jpeg, sidecar: true)
             let replayed = try await cpu.readRecipe(urls[1], for: rawFrame)

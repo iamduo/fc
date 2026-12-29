@@ -13,6 +13,12 @@ struct Edit: Codable, Equatable {
     }
     var material = "negative" {
         didSet {
+            if material != "negative" {
+                highlight_recovery = nil
+                asymmetric_dir = nil
+                two_pop_grain = nil
+                bayer_chroma_clean = nil
+            }
             let slide = material == "reversal"
             guard slide != (oldValue == "reversal") else { return }
             // Each family remembers its own Lab Tech switch, including through roll changes.
@@ -51,6 +57,9 @@ struct Edit: Codable, Equatable {
     var area_grain: Bool? = true
     var stock_variant: String?
     var highlight_recovery: Bool? = nil
+    var asymmetric_dir: Bool? = nil
+    var two_pop_grain: Bool? = nil
+    var bayer_chroma_clean: Bool? = nil
     var wide_tiff: Bool? = true
     // Edits made before this switch always metered the RAW on import.
     var auto_exposure: Bool? = false
@@ -83,7 +92,11 @@ struct Edit: Codable, Equatable {
         self.slide_view = material == "reversal" ? "lightbox" : nil
         self.slide_stock = slide_stock
         self.negative_stock = negative_stock
-        self.highlight_recovery = (material == "negative" && negative_stock == "cinestill800t") ? true : nil
+        let isNeg = material == "negative"
+        self.highlight_recovery = isNeg ? true : nil
+        self.asymmetric_dir = isNeg ? true : nil
+        self.two_pop_grain = isNeg ? true : nil
+        self.bayer_chroma_clean = isNeg ? true : nil
         self.instant_stock = instant_stock
         self.virtual = virtual
     }
@@ -240,13 +253,20 @@ struct Edit: Codable, Equatable {
         var settings = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? Object) ?? [:]
         // Keep point sampling in a pre-v2 replay even after the next edit
         // removes the frozen decision. New edits already have area_grain.
-        settings["area_grain"] = area_grain ?? (stock_grain == true && virtual == nil)
+        let effectiveArea = area_grain ?? (stock_grain == true && virtual == nil)
+        settings["area_grain"] = effectiveArea
         settings["wide_tiff"] = wide_tiff ?? false
         settings["auto_exposure"] = autoExposure
-        if material == "negative" && negativeStock == "cinestill800t" && stock_variant == nil {
+        if material == "negative" && stock_variant == nil && effectiveArea && stock_grain != true {
             settings["highlight_recovery"] = highlight_recovery ?? false
+            settings["asymmetric_dir"] = asymmetric_dir ?? false
+            settings["two_pop_grain"] = two_pop_grain ?? false
+            settings["bayer_chroma_clean"] = bayer_chroma_clean ?? false
         } else {
             settings.removeValue(forKey: "highlight_recovery")
+            settings.removeValue(forKey: "asymmetric_dir")
+            settings.removeValue(forKey: "two_pop_grain")
+            settings.removeValue(forKey: "bayer_chroma_clean")
         }
         settings.removeValue(forKey: "finish_scale")
         settings.removeValue(forKey: "inactiveAssist")

@@ -42,6 +42,7 @@ struct MacStock: Decodable {
     let areaModel, areaFast, areaRevision: String?
     let grainModel, grainFast, grainRevision: String?
     let highlightModel, highlightFast, highlightRevision: String?
+    let fidelityModel, fidelityFast, fidelityRevision: String?
     let grainScale: Double?
 
     var parent: String { id == "ektachrome100" ? "reversal" : id }
@@ -51,7 +52,8 @@ struct MacStock: Decodable {
     var isCustom: Bool { grainModel == nil && id != "neutral" }
     var hasOneLightEnlarger: Bool { tungsten == true || id == "cinestill800t" }
     var usesLabTiming: Bool { tungsten == true || id == "cinestill800t" }
-    var supportsHighlightRecovery: Bool { highlightModel != nil || id == "cinestill800t" }
+    var supportsNegativeFidelity: Bool { paper && (fidelityModel != nil || highlightModel != nil) }
+    var supportsHighlightRecovery: Bool { supportsNegativeFidelity }
 
     func overridePaper(_ selected: String?) -> String? {
         guard paper, let code = selected, code != (defaultPaper ?? "endura"),
@@ -74,6 +76,10 @@ struct MacCatalog: Decodable {
     let lensModel: String
     let slideViewModel: String
     let scan_implementation: String
+    let fidelityModel: String?
+    let fidelityFastModel: String?
+    let partialHighlightModel: String?
+    let bayerChromaCleanModel: String?
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -245,15 +251,15 @@ private final class MacRaster {
     static func read(_ url: URL, anchor: Double? = nil, previewEdge: Int32 = 0,
                      wideTIFF: Bool = true, daylightGate: Bool = false,
                      cameraCurve: [Double]? = nil, highlightPack: String? = nil,
-                     highlightRecovery: Bool = false) throws -> MacRaster {
+                     highlightRecovery: Bool = false, bayerChromaClean: Bool = false) throws -> MacRaster {
         let ext = url.pathExtension.lowercased()
         if MacCatalog.shared.raw.contains(ext) {
             var pixels: UnsafeMutablePointer<Float>?
             var w: Int32 = 0, h: Int32 = 0, nw: Int32 = 0, nh: Int32 = 0
             var meter = anchor ?? .nan
             var wb: [Double] = [.nan, .nan, .nan]
-            let status = pad_raw_timed_highlight(
-                url.path, previewEdge, daylightGate ? 1 : 0, highlightRecovery ? 1 : 0,
+            let status = pad_raw_timed_fidelity(
+                url.path, previewEdge, daylightGate ? 1 : 0, highlightRecovery ? 1 : 0, bayerChromaClean ? 1 : 0,
                 &pixels, &w, &h, &nw, &nh, &meter, &wb,
                 cameraCurve, Int32(cameraCurve?.count ?? 0), highlightPack
             )
@@ -427,7 +433,7 @@ private final class MacFilm {
 
     init(_ stock: MacStock, draft: VirtualStock? = nil, baseFilm: MacFilm? = nil,
          oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil,
-         variantID: String? = nil) throws {
+         variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false) throws {
         if let variantID {
             guard stock.slide, draft == nil,
                   let ver = stock.variants?.first(where: { $0.id == variantID }) else {
@@ -445,12 +451,15 @@ private final class MacFilm {
         variant = nil
         let pcode = stock.overridePaper(paper)
         let url = MacCatalog.folder.appendingPathComponent(stock.id + ".fcp")
+        let useAsym: Int32 = (asymDir && stock.supportsNegativeFidelity) ? 1 : 0
+        let useTwoPop: Int32 = (twoPopGrain && stock.supportsNegativeFidelity) ? 1 : 0
         if let draft {
             guard draft.macValid(for: stock), let base = stock.baseline else {
                 throw Problem("Incompatible Stock Lab profile.")
             }
             var data = [Double](repeating: 0, count: 777)
-            let parent = try baseFilm ?? MacFilm(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode)
+            let parent = try baseFilm ?? MacFilm(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode,
+                                                 asymDir: asymDir, twoPopGrain: twoPopGrain)
             guard let ptr = pad_draft_from(parent.pointer, url.path, draft.macControls, &data) else {
                 throw Problem("Could not develop the stock variation.")
             }
@@ -473,11 +482,12 @@ private final class MacFilm {
         profile = stock.baseline
         if !oneLight && stock.usesLabTiming, let wb = sceneWB, wb.count == 3 {
             let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) }
-                ?? pad_stock_timed_paper(url.path, pcode, wb)
+                ?? pad_stock_timed_paper_fidelity(url.path, pcode, wb, useAsym, useTwoPop)
             guard let p = loaded else { throw Problem("Could not load \(stock.name).") }
             pointer = p
         } else {
-            guard let p = pad_stock_paper(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else {
+            guard let p = pad_stock_paper_fidelity(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0,
+                                                   useAsym, useTwoPop) else {
                 throw Problem("Could not load \(stock.name).")
             }
             pointer = p
@@ -811,6 +821,9 @@ private struct MacSettings: Equatable {
     var raw_profile_version: Int = RAWExposure.currentProfileVersion
     var stock_variant: String? = nil
     var highlight_recovery: Bool = false
+    var asymmetric_dir: Bool = false
+    var two_pop_grain: Bool = false
+    var bayer_chroma_clean: Bool = false
     var scan: ScanFinish? = nil
 
     var stockID: String {
@@ -838,7 +851,13 @@ private struct MacSettings: Equatable {
     var activePaper: String? { material == "negative" ? stock.overridePaper(paper) : nil }
     var effectivePaper: String? { material == "negative" ? stock.effectivePaper(paper) : nil }
     var useOneLight: Bool { one_light && stock.hasOneLightEnlarger }
-    var useHighlightRecovery: Bool { highlight_recovery && stock_variant == nil && stock.supportsHighlightRecovery }
+    private var fidelityEligible: Bool { stock_variant == nil && area_grain && !useStockGrain && stock.supportsNegativeFidelity }
+    var useHighlightRecovery: Bool { highlight_recovery && fidelityEligible }
+    var useAsymmetricDir: Bool { asymmetric_dir && fidelityEligible }
+    var useTwoPopGrain: Bool { two_pop_grain && fidelityEligible }
+    var useBayerChromaClean: Bool { bayer_chroma_clean && fidelityEligible }
+    var useFullFidelity: Bool { useAsymmetricDir && useTwoPopGrain && useHighlightRecovery && useBayerChromaClean }
+    var useAnyFidelity: Bool { useAsymmetricDir || useTwoPopGrain || useHighlightRecovery || useBayerChromaClean }
     var useStockGrain: Bool { stock_grain && stock.id != "neutral" && virtual == nil && !stock.isCustom }
     var useAreaGrain: Bool { (area_grain || useStockGrain || stock.isCustom) && stock.id != "neutral" }
 
@@ -881,17 +900,30 @@ private struct MacSettings: Equatable {
         return one_light || stock.usesLabTiming
     }
 
+    private func applyFidelityHash(_ base: String, accelerated: Bool) -> String {
+        let cat = MacCatalog.shared
+        var out = base
+        let nf = (accelerated ? cat.fidelityFastModel : cat.fidelityModel) ?? ""
+        if useAsymmetricDir { out = sha256Hex(out + nf + "asym-dir-v1") }
+        if useTwoPopGrain { out = sha256Hex(out + nf + "two-pop-grain-v1") }
+        if useHighlightRecovery { out = sha256Hex(out + (cat.partialHighlightModel ?? "") + "partial-highlight-v2") }
+        if useBayerChromaClean { out = sha256Hex(out + (cat.bayerChromaCleanModel ?? "") + "bayer-chroma-clean-v1") }
+        return out
+    }
+
     func baseRenderer() -> String {
         let s = stock
         if let v = variantRecord { return v.model }
         if let virt = virtual {
-            let area = useHighlightRecovery ? (s.highlightModel ?? s.areaModel) : (useAreaGrain ? s.areaModel : nil)
-            guard let area else { return virt.fingerprint }
-            return sha256Hex(virt.fingerprint + area)
+            guard useAreaGrain, let area = s.areaModel else { return virt.fingerprint }
+            let grainID = applyFidelityHash(area, accelerated: false)
+            return sha256Hex(virt.fingerprint + grainID)
         }
-        if useHighlightRecovery, let hm = s.highlightModel { return hm }
-        if useStockGrain { return s.grainModel ?? s.model }
-        return useAreaGrain ? (s.areaModel ?? s.model) : s.model
+        let base: String
+        if useStockGrain { base = s.grainModel ?? s.model }
+        else if useAreaGrain { base = s.areaModel ?? s.model }
+        else { base = s.model }
+        return applyFidelityHash(base, accelerated: false)
     }
 
     func outputModel(_ base: String, sceneWB: [Double]?) -> String {
@@ -925,9 +957,8 @@ private struct MacSettings: Equatable {
         let s = stock
         let base: String
         if let v = variantRecord { base = v.fastModel ?? v.model }
-        else if useHighlightRecovery, let hf = s.highlightFast { base = hf }
         else if useStockGrain { base = s.grainFast ?? s.fast }
-        else if useAreaGrain { base = s.areaFast ?? s.fast }
+        else if useAreaGrain { base = applyFidelityHash(s.areaFast ?? s.fast, accelerated: true) }
         else { base = s.fast }
         return outputModel(base, sceneWB: sceneWB)
     }
@@ -937,7 +968,8 @@ private struct MacSettings: Equatable {
         if let stock_variant { return stock_variant }
         if let virt = virtual { return virt.revision + "-virtual-" + model.prefix(12) }
         if lightbox, let view = s.lightbox { return view.revision }
-        if useHighlightRecovery, let hr = s.highlightRevision { return hr }
+        if useFullFidelity, let fr = s.fidelityRevision { return fr }
+        if useAnyFidelity { return "\(s.parent)-unregistered-\(baseRenderer().prefix(12))" }
         if useStockGrain { return s.grainRevision ?? s.revision }
         return useAreaGrain ? (s.areaRevision ?? s.revision) : s.revision
     }
@@ -963,6 +995,9 @@ private struct MacSettings: Equatable {
         }
         if let stock_variant { out["stock_variant"] = stock_variant }
         if useHighlightRecovery { out["highlight_recovery"] = true }
+        if useAsymmetricDir { out["asymmetric_dir"] = true }
+        if useTwoPopGrain { out["two_pop_grain"] = true }
+        if useBayerChromaClean { out["bayer_chroma_clean"] = true }
         if lightbox { out["slide_view"] = "lightbox" }
         if let lens_filter { out["lens_filter"] = lens_filter.rawValue }
         if one_light { out["one_light"] = true }
@@ -1056,10 +1091,26 @@ private struct MacSettings: Equatable {
                 throw Problem("Incompatible stock version.")
             }
         }
+        let defaultFid = s.area_grain && !s.stock_grain && s.stock_variant == nil && stock.supportsNegativeFidelity
         if let hr = merged["highlight_recovery"] as? Bool {
-            s.highlight_recovery = hr && stock.supportsHighlightRecovery
+            s.highlight_recovery = hr && defaultFid
         } else {
-            s.highlight_recovery = stock.supportsHighlightRecovery
+            s.highlight_recovery = defaultFid
+        }
+        if let ad = merged["asymmetric_dir"] as? Bool {
+            s.asymmetric_dir = ad && defaultFid
+        } else {
+            s.asymmetric_dir = defaultFid
+        }
+        if let tp = merged["two_pop_grain"] as? Bool {
+            s.two_pop_grain = tp && defaultFid
+        } else {
+            s.two_pop_grain = defaultFid
+        }
+        if let bc = merged["bayer_chroma_clean"] as? Bool {
+            s.bayer_chroma_clean = bc && defaultFid
+        } else {
+            s.bayer_chroma_clean = defaultFid
         }
         s.manual = try MacControls.parse(merged["manual"])
         let limits = [6.0, 4.0, 2.0, 2.0]
@@ -1194,6 +1245,9 @@ private struct MacRecipe {
             "raw_exposure": "linear",
             "raw_profile_version": 1,
             "highlight_recovery": false,
+            "asymmetric_dir": false,
+            "two_pop_grain": false,
+            "bayer_chroma_clean": false,
             "area_grain": defaultArea,
         ])
         if schema == ScanFinish.schemaV2 {
@@ -1298,6 +1352,7 @@ private struct PhotoCacheKey: Hashable {
     let wideTIFF: Bool
     let daylightGate: Bool
     let highlightRecovery: Bool
+    let bayerChromaClean: Bool
     let autoExposure: Bool
     let rawExposure: RAWExposure?
     let rawProfileVersion: Int?
@@ -1314,6 +1369,7 @@ private struct MeterCacheKey: Hashable {
     let oneLight: Bool
     let sceneWB: [Double]?
     let paper: String?
+    let asymmetricDir: Bool
 }
 
 private final class OpenedMacPhoto {
@@ -1360,6 +1416,7 @@ private final class OpenedMacPhoto {
             info["camera_curve"] = cameraCurveActive
             info["daylight_gate"] = key.daylightGate
             info["highlight_recovery"] = key.highlightRecovery
+            info["bayer_chroma_clean"] = key.bayerChromaClean
             if let hv = key.highlightVariant { info["highlight_variant"] = hv }
             if let wb = working.sceneWB { info["scene_wb"] = wb }
         }
@@ -1437,7 +1494,7 @@ final class NativeMacEngine: @unchecked Sendable {
 
     private func obtainFilm(_ stock: MacStock, virtual: VirtualStock? = nil, oneLight: Bool = false,
                             sceneWB: [Double]? = nil, paper: String? = nil,
-                            variantID: String? = nil) throws -> (UInt64, MacFilm) {
+                            variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false) throws -> (UInt64, MacFilm) {
         if let variantID {
             let key = "\(stock.id)@variant:\(variantID)"
             if let (lastKey, f) = independentFilm, lastKey == key { return (0, f) }
@@ -1451,17 +1508,21 @@ final class NativeMacEngine: @unchecked Sendable {
         let wbKey = wb.map { String(format: "%.6f,%.6f,%.6f", $0[0], $0[1], $0[2]) } ?? ""
         let pcode = stock.overridePaper(paper)
         let pKey = pcode ?? ""
+        let ad = asymDir && stock.supportsNegativeFidelity
+        let tp = twoPopGrain && stock.supportsNegativeFidelity
+        let fidTag = (ad || tp) ? "#f:\(ad ? 1 : 0)\(tp ? 1 : 0)" : ""
         if let virtual {
-            let vKey = "\(stock.id)#\(virtual.fingerprint)#\(ol)#\(wbKey)#\(pKey)"
+            let vKey = "\(stock.id)#\(virtual.fingerprint)#\(ol)#\(wbKey)#\(pKey)\(fidTag)"
             if let (lastKey, tok, f) = variationFilm, lastKey == vKey { return (tok, f) }
             dropAllMetalPreviews()
-            let (_, parent) = try obtainFilm(stock, oneLight: ol, sceneWB: wb, paper: pcode)
-            let f = try MacFilm(stock, draft: virtual, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode)
+            let (_, parent) = try obtainFilm(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let f = try MacFilm(stock, draft: virtual, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode,
+                                asymDir: ad, twoPopGrain: tp)
             let tok = nextToken()
             variationFilm = (vKey, tok, f)
             return (tok, f)
         }
-        let baseKey = pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id
+        let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag
         let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
         if let hit = films[key] { return hit }
         if films.count >= 24 {
@@ -1470,10 +1531,10 @@ final class NativeMacEngine: @unchecked Sendable {
         }
         let f: MacFilm
         if wb != nil {
-            let (_, parent) = try obtainFilm(stock, oneLight: false, sceneWB: nil, paper: pcode)
-            f = try MacFilm(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode)
+            let (_, parent) = try obtainFilm(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            f = try MacFilm(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp)
         } else {
-            f = try MacFilm(stock, oneLight: ol, sceneWB: nil, paper: pcode)
+            f = try MacFilm(stock, oneLight: ol, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
         }
         let tok = nextToken()
         films[key] = (tok, f)
@@ -1495,6 +1556,7 @@ final class NativeMacEngine: @unchecked Sendable {
         let dgFlag = daylightGate && isRaw
         let hlVariant = isRaw ? settings.highlightVariant : nil
         let hrFlag = settings.useHighlightRecovery && isRaw && hlVariant == nil
+        let bccFlag = settings.useBayerChromaClean && isRaw && hlVariant == nil
         let autoFlag = settings.auto_exposure && isRaw
         let key = PhotoCacheKey(
             path: url.path,
@@ -1503,6 +1565,7 @@ final class NativeMacEngine: @unchecked Sendable {
             wideTIFF: tiffFlag,
             daylightGate: dgFlag,
             highlightRecovery: hrFlag,
+            bayerChromaClean: bccFlag,
             autoExposure: autoFlag,
             rawExposure: isRaw ? settings.raw_exposure : nil,
             rawProfileVersion: isRaw ? settings.raw_profile_version : nil,
@@ -1539,7 +1602,8 @@ final class NativeMacEngine: @unchecked Sendable {
             daylightGate: dgFlag,
             cameraCurve: camProfile.curve,
             highlightPack: hlPack,
-            highlightRecovery: hrFlag
+            highlightRecovery: hrFlag,
+            bayerChromaClean: bccFlag
         )
         let working = decoded.scaled(1440)
         let native: MacRaster? = decoded.isNative ? decoded : nil
@@ -1585,7 +1649,8 @@ final class NativeMacEngine: @unchecked Sendable {
             daylightGate: photo.key.daylightGate,
             cameraCurve: camProfile.curve,
             highlightPack: hlPack,
-            highlightRecovery: photo.key.highlightRecovery
+            highlightRecovery: photo.key.highlightRecovery,
+            bayerChromaClean: photo.key.bayerChromaClean
         )
         let bytes = UInt64(full.count) * 12
         if bytes <= nativeBudget {
@@ -1601,8 +1666,9 @@ final class NativeMacEngine: @unchecked Sendable {
             cfg.auto_exposure = photo.key.autoExposure
             cfg.raw_exposure = photo.key.rawExposure ?? cfg.raw_exposure
             cfg.raw_profile_version = photo.key.rawProfileVersion ?? cfg.raw_profile_version
-            if cfg.stock.supportsHighlightRecovery {
+            if cfg.stock.supportsNegativeFidelity {
                 cfg.highlight_recovery = photo.key.highlightRecovery
+                cfg.bayer_chroma_clean = photo.key.bayerChromaClean
             }
         }
         if cfg.one_light && !photo.isRaw { throw Problem("One-light mode requires a RAW photograph.") }
@@ -1643,7 +1709,8 @@ final class NativeMacEngine: @unchecked Sendable {
             lockedValues: manualVec,
             oneLight: cfg.one_light,
             sceneWB: wb,
-            paper: cfg.activePaper
+            paper: cfg.activePaper,
+            asymmetricDir: cfg.useAsymmetricDir
         )
         if let (dec, sceneDict) = meterCache[mKey] {
             return MacRecipe(
@@ -1658,7 +1725,8 @@ final class NativeMacEngine: @unchecked Sendable {
                 sceneWB: wb
             )
         }
-        let (_, film) = try obtainFilm(stock, oneLight: cfg.one_light, sceneWB: wb, paper: cfg.activePaper)
+        let (_, film) = try obtainFilm(stock, oneLight: cfg.one_light, sceneWB: wb, paper: cfg.activePaper,
+                                       asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain)
         if photo.faces == nil && cfg.subject == nil {
             photo.faces = photo.working.faces()
         }
@@ -1775,7 +1843,9 @@ final class NativeMacEngine: @unchecked Sendable {
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
             paper: cfg.activePaper,
-            variantID: cfg.independentVariant
+            variantID: cfg.independentVariant,
+            asymDir: cfg.useAsymmetricDir,
+            twoPopGrain: cfg.useTwoPopGrain
         )
         let nativeMax = max(photo.working.nativeWidth, photo.working.nativeHeight)
         let (controls, filter) = try renderControls(
@@ -1850,7 +1920,9 @@ final class NativeMacEngine: @unchecked Sendable {
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
             paper: cfg.activePaper,
-            variantID: cfg.independentVariant
+            variantID: cfg.independentVariant,
+            asymDir: cfg.useAsymmetricDir,
+            twoPopGrain: cfg.useTwoPopGrain
         )
         let (controls, filter) = try renderControls(
             recipe: recipe, film: film, width: native.w, height: native.h,
@@ -1943,7 +2015,9 @@ final class NativeMacEngine: @unchecked Sendable {
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
             paper: cfg.activePaper,
-            variantID: cfg.independentVariant
+            variantID: cfg.independentVariant,
+            asymDir: cfg.useAsymmetricDir,
+            twoPopGrain: cfg.useTwoPopGrain
         )
         let (controls, filter) = try renderControls(
             recipe: recipe, film: film, width: native.w, height: native.h,
@@ -2044,7 +2118,9 @@ final class NativeMacEngine: @unchecked Sendable {
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
             paper: cfg.activePaper,
-            variantID: cfg.independentVariant
+            variantID: cfg.independentVariant,
+            asymDir: cfg.useAsymmetricDir,
+            twoPopGrain: cfg.useTwoPopGrain
         )
         let (controls, filter) = try renderControls(
             recipe: recipe, film: film, width: disp.w, height: disp.h,
@@ -2518,6 +2594,9 @@ final class NativeMacEngine: @unchecked Sendable {
                 if settingsDict["raw_profile_version"] == nil { cfg.raw_profile_version = rec.settings.raw_profile_version }
                 if settingsDict["assist"] == nil { cfg.assist = rec.settings.assist }
                 if settingsDict["highlight_recovery"] == nil { cfg.highlight_recovery = rec.settings.highlight_recovery }
+                if settingsDict["asymmetric_dir"] == nil { cfg.asymmetric_dir = rec.settings.asymmetric_dir }
+                if settingsDict["two_pop_grain"] == nil { cfg.two_pop_grain = rec.settings.two_pop_grain }
+                if settingsDict["bayer_chroma_clean"] == nil { cfg.bayer_chroma_clean = rec.settings.bayer_chroma_clean }
                 if rawSavedSettings["area_grain"] == nil && settingsDict["area_grain"] == nil {
                     cfg.area_grain = rec.settings.area_grain
                 }
@@ -2541,8 +2620,11 @@ final class NativeMacEngine: @unchecked Sendable {
             let profileMatches: Bool = {
                 if photo.key.highlightVariant != pf.settings.highlightVariant { return false }
                 guard photo.isRaw else { return true }
-                if pf.settings.stock.supportsHighlightRecovery && photo.key.highlightRecovery != pf.settings.useHighlightRecovery {
-                    return false
+                if pf.settings.stock.supportsNegativeFidelity {
+                    if photo.key.highlightRecovery != pf.settings.useHighlightRecovery ||
+                       photo.key.bayerChromaClean != pf.settings.useBayerChromaClean {
+                        return false
+                    }
                 }
                 let wantCam = pf.settings.raw_exposure == .camera && !pf.settings.auto_exposure
                 let gotCam = photo.key.rawExposure == .camera && !photo.key.autoExposure
@@ -2672,6 +2754,9 @@ final class NativeMacEngine: @unchecked Sendable {
                 merged.removeValue(forKey: "stock_variant")
                 merged.removeValue(forKey: "virtual")
                 merged["highlight_recovery"] = true
+                merged["asymmetric_dir"] = true
+                merged["two_pop_grain"] = true
+                merged["bayer_chroma_clean"] = true
                 for (k, v) in row {
                     if v is NSNull { merged.removeValue(forKey: k) }
                     else { merged[k] = v }
@@ -2679,8 +2764,10 @@ final class NativeMacEngine: @unchecked Sendable {
                 let cand = try MacSettings.parse(merged)
                 let needDG = cand.needsDaylightGate(isRaw: isRaw)
                 let needHR = cand.useHighlightRecovery && isRaw
+                let needBCC = cand.useBayerChromaClean && isRaw
                 let candPhoto: OpenedMacPhoto
-                if needDG == daylightGate && cand.highlightVariant == cfg.highlightVariant && needHR == (cfg.useHighlightRecovery && isRaw) {
+                if needDG == daylightGate && cand.highlightVariant == cfg.highlightVariant &&
+                   needHR == (cfg.useHighlightRecovery && isRaw) && needBCC == (cfg.useBayerChromaClean && isRaw) {
                     candPhoto = photo
                 } else {
                     candPhoto = try openPhoto(path: sourcePath, settings: cand, daylightGate: needDG)
@@ -2746,7 +2833,8 @@ final class NativeMacEngine: @unchecked Sendable {
                 )
                 let candRec = recipeFor(candVirt)
                 let (_, film) = try obtainFilm(stock, virtual: candVirt, oneLight: cfg.one_light,
-                                               sceneWB: recipe.sceneWB, paper: cfg.activePaper)
+                                               sceneWB: recipe.sceneWB, paper: cfg.activePaper,
+                                               asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain)
                 let prof = film.profile ?? baseProfile
                 values.append(val)
                 profileObjs.append((try encodeJSONObj(prof)) as? Object ?? [:])
@@ -2758,7 +2846,8 @@ final class NativeMacEngine: @unchecked Sendable {
                 baselineProf = baseProfile
             } else {
                 let (_, bFilm) = try obtainFilm(stock, virtual: baseVirt, oneLight: cfg.one_light,
-                                                sceneWB: recipe.sceneWB, paper: cfg.activePaper)
+                                                sceneWB: recipe.sceneWB, paper: cfg.activePaper,
+                                                asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain)
                 baselineProf = bFilm.profile ?? baseProfile
             }
             if request["include_source"] as? Bool == true {
@@ -3032,10 +3121,13 @@ final class NativeMacEngine: @unchecked Sendable {
 
         case "compare":
             let specs: [(String, Bool)] = [("neutral", false), (cfg.material, false), ("neutral", true), (cfg.material, true)]
-            let needsPlain = cfg.highlightVariant != nil || (cfg.useHighlightRecovery && isRaw)
+            let needsPlain = cfg.highlightVariant != nil || ((cfg.useHighlightRecovery || cfg.useBayerChromaClean) && isRaw)
             let plainPhoto = needsPlain
                 ? try openPhoto(path: sourcePath, settings: {
-                    var c = cfg; c.material = "neutral"; c.stock_variant = nil; c.highlight_recovery = false; return c
+                    var c = cfg; c.material = "neutral"; c.stock_variant = nil
+                    c.highlight_recovery = false; c.asymmetric_dir = false
+                    c.two_pop_grain = false; c.bayer_chroma_clean = false
+                    return c
                 }(), daylightGate: daylightGate)
                 : photo
             var surfaces: [MacRGBA16] = []
@@ -3047,6 +3139,9 @@ final class NativeMacEngine: @unchecked Sendable {
                     c.stock_variant = nil
                     c.virtual = nil
                     c.highlight_recovery = false
+                    c.asymmetric_dir = false
+                    c.two_pop_grain = false
+                    c.bayer_chroma_clean = false
                     let r = try resolve(plainPhoto, settings: c)
                     surfaces.append(try renderPreview(plainPhoto, recipe: r, edge: 760, settled: false,
                                                       uncropped: uncropped, backends: &backends))

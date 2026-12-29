@@ -15,9 +15,11 @@ import tempfile
 
 import numpy as np
 
+from .types import NEGATIVES
+
 HERE = Path(__file__).resolve().parent
 SOURCES = ("PartialHighlight.hpp", "partial_highlight.cpp")
-HIGHLIGHT_RECOVERY_STOCKS = frozenset(("cinestill800t",))
+HIGHLIGHT_RECOVERY_STOCKS = frozenset(NEGATIVES.values())
 
 
 def supports_stock(stock: str) -> bool:
@@ -35,7 +37,7 @@ def fingerprint() -> str:
 def model(base: str, enabled: bool) -> str:
     if not enabled:
         return base
-    return hashlib.sha256((base + fingerprint() + "partial-highlight-v1").encode()).hexdigest()
+    return hashlib.sha256((base + fingerprint() + "partial-highlight-v2").encode()).hexdigest()
 
 
 @lru_cache(maxsize=1)

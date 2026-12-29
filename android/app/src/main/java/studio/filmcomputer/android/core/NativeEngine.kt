@@ -25,6 +25,8 @@ data class ShaderLuts(
     val opticGrainUm: Float = 8f,
     val halationRgb: FloatArray = floatArrayOf(0f, 0f, 0f),
     val hasSpectralHalation: Boolean = false,
+    val useAsymDir: Boolean = false,
+    val dirK: FloatArray = FloatArray(9),
 )
 
 class NativeRaster(val handle: Long, val width: Int, val height: Int) : Closeable {
@@ -47,8 +49,20 @@ object NativeEngine {
         System.loadLibrary("filmcomputer_jni")
     }
 
-    external fun nativeLoadStock(path: String, paper: String?, oneLight: Int): Long
-    external fun nativeLoadStockTimed(path: String, paper: String?, sceneWB: DoubleArray): Long
+    external fun nativeLoadStock(
+        path: String,
+        paper: String?,
+        oneLight: Int,
+        asymDir: Int = 0,
+        twoPopGrain: Int = 0,
+    ): Long
+    external fun nativeLoadStockTimed(
+        path: String,
+        paper: String?,
+        sceneWB: DoubleArray,
+        asymDir: Int = 0,
+        twoPopGrain: Int = 0,
+    ): Long
     external fun nativeLoadStockTimedFrom(basePtr: Long, sceneWB: DoubleArray): Long
     external fun nativeCreateDraftFrom(
         basePtr: Long,
@@ -68,6 +82,8 @@ object NativeEngine {
         path: String,
         previewEdge: Int,
         daylightGate: Int,
+        highlightRecovery: Int,
+        bayerChromaClean: Int,
         anchor: Double,
         curve: DoubleArray?,
         outMeta: DoubleArray,
@@ -77,6 +93,8 @@ object NativeEngine {
     external fun nativeDecodeRawRegion(
         path: String,
         daylightGate: Int,
+        highlightRecovery: Int,
+        bayerChromaClean: Int,
         cropX: Int,
         cropY: Int,
         cropW: Int,
@@ -240,6 +258,8 @@ object NativeEngine {
             opticGrainUm = p[28],
             halationRgb = floatArrayOf(p[29], p[30], p[31]),
             hasSpectralHalation = p[32] > 0.5f,
+            useAsymDir = p.size >= 34 && p[33] > 0.5f,
+            dirK = (if (raw.size >= 8) raw[7] as? FloatArray else null) ?: FloatArray(9),
         )
     }
 

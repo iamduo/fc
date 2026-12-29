@@ -142,6 +142,22 @@ kernel void developFilm(constant PrintParameters &p [[buffer(0)]],
     if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y*p.width + xy.x;
     float3 x = log10(max(field[i].xyz*(1.0f/0.18f), 1e-12f));
+    if (p.useAsymDir) {
+        float3 s = triplet(p.shift);
+        float3 h = x + s;
+        float act0 = curve(h.x, 0, profile);
+        float act1 = curve(h.y, 1, profile);
+        float act2 = curve(h.z, 2, profile);
+        float d0 = 0.0f, d1 = 0.0f, d2 = 0.0f;
+        if (p.dirK[1] != 0.0f) d0 += p.dirK[1] * (curve(h.x + (s.y - s.x), 1, profile) - act1);
+        if (p.dirK[2] != 0.0f) d0 += p.dirK[2] * (curve(h.x + (s.z - s.x), 2, profile) - act2);
+        if (p.dirK[3] != 0.0f) d1 += p.dirK[3] * (curve(h.y + (s.x - s.y), 0, profile) - act0);
+        if (p.dirK[5] != 0.0f) d1 += p.dirK[5] * (curve(h.y + (s.z - s.y), 2, profile) - act2);
+        if (p.dirK[6] != 0.0f) d2 += p.dirK[6] * (curve(h.z + (s.x - s.z), 0, profile) - act0);
+        if (p.dirK[7] != 0.0f) d2 += p.dirK[7] * (curve(h.z + (s.y - s.z), 1, profile) - act1);
+        out[i] = float4(curve(h.x + d0, 0, profile), curve(h.y + d1, 1, profile), curve(h.z + d2, 2, profile), 0.0f);
+        return;
+    }
     float avg = (x.x+x.y+x.z)/3.0f;
     float3 h = x + triplet(p.shift) + p.strength*0.7f*tanh((x-avg)/0.7f);
     out[i] = float4(develop(h,profile), 0);
@@ -158,13 +174,7 @@ static float uniformWord(ulong x) {
     return (float(uint(x >> 40)) + 0.5f) * (1.0f / 16777216.0f);
 }
 
-kernel void grainNoise(constant PrintParameters &p [[buffer(0)]],
-                       device float4 *out [[buffer(2)]], uint2 xy [[thread_position_in_grid]]) {
-    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
-    ulong fw = p.fullWidth ? ulong(p.fullWidth) : ulong(p.width);
-    ulong pos = ulong(p.originY + xy.y) * fw + ulong(p.originX + xy.x);
-    ulong k0 = (ulong(p.keys[1]) << 32) | ulong(p.keys[0]);
-    ulong k1 = (ulong(p.keys[3]) << 32) | ulong(p.keys[2]);
+static float4 philox4(ulong pos, ulong k0, ulong k1) {
     ulong a = pos + 1, b = 0, c = 0, d = 0;
     const ulong ma = 0xD2E7470EE14C6C93ul, mc = 0xCA5A826395121157ul;
     for (int j = 0; j < 10; j++) {
@@ -175,7 +185,27 @@ kernel void grainNoise(constant PrintParameters &p [[buffer(0)]],
     }
     float r = sqrt(-2.0f * log(uniformWord(a))), t = 6.283185307179586f * uniformWord(b);
     float s = sqrt(-2.0f * log(uniformWord(c))), u = 6.283185307179586f * uniformWord(d);
-    out[xy.y * p.width + xy.x] = float4(r*cos(t), r*sin(t), s*cos(u), s*sin(u));
+    return float4(r*cos(t), r*sin(t), s*cos(u), s*sin(u));
+}
+
+kernel void grainNoise(constant PrintParameters &p [[buffer(0)]],
+                       device float4 *out [[buffer(2)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    ulong fw = p.fullWidth ? ulong(p.fullWidth) : ulong(p.width);
+    ulong pos = ulong(p.originY + xy.y) * fw + ulong(p.originX + xy.x);
+    ulong k0 = (ulong(p.keys[1]) << 32) | ulong(p.keys[0]);
+    ulong k1 = (ulong(p.keys[3]) << 32) | ulong(p.keys[2]);
+    out[xy.y * p.width + xy.x] = philox4(pos, k0, k1);
+}
+
+kernel void grainNoiseCoarse(constant PrintParameters &p [[buffer(0)]],
+                             device float4 *out [[buffer(2)]], uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    ulong fw = p.fullWidth ? ulong(p.fullWidth) : ulong(p.width);
+    ulong pos = ulong(p.originY + xy.y) * fw + ulong(p.originX + xy.x);
+    ulong k0 = (ulong(p.coarseKeys[1]) << 32) | ulong(p.coarseKeys[0]);
+    ulong k1 = (ulong(p.coarseKeys[3]) << 32) | ulong(p.coarseKeys[2]);
+    out[xy.y * p.width + xy.x] = philox4(pos, k0, k1);
 }
 
 kernel void grainFilter(constant PrintParameters &p [[buffer(0)]],
@@ -199,7 +229,9 @@ kernel void grainFilter(constant PrintParameters &p [[buffer(0)]],
         }
     }
     if (g.horizontal) {
-        float3 combined = val.w * p.common + val.xyz * p.independent;
+        float sh = g.coarse ? p.tpShC : p.common;
+        float ind = g.coarse ? p.tpInC : p.independent;
+        float3 combined = val.w * sh + val.xyz * ind;
         out[i] = float4(combined, 0.0f);
     } else {
         out[i] = val;
@@ -219,18 +251,37 @@ static float3 tri(device const float4 *cells, int n, float3 d) {
     return mix(a,b,t.x).xyz;
 }
 
+static float3 applyGrainDensity(float3 d, float3 inv, float3 zf, float3 zc, constant PrintParameters &p) {
+    if (p.useTwoPopGrain) {
+        float3 pf = saturate(d * inv);
+        float3 env = sqrt(4.0f * pf * (1.0f - pf));
+        float3 u = saturate((pf - triplet(p.tpPLo)) * triplet(p.tpInvSpan));
+        float3 fFine = u * u * (3.0f - 2.0f * u);
+        fFine.z *= fFine.z;
+        float3 zcUnit = zc * p.tpInvPixC;
+        float3 skew = p.tpSkewMax * (1.0f - fFine);
+        float3 zcSkew = (zcUnit + skew * (zcUnit * zcUnit - 1.0f)) / sqrt(1.0f + 2.0f * skew * skew);
+        float3 zcFinal = zcSkew * p.tpPixRmsC;
+        float3 mixed = sqrt(fFine) * zf + sqrt(1.0f - fFine) * zcFinal;
+        return d + triplet(p.tpAmp) * env * mixed;
+    }
+    float3 v = saturate(d * inv);
+    return d + p.grain * zf * sqrt(4.0f * v * (1.0f - v));
+}
+
 kernel void finishPrint(constant PrintParameters &p [[buffer(0)]],
                         device const float4 *density [[buffer(1)]], device ushort4 *out [[buffer(2)]],
                         device const float4 *noise [[buffer(3)]],
                         device const float4 *light [[buffer(4)]], device const float *paper [[buffer(5)]],
-                        device const float4 *view [[buffer(6)]], uint2 xy [[thread_position_in_grid]]) {
+                        device const float4 *view [[buffer(6)]],
+                        device const float4 *noiseCoarse [[buffer(8)]],
+                        uint2 xy [[thread_position_in_grid]]) {
     if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y*p.width + xy.x;
     float3 d = density[i].xyz;
     float3 inv = triplet(p.film);
     if (p.grain != 0) {
-        float3 v = saturate(d * inv);
-        d += p.grain * noise[i].xyz * sqrt(4.0f*v*(1.0f-v));
+        d = applyGrainDensity(d, inv, noise[i].xyz, noiseCoarse[i].xyz, p);
     }
     float3 a = d*inv;
     if (p.paper) a = develop(tri(light,33,a)+p.paperEV,paper)*triplet(p.support);
@@ -391,14 +442,14 @@ kernel void finishPrintScan(constant PrintParameters &p [[buffer(0)]],
                             device const float4 *light [[buffer(4)]], device const float *paper [[buffer(5)]],
                             device const float4 *view [[buffer(6)]],
                             constant ScanParameters &sp [[buffer(7)]],
+                            device const float4 *noiseCoarse [[buffer(8)]],
                             uint2 xy [[thread_position_in_grid]]) {
     if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
     uint i = xy.y * p.width + xy.x;
     float3 d = density[i].xyz;
     float3 inv = triplet(p.film);
     if (p.grain != 0) {
-        float3 v = saturate(d * inv);
-        d += p.grain * noise[i].xyz * sqrt(4.0f * v * (1.0f - v));
+        d = applyGrainDensity(d, inv, noise[i].xyz, noiseCoarse[i].xyz, p);
     }
     float3 a = d * inv;
     if (p.paper) a = develop(tri(light, 33, a) + p.paperEV, paper) * triplet(p.support);

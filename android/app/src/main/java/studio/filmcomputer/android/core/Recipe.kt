@@ -38,7 +38,9 @@ object RecipeCodec {
         val settingsObj = JSONObject().apply {
             put("area_grain", edit.areaGrain)
             put("assist", edit.assisted)
+            if (edit.useAsymmetricDir(stock)) put("asymmetric_dir", true)
             put("auto_exposure", frame.isRaw(catalog) && edit.autoExposure)
+            if (edit.useBayerChromaClean(stock)) put("bayer_chroma_clean", true)
             edit.crop?.let { put("crop", JSONArray(it)) }
             edit.geometry?.canonical()?.let { g ->
                 put("geometry", JSONObject().apply {
@@ -50,6 +52,7 @@ object RecipeCodec {
             }
             put("filter_81c", edit.filter81c)
             put("finish", finishObj)
+            if (edit.useHighlightRecovery(stock)) put("highlight_recovery", true)
             put("intent", edit.intent.wire)
             edit.lensFilter?.let { put("lens_filter", it.code) }
             put("locks", JSONArray(Control.entries.filter { it in edit.pins }.map { it.id }))
@@ -67,6 +70,7 @@ object RecipeCodec {
             if (stock.slide && edit.slideView == "lightbox") put("slide_view", "lightbox")
             put("stock_grain", edit.stockGrain)
             edit.subject?.let { put("subject", JSONArray(it)) }
+            if (edit.useTwoPopGrain(stock)) put("two_pop_grain", true)
             edit.virtual?.let { put("virtual", encodeVirtualStock(it)) }
             put("wide_tiff", edit.wideTIFF)
         }
@@ -220,6 +224,10 @@ object RecipeCodec {
         val stockGrain = s.optBoolean("stock_grain", false)
         val areaGrain = if (s.has("area_grain") && !s.isNull("area_grain")) s.getBoolean("area_grain")
         else (stockGrain && virtual == null)
+        val highlightRecovery = s.optBoolean("highlight_recovery", false)
+        val asymmetricDir = s.optBoolean("asymmetric_dir", false)
+        val twoPopGrain = s.optBoolean("two_pop_grain", false)
+        val bayerChromaClean = s.optBoolean("bayer_chroma_clean", false)
         val assist = s.optBoolean("assist", true)
         val intent = IntentMode.fromWire(s.optString("intent", "auto"))
 
@@ -277,6 +285,10 @@ object RecipeCodec {
             paper = stock.overridePaper(paper, catalog),
             slideView = slideView,
             stockGrain = stockGrain,
+            highlightRecovery = highlightRecovery,
+            asymmetricDir = asymmetricDir,
+            twoPopGrain = twoPopGrain,
+            bayerChromaClean = bayerChromaClean,
             virtual = virtual,
             frozen = frozen,
             index = index,

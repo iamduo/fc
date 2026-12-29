@@ -213,9 +213,7 @@ inline float uniformWord(ulong x) {
     return (float(uint(x >> 40)) + .5f) * (1.f/16777216.f);
 }
 
-inline float4 noiseAt(ulong pos, constant Params &p) {
-    ulong k0 = (ulong(p.keys[1]) << 32) | p.keys[0];
-    ulong k1 = (ulong(p.keys[3]) << 32) | p.keys[2];
+inline float4 noiseAtKeys(ulong pos, ulong k0, ulong k1) {
     ulong a = pos+1, b = 0, c = 0, d = 0;
     const ulong ma = 0xD2E7470EE14C6C93ul, mc = 0xCA5A826395121157ul;
     for (int j=0; j<10; j++) {
@@ -227,6 +225,12 @@ inline float4 noiseAt(ulong pos, constant Params &p) {
     float r = sqrt(-2.f*log(uniformWord(a))), t = 6.283185307179586f*uniformWord(b);
     float s = sqrt(-2.f*log(uniformWord(c))), u = 6.283185307179586f*uniformWord(d);
     return float4{r*cos(t), r*sin(t), s*cos(u), s*sin(u)};
+}
+
+inline float4 noiseAt(ulong pos, constant Params &p) {
+    ulong k0 = (ulong(p.keys[1]) << 32) | p.keys[0];
+    ulong k1 = (ulong(p.keys[3]) << 32) | p.keys[2];
+    return noiseAtKeys(pos, k0, k1);
 }
 
 inline void pixel(uint i, device float *pixels, device float4 *a, device float4 *b,
@@ -441,6 +445,82 @@ inline void pixel(uint i, device float *pixels, device float4 *a, device float4 
         }
     } else if (op.kind == 18) {
         scanFinish(rgb, op);
+    } else if (op.kind == 19) {
+        // Density-coupled neutral-preserving 3x3 asymmetric DIR (K[0..8] in op.taps[0..8]).
+        float s0 = p.shift[0], s1 = p.shift[1], s2 = p.shift[2];
+        float h0 = log10(max(rgb[0]*(1.f/.18f), 1.e-12f)) + s0;
+        float h1 = log10(max(rgb[1]*(1.f/.18f), 1.e-12f)) + s1;
+        float h2 = log10(max(rgb[2]*(1.f/.18f), 1.e-12f)) + s2;
+        float act0 = curve(h0, 0, film);
+        float act1 = curve(h1, 1, film);
+        float act2 = curve(h2, 2, film);
+        float d0 = 0.f, d1 = 0.f, d2 = 0.f;
+        if (op.taps[1] != 0.f) d0 += op.taps[1]*(curve(h0+(s1-s0), 1, film) - act1);
+        if (op.taps[2] != 0.f) d0 += op.taps[2]*(curve(h0+(s2-s0), 2, film) - act2);
+        if (op.taps[3] != 0.f) d1 += op.taps[3]*(curve(h1+(s0-s1), 0, film) - act0);
+        if (op.taps[5] != 0.f) d1 += op.taps[5]*(curve(h1+(s2-s1), 2, film) - act2);
+        if (op.taps[6] != 0.f) d2 += op.taps[6]*(curve(h2+(s0-s2), 0, film) - act0);
+        if (op.taps[7] != 0.f) d2 += op.taps[7]*(curve(h2+(s1-s2), 1, film) - act1);
+        rgb[0] = curve(h0+d0, 0, film);
+        rgb[1] = curve(h1+d1, 1, film);
+        rgb[2] = curve(h2+d2, 2, film);
+    } else if (op.kind == 20) {
+        // Coarse Philox stream -> hbuf (4x uint32 key packed as 8 exact uint16 floats in op.taps[0..7]).
+        uint fw = op.initial ? op.initial : p.w;
+        ulong pos = ulong(op.radius + i / p.w) * ulong(fw) + ulong(op.channel + i % p.w);
+        uint w0 = uint(op.taps[0]) | (uint(op.taps[1]) << 16);
+        uint w1 = uint(op.taps[2]) | (uint(op.taps[3]) << 16);
+        uint w2 = uint(op.taps[4]) | (uint(op.taps[5]) << 16);
+        uint w3 = uint(op.taps[6]) | (uint(op.taps[7]) << 16);
+        ulong k0 = (ulong(w1) << 32) | ulong(w0);
+        ulong k1 = (ulong(w3) << 32) | ulong(w2);
+        hbuf[i] = noiseAtKeys(pos, k0, k1);
+    } else if (op.kind == 21) {
+        // Separable filter for coarse grain: vertical (hbuf -> b) then horizontal (b -> sbuf).
+        device float4 *src = op.horizontal ? b : hbuf;
+        int w = int(p.w), h = int(p.h), r = int(op.radius);
+        int x = int(i % p.w), y = int(i / p.w);
+        int coord = op.horizontal ? x : y;
+        int len = op.horizontal ? w : h;
+        int step = op.horizontal ? 1 : w;
+        float4 value = src[i]*op.taps[0];
+        if (coord >= r && coord + r < len) {
+            int center = int(i);
+            for (int j=1; j<=r; j++)
+                value += (src[center-j*step]+src[center+j*step])*op.taps[j];
+        } else {
+            int base = op.horizontal ? (y*w) : x;
+            for (int j=1; j<=r; j++) {
+                uint lo = uint(base + mirror(coord-j, len)*step);
+                uint hi = uint(base + mirror(coord+j, len)*step);
+                value += (src[lo]+src[hi])*op.taps[j];
+            }
+        }
+        if (op.horizontal) sbuf[i] = value;
+        else b[i] = value;
+    } else if (op.kind == 22) {
+        // Two-population density-varying grain blend reading fine=a[i], coarse=sbuf[i].
+        float4 rf = a[i];
+        float4 rc = sbuf[i];
+        float sf = op.taps[9] * rf[3], inF = op.taps[10];
+        float sc = op.taps[11] * rc[3], inC = op.taps[12];
+        float pixRmsC = op.taps[13], invPixC = op.taps[14], skewMax = op.taps[15];
+        for (uint c=0; c<3; c++) {
+            float d = rgb[c];
+            float pf = bound(d * p.invFilm[c]);
+            float env = sqrt(4.f * pf * (1.f - pf));
+            float u = bound((pf - op.taps[3+c]) * op.taps[6+c]);
+            float fFine = u * u * (3.f - 2.f * u);
+            if (c == 2) fFine *= fFine;
+            float zf = sf + inF * rf[c];
+            float zc = sc + inC * rc[c];
+            float zcUnit = zc * invPixC;
+            float skew = skewMax * (1.f - fFine);
+            float zcSkew = (zcUnit + skew * (zcUnit * zcUnit - 1.f)) / sqrt(1.f + 2.f * skew * skew);
+            float zcFinal = zcSkew * pixRmsC;
+            float mixed = sqrt(fFine) * zf + sqrt(1.f - fFine) * zcFinal;
+            rgb[c] = d + op.taps[c] * env * mixed;
+        }
     } else {
         // op.kind == 5 (legacy vertical/horizontal+apply) or op.kind == 9 (horizontal -> a[i] for caching)
         device float4 *src = op.horizontal ? b : a;

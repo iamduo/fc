@@ -98,6 +98,7 @@ struct Stock: Decodable, Identifiable {
     let areaModel, areaRevision: String?
     let grainModel, grainRevision: String?
     let highlightModel, highlightRevision: String?
+    let fidelityModel, fidelityFast, fidelityRevision: String?
     let grainScale: Double?
     var parent: String { id == "ektachrome100" ? "reversal" : id }
     var decision: Decision?
@@ -117,7 +118,8 @@ struct Stock: Decodable, Identifiable {
     var instant: Bool { family == "Instant" }
     var hasOneLightEnlarger: Bool { tungsten == true || id == "cinestill800t" }
     var usesLabTiming: Bool { tungsten == true || id == "cinestill800t" }
-    var supportsHighlightRecovery: Bool { highlightModel != nil || id == "cinestill800t" }
+    var supportsNegativeFidelity: Bool { paper && (fidelityModel != nil || highlightModel != nil) }
+    var supportsHighlightRecovery: Bool { supportsNegativeFidelity }
     var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }
@@ -155,6 +157,10 @@ struct Catalog: Decodable {
     let lensModel: String
     let slideViewModel: String
     let scan_implementation: String
+    let fidelityModel: String?
+    let fidelityFastModel: String?
+    let partialHighlightModel: String?
+    let bayerChromaCleanModel: String?
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -280,8 +286,12 @@ struct Edit: Codable, Hashable {
     var otherFamilyAssist: Bool?
     var stockGrain: Bool?
     var stockVariant: String?
-    // Missing in pre-v6 saved edits. Fresh edits default to highlight recovery on CineStill 800T.
+    // Missing in pre-fidelity saved edits. Fresh edits default to all four
+    // negative fidelity upgrades across the 25 color negative stocks.
     var highlightRecovery: Bool? = true
+    var asymmetricDir: Bool? = true
+    var twoPopGrain: Bool? = true
+    var bayerChromaClean: Bool? = true
     var virtual: VirtualStock?
     var frozen: Decision?
     var index = 0
@@ -298,8 +308,24 @@ struct Edit: Codable, Hashable {
     }
 
     var daylightGate: Bool { oneLight == true || parentStock.usesLabTiming }
+    private var fidelityEligible: Bool {
+        stockVariant == nil && areaGrain == true && stockGrain != true && parentStock.supportsNegativeFidelity
+    }
     var useHighlightRecovery: Bool {
-        highlightRecovery == true && stockVariant == nil && parentStock.supportsHighlightRecovery
+        guard fidelityEligible, highlightRecovery == true else { return false }
+        // Keep pre-fidelity saved iPad edits for non-CineStill negatives bit-identical.
+        return parentStock.id == "cinestill800t" || asymmetricDir != nil || twoPopGrain != nil || bayerChromaClean != nil
+    }
+    var useAsymmetricDir: Bool { fidelityEligible && asymmetricDir == true }
+    var useTwoPopGrain: Bool { fidelityEligible && twoPopGrain == true }
+    var useBayerChromaClean: Bool { fidelityEligible && bayerChromaClean == true }
+    var useFullFidelity: Bool { useAsymmetricDir && useTwoPopGrain && useHighlightRecovery && useBayerChromaClean }
+    var useAnyFidelity: Bool { useAsymmetricDir || useTwoPopGrain || useHighlightRecovery || useBayerChromaClean }
+    var negativeFidelityState: Bool? {
+        guard parentStock.supportsNegativeFidelity, stockVariant == nil else { return nil }
+        if useFullFidelity { return true }
+        if !useAnyFidelity { return false }
+        return nil
     }
 
     func cameraExposure(_ frame: Frame) -> CameraExposure {
@@ -446,7 +472,7 @@ struct Edit: Codable, Hashable {
         StockVersions(stock: parentStock.id, area: areaGrain, grain: stockGrain,
                       view: parentStock.slide ? effectiveSlideView : nil,
                       variant: stockVariant, variants: parentStock.variants,
-                      highlightRecovery: highlightRecovery)
+                      negativeFidelity: negativeFidelityState)
     }
     var canBeRollStock: Bool {
         virtual == nil && stockVariant == nil &&
@@ -455,13 +481,23 @@ struct Edit: Codable, Hashable {
     mutating func selectVersion(_ version: StockVersion) {
         preserveScanIfSupported()
         if stockVariant != version.variant || areaGrain != version.areaGrain || (stockGrain == true) != version.stockGrain ||
-            (version.highlightRecovery != nil && (highlightRecovery == true) != version.highlightRecovery) {
+            (version.negativeFidelity != nil && negativeFidelityState != version.negativeFidelity) {
             frozen = nil
         }
         stockVariant = version.variant
         areaGrain = version.areaGrain
         stockGrain = version.stockGrain ? true : nil
-        if let hr = version.highlightRecovery { highlightRecovery = hr }
+        if let fid = version.negativeFidelity {
+            highlightRecovery = fid
+            asymmetricDir = fid
+            twoPopGrain = fid
+            bayerChromaClean = fid
+        } else if version.variant != nil && parentStock.supportsNegativeFidelity {
+            highlightRecovery = false
+            asymmetricDir = false
+            twoPopGrain = false
+            bayerChromaClean = false
+        }
         if let view = version.slideView { slideView = view }
         restoreScanForCurrentOutput()
     }
@@ -471,9 +507,13 @@ struct Edit: Codable, Hashable {
         stockGrain = nil
         areaGrain = true
         highlightRecovery = true
+        asymmetricDir = true
+        twoPopGrain = true
+        bayerChromaClean = true
         if next != index {
             let oldGate = daylightGate
             let oldHR = useHighlightRecovery
+            let oldBCC = useBayerChromaClean
             let slide = Catalog.shared.stocks[next].slide
             if parentStock.slide != slide {
                 let previous = assisted
@@ -483,7 +523,9 @@ struct Edit: Codable, Hashable {
             }
             paper = nil
             index = next
-            if autoExposure == true && (oldGate != daylightGate || oldHR != useHighlightRecovery) { replayAnchor = nil }
+            if autoExposure == true && (oldGate != daylightGate || oldHR != useHighlightRecovery || oldBCC != useBayerChromaClean) {
+                replayAnchor = nil
+            }
         }
         restoreScanForCurrentOutput()
     }
@@ -500,7 +542,8 @@ extension Edit {
         case crop, geometry, intent, subject, finish, filter, lens_filter
         case areaGrain, wideTIFF, finishScale, oneLight, autoExposure
         case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
-        case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery, virtual, frozen
+        case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery
+        case asymmetricDir, twoPopGrain, bayerChromaClean, virtual, frozen
         case index, individualStock, assisted, manual, pins
         case scan, scans
     }
@@ -528,6 +571,9 @@ extension Edit {
         stockGrain = try c.decodeIfPresent(Bool.self, forKey: .stockGrain)
         stockVariant = try c.decodeIfPresent(String.self, forKey: .stockVariant)
         highlightRecovery = try c.decodeIfPresent(Bool.self, forKey: .highlightRecovery)
+        asymmetricDir = try c.decodeIfPresent(Bool.self, forKey: .asymmetricDir)
+        twoPopGrain = try c.decodeIfPresent(Bool.self, forKey: .twoPopGrain)
+        bayerChromaClean = try c.decodeIfPresent(Bool.self, forKey: .bayerChromaClean)
         virtual = try c.decodeIfPresent(VirtualStock.self, forKey: .virtual)
         frozen = try c.decodeIfPresent(Decision.self, forKey: .frozen)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -562,6 +608,9 @@ extension Edit {
         try c.encodeIfPresent(stockGrain, forKey: .stockGrain)
         try c.encodeIfPresent(stockVariant, forKey: .stockVariant)
         try c.encodeIfPresent(highlightRecovery, forKey: .highlightRecovery)
+        try c.encodeIfPresent(asymmetricDir, forKey: .asymmetricDir)
+        try c.encodeIfPresent(twoPopGrain, forKey: .twoPopGrain)
+        try c.encodeIfPresent(bayerChromaClean, forKey: .bayerChromaClean)
         try c.encodeIfPresent(virtual, forKey: .virtual)
         try c.encodeIfPresent(frozen, forKey: .frozen)
         try c.encode(index, forKey: .index)

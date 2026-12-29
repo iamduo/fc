@@ -112,7 +112,7 @@ struct StockVersion: Identifiable, Equatable {
     var slideView: String?
     var variant: String?
     var requiresRaw = false
-    var highlightRecovery: Bool?
+    var negativeFidelity: Bool?
 }
 
 struct StockVersions {
@@ -128,8 +128,17 @@ struct StockVersions {
         return current.stockGrain ? "Stock grain" : current.id
     }
 
+    static let standardNegatives: Set<String> = [
+        "pro400h", "ektar100", "vision3_250d", "aerocolor125",
+        "gold200", "portra160", "portra800", "ultramax400", "superia400", "fujic200",
+        "vision3_50d", "vision3_200t", "vision3_500t",
+        "natura1600", "reala100", "pro160s", "pro160c",
+        "eterna500", "eterna_vivid500", "agfa_vista100", "vericolor3",
+        "exr_100t", "eastman_5247",
+    ]
+
     init(stock: String, area: Bool?, grain: Bool?, view: String?, variant: String?, variants: [StockVariant]?,
-         highlightRecovery: Bool? = nil) {
+         negativeFidelity: Bool? = nil) {
         let slides = view != nil
         let scan = slides ? "lab_scan" : nil
         let areaVersion = StockVersion(id: "v2", name: slides ? "v2 · Lab Scan" : "v2 · Area grain", slideView: scan)
@@ -142,13 +151,23 @@ struct StockVersions {
             experiments = []
         case "cinestill800t":
             let catalog = variants ?? []
-            releases = [StockVersion(id: "v6", name: "v6 · Highlight recovery", highlightRecovery: true),
-                        StockVersion(id: "v5", name: "v5 · Standard", highlightRecovery: false)]
+            releases = [StockVersion(id: "v7", name: "v7 · Fidelity", negativeFidelity: true),
+                        StockVersion(id: "v5", name: "v5 · Standard", negativeFidelity: false)]
             experiments = catalog.map { item in
                 StockVersion(id: item.id, name: item.name, variant: item.id,
                              requiresRaw: item.isHighlightRecovery)
             }
-        case "negative", "original", "ektachrome100", "provia100f", "velvia100", "kodachrome64":
+        case "negative":
+            let fidelity = StockVersion(id: "v3", name: "v3 · Fidelity", negativeFidelity: true)
+            let areaNeg = StockVersion(id: "v2", name: "v2 · Area grain", negativeFidelity: false)
+            let pointNeg = StockVersion(id: "v1", name: "v1 · Point grain", areaGrain: false, negativeFidelity: false)
+            releases = [fidelity, areaNeg, pointNeg]
+            experiments = [StockVersion(id: "grain", name: "v2 · Stock grain", stockGrain: true, negativeFidelity: false)]
+        case let neg where Self.standardNegatives.contains(neg):
+            releases = [StockVersion(id: "v2", name: "v2 · Fidelity", negativeFidelity: true),
+                        StockVersion(id: "v1", name: "v1 · Standard", negativeFidelity: false)]
+            experiments = []
+        case "original", "ektachrome100", "provia100f", "velvia100", "kodachrome64":
             let lightbox = StockVersion(id: "v3", name: "v3 · Lightbox", slideView: "lightbox")
             releases = (slides ? [lightbox] : []) + [areaVersion, pointVersion]
             let grainTrial = StockVersion(id: "grain", name: slides ? "v2 · Lab Scan, stock grain" : "v2 · Stock grain",
@@ -170,19 +189,19 @@ struct StockVersions {
         }
         // A view and a grain override can also be combined manually. Never
         // label those edits as the default, or normalize them on open.
-        let fixedArea = ["velvia50", "cinestill800t", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"].contains(stock)
+        let fixedArea = Self.standardNegatives.contains(stock) ||
+            ["velvia50", "cinestill800t", "astia100f", "provia400x", "t64", "e100vs", "kodachrome25", "kodachrome200"].contains(stock)
         current = (releases + experiments).first { version in
             if let variant { return version.variant == variant }
-            if let hr = version.highlightRecovery {
-                return version.variant == nil && hr == (highlightRecovery == true)
-            }
-            return version.variant == nil && version.slideView == view &&
-                (fixedArea || (version.stockGrain == (grain == true) &&
-                    version.areaGrain == (area == true || grain == true)))
+            guard version.variant == nil, version.slideView == view else { return false }
+            if let fid = version.negativeFidelity, fid != negativeFidelity { return false }
+            return fixedArea || (version.stockGrain == (grain == true) &&
+                version.areaGrain == (area == true || grain == true))
         }
         if let current { title = current.name + (current == releases.first ? " (default)" : "") }
         else if variant != nil { title = "Unavailable version" }
         else if releases.isEmpty { title = "" }
+        else if !slides { title = "Custom" }
         else { title = grain == true ? "Lightbox · Stock grain" : "Lightbox · Point grain" }
     }
 }

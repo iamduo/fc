@@ -545,76 +545,132 @@ inline void applyPixel(const Map &map, const uint16_t *rawImage, int sx, int sy,
         (P[2][0] + P[2][1] + P[2][2]) * (1.f / 3.f),
     };
 
-    // Select reference channel (mate):
-    //   - Partially clipped: brightest non-fully-saturated channel (best SNR)
-    //   - Fully 3-ch saturated: weakest channel in rim chromaticity (exact continuous lower bound)
-    int mate = -1;
-    float bestMateV = -1.f;
+    // Continuous anchor and post-matrix confidence blend (v2):
+    //   1. Replace the discontinuous binary mate switch at soft[c] == 1.0 with
+    //      a smooth blend of unclipped channels weighted by (1 - soft[j]) * curV[j]
+    //      and the 3-channel saturated weakest-channel lower bound weighted by
+    //      fullW = min(soft[0], soft[1], soft[2]).
+    //   2. Keep rim confidence (gamma) and pixel-to-rim consistency strictly
+    //      post-matrix on blendW — never inside exp2(...) before the camera color
+    //      matrix — so green-dominant sensors (e.g. Hasselblad X2D 100C) never
+    //      under-recover Green relative to R/B and inject pink/magenta banding.
+    float curV[3];
+    float curLog[3];
+    float uW[3];
     for (int c = 0; c < 3; ++c) {
-        if (soft[c] < 1.f && vMean[c] > bestMateV) {
-            bestMateV = vMean[c];
-            mate = c;
-        }
-    }
-    bool fullCore = (mate < 0);
-    if (fullCore) {
-        mate = 0;
-        if (center[1] < center[mate]) mate = 1;
-        if (center[2] < center[mate]) mate = 2;
-        // Require at least two valid pairs to trust weakest-channel chromaticity on 3-ch cores
-        int nOk = int(OK[0][1]) + int(OK[0][2]) + int(OK[1][2]);
-        if (nOk < 2) return;
+        curV[c] = std::min(vMean[c], satNorm3[c]);
+        curLog[c] = std::log2(std::max(curV[c], 1e-4f));
+        uW[c] = (curV[c] > 0.0005f) ? ((1.f - soft[c]) * curV[c]) : 0.f;
     }
 
-    float mateV = fullCore ? satNorm3[mate] : std::min(vMean[mate], satNorm3[mate]);
-    if (mateV <= 0.0005f) return;
-    float logMate = std::log2(mateV);
+    int nOk = int(OK[0][1]) + int(OK[0][2]) + int(OK[1][2]);
+    float fullW = std::min({soft[0], soft[1], soft[2]});
+    int weakest = 0;
+    if (center[1] < center[weakest]) weakest = 1;
+    if (center[2] < center[weakest]) weakest = 2;
+    bool allowFull = (fullW > 0.f && nOk >= 2 && curV[weakest] > 0.0005f);
 
     float hatV[3] = {vMean[0], vMean[1], vMean[2]};
-    float maxEx = 0.f;
-    float blendW = 0.f;
+    float maxDelta = 0.f;
+    float softBlend = 0.f;
+    float minGamma = 1.f;
+    float maxViol = 0.f;
+    bool anyRecovered = false;
     static constexpr float kGammaScale2 = 0.65f * 0.65f;
     static constexpr float kMaxStops = 6.0f;
 
+    auto pairStats = [&](int c, int j, float &kMix, float &varC) {
+        int other = 3 - c - j;
+        bool okTri = OK[c][other] && OK[other][j];
+        float kDir = P[c][j];
+        float sdCj = SD[c][j];
+        float cl = okTri ? std::fabs((P[c][other] + P[other][j]) - kDir) : 0.35f;
+        float kLeast = okTri ? (center[c] - center[j]) : kDir;
+        kMix = 0.45f * kDir + 0.55f * kLeast;
+        varC = sdCj * sdCj + cl * cl;
+    };
+
     for (int c = 0; c < 3; ++c) {
-        if (c == mate || soft[c] <= 0.f || !OK[c][mate]) continue;
-        int other = 3 - c - mate;
-        bool okTri = OK[c][other] && OK[other][mate];
-        float kDir = P[c][mate];
-        float sdCm = SD[c][mate];
-        float cl = okTri ? std::fabs((P[c][other] + P[other][mate]) - kDir) : 0.35f;
-        float kLeast = okTri ? (center[c] - center[mate]) : kDir;
-        float kMix = 0.45f * kDir + 0.55f * kLeast;
-        float varC = sdCm * sdCm + cl * cl;
+        if (soft[c] <= 0.f) continue;
+
+        float predNum = 0.f;
+        float predDen = 0.f;
+        float varNum = 0.f;
+
+        for (int j = 0; j < 3; ++j) {
+            if (j == c || uW[j] <= 0.f || !OK[c][j]) continue;
+            float kMix = 0.f, varC = 0.f;
+            pairStats(c, j, kMix, varC);
+            float pred = curLog[j] + kMix;
+            predNum += uW[j] * pred;
+            varNum += uW[j] * varC;
+            predDen += uW[j];
+        }
+
+        if (allowFull && weakest != c && OK[c][weakest]) {
+            float kMix = 0.f, varC = 0.f;
+            pairStats(c, weakest, kMix, varC);
+            float wF = fullW * curV[weakest];
+            float pred = curLog[weakest] + kMix;
+            predNum += wF * pred;
+            varNum += wF * varC;
+            predDen += wF;
+        }
+
+        if (!(predDen > 1e-6f)) continue;
+
+        float predLog = predNum / predDen;
+        float varC = varNum / predDen;
         float ratio = varC / kGammaScale2;
         float gamma = 1.f / (1.f + ratio * ratio);
 
-        float curV = std::min(vMean[c], satNorm3[c]);
-        float curLog = std::log2(std::max(curV, 1e-4f));
-        float rawDelta = std::clamp(logMate + kMix - curLog, 0.f, kMaxStops);
-        float ex = soft[c] * gamma * rawDelta;
-        if (ex > 1e-4f) {
-            hatV[c] = curV * std::exp2(ex);
-            if (ex > maxEx) maxEx = ex;
-            float w = soft[c] * gamma * smoothstep(0.f, 0.25f, rawDelta);
-            if (w > blendW) blendW = w;
+        // Clipping can only reduce a measured channel below the rim color line.
+        // If curLog[c] exceeds predLog, the pixel's hue contradicts the rim
+        // (e.g. a warm highlight beside a neutral rim); damp post-matrix blendW.
+        float diff = predLog - curLog[c];
+        if (diff < 0.f) {
+            if (-diff > maxViol) maxViol = -diff;
+            continue;
+        }
+
+        float rawDelta = std::clamp(diff, 0.f, kMaxStops);
+        if (rawDelta > 1e-4f) {
+            hatV[c] = curV[c] * std::exp2(rawDelta);
+            anyRecovered = true;
+            if (rawDelta > maxDelta) maxDelta = rawDelta;
+            if (gamma < minGamma) minGamma = gamma;
+            float w = soft[c] * smoothstep(0.f, 0.25f, rawDelta);
+            if (w > softBlend) softBlend = w;
         }
     }
 
-    if (maxEx <= 1e-4f) return;
+    if (!anyRecovered || maxDelta <= 1e-4f) return;
 
-    // Exact linear Rec.2020 radiance of recovered raw vector vs clipped raw vector:
-    // Blending the base clipped pixel toward M @ hatV restores both true highlight energy
-    // (> 1.0) and un-desaturated chromaticity (undoing LibRaw Blend's pink/gray flattening)
-    // smoothly with zero discontinuity at soft == 0 or gamma == 0.
+    // Also check pairwise consistency between unclipped channels against the rim.
+    for (int u = 0; u < 3; ++u) {
+        if (soft[u] > 0.f || curV[u] <= 0.0005f) continue;
+        for (int v = u + 1; v < 3; ++v) {
+            if (soft[v] > 0.f || curV[v] <= 0.0005f || !OK[u][v]) continue;
+            float kMix = 0.f, varC = 0.f;
+            pairStats(u, v, kMix, varC);
+            float err = std::fabs((curLog[u] - curLog[v]) - kMix);
+            if (err > maxViol) maxViol = err;
+        }
+    }
+
+    float violRatio = maxViol / 0.25f;
+    float consistency = 1.f / (1.f + violRatio * violRatio * violRatio * violRatio);
+    float blendW = softBlend * minGamma * consistency;
+    if (blendW <= 1e-4f) return;
+
+    // Exact linear Rec.2020 radiance of recovered raw vector:
+    // Because hatV uses full color-line recovery and gamma/consistency act strictly
+    // post-matrix on blendW, neutral highlights stay neutral at every blend weight.
     float recRgb[3];
     for (int i = 0; i < 3; ++i) {
         float val = sp.matrix[i][0] * hatV[0] + sp.matrix[i][1] * hatV[1] + sp.matrix[i][2] * hatV[2];
         recRgb[i] = std::max(val, 0.f);
     }
-    // Preserve LibRaw AHD luminance detail while adding recovered energy smoothly:
-    // Blend from rgb (LibRaw Blend) to recRgb (exact unclipped Rec.2020), never reducing energy
-    // below rgb's neutral floor when additive excess dominates.
     for (int i = 0; i < 3; ++i) {
         float blended = (1.f - blendW) * rgb[i] + blendW * recRgb[i];
         rgb[i] = std::max(blended, 0.f);

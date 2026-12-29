@@ -140,6 +140,10 @@ class MaterialsManager(private val context: Context) {
             transform = root.getString("transform"),
             slideViewModel = root.getString("slideViewModel"),
             scanImplementation = root.getString("scan_implementation"),
+            fidelityModel = root.optString("fidelityModel", ""),
+            fidelityFastModel = root.optString("fidelityFastModel", ""),
+            partialHighlightModel = root.optString("partialHighlightModel", ""),
+            bayerChromaCleanModel = root.optString("bayerChromaCleanModel", ""),
             cameraProfiles = cameraProfiles,
             cameraCurves = cameraCurves,
         )
@@ -199,6 +203,9 @@ class MaterialsManager(private val context: Context) {
             grainScale = if (o.has("grainScale") && !o.isNull("grainScale")) o.getDouble("grainScale") else null,
             lightboxMatrix = o.optJSONObject("lightbox")?.getJSONArray("matrix")?.let(::parseDoubles),
             lightboxRevision = o.optJSONObject("lightbox")?.getString("revision"),
+            fidelityModel = o.optNullableString("fidelityModel"),
+            fidelityFast = o.optNullableString("fidelityFast"),
+            fidelityRevision = o.optNullableString("fidelityRevision"),
         )
     }
 

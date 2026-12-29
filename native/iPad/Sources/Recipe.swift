@@ -80,6 +80,7 @@ struct Recipe: Codable {
         let filter_81c: Bool
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff, one_light, auto_exposure, highlight_recovery: Bool?
+        let asymmetric_dir, two_pop_grain, bayer_chroma_clean: Bool?
         let raw_exposure: RAWExposure?
         let raw_profile_version: Int?
         let paper: String?
@@ -128,6 +129,9 @@ struct Recipe: Codable {
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false,
                             one_light: edit.oneLight == true ? true : nil, auto_exposure: frame.raw && edit.autoExposure == true,
                             highlight_recovery: edit.useHighlightRecovery ? true : nil,
+                            asymmetric_dir: edit.useAsymmetricDir ? true : nil,
+                            two_pop_grain: edit.useTwoPopGrain ? true : nil,
+                            bayer_chroma_clean: edit.useBayerChromaClean ? true : nil,
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
                             raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
@@ -209,7 +213,11 @@ struct Recipe: Codable {
                         slideView: frame.stocks[index].slide ? s.slide_view : nil,
                         otherFamilyAssist: frame.raw && s.auto_exposure != nil ? false : nil,
                         stockGrain: s.stock_grain, stockVariant: s.stock_variant,
-                        highlightRecovery: s.highlight_recovery == true, virtual: s.virtual,
+                        highlightRecovery: s.highlight_recovery == true,
+                        asymmetricDir: s.asymmetric_dir == true,
+                        twoPopGrain: s.two_pop_grain == true,
+                        bayerChromaClean: s.bayer_chroma_clean == true,
+                        virtual: s.virtual,
                         index: index, assisted: s.assist)
         // The curve replaces gain entirely. Only a scalar profile or meter
         // reading can carry the small rounding difference between platforms.

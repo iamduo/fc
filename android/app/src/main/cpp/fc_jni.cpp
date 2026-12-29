@@ -162,15 +162,18 @@ JNI_FN(void, nativeSlideView)(JNIEnv *env, jobject, jlong stockPtr, jfloatArray 
     pad_slide_view(reinterpret_cast<void *>(stockPtr), matrix ? view : nullptr);
 }
 
-JNI_FN(jlong, nativeLoadStock)(JNIEnv *env, jobject, jstring path, jstring paper, jint oneLight) {
+JNI_FN(jlong, nativeLoadStock)(JNIEnv *env, jobject, jstring path, jstring paper, jint oneLight,
+                               jint asymDir, jint twoPopGrain) {
     auto p = jstr(env, path);
     auto paperStr = paper ? jstr(env, paper) : std::string();
     return reinterpret_cast<jlong>(
-        pad_stock_paper(p.c_str(), paperStr.empty() ? nullptr : paperStr.c_str(), oneLight)
+        pad_stock_paper_fidelity(p.c_str(), paperStr.empty() ? nullptr : paperStr.c_str(),
+                                 oneLight, asymDir, twoPopGrain)
     );
 }
 
-JNI_FN(jlong, nativeLoadStockTimed)(JNIEnv *env, jobject, jstring path, jstring paper, jdoubleArray sceneWB) {
+JNI_FN(jlong, nativeLoadStockTimed)(JNIEnv *env, jobject, jstring path, jstring paper, jdoubleArray sceneWB,
+                                    jint asymDir, jint twoPopGrain) {
     auto p = jstr(env, path);
     auto paperStr = paper ? jstr(env, paper) : std::string();
     jdouble wb[3] = {1.0, 1.0, 1.0};
@@ -178,7 +181,8 @@ JNI_FN(jlong, nativeLoadStockTimed)(JNIEnv *env, jobject, jstring path, jstring 
         env->GetDoubleArrayRegion(sceneWB, 0, 3, wb);
     }
     return reinterpret_cast<jlong>(
-        pad_stock_timed_paper(p.c_str(), paperStr.empty() ? nullptr : paperStr.c_str(), wb)
+        pad_stock_timed_paper_fidelity(p.c_str(), paperStr.empty() ? nullptr : paperStr.c_str(),
+                                       wb, asymDir, twoPopGrain)
     );
 }
 
@@ -220,7 +224,8 @@ JNI_FN(jstring, nativeReadCameraMetadata)(JNIEnv *env, jobject, jstring path, jd
 }
 
 JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewEdge,
-                               jint daylightGate, jdouble anchor, jdoubleArray curveArr,
+                               jint daylightGate, jint highlightRecovery, jint bayerChromaClean,
+                               jdouble anchor, jdoubleArray curveArr,
                                jdoubleArray outMeta, jdoubleArray outSceneWB) {
     // outMeta: [errorCode, width, height, nativeWidth, nativeHeight, anchor]
     auto p = jstr(env, path);
@@ -237,9 +242,10 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
             env->GetDoubleArrayRegion(curveArr, 0, len, curve.data());
         }
     }
-    int code = pad_raw_timed_profile(
-        p.c_str(), previewEdge, daylightGate, &rgb, &w, &h, &nw, &nh, &anchor, wb,
-        curve.empty() ? nullptr : curve.data(), int(curve.size()));
+    int code = pad_raw_timed_fidelity(
+        p.c_str(), previewEdge, daylightGate, highlightRecovery, bayerChromaClean,
+        &rgb, &w, &h, &nw, &nh, &anchor, wb,
+        curve.empty() ? nullptr : curve.data(), int(curve.size()), nullptr);
     if (outMeta && env->GetArrayLength(outMeta) >= 6) {
         jdouble meta[6] = {double(code), double(w), double(h), double(nw), double(nh), anchor};
         env->SetDoubleArrayRegion(outMeta, 0, 6, meta);
@@ -252,6 +258,7 @@ JNI_FN(jlong, nativeDecodeRaw)(JNIEnv *env, jobject, jstring path, jint previewE
 }
 
 JNI_FN(jlong, nativeDecodeRawRegion)(JNIEnv *env, jobject, jstring path, jint daylightGate,
+                                     jint highlightRecovery, jint bayerChromaClean,
                                      jint cropX, jint cropY, jint cropW, jint cropH,
                                      jlong cancelToken, jdouble anchor, jdoubleArray curveArr,
                                      jdoubleArray outMeta, jdoubleArray outSceneWB) {
@@ -269,8 +276,9 @@ JNI_FN(jlong, nativeDecodeRawRegion)(JNIEnv *env, jobject, jstring path, jint da
             env->GetDoubleArrayRegion(curveArr, 0, len, curve.data());
         }
     }
-    int code = pad_raw_region_profile(
-        p.c_str(), daylightGate, cropX, cropY, cropW, cropH,
+    int code = pad_raw_region_fidelity(
+        p.c_str(), daylightGate, highlightRecovery, bayerChromaClean,
+        cropX, cropY, cropW, cropH,
         uint64_t(cancelToken), &rgb, &w, &h, &nw, &nh, &anchor, wb,
         curve.empty() ? nullptr : curve.data(), int(curve.size()));
     if (outMeta && env->GetArrayLength(outMeta) >= 6) {
@@ -674,7 +682,8 @@ JNI_FN(jlong, nativeLoadWorkingRaster)(JNIEnv *env, jobject, jstring path, jlong
 //       23..25: neutralGain,
 //       26: opticRms, 27: opticCorrelation, 28: opticGrainUm,
 //       29..31: halationRgb (per-channel halation scatter energy/ratios),
-//       32: hasSpectralHalation, 33..35: reserved
+//       32: hasSpectralHalation, 33: useAsymDir, 34..35: reserved
+//   [7] FloatArray dirK (9 floats, row-major 3x3 asymmetric DIR coupling matrix)
 JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockPtr,
                                             jdouble filmEv, jdouble printEv,
                                             jdouble warmth, jdouble tint, jint filter) {
@@ -683,7 +692,7 @@ JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockP
     pad::Knobs x{filmEv, printEv, warmth, tint};
 
     jclass objCls = env->FindClass("java/lang/Object");
-    jobjectArray out = env->NewObjectArray(7, objCls, nullptr);
+    jobjectArray out = env->NewObjectArray(8, objCls, nullptr);
     if (!out) return nullptr;
 
     auto makeFloats = [&](const float *src, size_t n) -> jfloatArray {
@@ -728,6 +737,7 @@ JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockP
     params[27] = float(m.optic.correlation);
     params[28] = float(m.optic.grain);
     params[32] = float(m.hasSpectralHalation);
+    params[33] = float((m.useAsymDir && m.hasFidelity) ? 1 : 0);
     if (m.hasSpectralHalation) {
         // CineStill 800T: strong red-orange backing halation ratios
         for (int c = 0; c < 3; ++c) params[29 + c] = float(m.halRatios[c] / std::max(0.05, m.halSliderRef));
@@ -736,6 +746,13 @@ JNI_FN(jobjectArray, nativeExtractShaderLuts)(JNIEnv *env, jobject, jlong stockP
     }
 
     env->SetObjectArrayElement(out, 0, makeFloats(params, 36));
+    if (m.useAsymDir && m.hasFidelity) {
+        float dirK9[9];
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                dirK9[3 * r + c] = float(m.dirK[r][c]);
+        env->SetObjectArrayElement(out, 7, makeFloats(dirK9, 9));
+    }
 
     const auto &expTable = m.exposure(useFilter);
     env->SetObjectArrayElement(out, 1, makeFloats(reinterpret_cast<const float *>(expTable.data()), expTable.size() * 4));

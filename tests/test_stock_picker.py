@@ -32,11 +32,15 @@ class StockVersions(unittest.TestCase):
             slide = stock not in ("negative", "original")
             cfg = Settings(material="reversal" if slide else stock, assist=False,
                            slide_stock=stock if slide and stock != "reversal" else "ektachrome100")
-            for options, suffix in ((dict(area_grain=False), "v1"), ({}, "v2"),
-                                    (dict(stock_grain=True), "v2-grain-experiment-1")):
+            cases = ((dict(area_grain=False), "v1"),
+                     (dict(asymmetric_dir=False, two_pop_grain=False, highlight_recovery=False, bayer_chroma_clean=False), "v2"),
+                     (dict(stock_grain=True), "v2-grain-experiment-1"))
+            if stock == "negative":
+                cases = cases + (({}, "v3"),)
+            for options, suffix in cases:
                 r = self.room.resolve(replace(cfg, **options))
                 data = r.as_dict()
-                self.assertTrue(data["stock_revision"].endswith(suffix))
+                self.assertTrue(data["stock_revision"].endswith(suffix), (stock, options, data["stock_revision"]))
                 self.assertNotIn("stock_variant", data["settings"])
                 self.assertEqual(Recipe.parse(data), r)
             if slide:

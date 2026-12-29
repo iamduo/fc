@@ -61,12 +61,11 @@ class UnderReviewStocksTests(unittest.TestCase):
             self.assertNotEqual(rec.get('status'), 'under_review', stock)
             if emulsions.is_custom(stock):
                 if stock == 'cinestill800t':
-                    v5 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v5')
-                    self.assertEqual(catalog.fingerprint(stock), v5['reference_sha256'], stock)
-                    self.assertEqual(catalog.fingerprint(stock, accelerated=True), v5['accelerated_sha256'], stock)
+                    base = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v5')
                 else:
-                    self.assertEqual(catalog.fingerprint(stock), rec['reference_sha256'], stock)
-                    self.assertEqual(catalog.fingerprint(stock, accelerated=True), rec['accelerated_sha256'], stock)
+                    base = reg[stock][0]
+                self.assertEqual(catalog.fingerprint(stock), base['reference_sha256'], stock)
+                self.assertEqual(catalog.fingerprint(stock, accelerated=True), base['accelerated_sha256'], stock)
             else:
                 v1 = reg[stock][0]
                 self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
@@ -91,7 +90,8 @@ class UnderReviewStocksTests(unittest.TestCase):
             with self.subTest(stock=stock):
                 self.assertTrue(catalog.is_review(stock))
                 self.assertTrue(catalog.is_custom(stock))
-                self.assertTrue(stock_revision(stock, cfg.base_renderer).endswith('-v1'))
+                expected_suffix = '-v2' if params['material'] == 'negative' else '-v1'
+                self.assertTrue(stock_revision(stock, cfg.base_renderer).endswith(expected_suffix))
                 out_gray = catalog.forward(gray, stock, Controls())
                 if stock in review.TUNGSTEN or slide_stocks.is_tungsten(stock):
                     # Tungsten-balanced stocks (4050 K fallback lab-balanced negative or 3200 K slide) are cool under D55 (B > G > R).

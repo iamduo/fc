@@ -30,6 +30,8 @@ struct MeterKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
     let highlightRecovery: Bool
+    let bayerChromaClean: Bool
+    let asymmetricDir: Bool
     let autoExposure: Bool
     let rawExposure: RAWExposure?
     let cameraCurve: [Double]?
@@ -48,6 +50,8 @@ struct MeterKey: Hashable {
         wideTIFF = edit.wideTIFF == true
         oneLight = frame.raw && edit.oneLight == true
         highlightRecovery = frame.raw && edit.useHighlightRecovery
+        bayerChromaClean = frame.raw && edit.useBayerChromaClean
+        asymmetricDir = edit.useAsymmetricDir
         autoExposure = frame.raw && edit.autoExposure == true
         rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
         cameraCurve = edit.cameraExposure(frame).curve
@@ -80,6 +84,7 @@ private struct WorkingKey: Hashable {
     let wideTIFF: Bool
     let oneLight: Bool
     let highlightRecovery: Bool
+    let bayerChromaClean: Bool
     let anchor: Double?
     let cameraCurve: [Double]?
     let highlightVariant: String?
@@ -96,7 +101,7 @@ private struct WorkingKey: Hashable {
         // negative or Vision boxes when a camera curve is active.
         let profile = cameraCurve == nil ? "" : "-p\(RAWExposure.currentProfileVersion)"
         let hl = highlightVariant.map { "-h-\($0)" } ?? ""
-        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")" + suffix + profile + hl
+        return "\(id)-\(wideTIFF ? "w" : "s")\(oneLight ? "-o" : "")\(highlightRecovery ? "-hr" : "")\(bayerChromaClean ? "-bcc" : "")" + suffix + profile + hl
     }
 }
 
@@ -312,7 +317,8 @@ private final class Film {
     let variant: OpaquePointer?
     let profile: StockProfile?
     init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false,
-         sceneWB: [Double]? = nil, paper: String? = nil, variantID: String? = nil) throws {
+         sceneWB: [Double]? = nil, paper: String? = nil, variantID: String? = nil,
+         asymDir: Bool = false, twoPopGrain: Bool = false) throws {
         if let variantID {
             guard stock.slide, draft == nil,
                   let version = stock.variants?.first(where: { $0.id == variantID }) else {
@@ -328,10 +334,13 @@ private final class Film {
         variant = nil
         let pcode = stock.overridePaper(paper)
         let url = Catalog.folder.appendingPathComponent(stock.id + ".fcp")
+        let useAsym: Int32 = (asymDir && stock.supportsNegativeFidelity) ? 1 : 0
+        let useTwoPop: Int32 = (twoPopGrain && stock.supportsNegativeFidelity) ? 1 : 0
         if let draft {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
-            let parent = try baseFilm ?? Film(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode)
+            let parent = try baseFilm ?? Film(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode,
+                                              asymDir: asymDir, twoPopGrain: twoPopGrain)
             guard let ptr = pad_draft_from(parent.pointer, url.path, draft.controls, &data) else {
                 throw Failure("Could not develop the stock variation.")
             }
@@ -348,11 +357,13 @@ private final class Film {
         }
         profile = stock.baseline
         if !oneLight && stock.usesLabTiming, let wb = sceneWB, wb.count == 3 {
-            let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) } ?? pad_stock_timed_paper(url.path, pcode, wb)
+            let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) }
+                ?? pad_stock_timed_paper_fidelity(url.path, pcode, wb, useAsym, useTwoPop)
             guard let p = loaded else { throw Failure("Could not load \(stock.name).") }
             pointer = p
         } else {
-            guard let p = pad_stock_paper(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0) else { throw Failure("Could not load \(stock.name).") }
+            guard let p = pad_stock_paper_fidelity(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0,
+                                                   useAsym, useTwoPop) else { throw Failure("Could not load \(stock.name).") }
             pointer = p
         }
     }
@@ -637,7 +648,8 @@ private actor NativePrinter {
         if let current = material, current.0 == model { return (current.1, current.2) }
         material = nil
         let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb,
-                            paper: edit.paper, variantID: edit.independentVariant)
+                            paper: edit.paper, variantID: edit.independentVariant,
+                            asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -667,7 +679,8 @@ private actor NativePrinter {
         let rgb = try Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
                                   daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                   highlightPack: wkey.highlightPackPath,
-                                  highlightRecovery: wkey.highlightRecovery)
+                                  highlightRecovery: wkey.highlightRecovery,
+                                  bayerChromaClean: wkey.bayerChromaClean)
         guard rgb.w == frame.width, rgb.h == frame.height else {
             throw Failure("Decoded dimensions differ from the imported photograph.")
         }
@@ -693,7 +706,8 @@ private actor NativePrinter {
         guard let rgb = try? Raster.read(frame.url, anchor: wkey.anchor, wideTIFF: wkey.wideTIFF,
                                         daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                         highlightPack: wkey.highlightPackPath,
-                                        highlightRecovery: wkey.highlightRecovery),
+                                        highlightRecovery: wkey.highlightRecovery,
+                                        bayerChromaClean: wkey.bayerChromaClean),
               rgb.w == frame.width, rgb.h == frame.height else { return }
         guard !Task.isCancelled else { return }
         if Self.hasHeadroom(for: bytes) {
@@ -859,6 +873,7 @@ private actor NativePrinter {
                                               anchor: zoomAnchor, daylightGate: wkey.oneLight, cameraCurve: wkey.cameraCurve,
                                               highlightPack: wkey.highlightPackPath,
                                               highlightRecovery: wkey.highlightRecovery,
+                                              bayerChromaClean: wkey.bayerChromaClean,
                                               cancelToken: cancelToken) { source, wb in
                     try renderTile(nil, source, 0, wb)
                 }
@@ -885,7 +900,7 @@ actor Darkroom {
     static let shared = Darkroom()
     static let nativeTileEdge = 2880
     private let previewEdge: Int32 = 1440
-    private var variation: (VirtualStock, Bool, String, String, Film)?
+    private var variation: (VirtualStock, Bool, String, String, Bool, Bool, Film)?
     private var independent: (String, Film)?
     private var films: [String: Film] = [:]
     private var workingCache: [WorkingKey: WorkingEntry] = [:]
@@ -963,23 +978,29 @@ actor Darkroom {
         await printer.remove(frame.id)
     }
 
-    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil) throws -> Film {
+    private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil,
+                      paper: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false) throws -> Film {
         let ol = oneLight && stock.hasOneLightEnlarger
         let wb: [Double]? = (!oneLight && stock.usesLabTiming) ? sceneWB.flatMap { $0.count == 3 ? $0 : nil } : nil
         let wbKey = wb.map { String(format: "%.6f,%.6f,%.6f", $0[0], $0[1], $0[2]) } ?? ""
         let pcode = stock.overridePaper(paper)
         let pKey = pcode ?? ""
+        let ad = asymDir && stock.supportsNegativeFidelity
+        let tp = twoPopGrain && stock.supportsNegativeFidelity
+        let fidTag = (ad || tp) ? "#f:\(ad ? 1 : 0)\(tp ? 1 : 0)" : ""
         if let draft {
-            if let (last, lastOL, lastWB, lastP, film) = variation, last == draft, lastOL == ol, lastWB == wbKey, lastP == pKey { return film }
+            if let (last, lastOL, lastWB, lastP, lastAD, lastTP, film) = variation,
+               last == draft, lastOL == ol, lastWB == wbKey, lastP == pKey, lastAD == ad, lastTP == tp { return film }
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
-            let parent = try film(stock, oneLight: ol, sceneWB: wb, paper: pcode)
-            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode)
-            variation = (draft, ol, wbKey, pKey, result)
+            let parent = try film(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode,
+                                  asymDir: ad, twoPopGrain: tp)
+            variation = (draft, ol, wbKey, pKey, ad, tp, result)
             return result
         }
-        let baseKey = pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id
+        let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag
         let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
         if let result = films[key] { return result }
         if wb != nil {
@@ -990,12 +1011,13 @@ actor Darkroom {
                 if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
                 for k in timedKeys { films.removeValue(forKey: k) }
             }
-            let parent = try film(stock, oneLight: false, sceneWB: nil, paper: pcode)
-            let result = try Film(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode)
+            let parent = try film(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let result = try Film(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode,
+                                  asymDir: ad, twoPopGrain: tp)
             films[key] = result
             return result
         }
-        let result = try Film(stock, oneLight: ol, sceneWB: nil, paper: pcode)
+        let result = try Film(stock, oneLight: ol, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
         films[key] = result
         return result
     }
@@ -1009,7 +1031,8 @@ actor Darkroom {
             independent = (key, result)
             return result
         }
-        return try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: sceneWB, paper: edit.paper)
+        return try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: sceneWB, paper: edit.paper,
+                        asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
     }
     @discardableResult
     private func cache(_ frame: Frame, _ original: Raster, key: WorkingKey,
@@ -1049,6 +1072,7 @@ actor Darkroom {
         return WorkingKey(id: frame.id, wideTIFF: isTIFF && edit.wideTIFF == true,
                           oneLight: frame.raw && edit.daylightGate,
                           highlightRecovery: frame.raw && edit.useHighlightRecovery,
+                          bayerChromaClean: frame.raw && edit.useBayerChromaClean,
                           anchor: edit.inputAnchor(frame),
                           cameraCurve: edit.cameraExposure(frame).curve,
                           highlightVariant: frame.raw ? edit.highlightVariant : nil)
@@ -1083,7 +1107,8 @@ actor Darkroom {
         let original = try Raster.read(frame.url, anchor: key.anchor, previewEdge: previewEdge,
                                        wideTIFF: key.wideTIFF, daylightGate: key.oneLight, cameraCurve: key.cameraCurve,
                                        highlightPack: key.highlightPackPath,
-                                       highlightRecovery: key.highlightRecovery)
+                                       highlightRecovery: key.highlightRecovery,
+                                       bayerChromaClean: key.bayerChromaClean)
         return (key, cache(frame, original, key: key))
     }
 
@@ -1110,7 +1135,10 @@ actor Darkroom {
         }
         let folder = Frame.root.appendingPathComponent(id)
         let profile = isRaw ? CameraExposure.profile(target) : CameraExposure()
-        let original = try Raster.read(target, anchor: profile.anchor, previewEdge: previewEdge, cameraCurve: profile.curve)
+        let freshImport = Edit(otherFamilyAssist: isRaw ? false : nil, assisted: !isRaw)
+        let original = try Raster.read(target, anchor: profile.anchor, previewEdge: previewEdge, cameraCurve: profile.curve,
+                                       highlightRecovery: isRaw && freshImport.useHighlightRecovery,
+                                       bayerChromaClean: isRaw && freshImport.useBayerChromaClean)
         let crop = isRaw ? Framing.cameraCrop(cameraMetadata(target)) : nil
         let frame = Frame(id: id, name: name ?? url.deletingPathExtension().lastPathComponent, file: file,
                           width: original.nativeWidth, height: original.nativeHeight, anchor: original.anchor,
@@ -1118,7 +1146,7 @@ actor Darkroom {
                           cameraCurve: profile.curve)
         try JSONEncoder().encode(frame).write(to: staging.appendingPathComponent("frame.json"), options: .atomic)
         try fm.moveItem(at: staging, to: folder)
-        cache(frame, original, key: workingKey(frame, .fresh(for: frame)))
+        cache(frame, original, key: workingKey(frame, freshImport))
         return frame
     }
 
@@ -1133,7 +1161,8 @@ actor Darkroom {
         let def = frame.stocks[edit.index]
         // Lab Tech meters the same parent emulsion for every version.
         // Apply the resolved offsets when the selected coating is printed.
-        let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb), paper: edit.paper)
+        let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb),
+                             paper: edit.paper, asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
             item.faces = detected
@@ -1211,7 +1240,8 @@ actor Darkroom {
             gpu = backend != .cpu ? MetalPreview(rgb) : nil
             labPreview = (wkey, rgb, gpu)
         }
-        let material = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster), paper: edit.paper)
+        let material = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster),
+                                paper: edit.paper, asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
         let result = try render(rgb, stock: stock, process: material, edit: edit, metal: gpu, sourceEdge: max(frame.width,frame.height))
         return (result, profile)

@@ -71,16 +71,22 @@ struct Optics {
 };
 struct Material {
     int paper,slide,grid,neutral,hasOneLight = 0,hasSpectralHalation = 0,isScanner = 0;
-    double scanUnmix[3][3]{}, scanMatrix[3][3]{}, scanStrength = 0., scanKHill = 1.;
+    int hasFidelity = 0, useAsymDir = 0, useTwoPopGrain = 0;
+    double baseStrength = 0.;
+    double dirK[3][3]{};
+    double tpPLo[3]{}, tpPHi[3]{}, tpCalGain[3]{};
+    double tpSigmaFine = 0., tpSigmaCoarse = 0., tpRhoFine = 0., tpRhoCoarse = 0., tpSkewMax = 0.1;
+    double tpVBase = 1., tpVFine = 1., tpVCoarse = 1.;
+    double scanUnmix[3][3]{}, scanUnmixAsym[3][3]{}, scanMatrix[3][3]{}, scanStrength = 0., scanKHill = 1.;
     vector<double> tirWeights, tirSigmas;
     double plateSigma = 0, halSliderRef = 1.0;
     V halRatios{};
     double halWeightTir[3][81]{}, halWeightPlate[3][81]{};
     vector<vector<Texel>> halTir, halPlate;
-    Bias neutralBias[3],correction[3],filters[81],oneLightFilters[81],biasMat[3];
+    Bias neutralBias[3],correction[3],filters[81],oneLightFilters[81],asymFilters[81],biasMat[3];
     V screen[3],displayY,recY,offsets,greyPaper{};
     double strength,timingFraction = 0.;
-    Spectrum view,lamp,oneLightLamp,lightBase,basis;
+    Spectrum view,lamp,oneLightLamp,asymLamp,lightBase,basis;
     Layer film,support;
     shared_ptr<vector<double>> transmission;
     vector<V> spectral[3];
@@ -193,14 +199,15 @@ struct Material {
         }
     }
 
-    explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr, const char *paperCode = nullptr) {
+    explicit Material(const char *path, int oneLight = 0, const double *sceneWB = nullptr,
+                      const char *paperCode = nullptr, int asymDir = 0, int twoPopGrain = 0) {
         Reader r(path);
-        if (r.integer()!=0x4643500A) throw runtime_error("Material schema");
+        if (r.integer()!=0x4643500B) throw runtime_error("Material schema");
         paper=r.integer(); slide=r.integer(); grid=r.integer(); neutral=r.integer();
         if (grid!=49 && grid!=81) throw runtime_error("Material grid");
         r.read(neutralBias); r.read(screen); r.read(displayY); r.read(recY);
         if (neutral) return;
-        r.read(offsets); r.read(strength); r.read(correction); r.read(view);
+        r.read(offsets); r.read(strength); baseStrength = strength; r.read(correction); r.read(view);
         film.load(r);
         if (paper) {
             int outCount = r.integer();
@@ -215,8 +222,8 @@ struct Material {
                 int oGrid = r.integer();
                 if (oGrid != 49 && oGrid != 81) throw runtime_error("Material output grid");
                 Bias oCorr[3];
-                Spectrum oView, oLamp, oOlLamp{}, oLightBase{}, oBasis{};
-                Bias oFilters[81], oOlFilters[81]{}, oBiasMat[3]{};
+                Spectrum oView, oLamp, oOlLamp{}, oAsymLamp{}, oLightBase{}, oBasis{};
+                Bias oFilters[81], oOlFilters[81]{}, oAsymFilters[81]{}, oBiasMat[3]{};
                 V oGrey{};
                 double oTiming = 0.;
                 Layer oSupport;
@@ -228,11 +235,13 @@ struct Material {
                     r.read(oOlLamp); r.read(oOlFilters);
                     r.read(oLightBase); r.read(oBasis); r.read(oGrey);
                     r.read(oTiming); r.read(oBiasMat);
+                    r.read(oAsymLamp); r.read(oAsymFilters);
                 }
                 int oIsScanner = r.integer();
-                double oUnmix[3][3]{}, oMatrix[3][3]{}, oStrength = 0., oKHill = 1.;
+                double oUnmix[3][3]{}, oUnmixAsym[3][3]{}, oMatrix[3][3]{}, oStrength = 0., oKHill = 1.;
                 if (oIsScanner) {
                     r.read(oUnmix); r.read(oMatrix); r.read(oStrength); r.read(oKHill);
+                    r.read(oUnmixAsym);
                 }
                 if ((wantDefault && k == 0) || (!wantDefault && code == paperCode)) {
                     grid = oGrid;
@@ -245,6 +254,8 @@ struct Material {
                     if (oHasOL) {
                         oneLightLamp = oOlLamp;
                         copy_n(oOlFilters, 81, oneLightFilters);
+                        asymLamp = oAsymLamp;
+                        copy_n(oAsymFilters, 81, asymFilters);
                         lightBase = oLightBase;
                         basis = oBasis;
                         greyPaper = oGrey;
@@ -258,6 +269,7 @@ struct Material {
                     isScanner = oIsScanner;
                     if (oIsScanner) {
                         memcpy(scanUnmix, oUnmix, sizeof(scanUnmix));
+                        memcpy(scanUnmixAsym, oUnmixAsym, sizeof(scanUnmixAsym));
                         memcpy(scanMatrix, oMatrix, sizeof(scanMatrix));
                         scanStrength = oStrength;
                         scanKHill = oKHill;
@@ -289,6 +301,26 @@ struct Material {
             for (int k = 0; k <= count; k++) {
                 r.read(halTir[k], tableSize);
                 r.read(halPlate[k], tableSize);
+            }
+        }
+        hasFidelity = r.integer();
+        if (hasFidelity) {
+            r.read(dirK);
+            r.read(tpPLo); r.read(tpPHi); r.read(tpCalGain);
+            r.read(tpSigmaFine); r.read(tpSigmaCoarse);
+            r.read(tpRhoFine); r.read(tpRhoCoarse); r.read(tpSkewMax);
+            r.read(tpVBase); r.read(tpVFine); r.read(tpVCoarse);
+        }
+        useAsymDir = (asymDir && hasFidelity) ? 1 : 0;
+        useTwoPopGrain = (twoPopGrain && hasFidelity) ? 1 : 0;
+        if (useAsymDir) {
+            if (hasOneLight && !oneLight) {
+                lamp = asymLamp;
+                copy_n(asymFilters, 81, filters);
+            }
+            if (isScanner) {
+                memcpy(scanUnmix, scanUnmixAsym, sizeof(scanUnmix));
+                scanStrength = 0.0;
             }
         }
         draftOffset = r.input.tellg();
@@ -326,15 +358,37 @@ struct Material {
         for (int i=0;i<3;i++) x[i]=M[i][3];
         return true;
     }
+    V asymHEff(V h) const {
+        V hIn{h[0] + offsets[0], h[1] + offsets[1], h[2] + offsets[2]};
+        V act = film.develop(hIn);
+        V out = hIn;
+        for (int i = 0; i < 3; i++) {
+            double delta = 0.0;
+            for (int j = 0; j < 3; j++) {
+                if (dirK[i][j] != 0.0) {
+                    V hj{h[i] + offsets[0], h[i] + offsets[1], h[i] + offsets[2]};
+                    V same = film.develop(hj);
+                    delta += dirK[i][j] * (same[j] - act[j]);
+                }
+            }
+            out[i] += delta;
+        }
+        return out;
+    }
     void applyLabTiming(const double sceneWB[3]) {
         V grayScene{0.18 * sceneWB[0], 0.18 * sceneWB[1], 0.18 * sceneWB[2]};
         V x = expose(grayScene, 0);
         V h{};
         for (int c=0;c<3;c++) h[c] = log10(max(x[c] / 0.18, 1e-12));
-        double mean = (h[0]+h[1]+h[2])/3.0;
         V hTarget{};
-        for (int c=0;c<3;c++)
-            hTarget[c] = timingFraction * (h[c] + strength * 0.7 * tanh((h[c] - mean) / 0.7));
+        if (useAsymDir) {
+            V he = asymHEff(h);
+            for (int c=0;c<3;c++) hTarget[c] = timingFraction * he[c];
+        } else {
+            double mean = (h[0]+h[1]+h[2])/3.0;
+            for (int c=0;c<3;c++)
+                hTarget[c] = timingFraction * (h[c] + strength * 0.7 * tanh((h[c] - mean) / 0.7));
+        }
         V central = film.develop(hTarget);
         double centralT[81];
         for (int i=0;i<81;i++)
@@ -482,9 +536,13 @@ struct Material {
             if (y>.18) for (double &v:rgb) v*=(.18+.82*(y-.18)/(.82+y-.18))/y;
         } else {
             for (double &v:a) v=log10(max(v/.18,1e-12))+logTwo*x[0];
-            double mean=(a[0]+a[1]+a[2])/3;
-            for (int i=0;i<3;i++)
-                a[i]+=offsets[i]+strength*.7*tanh((a[i]-mean)/.7)+(paper?0:bias(correction[i],x));
+            if (useAsymDir) {
+                a = asymHEff(a);
+            } else {
+                double mean=(a[0]+a[1]+a[2])/3;
+                for (int i=0;i<3;i++)
+                    a[i]+=offsets[i]+strength*.7*tanh((a[i]-mean)/.7)+(paper?0:bias(correction[i],x));
+            }
             auto d=film.develop(a);
             if (paper) {
                 V p=film.transmit(d,light);

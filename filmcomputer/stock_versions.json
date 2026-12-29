@@ -40,6 +40,20 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Tests measure internal consistency. The grain size and layer correlation remain estimates. No new physical calibration."
+    },
+    {
+      "revision": "portra400-endura-v3",
+      "name": "Portra 400 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.93 um -> sigma_coarse=4.82 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 22.08 -> 18.06 deg, median dE00 8.38 -> 5.83, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "398edb503482bcf1f8cf6b60e5cc65031db407200350a3e2e09dcd066eb3c70b",
+      "accelerated_sha256": "ee40455b2c14f130c2274a4c2403a5a20196eda6fb138d8ff89325e845386b85",
+      "profiles": {
+        "kodak_portra_400": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending."
     }
   ],
   "cinestill800t": [
@@ -287,7 +301,7 @@
     },
     {
       "revision": "cinestill800t-15d-v1",
-      "name": "15D · Highlight recovery",
+      "name": "15D \u00b7 Highlight recovery",
       "date": "2026-12-27",
       "status": "app_experiment",
       "kind": "highlight_recovery",
@@ -301,6 +315,20 @@
         "calibration": "b75f68a9f966e1c7a0d8bc61a6ac14d5b356ea1a6523c7770f743652732664e6"
       },
       "uncertainty": "Learned single-frame extrapolation trained on digital bracketed RAWs; fully clipped dominant emitters remain underdetermined (48.2% mean error) and physical film match against matched CineStill 800T negatives remains unverified. Requires a camera RAW input."
+    },
+    {
+      "revision": "cinestill800t-v7",
+      "name": "CineStill 800T with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.13 um -> sigma_coarse=5.33 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 23.08 -> 22.55 deg, median dE00 7.78 -> 6.29, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "feed83a27dc1b0673eb2c4ee50a48c7a369886aa76d2790175180711f4aa54af",
+      "accelerated_sha256": "c16b473a49d5d0ace52ac6761f207c61fdb101d5be6a3c93c8a8ab956fdf43a0",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending."
     }
   ],
   "pro400h": [
@@ -317,6 +345,20 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer interlayer inhibition; grain size/correlation and backing return remain modeled hypotheses. Independent physical photographic validation pending."
+    },
+    {
+      "revision": "pro400h-v2",
+      "name": "Fujifilm Pro 400H with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.83 um -> sigma_coarse=4.57 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 17.84 -> 18.44 deg, median dE00 8.37 -> 6.19, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "7a2967d6a305a7e68eaf5e7cc3e76c15327ebe1038963ab44e0ee3fa9a02d08d",
+      "accelerated_sha256": "60cad91c51d1a28fb7f47c7a2de87ca952cb6044a0af0ad0bab277b4cde3e58e",
+      "profiles": {
+        "fujifilm_pro_400h": "da1be731ab79fb5535c43042494fa7298c942179abb68270b928aa012c629b31",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending."
     }
   ],
   "ektar100": [
@@ -333,6 +375,20 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses; independent physical photographic validation pending."
+    },
+    {
+      "revision": "ektar100-v2",
+      "name": "Kodak Ektar 100 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.32 um -> sigma_coarse=3.30 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 24.21 -> 20.12 deg, median dE00 8.93 -> 6.50, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "c52868b89884ba9e147fe12cce297d4e52d31bfc74b8cf9319b7752013d46980",
+      "accelerated_sha256": "5c2e6e3d4a7781e5907214253b3084622950421633d4b241a4b9a02f387e54e4",
+      "profiles": {
+        "kodak_ektar_100": "60acbd46c75005771569eafb97f534a4495e9d4e1e9c1e419b90cea2676ec7cf",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending."
     }
   ],
   "vision3_250d": [
@@ -349,6 +405,20 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "Enlarger-printed 2383 approximation under D50 viewing rather than theatrical xenon projection; grain size/correlation and residual backing return remain modeled hypotheses. Independent physical photographic validation pending."
+    },
+    {
+      "revision": "vision3-250d-v2",
+      "name": "Kodak Vision3 250D with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.68 um -> sigma_coarse=4.19 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 19.92 -> 25.00 deg, median dE00 8.08 -> 6.77, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "26f6b0dfd13c2eaf65ef7fd78f81f7d0c8e6d7d183a892076bd735ca02426e1d",
+      "accelerated_sha256": "74e259745fbdbbcf42cea9c7bbb3f219a687e58635bcaf852d9342b5868aad5d",
+      "profiles": {
+        "kodak_vision3_250d": "9ab85c8627c0533beb925b747e441e93beabe9e98c2429695b0a53866b56fcc7",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending."
     }
   ],
   "aerocolor125": [
@@ -364,6 +434,19 @@
         "kodak_aerocolor_iv_2460": "e383b284166f7eb5b8caa9c75abb9bb2dca53158d89fce2421b835ff6660ca34"
       },
       "uncertainty": "Decomposed C/M/Y dye bands from combined neutral spectral density; clear Estar base halation return and grain size/correlation remain modeled hypotheses. Independent physical photographic validation pending."
+    },
+    {
+      "revision": "aerocolor125-v2",
+      "name": "Kodak Aerocolor IV 125 with Lab Scan M",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.57 um -> sigma_coarse=3.93 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 13.98 -> 13.48 deg, median dE00 6.04 -> 5.89, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 1.78e-01 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "c995d98de2c5cf6878341dbefafd8ac23b4e99894d709cb7bcb840a8efe0550d",
+      "accelerated_sha256": "233af2b9a55da0906df3839ce9868461c7182c6a4819cd7b11efb7a5b53b4fd3",
+      "profiles": {
+        "kodak_aerocolor_iv_2460": "e383b284166f7eb5b8caa9c75abb9bb2dca53158d89fce2421b835ff6660ca34"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending."
     }
   ],
   "fp100c": [
@@ -1346,6 +1429,21 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "MTF shares Kodak C-41 reference digitization from spectral_film_lut; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "gold200-v2",
+      "name": "Kodak Gold 200 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.10 um -> sigma_coarse=5.25 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 21.34 -> 19.77 deg, median dE00 8.22 -> 6.39, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "91fd34bc36144073b3ba30ff35986f4c003b9e7aa0403228ca3e1942371ac6bc",
+      "accelerated_sha256": "b9260704a437c9d39b7d791164f82fd73ee558f4170d9f6f6d20399ce2886e70",
+      "profiles": {
+        "kodak_gold_200": "aa8a0c1c7851fface3752f968cdf6c6d74a26fc9756a4460d3155d2382506b7c",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "portra160": [
@@ -1363,6 +1461,21 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "portra160-v2",
+      "name": "Kodak Portra 160 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.68 um -> sigma_coarse=4.20 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 25.00 -> 16.93 deg, median dE00 8.79 -> 5.69, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "74efcd84008c952213e066cbf1567bf7f179d1a54c4e46abbe84852e6fed696a",
+      "accelerated_sha256": "d8d40442b62c5e008a43ae1b1be7dc3e88f91ca1f73998865c407cc1e173e000",
+      "profiles": {
+        "kodak_portra_160": "1bc9b65a6940f3a4381e8d14d0ac43594aff9495051992ce4d7408e761549992",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "portra800": [
@@ -1380,6 +1493,21 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "portra800-v2",
+      "name": "Kodak Portra 800 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.20 um -> sigma_coarse=5.50 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 21.45 -> 18.79 deg, median dE00 7.86 -> 6.15, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "8ebcb0e3d1211f8a1806e6c6dc20c78b96370317412549831538b68480a84ea7",
+      "accelerated_sha256": "1b274012286e0dc70fb8abd6df2a2099d5184a161b5e7ea4eaca1e854762094f",
+      "profiles": {
+        "kodak_portra_800": "5b0c6e861c6273a2ecdf552525e80738037918e650a0dc206e095acfd02f8b43",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "ultramax400": [
@@ -1397,6 +1525,21 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "MTF shares Kodak C-41 reference digitization from spectral_film_lut; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "ultramax400-v2",
+      "name": "Kodak Ultramax 400 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.15 um -> sigma_coarse=5.38 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 20.90 -> 18.05 deg, median dE00 7.72 -> 6.21, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "fdd758041bb80d7abb847ac146bad0e4fad5e41680a9105906402b0895eeccc1",
+      "accelerated_sha256": "54e896f12fa49399f35efdc1481833db28a0c46d75c56db9f3426ba495cdc8f3",
+      "profiles": {
+        "kodak_ultramax_400": "248b78bdcc4fdbe864e30f193f900059ecd98cbdb276c88ad8f6f5b520137901",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "superia400": [
@@ -1414,6 +1557,21 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "superia400-v2",
+      "name": "Fujifilm Superia X-Tra 400 with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.01 um -> sigma_coarse=5.01 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 17.87 -> 13.40 deg, median dE00 9.02 -> 7.30, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "b74e054c8a12db2264a4b6f74e93a7749d21303fd729ad3068b0be571bbf3ae7",
+      "accelerated_sha256": "1ccb7b17c38cdb30a26acf1510b6a05a128cc77005a4706c426c1ded3f3ee974",
+      "profiles": {
+        "fujifilm_xtra_400": "5f2a3642c7c8db5e750d7366c34b47d24b89ad78d2abe41da4b5282fd4286e58",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "fujic200": [
@@ -1431,6 +1589,21 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "fujic200-v2",
+      "name": "Fujifilm C200 with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.01 um -> sigma_coarse=5.01 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 19.31 -> 15.59 deg, median dE00 8.99 -> 7.43, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "65417de81f6db69a5dfec87b64c8f0433e174a4195471e88c97debf9f8ad253b",
+      "accelerated_sha256": "60a5e0b2ecb33781c0bd43305cb4557848f9cdaf1beb2b6625056ca961b1b265",
+      "profiles": {
+        "fujifilm_c200": "30db07d88090aadc62e03d18c2c51f67a20a1673390c69f99933b7ed5406d2c8",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "vision3_50d": [
@@ -1448,6 +1621,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "vision3-50d-v2",
+      "name": "Kodak Vision3 50D with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.56 um -> sigma_coarse=3.91 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 18.18 -> 22.17 deg, median dE00 7.17 -> 6.14, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "97b0d7a30c63c541a9899e02a00f4b9f9bf5daded527fca0bd130d762239efa9",
+      "accelerated_sha256": "c21887b8faf5d5289ed37b8e6c3dab3d4f9ae5064d9488309c263ce3701d77a8",
+      "profiles": {
+        "kodak_vision3_50d": "fd426abc9de911682080db222020978dee4e8df7ca939bfcd5c9d0f6df249fa1",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "vision3_200t": [
@@ -1465,6 +1653,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "vision3-200t-v2",
+      "name": "Kodak Vision3 200T with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.92 um -> sigma_coarse=4.80 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 20.71 -> 23.27 deg, median dE00 7.35 -> 6.15, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "9d7a366a82b311e54ca9dbf6f486a165aba2c43c2f9c3862f96257be5f148b73",
+      "accelerated_sha256": "3c0d047e6d9f6f5f2ab1831d3732c6c3a134592afdf76f81eddbd7dea9c5250e",
+      "profiles": {
+        "kodak_vision3_200t": "4a28f049fd6bad67be98efdb058b413c6b3c022e2932b357b346d902c4c393c8",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "vision3_500t": [
@@ -1482,6 +1685,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "vision3-500t-v2",
+      "name": "Kodak Vision3 500T with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.13 um -> sigma_coarse=5.33 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 25.28 -> 21.66 deg, median dE00 7.86 -> 6.20, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "b0b57f1116f67d681df04dc30debbf5d03a629dae3d75500faa6cdc09c6be186",
+      "accelerated_sha256": "1ade2e52cef7bf5e09141c815fdc60ebc5ec580502b1b0dad8ea926656e25a32",
+      "profiles": {
+        "kodak_vision3_500t": "d7beca68bf16db88dbb7373fd13a6a1150a57a911a54bb0309a760a6f9883329",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "velvia50": [
@@ -1529,6 +1747,21 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "natura1600-v2",
+      "name": "Fujifilm Natura 1600 with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.66 um -> sigma_coarse=6.64 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 20.32 -> 18.63 deg, median dE00 10.53 -> 8.58, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "e78202c6149d311950682ae206f6c8ef621e8593439426961f4c936c93217797",
+      "accelerated_sha256": "0e2bb176265d81115e3177eabd34516c49b4533a25f5c235f89290deef8c5133",
+      "profiles": {
+        "fuji_natura_1600": "dc1444c7cee3f6e374115cde65e582947d20b6b890c2c5a7b5d23e08a60aa5a3",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "reala100": [
@@ -1546,6 +1779,21 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "reala100-v2",
+      "name": "Fujifilm Superia Reala 100 with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.01 um -> sigma_coarse=5.01 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 28.28 -> 21.34 deg, median dE00 10.32 -> 8.58, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "f17a4a27a08b3666baafaa08c98448fee09cd24535c47b8b9fccb0c6e4883be3",
+      "accelerated_sha256": "60b7a9824affc310c595f07ceb54115747735dbc7c31c0c53726e2a2bbc9d687",
+      "profiles": {
+        "fuji_superia_reala": "78f1a977f8684fe177075ac8fe55555a9af4cb8998f8c079e7c4b05e4a61374b",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "pro160s": [
@@ -1563,6 +1811,21 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "pro160s-v2",
+      "name": "Fujifilm Pro 160S with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.74 um -> sigma_coarse=4.34 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 20.82 -> 15.76 deg, median dE00 9.24 -> 6.72, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "392a744f70939955fd02beae99238059bb437e073fd63bae47c1206ce4eb256d",
+      "accelerated_sha256": "97866bdec518d831c13855d83509e85af97e25c61253f1b53a41a61f68c97120",
+      "profiles": {
+        "fuji_pro_160s": "84f4d720dd2d1baf1497a93324705e358b89acc4ae8354262c16b6c00a95b39c",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "pro160c": [
@@ -1580,6 +1843,21 @@
         "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
       },
       "uncertainty": "Three-channel spectral model without explicit 4th cyan-layer inhibition; C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "pro160c-v2",
+      "name": "Fujifilm Pro 160C with Crystal Archive II",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.74 um -> sigma_coarse=4.34 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 20.65 -> 15.20 deg, median dE00 9.86 -> 8.04, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "7a3973a917e35710a36f6077f360a8daa449c10babf6eb06439e49e3f2ba44ee",
+      "accelerated_sha256": "711aa6ecf8fe041131faec4a28db65633a4776594001394a4318f6aa7e4b656d",
+      "profiles": {
+        "fuji_pro_160c": "d7a195a6199698eb34a8954e11ae892f91b61f4e64956bf4cf8d36c73280be28",
+        "fujifilm_crystal_archive_typeii": "0db98e5b8e2ed5248696e62bc39b7f21459a8812d64049b1275d7be995af873b"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "eterna500": [
@@ -1597,6 +1875,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; 40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "eterna500-v2",
+      "name": "Fujifilm Eterna 500T with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.88 um -> sigma_coarse=4.70 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 22.25 -> 21.09 deg, median dE00 8.69 -> 6.82, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "7e5c6fa85eac7287176de1c64ff7473a1f878c9fb99662a0f5c5d16e2563acba",
+      "accelerated_sha256": "8891816d78814d9ff4d015548f82e349210c5787daf59436e69e7d96894c9f8e",
+      "profiles": {
+        "fuji_eterna_500": "12cdc14e10366ac94e0526673681259f12c1662ff7b89b1904152a7f44282f35",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "eterna_vivid500": [
@@ -1614,6 +1907,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; 40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "eterna-vivid500-v2",
+      "name": "Fujifilm Eterna Vivid 500 with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.88 um -> sigma_coarse=4.70 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 22.80 -> 19.59 deg, median dE00 9.15 -> 7.03, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "f6f2addce6de9ef436fb62af4cfe2c034a5ec1e537797d2909c8f6883b3fab8c",
+      "accelerated_sha256": "83a78639ac8d768fa105dfca67a7c118ef99cde15a9d6030723b6fa582690e3b",
+      "profiles": {
+        "fuji_eterna_500_vivid": "8a488c247a2014a96008d9ed738dc0404762b80fb06164d7f6fb5dfeb188ac9d",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "agfa_vista100": [
@@ -1631,6 +1939,21 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "agfa-vista100-v2",
+      "name": "Agfa Vista 100 with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.01 um -> sigma_coarse=5.01 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 26.03 -> 14.85 deg, median dE00 9.52 -> 6.60, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "0469b0403f3f9be37733636957edf8f7b5e94660956ed943fba6a43c86d1f1d3",
+      "accelerated_sha256": "f135aeccd6420b31e2656b26e1e3df1f8cba2da3bf24c13e33b77de1b22175e7",
+      "profiles": {
+        "agfa_vista_100": "e9551ffc298718a1a6918fbea9b6a139dfa77e1d81da01b7223ca03a175d2351",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "vericolor3": [
@@ -1648,6 +1971,21 @@
         "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
       },
       "uncertainty": "C/M/Y dye bands decomposed from combined neutral spectral density; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "vericolor3-v2",
+      "name": "Kodak Vericolor III with Portra Endura",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.98 um -> sigma_coarse=4.95 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 25.37 -> 14.73 deg, median dE00 9.89 -> 6.85, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "3b582bb64feb2060ad9a858475d4187375ee29df17931a548e46a704f5de27bb",
+      "accelerated_sha256": "c993f32d8f5949f53b27ed49e887358af4c159f77075a504397a97dac21f001a",
+      "profiles": {
+        "kodak_vericolor_iii": "52c352c0232c9ff7bc6cc1455eedc6bc40d23d056bc4f037e7376ced82dacb91",
+        "kodak_portra_endura": "e3bb6069e02d088d8080d38ce28035816038f62786e2aff9176bf4aeeb4820a0"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "exr_100t": [
@@ -1665,6 +2003,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "exr-100t-v2",
+      "name": "Kodak EXR 100T 5248 with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=1.85 um -> sigma_coarse=4.63 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 21.89 -> 23.46 deg, median dE00 8.31 -> 6.32, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "74044e388ac8d7e7323aca1b94678dac8dad2630f3bef5689e09aa587a7c5978",
+      "accelerated_sha256": "21f4fbe0fa7f3b553b2d59552c04bf1d9a82caf244d5babaabdf3a47d94615ee",
+      "profiles": {
+        "kodak_exr_5248": "29e53bf248b3efad8898d9cc3d4b3d85b956b75f5108d0e7c966cef9b71987bf",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "eastman_5247": [
@@ -1682,6 +2035,21 @@
         "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
       },
       "uncertainty": "40% Lab Timing and 4050 K fallback remain modeled print-timing hypotheses; Enlarger-printed Kodak 2383 under D50 viewing rather than theatrical xenon projection; Grain size/correlation and backing return remain modeled hypotheses. Under Review pending visual and independent physical validation."
+    },
+    {
+      "revision": "eastman-5247-v2",
+      "name": "Kodak Eastman 5247 II with Kodak 2383",
+      "date": "2026-12-30",
+      "change": "Enable the three validated color-negative fidelity upgrades by default on new Mac, iPad, Android, and CLI edits while keeping all prior revisions and saved recipes bit-identical: (1) fixed local color-line RAW partial highlight recovery (PartialHighlight.hpp, continuous multi-channel anchor and post-matrix blending eliminating green-dominant pink banding above 1.0); (2) neutral-preserving density-coupled 3x3 asymmetric interlayer DIR calibrated on 310 synthetic analytic reflectances with matched Lab Scan M unmixing and tungsten 4050 K / Lab Timing filtration; (3) density-varying two-population grain (sigma_fine=2.24 um -> sigma_coarse=5.61 um, analytically matched to 0 EV 48 um circular-aperture RMS) plus variance-calibrated chroma-only pre-film Bayer shadow cleanup (BayerChromaClean.hpp).",
+      "evidence": "Asymmetric 3x3 DIR fitted strictly on 310 synthetic Gaussian reflectances (Kodak <= 1.60 separation-gamma guard, zero chart/photo training): held-out ColorChecker 18 chromatic patches hue error p95 34.72 -> 18.97 deg, median dE00 10.74 -> 7.75, direct-exposure neutral -3..+3 EV density drift 0.00e+00 (print <= 0.00e+00 dE00). Two-population grain matches 0 EV 48 um circular-aperture RMS via 32-pt Gauss-Legendre analytic calibration with fine highlight grain tightening and gentle shadow skew (<= 0.10). PartialHighlight.hpp v2 eliminates pink banding on 102 MP Hasselblad X2D .3FR backlit highlights (12.10% -> 0.001% pink) while keeping unclipped pixels (< 95%) bit-identical; BayerChromaClean.hpp cuts ISO 3200 shadow chroma RMS by 79% while preserving 99.2% ISO 64 luminance edge fidelity. Verified across Python reference, C++17, Mac/iPad Metal, legacy recipe replay, and private visual log comparison.",
+      "reference_sha256": "fff64a9a64a6ac973348c4a9433de859b982739fa80a3ebd03ca06d5ece783fb",
+      "accelerated_sha256": "8fdabf8726a21cba75000a4074c92c8ab3df893b7ad61ed7cac9d2fa27257a44",
+      "profiles": {
+        "kodak_5247_II": "92ba4c15a36296ee77e7dbb2c387ebde5d596ff11e824a30b703e17e68bfb04a",
+        "kodak_2383": "eb7fdfa3b75a909bf5c400802f7401160c8017ed1ac3e8e0d1c8448d56fbe184"
+      },
+      "uncertainty": "Asymmetric 3x3 DIR couplings are inferred from synthetic reflectance reproduction rather than physical separation exposures; two-population grain ratios and delayed blue recruitment remain modeled hypotheses; deterministic partial highlight recovery cannot reconstruct absolute luminance inside neutral 3-channel white-clipped cores; non-RAW inputs bypass Bayer chroma cleanup and raw mosaic highlight recovery. Independent physical photographic validation remains pending.",
+      "status": "under_review"
     }
   ],
   "astia100f": [

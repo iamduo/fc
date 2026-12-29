@@ -255,22 +255,30 @@ def record(root, label, note, *, experiment=False, isolate=False, grain_trial=No
     runs.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         folder = Path(tmp)
-        hr_pair = None
+        raw_pairs = {}
         for params in materials():
             if params['material'] == 'reversal' and slide_view == 'lightbox':
                 params['slide_view'] = slide_view
             stock_room, stock_native = room, native
-            if not legacy and Settings(**params).use_highlight_recovery and plan['source'].get('latitude') == 'raw':
-                if hr_pair is None:
+            probe_params = dict(params)
+            if legacy or grain_trial:
+                probe_params['area_grain'] = False
+            if stock_grain and Settings(**params).stock != 'neutral':
+                probe_params['stock_grain'] = True
+            probe_cfg = Settings(**probe_params)
+            if (probe_cfg.use_highlight_recovery or probe_cfg.use_bayer_chroma_clean) and plan['source'].get('latitude') == 'raw':
+                pair_key = (probe_cfg.use_highlight_recovery, probe_cfg.use_bayer_chroma_clean)
+                if pair_key not in raw_pairs:
                     src = plan['source']
                     opts = dict(raw_exposure=src.get('raw_exposure', 'linear'),
                                 auto_exposure=src.get('auto_exposure', True),
                                 raw_profile_version=src.get('raw_profile_version', 1),
-                                highlight_recovery=True)
+                                highlight_recovery=pair_key[0],
+                                bayer_chroma_clean_enabled=pair_key[1])
                     hr_prev, hr_nat = photo.load(anchor / src['name'], edge=plan['edge'], with_native=True,
                                                  expected=src['sha256'], anchor=src['anchor_ev'], **opts)
-                    hr_pair = (Darkroom(hr_prev), hr_nat)
-                stock_room, stock_native = hr_pair
+                    raw_pairs[pair_key] = (Darkroom(hr_prev), hr_nat)
+                stock_room, stock_native = raw_pairs[pair_key]
             stock, item = capture(folder, stock_room, stock_native, plan, params,
                                   isolate=isolate, grain_trial=grain_trial, stock_grain=stock_grain, legacy=legacy)
             run['stocks'][stock] = item

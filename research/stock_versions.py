@@ -51,17 +51,24 @@ def lightbox_entry(stock, entries):
     return record
 
 
-def highlight_recovery_entry(stock, entries):
-    if not Path(material.__file__).with_name('partial_highlight.py').exists():
+def fidelity_entry(stock, entries):
+    if not Path(material.__file__).with_name('negative_fidelity.py').exists():
         return None
-    from filmcomputer import partial_highlight
-    if not partial_highlight.supports_stock(stock):
+    from filmcomputer import negative_fidelity
+    if not negative_fidelity.supports_stock(stock):
         return None
     base_ref, base_acc = default_renderer(stock)
-    renderer = partial_highlight.model(base_ref, True)
+    renderer = negative_fidelity.model(
+        base_ref, asymmetric_dir=True, two_pop_grain=True,
+        highlight_recovery=True, bayer_chroma_clean=True, accelerated=False,
+    )
+    accelerated = negative_fidelity.model(
+        base_acc, asymmetric_dir=True, two_pop_grain=True,
+        highlight_recovery=True, bayer_chroma_clean=True, accelerated=True,
+    )
     record = next((r for r in entries if r['reference_sha256'] == renderer), None)
-    if not record or record['accelerated_sha256'] != partial_highlight.model(base_acc, True):
-        raise ValueError(f'{stock} highlight recovery renderer differs from its registered revision')
+    if not record or record['accelerated_sha256'] != accelerated:
+        raise ValueError(f'{stock} negative fidelity renderer differs from its registered revision')
     return record
 
 
@@ -71,9 +78,9 @@ def installed_revisions():
         lightbox=lightbox_entry(stock,entries)
         if lightbox:
             yield lightbox
-        highlight=highlight_recovery_entry(stock,entries)
-        if highlight:
-            yield highlight
+        fidelity=fidelity_entry(stock,entries)
+        if fidelity:
+            yield fidelity
 
 
 def check():
@@ -101,9 +108,9 @@ def check():
         lightbox=lightbox_entry(stock,entries)
         if lightbox and lightbox['profiles']!=active['profiles']:
             raise ValueError(f'{stock} Lightbox uses different profile data from {active["revision"]}')
-        highlight=highlight_recovery_entry(stock,entries)
-        if highlight and highlight['profiles']!=active['profiles']:
-            raise ValueError(f'{stock} highlight recovery uses different profile data from {active["revision"]}')
+        fidelity=fidelity_entry(stock,entries)
+        if fidelity and fidelity['profiles']!=active['profiles']:
+            raise ValueError(f'{stock} negative fidelity uses different profile data from {active["revision"]}')
         if not catalog.is_custom(stock):
             original = next((r for r in entries if r['reference_sha256'] == material.fingerprint(stock)), None)
             if not original or original['profiles'] != active['profiles'] or original['accelerated_sha256'] != fast.fingerprint(stock):

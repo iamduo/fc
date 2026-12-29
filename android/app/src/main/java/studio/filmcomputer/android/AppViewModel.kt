@@ -196,10 +196,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val savedStockIdx = prefs.getInt("cam_stock", 0).coerceIn(0, cat.stocks.lastIndex.coerceAtLeast(0))
                 val restoredCamEdit = prefs.getString("cam_edit_json", null)?.let { raw ->
                     runCatching {
-                        val decoded = store.decodeEdit(org.json.JSONObject(raw), defaultIndex = savedStockIdx)
+                        val jsonObj = org.json.JSONObject(raw)
+                        val decoded = store.decodeEdit(jsonObj, defaultIndex = savedStockIdx)
                         val clampedIdx = decoded.index.coerceIn(0, cat.stocks.lastIndex.coerceAtLeast(0))
                         val stock = cat.stocks[clampedIdx]
                         val validVirtual = decoded.virtual?.takeIf { it.validFor(stock, cat) }
+                        val upgradeFidelity = !jsonObj.has("asymmetricDir")
                         decoded.copy(
                             index = clampedIdx,
                             virtual = validVirtual,
@@ -208,6 +210,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             pins = emptySet(),
                             frozen = null,
                             subject = null,
+                            highlightRecovery = if (upgradeFidelity) true else decoded.highlightRecovery,
+                            asymmetricDir = if (upgradeFidelity) true else decoded.asymmetricDir,
+                            twoPopGrain = if (upgradeFidelity) true else decoded.twoPopGrain,
+                            bayerChromaClean = if (upgradeFidelity) true else decoded.bayerChromaClean,
                         )
                     }.getOrNull()
                 } ?: Edit(index = savedStockIdx)
@@ -656,7 +662,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val e = editFor(f)
             if (applyToAll || !e.individualStock) {
                 updateEdit(f, recordUndo = false) {
-                    it.copy(index = stockIdx, individualStock = false, virtual = null, paper = null, frozen = null)
+                    it.copy(
+                        index = stockIdx, individualStock = false, virtual = null, paper = null, frozen = null,
+                        highlightRecovery = true, asymmetricDir = true, twoPopGrain = true, bayerChromaClean = true,
+                    )
                 }
             }
         }

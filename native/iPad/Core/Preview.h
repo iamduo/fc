@@ -8,6 +8,11 @@ struct PrintParameters {
     float paperEV, grain;
     unsigned int originX, originY, fullWidth, keys[4];
     float common, independent;
+    int useAsymDir, useTwoPopGrain;
+    float dirK[9];
+    unsigned int coarseKeys[4];
+    float tpAmp[3], tpPLo[3], tpInvSpan[3];
+    float tpShC, tpInC, tpPixRmsC, tpInvPixC, tpSkewMax;
 };
 
 struct OpticalPass {
@@ -17,7 +22,7 @@ struct OpticalPass {
 };
 
 struct GrainPass {
-    int radius, horizontal;
+    int radius, horizontal, coarse;
 };
 
 struct ScanParameters {

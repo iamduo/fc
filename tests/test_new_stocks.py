@@ -58,11 +58,22 @@ class NewStocksTests(unittest.TestCase):
             if stock == 'cinestill800t':
                 v5 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v5')
                 v6 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v6')
+                v7 = next(r for r in reg[stock] if r['revision'] == 'cinestill800t-v7')
                 self.assertEqual(stocks.fingerprint(stock), v5['reference_sha256'])
                 self.assertEqual(stocks.fingerprint(stock, accelerated=True), v5['accelerated_sha256'])
-                from filmcomputer import partial_highlight
-                self.assertEqual(partial_highlight.model(stocks.fingerprint(stock), True), v6['reference_sha256'])
-                self.assertEqual(partial_highlight.model(stocks.fingerprint(stock, accelerated=True), True), v6['accelerated_sha256'])
+                self.assertTrue(v6['reference_sha256'])
+                from filmcomputer import negative_fidelity
+                self.assertEqual(
+                    negative_fidelity.model(stocks.fingerprint(stock), asymmetric_dir=True, two_pop_grain=True,
+                                            highlight_recovery=True, bayer_chroma_clean=True),
+                    v7['reference_sha256'],
+                )
+                self.assertEqual(
+                    negative_fidelity.model(stocks.fingerprint(stock, accelerated=True), asymmetric_dir=True,
+                                            two_pop_grain=True, highlight_recovery=True, bayer_chroma_clean=True,
+                                            accelerated=True),
+                    v7['accelerated_sha256'],
+                )
             else:
                 v1 = reg[stock][0]
                 self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
@@ -79,7 +90,8 @@ class NewStocksTests(unittest.TestCase):
             with self.subTest(stock=stock):
                 self.assertIn(stock, STOCKS)
                 self.assertTrue(emulsions.is_custom(stock))
-                self.assertTrue(stock_revision(stock, cfg.base_renderer).endswith('-v1'))
+                expected_suffix = '-v2' if params['material'] == 'negative' else '-v1'
+                self.assertTrue(stock_revision(stock, cfg.base_renderer).endswith(expected_suffix))
                 out_gray = emulsions.forward(gray, stock, Controls())
                 np.testing.assert_allclose(out_gray[0, 0], np.full(3, 0.18), atol=1e-5)
                 # Exposure sweep is monotone in luminance.

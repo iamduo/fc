@@ -110,19 +110,24 @@ class GrainResolution(unittest.TestCase):
             if cfg.stock == 'neutral':
                 self.assertEqual(default.model, legacy.model)
                 continue
-            self.assertTrue(default.as_dict()['stock_revision'].endswith('-v2'))
+            expected_suffix = '-v3' if cfg.stock == 'negative' else '-v2'
+            self.assertTrue(default.as_dict()['stock_revision'].endswith(expected_suffix))
             self.assertNotEqual(default.model, legacy.model)
             self.assertNotEqual(cfg.implementation, legacy.settings.implementation)
             incomplete = default.as_dict()
             incomplete['settings'].pop('area_grain')
             with self.assertRaises(ValueError):
                 Recipe.parse(incomplete)
-            # With the experimental multiplier cancelled, only sampling changes.
+            # With negative fidelity disabled on Portra 400 (v2) and the experimental
+            # multiplier cancelled, only grain sampling changes.
+            v2_cfg = replace(cfg, asymmetric_dir=False, two_pop_grain=False,
+                             highlight_recovery=False, bayer_chroma_clean=False) if cfg.stock == 'negative' else cfg
+            v2_recipe = self.room.resolve(v2_cfg)
             factor = grain_v2.SCALE.get(cfg.stock, 1.)
-            unscaled = self.room.resolve(replace(cfg, stock_grain=True,
+            unscaled = self.room.resolve(replace(v2_cfg, stock_grain=True,
                 finish=replace(cfg.finish, grain=cfg.finish.grain / factor)))
             for compiled in (False, True):
-                frame = default.render(self.photo, accelerated=compiled)
+                frame = v2_recipe.render(self.photo, accelerated=compiled)
                 np.testing.assert_allclose(frame, unscaled.render(self.photo, accelerated=compiled),
                                            atol=2.e-6, rtol=0.)
                 self.assertFalse(np.array_equal(frame, legacy.render(self.photo, accelerated=compiled)))
@@ -167,7 +172,9 @@ class GrainResolution(unittest.TestCase):
 
     def test_grain_zero_leaves_other_effects_unchanged(self):
         for params in materials():
-            base = Settings(**params, assist=False, finish=Finish(grain=0.))
+            base = Settings(**params, assist=False, finish=Finish(grain=0.),
+                            asymmetric_dir=False, two_pop_grain=False,
+                            highlight_recovery=False, bayer_chroma_clean=False)
             for accelerated in (False, True):
                 def frame(enabled):
                     r = self.room.resolve(replace(base, stock_grain=enabled))

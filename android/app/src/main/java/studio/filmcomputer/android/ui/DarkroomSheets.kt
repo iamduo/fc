@@ -468,7 +468,12 @@ fun StockAndFinishSheet(
                                 text = "Use roll stock",
                                 active = false,
                                 onClick = {
-                                    onUpdateEdit { it.copy(index = rollStockIdx, individualStock = false, virtual = null, paper = null, frozen = null) }
+                                    onUpdateEdit {
+                                        it.copy(
+                                            index = rollStockIdx, individualStock = false, virtual = null, paper = null, frozen = null,
+                                            highlightRecovery = true, asymmetricDir = true, twoPopGrain = true, bayerChromaClean = true,
+                                        )
+                                    }
                                 },
                                 modifier = Modifier.weight(1f).height(34.dp),
                             )
@@ -523,6 +528,10 @@ fun StockAndFinishSheet(
                                             paper = if (it.index == idx && s.paper) it.paper else null,
                                             oneLight = if (s.hasOneLightEnlarger) it.oneLight else false,
                                             frozen = null,
+                                            highlightRecovery = true,
+                                            asymmetricDir = true,
+                                            twoPopGrain = true,
+                                            bayerChromaClean = true,
                                         )
                                     }
                                 }

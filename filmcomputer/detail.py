@@ -6,7 +6,7 @@ in the original image coordinate system, independent of which detail is viewed.
 from dataclasses import replace
 import math
 import numpy as np
-from . import balance,catalog,halation,optics,material,slide_view,spectra
+from . import balance,catalog,halation,negative_fidelity,optics,material,slide_view,spectra
 from .darkroom import Recipe
 
 def _margin(optic,pitch,finish,stock=None):
@@ -65,8 +65,12 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     one_light=bool(cfg.use_one_light)
     scene_wb=balance.canonical_wb(recipe.scene_wb) if (not one_light and catalog.uses_lab_timing(film)) else None
     paper_code=cfg.active_paper
+    use_asym=cfg.use_asymmetric_dir
+    use_twopop=cfg.use_two_pop_grain
     custom_lamp=one_light or scene_wb is not None or bool(paper_code)
     if film=='neutral' or (not spatial and not cfg.virtual and not cfg.extra_filter and not cfg.lightbox):
+        if use_asym:
+            return negative_fidelity.forward_asym(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
         return catalog.balance_forward(a[y:y+height,x:x+width],film,ctl,filter_81c=cfg.filtered,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
     pitch=f.gate_mm*1000/max(h,w)
     optic=catalog.optic(film)
@@ -74,25 +78,27 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     top,left=max(y-pad,0),max(x-pad,0)
     bottom,right=min(h,y+height+pad),min(w,x+width+pad)
     tile=a[top:bottom,left:right]
-    base_proc=catalog.balance_process(film,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
+    base_proc=(negative_fidelity.process_asym(film,one_light=one_light,scene_wb=scene_wb,paper=paper_code)
+               if use_asym else catalog.balance_process(film,one_light=one_light,scene_wb=scene_wb,paper=paper_code))
     if cfg.extra_filter:
         from . import stock_lab
         if cfg.virtual:
             vp=stock_lab.process(cfg.virtual)
-            process=replace(base_proc,film=vp.film,strength=vp.strength) if custom_lamp else vp
+            process=replace(base_proc,film=vp.film,strength=vp.strength) if (custom_lamp or use_asym) else vp
         else:
             process=base_proc
         exposure=catalog.balance_exposure(film,process.film.sensitivity,cfg.extra_filter)
     elif cfg.virtual:
         from . import stock_lab
         vp=stock_lab.process(cfg.virtual)
-        process=replace(base_proc,film=vp.film,strength=vp.strength) if custom_lamp else vp
+        process=replace(base_proc,film=vp.film,strength=vp.strength) if (custom_lamp or use_asym) else vp
         exposure=catalog.exposure_table(film,process.film.sensitivity,0,cfg.filtered)
     else:
         exposure=catalog.table(film,0,cfg.filtered)
         process=base_proc
     if cfg.lightbox:
         process=slide_view.for_view(process,cfg.slide_view)
+    dir_k=negative_fidelity.dir_matrix(film,scale=negative_fidelity.dir_scale_for_process(film,process)) if use_asym else None
     bias=np.array([ctl.warmth,ctl.tint])
     step=max(1,material._TILE//tile.shape[1])
     if not spatial:
@@ -101,8 +107,12 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         for start in range(0,len(tile),step):
             block=tile[start:start+step].reshape(-1,3)
             incident=spectra.expose(np.maximum(block.astype(float),0.),exposure)
-            density=material._density(incident,process,ctl,bias)
-            result[start:start+step].reshape(-1,3)[:]=catalog.paper_finish(density,process,ctl,bias,film,paper_code)
+            density=(negative_fidelity.density_asym(incident,process,ctl,dir_k)
+                     if dir_k is not None else material._density(incident,process,ctl,bias))
+            result[start:start+step].reshape(-1,3)[:]= (
+                negative_fidelity.finish_asym(density,process,ctl,bias,film,paper_code)
+                if use_asym else catalog.paper_finish(density,process,ctl,bias,film,paper_code)
+            )
         return result
     field=np.empty(tile.shape,'f')
     for start in range(0,len(tile),step):
@@ -118,12 +128,17 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         optics._optical(field,pitch,optic,f.halation,f.diffusion,temp)
     for start in range(0,len(tile),step):
         cell=field[start:start+step].reshape(-1,3)
-        cell[:]=material._density(cell.astype(float),process,ctl,bias)
+        cell[:]=(negative_fidelity.density_asym(cell.astype(float),process,ctl,dir_k)
+                 if dir_k is not None else material._density(cell.astype(float),process,ctl,bias))
     if f.diffusion:optics._adjacency(field,pitch,optic,f.diffusion,temp)
     del temp
     central=field if field.shape[:2]==(height,width) else field[y-top:y-top+height,x-left:x-left+width].copy()
     maximum=process.film.develop(np.full((1,3),process.film.hi if process.paper else process.film.lo))[0]
-    if f.grain and cfg.use_area_grain:
+    if f.grain and use_twopop:
+        tp=(negative_fidelity.compute_two_pop_params(process.film,process.offsets,optic)
+            if cfg.virtual else negative_fidelity.two_pop_params(film))
+        negative_fidelity.add_noise_two_pop(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum,tp)
+    elif f.grain and cfg.use_area_grain:
         if catalog.is_custom(film):
             catalog.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
         else:
@@ -133,5 +148,6 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
     pixels=central.reshape(-1,3)
     for start in range(0,len(pixels),material._TILE):
         block=pixels[start:start+material._TILE]
-        block[:]=catalog.paper_finish(np.clip(block.astype(float),0.,maximum),process,ctl,bias,film,paper_code)
+        block[:]=(negative_fidelity.finish_asym(np.clip(block.astype(float),0.,maximum),process,ctl,bias,film,paper_code)
+                  if use_asym else catalog.paper_finish(np.clip(block.astype(float),0.,maximum),process,ctl,bias,film,paper_code))
     return central

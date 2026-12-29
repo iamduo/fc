@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, catalog, filters, grain_sampling, grain_v2, halation, papers, partial_highlight, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, bayer_chroma_clean, catalog, filters, grain_sampling, grain_v2, halation, negative_fidelity, papers, partial_highlight, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 from filmcomputer import variants
@@ -79,10 +79,10 @@ def pack_shared(path):
 
 
 def pack(path, key):
-    # Compact deduplicated wire format (0x4643500A) consumed by Material.hpp:
-    # one file per stock embedding all negative output overrides (~12 KB), while
-    # 1D film/paper curves and 3D transmission/display LUTs build on load in C++
-    # and the shared reconstruction mesh lives once in shared.fcp (~13 MB total).
+    # Compact deduplicated wire format (0x4643500B) consumed by Material.hpp:
+    # one file per stock embedding all negative output overrides (~12 KB) plus
+    # asymmetric 3x3 DIR / two-population grain calibration, while 1D curves
+    # and 3D LUTs build on load in C++ and shared.fcp holds the shared mesh.
     with path.open("wb") as f:
         def write(*arrays, dtype="<f8"):
             for a in arrays:
@@ -96,7 +96,7 @@ def pack(path, key):
         paper_flag = catalog.is_negative(key)
         uses_scan0 = catalog.uses_scanner(key, None)
         grid = 81 if (key not in MATERIALS or uses_scan0) else 49
-        write(0x4643500A, paper_flag, slide, grid, key == "neutral", dtype="<i4")
+        write(0x4643500B, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
@@ -137,11 +137,14 @@ def pack(path, key):
                             return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
                         grey = material._solve(lambda x: see(x) - material._MID)
                     write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
+                    p_asym = negative_fidelity.process_asym(key, one_light=False, paper=override)
+                    write(p_asym.lamp, p_asym.filters)
                 is_scan = int(uses_scan)
                 write(is_scan, dtype="<i4")
                 if is_scan:
                     spec = catalog.scan_spec(key, "lab_scan_m")
-                    write(spec.unmix, spec.matrix, spec.strength, spec.k_hill)
+                    spec_asym = negative_fidelity.scan_spec_asym(key, "lab_scan_m")
+                    write(spec.unmix, spec.matrix, spec.strength, spec.k_hill, spec_asym.unmix)
         for spectrum in range(3):
             write(catalog.table(key, spectrum))
         o = catalog.optic(key)
@@ -165,6 +168,18 @@ def pack(path, key):
             for code in filters.CODES:
                 htf, hpf = halation.exposure_tables(key, None, code)
                 write(fast._quad(htf), fast._quad(hpf), dtype="<f4")
+
+        has_fid = int(negative_fidelity.supports_stock(key))
+        write(has_fid, dtype="<i4")
+        if has_fid:
+            tp = negative_fidelity.two_pop_params(key)
+            v_base = negative_fidelity.v48_analytic(float(o.grain_um))
+            v_fine = negative_fidelity.v48_analytic(tp.sigma_fine)
+            v_coarse = negative_fidelity.v48_analytic(tp.sigma_coarse)
+            write(negative_fidelity.dir_matrix(key),
+                  tp.p_lo, tp.p_hi, tp.cal_gain,
+                  tp.sigma_fine, tp.sigma_coarse, tp.rho_fine, tp.rho_coarse, tp.skew_max,
+                  v_base, v_fine, v_coarse)
 
         # Stock-specific draft spectral data; the shared reconstruction mesh
         # and lens transmission curves live once in shared.fcp.
@@ -203,6 +218,16 @@ def main():
                 stocks_list_entry["highlightModel"] = hm
                 stocks_list_entry["highlightFast"] = partial_highlight.model(fast_id, True)
                 stocks_list_entry["highlightRevision"] = stock_revision(key, hm)
+            if negative_fidelity.supports_stock(key):
+                base_m = model if catalog.is_custom(key) else grain_sampling.fingerprint(key)
+                base_f = fast_id if catalog.is_custom(key) else grain_sampling.fingerprint(key, accelerated=True)
+                fm = negative_fidelity.model(base_m, asymmetric_dir=True, two_pop_grain=True,
+                                             highlight_recovery=True, bayer_chroma_clean=True, accelerated=False)
+                ff = negative_fidelity.model(base_f, asymmetric_dir=True, two_pop_grain=True,
+                                             highlight_recovery=True, bayer_chroma_clean=True, accelerated=True)
+                stocks_list_entry["fidelityModel"] = fm
+                stocks_list_entry["fidelityFast"] = ff
+                stocks_list_entry["fidelityRevision"] = stock_revision(key, fm)
             if key != "neutral":
                 if catalog.is_custom(key):
                     stocks_list_entry.update(
@@ -251,6 +276,10 @@ def main():
         cat = dict(cameraProfiles=PROFILES, cameraCurves=CAMERA_CURVES,
                    lenses=filters.CODES, lensModel=filters.fingerprint(), slideViewModel=slide_view.implementation(),
                    scan_implementation=scan.implementation(),
+                   fidelityModel=negative_fidelity.fingerprint(accelerated=False),
+                   fidelityFastModel=negative_fidelity.fingerprint(accelerated=True),
+                   partialHighlightModel=partial_highlight.fingerprint(),
+                   bayerChromaCleanModel=bayer_chroma_clean.fingerprint(),
                    balanceModel=balance.fingerprint(), paperModels=paper_models, compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                    inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(cat, indent=2))

@@ -195,7 +195,11 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=F
         blur_rgb(opt_passes, optic.return_um/pitch, near)
         blur_rgb(opt_passes, optic.return_um*2.6/pitch, far)
 
-    den_passes = [Pass(1)]  # development
+    if getattr(t, 'dir_k', None) is not None:
+        k9 = (_F*25)(*t.dir_k.reshape(9))
+        den_passes = [Pass(19, taps=k9)]
+    else:
+        den_passes = [Pass(1)]  # development
     if f.diffusion:
         inh = [optic.inhibition[c]*f.diffusion for c in range(3)]
         blur_rgb(den_passes, optic.inhibition_um/pitch, inh, True)
@@ -204,32 +208,75 @@ def _plan_stages(h, w, cfg, t, *, split_grain=False, region=None, exact_finish=F
     fin_passes = []
     grain_meta = None
     if f.grain:
-        if cfg.use_area_grain:
-            from . import grain_v2
-            weights = grain_v2.kernel(optic.grain_um, pitch)
-            r = len(weights)//2
-            scale = grain_v2.SCALE.get(cfg.stock, 1.) if cfg.use_stock_grain else 1.
-            p.gain = f.grain*optic.concentration_rms*scale
+        tp = getattr(t, 'two_pop', None)
+        if tp is not None:
+            from . import grain_v2, negative_fidelity as _nf
+            wf = grain_v2.kernel(tp.sigma_fine, pitch)
+            wc = grain_v2.kernel(tp.sigma_coarse, pitch)
+            rf, rc = len(wf)//2, len(wc)//2
+            if rf > 24 or rc > 24:
+                raise OverflowError('Two-population grain filter exceeds Metal tap capacity')
+            taps_f = (_F*25)(*wf[rf:])
+            taps_c = (_F*25)(*wc[rc:])
+            keys_f = np.random.Philox(seed=int(f.seed) & 0xFFFFFFFF).state['state']['key'].view(np.uint32)
+            keys_c = np.random.Philox(seed=(int(f.seed) + _nf.COARSE_SEED_OFFSET) & 0xFFFFFFFF).state['state']['key'].view(np.uint32)
+            p.keys[:] = keys_f
+            c_key_taps = (_F*25)(
+                float(int(keys_c[0]) & 0xFFFF), float(int(keys_c[0]) >> 16),
+                float(int(keys_c[1]) & 0xFFFF), float(int(keys_c[1]) >> 16),
+                float(int(keys_c[2]) & 0xFFFF), float(int(keys_c[2]) >> 16),
+                float(int(keys_c[3]) & 0xFFFF), float(int(keys_c[3]) >> 16),
+            )
+            base_amp = float(f.grain * optic.concentration_rms)
+            pix_rms_c = float(optics._integrated_rms(tp.sigma_coarse, pitch))
+            inv_pix_c = 1.0 / max(pix_rms_c, 1e-6)
+            blend_taps = (_F*25)(
+                base_amp * float(tp.cal_gain[0]), base_amp * float(tp.cal_gain[1]), base_amp * float(tp.cal_gain[2]),
+                float(tp.p_lo[0]), float(tp.p_lo[1]), float(tp.p_lo[2]),
+                1.0 / max(float(tp.p_hi[0] - tp.p_lo[0]), 1e-6),
+                1.0 / max(float(tp.p_hi[1] - tp.p_lo[1]), 1e-6),
+                1.0 / max(float(tp.p_hi[2] - tp.p_lo[2]), 1e-6),
+                float(np.sqrt(tp.rho_fine)), float(np.sqrt(1.0 - tp.rho_fine)),
+                float(np.sqrt(tp.rho_coarse)), float(np.sqrt(1.0 - tp.rho_coarse)),
+                pix_rms_c, inv_pix_c, float(tp.skew_max),
+            )
+            grain_meta = ('twopop', rf, rc, bytes(taps_f), bytes(taps_c), bytes(keys_f), bytes(keys_c), ox, oy, full_w)
+            grain_passes.extend([
+                Pass(4, channel=ox, radius=oy, initial=full_w),
+                Pass(5, radius=rf, taps=taps_f),
+                Pass(9, radius=rf, horizontal=1, taps=taps_f),
+                Pass(20, channel=ox, radius=oy, initial=full_w, taps=c_key_taps),
+                Pass(21, radius=rc, taps=taps_c),
+                Pass(21, radius=rc, horizontal=1, taps=taps_c),
+            ])
+            fin_passes.append(Pass(22, taps=blend_taps))
         else:
-            sigma = np.sqrt((optic.grain_um/pitch)**2 + 1./12.)
-            r = int(4*sigma+.5)
-            weights = np.exp(-.5*(np.arange(-r, r+1)/sigma)**2)
-            rms = optics._integrated_rms(optic.grain_um, pitch)
-            p.gain = weights.sum()**2/(weights@weights)*f.grain*optic.concentration_rms*rms
-            weights = weights/weights.sum()
-        if r > 24:
-            raise OverflowError('Grain filter exceeds Metal tap capacity')
-        taps = (_F*25)(*weights[r:])
-        p.common, p.independent = np.sqrt(optic.correlation), np.sqrt(1.-optic.correlation)
-        keys = np.random.Philox(seed=f.seed).state['state']['key'].view(np.uint32)
-        p.keys[:] = keys
-        grain_meta = (r, bytes(taps), bytes(keys), ox, oy, full_w)
-        noise_pass = Pass(4, channel=ox, radius=oy, initial=full_w)
-        if split_grain:
-            grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(9, radius=r, horizontal=1, taps=taps)])
-            fin_passes.append(Pass(10))
-        else:
-            grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
+            if cfg.use_area_grain:
+                from . import grain_v2
+                weights = grain_v2.kernel(optic.grain_um, pitch)
+                r = len(weights)//2
+                scale = grain_v2.SCALE.get(cfg.stock, 1.) if cfg.use_stock_grain else 1.
+                p.gain = f.grain*optic.concentration_rms*scale
+            else:
+                sigma = np.sqrt((optic.grain_um/pitch)**2 + 1./12.)
+                r = int(4*sigma+.5)
+                weights = np.exp(-.5*(np.arange(-r, r+1)/sigma)**2)
+                rms = optics._integrated_rms(optic.grain_um, pitch)
+                p.gain = weights.sum()**2/(weights@weights)*f.grain*optic.concentration_rms*rms
+                weights = weights/weights.sum()
+            if r > 24:
+                raise OverflowError('Grain filter exceeds Metal tap capacity')
+            taps = (_F*25)(*weights[r:])
+            p.common, p.independent = np.sqrt(optic.correlation), np.sqrt(1.-optic.correlation)
+            keys = np.random.Philox(seed=f.seed).state['state']['key'].view(np.uint32)
+            p.keys[:] = keys
+            grain_meta = (r, bytes(taps), bytes(keys), ox, oy, full_w)
+            noise_pass = Pass(4, channel=ox, radius=oy, initial=full_w)
+            if split_grain:
+                grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(9, radius=r, horizontal=1, taps=taps)])
+                fin_passes.append(Pass(10))
+            else:
+                grain_passes.extend([noise_pass, Pass(5, radius=r, taps=taps), Pass(5, radius=r, horizontal=1, taps=taps)])
     active_scan = getattr(cfg, 'active_scan', None)
     if active_scan is not None:
         if active_scan.has_detail:
@@ -293,7 +340,8 @@ def _run_cached(lib, rgb, cfg, t, *, source_key=None, crop=None, out_size=None, 
         lut_keys = (_U64*5)(0, 0, 0, 0, 0)
     f = cfg.finish
     opt_key = _hash64('opt', source_key, w, h, region, lut_keys[0], cfg.stock, f.gate_mm, f.diffusion, f.halation)
-    den_key = _hash64('den', opt_key, lut_keys[1], bytes(params.shift), params.strength)
+    dir_k_bytes = t.dir_k.tobytes() if getattr(t, 'dir_k', None) is not None else b''
+    den_key = _hash64('den', opt_key, lut_keys[1], bytes(params.shift), params.strength, dir_k_bytes)
     grain_key = _hash64('grain', w, h, grain_meta) if grain_meta else 0
 
     def arr(ops):
@@ -333,7 +381,8 @@ def checked_render(rgb, cfg, tables, checkpoint, *, source_key=None, crop=None, 
     active_scan = getattr(cfg, 'active_scan', None)
     key = (cfg.stock, cfg.extra_filter or cfg.filtered, bool(getattr(cfg, 'virtual', None)),
            cfg.use_area_grain, cfg.use_stock_grain, bool(getattr(cfg, 'use_one_light', False)),
-           getattr(cfg, 'active_paper', None), active_scan is not None)
+           getattr(cfg, 'active_paper', None), active_scan is not None,
+           bool(getattr(cfg, 'use_asymmetric_dir', False)), bool(getattr(cfg, 'use_two_pop_grain', False)))
     lib = _device()
     if lib is None or _disabled:
         return None

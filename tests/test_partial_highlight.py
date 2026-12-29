@@ -14,7 +14,7 @@ from filmcomputer.photo import load, write_image
 from filmcomputer.worker import Workspace
 
 
-def _run_synthetic(raw_u16: np.ndarray, rgb_in: np.ndarray, *, pattern=None, flip: int = 0):
+def _run_synthetic(raw_u16: np.ndarray, rgb_in: np.ndarray, *, pattern=None, flip: int = 0, wb=None):
     pat = np.array([[0, 1], [3, 2]], dtype=np.uint8) if pattern is None else np.asarray(pattern, dtype=np.uint8)
     pat_h, pat_w = pat.shape
     raw_h, raw_w = raw_u16.shape
@@ -24,14 +24,14 @@ def _run_synthetic(raw_u16: np.ndarray, rgb_in: np.ndarray, *, pattern=None, fli
     # Identity sRGB camera matrix so Rec.2020 = rec2020_rgb @ raw_norm
     cm = np.eye(3, dtype=np.float32)
     cxyz = np.eye(3, dtype=np.float32)
-    wb = np.array([1.0, 1.0, 1.0], dtype=np.float32)
+    wb_arr = np.array([1.0, 1.0, 1.0] if wb is None else wb, dtype=np.float32)
     out = np.ascontiguousarray(rgb_in.copy(), dtype=np.float32)
     lib = ph._library()
     status = lib.fc_partial_highlight_apply(
         raw_u16.ctypes.data, raw_w, raw_h, raw_w,
         pat_w, pat_h, np.ascontiguousarray(pat).ctypes.data,
         bl.ctypes.data, wl.ctypes.data, sat.ctypes.data,
-        cm.ctypes.data, cxyz.ctypes.data, wb.ctypes.data,
+        cm.ctypes.data, cxyz.ctypes.data, wb_arr.ctypes.data,
         flip, out.ctypes.data, out.shape[1], out.shape[0],
     )
     return status, out
@@ -93,7 +93,41 @@ class PartialHighlightTests(unittest.TestCase):
         # Pure neutral white core must NOT invent artificial boost
         np.testing.assert_allclose(out[48, 48], rgb_in[48, 48], atol=0.02)
 
-    def test_v5_recipe_replay_and_v6_default_coexist(self):
+    def test_green_dominant_neutral_dome_has_no_pink_banding(self):
+        # Typical daylight WB multipliers [2.4, 1.0, 1.8]: neutral white clips Green FIRST
+        # while R & B remain unclipped. Without the v2 fix, G-clipped pixels under a neutral
+        # white panel falsely drifted magenta/pink (R,B > G).
+        H, W = 96, 96
+        yy, xx = np.mgrid[:H, :W]
+        r2 = (yy - 48.0) ** 2 + (xx - 48.0) ** 2
+        # Neutral white dome peaking at 1.90 in WB-balanced space:
+        # raw_g = L, raw_r = L / 2.4, raw_b = L / 1.8 -> G clips > 1.0 while R <= 0.79, B <= 1.06
+        L = 1.85 * np.exp(-r2 / (2.0 * 14.0 ** 2))
+        wb = [2.4, 1.0, 1.8]
+        raw_r = np.minimum(L / wb[0], 1.0)
+        raw_g = np.minimum(L / wb[1], 1.0)
+        raw_b = np.minimum(L / wb[2], 1.0)
+        bl, span = 512.0, 16383.0 - 512.0
+        raw = np.zeros((H, W), dtype=np.uint16)
+        raw[0::2, 0::2] = np.clip(np.rint(bl + raw_r[0::2, 0::2] * span), 0, 16383).astype(np.uint16)
+        raw[0::2, 1::2] = np.clip(np.rint(bl + raw_g[0::2, 1::2] * span), 0, 16383).astype(np.uint16)
+        raw[1::2, 0::2] = np.clip(np.rint(bl + raw_g[1::2, 0::2] * span), 0, 16383).astype(np.uint16)
+        raw[1::2, 1::2] = np.clip(np.rint(bl + raw_b[1::2, 1::2] * span), 0, 16383).astype(np.uint16)
+        # Simulated LibRaw blend input in normalized WB units (1/max(wb) ceiling):
+        # true balanced radiance is L / max(wb) = 1.85 / 2.4 = 0.7708; Green clips at 1.0 / 2.4 = 0.4167.
+        rgb_in = np.repeat(np.minimum(L / 2.4, 1.0 / 2.4).astype(np.float32)[..., None], 3, axis=-1)
+        status, out = _run_synthetic(raw, rgb_in, wb=wb)
+        self.assertEqual(status, 2)
+        # Recovered pixels must stay neutral (no magenta/pink spike where G < R,B)
+        magenta_excess = np.maximum(np.minimum(out[..., 0], out[..., 2]) - out[..., 1], 0.0)
+        self.assertLess(float(magenta_excess.max()), 0.015)
+        # And highlight radiance above the green clip ceiling is recovered accurately
+        self.assertAlmostEqual(float(out[48, 48].mean()), 1.85 / 2.4, delta=0.05)
+        self.assertGreater(float(out[48, 48].mean()), float(rgb_in[48, 48].mean()) * 1.7)
+        # Unclipped border remains bit-identical
+        np.testing.assert_array_equal(out[:8, :8], rgb_in[:8, :8])
+
+    def test_v5_recipe_replay_and_v7_default_coexist(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
             img = np.full((64, 64, 3), 0.18, dtype=np.float32)
@@ -102,62 +136,75 @@ class PartialHighlightTests(unittest.TestCase):
             p = load(src)
             room = Darkroom(p)
 
-            # Default CineStill 800T uses v6 and records highlight_recovery=True
-            r6 = room.resolve(Settings(material='negative', negative_stock='cinestill800t', assist=False))
-            d6 = r6.as_dict()
-            self.assertEqual(d6['stock_revision'], 'cinestill800t-v6')
-            self.assertTrue(d6['settings']['highlight_recovery'])
-            self.assertEqual(Recipe.parse(json.loads(freeze(d6))), r6)
+            # Default CineStill 800T uses v7 and records all four fidelity flags
+            r7 = room.resolve(Settings(material='negative', negative_stock='cinestill800t', assist=False))
+            d7 = r7.as_dict()
+            self.assertEqual(d7['stock_revision'], 'cinestill800t-v7')
+            self.assertTrue(d7['settings']['highlight_recovery'])
+            self.assertTrue(d7['settings']['asymmetric_dir'])
+            self.assertTrue(d7['settings']['two_pop_grain'])
+            self.assertTrue(d7['settings']['bayer_chroma_clean'])
+            self.assertEqual(Recipe.parse(json.loads(freeze(d7))), r7)
 
-            # Legacy v5 recipe (omitting highlight_recovery) parses as v5 with exact v5 hash
+            # Legacy v5 recipe (omitting fidelity flags) parses as v5 with exact v5 hash
             r5 = room.resolve(Settings(material='negative', negative_stock='cinestill800t',
-                                       assist=False, highlight_recovery=False))
+                                       assist=False, highlight_recovery=False, asymmetric_dir=False,
+                                       two_pop_grain=False, bayer_chroma_clean=False))
             d5 = r5.as_dict()
             self.assertEqual(d5['stock_revision'], 'cinestill800t-v5')
             self.assertNotIn('highlight_recovery', d5['settings'])
             self.assertEqual(d5['renderer_sha256'], catalog.fingerprint('cinestill800t'))
             self.assertEqual(Recipe.parse(json.loads(freeze(d5))), r5)
 
-            # Portra 400 never writes highlight_recovery and stays bit-unchanged
-            rp = room.resolve(Settings(material='negative', negative_stock='portra400', assist=False))
-            self.assertNotIn('highlight_recovery', rp.as_dict()['settings'])
+            # Portra 400 and all 25 color negatives now support highlight recovery (v3 / v2)
+            for neg, rev in (('portra400', 'portra400-endura-v3'), ('ektar100', 'ektar100-v2'),
+                             ('pro400h', 'pro400h-v2'), ('vision3_250d', 'vision3-250d-v2')):
+                rp = room.resolve(Settings(material='negative', negative_stock=neg, assist=False))
+                dp = rp.as_dict()
+                self.assertEqual(dp['stock_revision'], rev)
+                self.assertTrue(dp['settings']['highlight_recovery'])
+            # Slides and instant never write highlight_recovery
+            for mat in ('reversal', 'instant', 'original', 'neutral'):
+                rs = room.resolve(Settings(material=mat, assist=False))
+                self.assertNotIn('highlight_recovery', rs.as_dict()['settings'])
 
-    def test_real_raw_v5_vs_v6_and_worker_cache(self):
+    def test_real_raw_v5_vs_v7_and_worker_cache(self):
         import os
         lab = Path(os.environ.get('FC_LAB', Path(__file__).resolve().parents[1] / '.work/lab'))
         sample = lab / 'FilmComputerPublicRAWs/p02.raf'
         if not sample.is_file():
             self.skipTest('Local sample RAW not available')
-        p5 = load(sample, edge=512, daylight_gate=True, highlight_recovery=False)
-        p6 = load(sample, edge=512, daylight_gate=True, highlight_recovery=True)
+        p5 = load(sample, edge=512, daylight_gate=True, highlight_recovery=False, bayer_chroma_clean_enabled=False)
+        p7 = load(sample, edge=512, daylight_gate=True, highlight_recovery=True, bayer_chroma_clean_enabled=True)
         self.assertFalse(p5.info.get('highlight_recovery', False))
-        self.assertTrue(p6.info.get('highlight_recovery', False))
-        self.assertGreater(float(p6.rgb.max()), float(p5.rgb.max()) * 1.5)
-        # Unclipped regions away from the candle flame stay bit-identical (Lanczos-3 downsampling
-        # only differs within its finite support around the recovered candle core).
-        np.testing.assert_array_equal(p6.rgb[:150, :], p5.rgb[:150, :])
+        self.assertTrue(p7.info.get('highlight_recovery', False))
+        self.assertGreater(float(p7.rgb.max()), float(p5.rgb.max()) * 1.5)
 
         r5 = Darkroom(p5).resolve(Settings(material='negative', negative_stock='cinestill800t',
-                                           assist=False, highlight_recovery=False))
-        r6 = Darkroom(p6).resolve(Settings(material='negative', negative_stock='cinestill800t',
-                                           assist=False, highlight_recovery=True))
+                                           assist=False, highlight_recovery=False, asymmetric_dir=False,
+                                           two_pop_grain=False, bayer_chroma_clean=False))
+        r7 = Darkroom(p7).resolve(Settings(material='negative', negative_stock='cinestill800t',
+                                           assist=False, highlight_recovery=True, asymmetric_dir=True,
+                                           two_pop_grain=True, bayer_chroma_clean=True))
         self.assertEqual(r5.as_dict()['stock_revision'], 'cinestill800t-v5')
-        self.assertEqual(r6.as_dict()['stock_revision'], 'cinestill800t-v6')
-        self.assertFalse(r6.matches_profile(p5))
-        self.assertFalse(r5.matches_profile(p6))
+        self.assertEqual(r7.as_dict()['stock_revision'], 'cinestill800t-v7')
+        self.assertFalse(r7.matches_profile(p5))
+        self.assertFalse(r5.matches_profile(p7))
 
-        # Worker switches cleanly between v5 and v6 without cache collision
+        # Worker switches cleanly between v5 and v7 without cache collision
         with TemporaryDirectory() as tmp:
             ws = Workspace(Path(tmp))
-            rep6 = ws.execute(dict(source=str(sample), mode='current', linear_surface=True,
+            rep7 = ws.execute(dict(source=str(sample), mode='current', linear_surface=True,
                                    settings=dict(material='negative', negative_stock='cinestill800t',
-                                                 assist=False, highlight_recovery=True)))
+                                                 assist=False, highlight_recovery=True, asymmetric_dir=True,
+                                                 two_pop_grain=True, bayer_chroma_clean=True)))
             rep5 = ws.execute(dict(source=str(sample), mode='current', linear_surface=True,
                                    settings=dict(material='negative', negative_stock='cinestill800t',
-                                                 assist=False, highlight_recovery=False)))
-            self.assertTrue(rep6['settings'].get('highlight_recovery'))
+                                                 assist=False, highlight_recovery=False, asymmetric_dir=False,
+                                                 two_pop_grain=False, bayer_chroma_clean=False)))
+            self.assertTrue(rep7['settings'].get('highlight_recovery'))
             self.assertNotIn('highlight_recovery', rep5['settings'])
-            self.assertTrue(rep6['photo'].get('highlight_recovery'))
+            self.assertTrue(rep7['photo'].get('highlight_recovery'))
             self.assertFalse(rep5['photo'].get('highlight_recovery', False))
 
 

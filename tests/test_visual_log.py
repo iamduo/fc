@@ -72,7 +72,8 @@ class VisualLogTests(unittest.TestCase):
                                  stock != 'neutral' and not catalog.is_custom(stock))
             for key, file in item['views'].items():
                 self.assertEqual(original['files'][file] == trial['files'][file],
-                                 stock not in ('reversal', 'provia100f', 'velvia100', 'kodachrome64') or key in ('frame', '0-plain'))
+                                 stock not in ('negative', 'reversal', 'provia100f', 'velvia100', 'kodachrome64')
+                                 or (stock != 'negative' and key in ('frame', '0-plain')))
 
     def test_repeatable_captures_and_offline_index(self):
         with self.assertRaises(FileExistsError):

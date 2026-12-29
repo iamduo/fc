@@ -93,6 +93,8 @@ class SpectralGlRenderer(
     private var currentOpticGrainUm = 8f
     private var currentHalationRgb = floatArrayOf(0f, 0f, 0f)
     private var currentSpectralHalation = false
+    private var currentUseAsymDir = false
+    private var currentDirK = FloatArray(9)
 
     private val stMatrix = FloatArray(16)
     private val quadBuf: FloatBuffer = ByteBuffer.allocateDirect(4 * 4 * 4)
@@ -291,6 +293,8 @@ class SpectralGlRenderer(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uPaper"), if (currentPaper) 1 else 0)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uGrid"), currentGrid)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uStrength"), currentStrength)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uUseAsymDir"), if (currentUseAsymDir) 1 else 0)
+        GLES30.glUniform1fv(GLES30.glGetUniformLocation(programId, "uDirK"), 9, currentDirK, 0)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(programId, "uPaperEV"), currentPaperEV)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uShift"), 1, currentShift, 0)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(programId, "uFinv"), 1, currentFinv, 0)
@@ -406,6 +410,8 @@ class SpectralGlRenderer(
         currentOpticGrainUm = luts.opticGrainUm
         currentHalationRgb = luts.halationRgb
         currentSpectralHalation = luts.hasSpectralHalation
+        currentUseAsymDir = luts.useAsymDir
+        currentDirK = if (luts.dirK.size == 9) luts.dirK else FloatArray(9)
         luts.screen?.let { currentScreen = it }
 
         if (luts.neutral) return
@@ -581,6 +587,8 @@ class SpectralGlRenderer(
             uniform int uPaper;
             uniform int uGrid;
             uniform float uStrength;
+            uniform int uUseAsymDir;
+            uniform float uDirK[9];
             uniform float uPaperEV;
             uniform vec3 uShift;
             uniform vec3 uFinv;
@@ -787,9 +795,29 @@ class SpectralGlRenderer(
 
                 // 2. developFilm
                 vec3 lx = log(max(field * (1.0 / 0.18), vec3(1e-12))) * 0.4342944819;
-                float avg = (lx.x + lx.y + lx.z) / 3.0;
-                vec3 h = lx + uShift + uStrength * 0.7 * tanh((lx - avg) / 0.7);
-                vec3 d = developCurve(uFilmCurve, h);
+                vec3 d;
+                if (uUseAsymDir != 0) {
+                    vec3 h = lx + uShift;
+                    float act0 = sampleCurve(uFilmCurve, h.x, 0);
+                    float act1 = sampleCurve(uFilmCurve, h.y, 1);
+                    float act2 = sampleCurve(uFilmCurve, h.z, 2);
+                    float d0 = 0.0, d1 = 0.0, d2 = 0.0;
+                    if (uDirK[1] != 0.0) d0 += uDirK[1] * (sampleCurve(uFilmCurve, h.x + (uShift.y - uShift.x), 1) - act1);
+                    if (uDirK[2] != 0.0) d0 += uDirK[2] * (sampleCurve(uFilmCurve, h.x + (uShift.z - uShift.x), 2) - act2);
+                    if (uDirK[3] != 0.0) d1 += uDirK[3] * (sampleCurve(uFilmCurve, h.y + (uShift.x - uShift.y), 0) - act0);
+                    if (uDirK[5] != 0.0) d1 += uDirK[5] * (sampleCurve(uFilmCurve, h.y + (uShift.z - uShift.y), 2) - act2);
+                    if (uDirK[6] != 0.0) d2 += uDirK[6] * (sampleCurve(uFilmCurve, h.z + (uShift.x - uShift.z), 0) - act0);
+                    if (uDirK[7] != 0.0) d2 += uDirK[7] * (sampleCurve(uFilmCurve, h.z + (uShift.y - uShift.z), 1) - act1);
+                    d = vec3(
+                        sampleCurve(uFilmCurve, h.x + d0, 0),
+                        sampleCurve(uFilmCurve, h.y + d1, 1),
+                        sampleCurve(uFilmCurve, h.z + d2, 2)
+                    );
+                } else {
+                    float avg = (lx.x + lx.y + lx.z) / 3.0;
+                    vec3 h = lx + uShift + uStrength * 0.7 * tanh((lx - avg) / 0.7);
+                    d = developCurve(uFilmCurve, h);
+                }
 
                 // 2b. Live film grain in density space (matches Preview.metal sqrt(4*v*(1-v)))
                 if (uGrainAmt > 0.0001) {

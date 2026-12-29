@@ -17,7 +17,7 @@ import numpy as np
 import OpenImageIO as oiio
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 import rawpy
-from . import camera_exposure, camera_profile, partial_highlight
+from . import bayer_chroma_clean, camera_exposure, camera_profile, partial_highlight
 
 Image.MAX_IMAGE_PIXELS = 200_000_000
 
@@ -165,7 +165,7 @@ class Photo:
 def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide_tiff=True,
          one_light=False, daylight_gate=None, auto_exposure=False, raw_exposure='camera',
          raw_profile_version=camera_exposure.CURRENT_VERSION, highlight_variant=None,
-         highlight_recovery=False):
+         highlight_recovery=False, bayer_chroma_clean_enabled=False):
     """Apply one input transform. Auto and Linear RAW bypass the camera profile."""
     if raw_exposure not in ('camera', 'linear'):raise ValueError('Unknown RAW exposure mode')
     camera_exposure.validate_version(raw_profile_version)
@@ -185,6 +185,8 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
         with rawpy.imread(str(path)) as raw:
             ratio=_scene_wb_ratio(raw)
             hl_raw=highlight15d.capture_raw(raw) if hl_pack is not None else None
+            if bayer_chroma_clean_enabled and hl_pack is None:
+                bayer_chroma_clean.apply_raw_inplace(raw,use_daylight=use_daylight)
             a=raw.postprocess(use_camera_wb=not use_daylight,use_auto_wb=False,no_auto_bright=True,adjust_maximum_thr=0,
                  gamma=(1,1),output_bps=16,output_color=rawpy.ColorSpace.Rec2020,
                  highlight_mode=rawpy.HighlightMode.Blend,bright=1.)
@@ -197,6 +199,8 @@ def load(path, *, edge=1440, anchor=None, expected=None, with_native=False, wide
             if use_daylight:
                 info['daylight_gate']=True
                 if ratio is not None:info['scene_wb']=ratio
+            if bayer_chroma_clean_enabled and hl_pack is None:
+                info['bayer_chroma_clean']=True
             # Meter exposure anchor on the unboosted linear RAW so switching
             # highlight recovery on or off keeps scene exposure steady.
             if auto_exposure and anchor is None:

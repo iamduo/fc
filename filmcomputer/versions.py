@@ -19,7 +19,7 @@ def stock_revision(stock, renderer):
 
 # Stock Lab fingerprints include detail.py. Older transforms still use the
 # same crop renderer, with the new slide observer disabled by default.
-_CURRENT_LAB = '806950637958461c7d07f1a291a26e3e7ee3fc13b2f66f3f3f8a31db6d332f2f'
+_CURRENT_LAB = 'cfaae7458517811331fc6bcd15a40db7f7b9acdf72d8b20c0cc800435b94a478'
 LAB_REPLAY = {
     'f0c51992a335499af9762d82a5d3044daaeaa503ca0a3d6b7bcf38cb4432f7ac': _CURRENT_LAB,
     'a087794629ee1eb3874650b746fa981170136bf45095088d7ed011358d1cefd6': _CURRENT_LAB,
@@ -34,4 +34,5 @@ LAB_REPLAY = {
     '8b4695728cb494e9514269555975794fa07ea7b38b87f38a83a25f31d35f945c': _CURRENT_LAB,
     '91baca2a074bce6d3fa2d56c155ba79b6ccef01729322fdb0569b03e73d1fe64': _CURRENT_LAB,
     '1e71b079d1dcab714dcad08af910d5437d8d069f71ac859814de429fbf8df283': _CURRENT_LAB,
+    '806950637958461c7d07f1a291a26e3e7ee3fc13b2f66f3f3f8a31db6d332f2f': _CURRENT_LAB,
 }

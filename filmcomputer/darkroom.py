@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, camera_exposure, catalog, framing, material, filters, papers, partial_highlight, slide_view
+from . import balance, bayer_chroma_clean, camera_exposure, catalog, framing, material, filters, negative_fidelity, papers, partial_highlight, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -93,6 +93,9 @@ class Settings:
     raw_profile_version: int=camera_exposure.CURRENT_VERSION
     stock_variant: str | None=None
     highlight_recovery: bool | None=None
+    asymmetric_dir: bool | None=None
+    two_pop_grain: bool | None=None
+    bayer_chroma_clean: bool | None=None
     scan: scan_mod.ScanFinish | None=None
 
     @property
@@ -133,7 +136,27 @@ class Settings:
 
     @property
     def use_highlight_recovery(self):
-        return self.highlight_recovery and self.stock_variant is None and partial_highlight.supports_stock(self.stock)
+        return (bool(self.highlight_recovery) and self.stock_variant is None
+                and self.area_grain and not self.use_stock_grain
+                and partial_highlight.supports_stock(self.stock))
+
+    @property
+    def use_asymmetric_dir(self):
+        return (bool(self.asymmetric_dir) and self.stock_variant is None
+                and self.area_grain and not self.use_stock_grain
+                and negative_fidelity.supports_stock(self.stock))
+
+    @property
+    def use_two_pop_grain(self):
+        return (bool(self.two_pop_grain) and self.stock_variant is None
+                and self.area_grain and not self.use_stock_grain
+                and negative_fidelity.supports_stock(self.stock))
+
+    @property
+    def use_bayer_chroma_clean(self):
+        return (bool(self.bayer_chroma_clean) and self.stock_variant is None
+                and self.area_grain and not self.use_stock_grain
+                and bayer_chroma_clean.supports_stock(self.stock))
 
     def renderer_for(self, scene_wb=None):
         return self._output_model(self.base_renderer, scene_wb)
@@ -185,11 +208,19 @@ class Settings:
             return variants.accelerated_hash(self.stock_variant)
         if catalog.is_custom(self.stock):
             base = catalog.fingerprint(self.stock, accelerated=True)
-            return partial_highlight.model(base, self.use_highlight_recovery)
-        if self.use_area_grain:
-            return self.grain_renderer.fingerprint(self.stock, accelerated=True)
-        from . import fast
-        return fast.fingerprint(self.stock)
+        elif self.use_area_grain:
+            base = self.grain_renderer.fingerprint(self.stock, accelerated=True)
+        else:
+            from . import fast
+            base = fast.fingerprint(self.stock)
+        return negative_fidelity.model(
+            base,
+            asymmetric_dir=self.use_asymmetric_dir,
+            two_pop_grain=self.use_two_pop_grain,
+            highlight_recovery=self.use_highlight_recovery,
+            bayer_chroma_clean=self.use_bayer_chroma_clean,
+            accelerated=True,
+        )
 
     @property
     def renderer(self):
@@ -205,15 +236,29 @@ class Settings:
                 return self.virtual.fingerprint
             import hashlib
             grain_id = catalog.fingerprint(self.stock) if catalog.is_custom(self.stock) else self.grain_renderer.fingerprint(self.stock)
-            if self.use_highlight_recovery:
-                grain_id = partial_highlight.model(grain_id, True)
+            grain_id = negative_fidelity.model(
+                grain_id,
+                asymmetric_dir=self.use_asymmetric_dir,
+                two_pop_grain=self.use_two_pop_grain,
+                highlight_recovery=self.use_highlight_recovery,
+                bayer_chroma_clean=self.use_bayer_chroma_clean,
+                accelerated=False,
+            )
             return hashlib.sha256((self.virtual.fingerprint+grain_id).encode()).hexdigest()
         if catalog.is_custom(self.stock):
             base = catalog.fingerprint(self.stock)
-            return partial_highlight.model(base, self.use_highlight_recovery)
-        if self.use_area_grain:
-            return self.grain_renderer.fingerprint(self.stock)
-        return material.fingerprint(self.stock)
+        elif self.use_area_grain:
+            base = self.grain_renderer.fingerprint(self.stock)
+        else:
+            base = material.fingerprint(self.stock)
+        return negative_fidelity.model(
+            base,
+            asymmetric_dir=self.use_asymmetric_dir,
+            two_pop_grain=self.use_two_pop_grain,
+            highlight_recovery=self.use_highlight_recovery,
+            bayer_chroma_clean=self.use_bayer_chroma_clean,
+            accelerated=False,
+        )
 
     def revision(self, model, scene_wb=None):
         if self.stock_variant:
@@ -264,12 +309,20 @@ class Settings:
         camera_exposure.validate_version(self.raw_profile_version)
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
-        if self.highlight_recovery is None:
-            object.__setattr__(self, 'highlight_recovery', partial_highlight.supports_stock(self.stock))
-        else:
-            _check(type(self.highlight_recovery) is bool,'Highlight recovery must be on or off')
-            if not partial_highlight.supports_stock(self.stock):
-                object.__setattr__(self, 'highlight_recovery', False)
+        default_fidelity = self.area_grain and not self.use_stock_grain and self.stock_variant is None
+        for attr, mod in (
+            ('highlight_recovery', partial_highlight),
+            ('asymmetric_dir', negative_fidelity),
+            ('two_pop_grain', negative_fidelity),
+            ('bayer_chroma_clean', bayer_chroma_clean),
+        ):
+            val = getattr(self, attr)
+            if val is None:
+                object.__setattr__(self, attr, default_fidelity and mod.supports_stock(self.stock))
+            else:
+                _check(type(val) is bool, f'{attr} must be on or off')
+                if not mod.supports_stock(self.stock) or not default_fidelity:
+                    object.__setattr__(self, attr, False)
         _check(type(self.assist) is bool,'Assistance must be on or off')
         _check(not set(self.locks)-set(FIELDS),'Unknown control lock')
         _check(all(abs(x)<=limit for x,limit in zip(self.manual.vector(),(6,4,2,2))),'Control outside adjustment range')
@@ -328,6 +381,8 @@ class Recipe:
         cfg = self.settings
         if partial_highlight.supports_stock(cfg.stock) and bool(info.get('highlight_recovery')) != cfg.use_highlight_recovery:
             return False
+        if bayer_chroma_clean.supports_stock(cfg.stock) and bool(info.get('bayer_chroma_clean')) != cfg.use_bayer_chroma_clean:
+            return False
         camera = cfg.raw_exposure == 'camera' and not cfg.auto_exposure
         decoded = info.get('raw_exposure') == 'camera' and not info.get('auto_exposure')
         return camera == decoded and (not camera or cfg.raw_profile_version == info['raw_profile_version'])
@@ -336,6 +391,9 @@ class Recipe:
         settings=asdict(self.settings)
         if self.settings.stock_variant is None:settings.pop('stock_variant')
         if not self.settings.use_highlight_recovery:settings.pop('highlight_recovery')
+        if not self.settings.use_asymmetric_dir:settings.pop('asymmetric_dir')
+        if not self.settings.use_two_pop_grain:settings.pop('two_pop_grain')
+        if not self.settings.use_bayer_chroma_clean:settings.pop('bayer_chroma_clean')
         if not self.settings.lightbox:settings.pop('slide_view')
         if self.settings.lens_filter is None:settings.pop('lens_filter')
         if not self.settings.one_light:settings.pop('one_light')
@@ -372,7 +430,7 @@ class Recipe:
         # Before the switch, RAWs were always metered, even with Lab Tech off.
         # Recipes saved before cinestill800t-v6 omit highlight_recovery -> False.
         cfg=Settings.parse({'wide_tiff':False,'auto_exposure':True,'raw_exposure':'linear','raw_profile_version':1,
-                            'highlight_recovery':False,
+                            'highlight_recovery':False,'asymmetric_dir':False,'two_pop_grain':False,'bayer_chroma_clean':False,
                             'area_grain':saved.get('stock_grain',False) and not saved.get('virtual'),**saved})
         if d['schema'] == scan_mod.SCHEMA_V2:
             _check(scan_mod.supports_scan(cfg.material, cfg.slide_view),
@@ -421,10 +479,10 @@ class Recipe:
             return variants.render(rgb,self)
         timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
         custom = self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper or self.settings.lightbox
-        if custom and accelerated:
-            from . import preview
-            return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
-        if self.settings.virtual or custom:
+        if self.settings.virtual or custom or self.settings.use_asymmetric_dir or self.settings.use_two_pop_grain:
+            if accelerated and not self.settings.virtual:
+                from . import preview
+                return preview.cpu(rgb, self.settings, preview.prepare(self), lambda: None)
             from .detail import native_crop
             return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if catalog.is_custom(self.settings.stock):
@@ -448,11 +506,12 @@ class Darkroom:
         self.photo=photo
         scene=lru_cache(maxsize=5)(lambda roi:analyze(photo.rgb,subject=roi))
         self.scene=scene
-        def meter(roi,material_name,intent,locks,one_light=False,scene_wb=None,paper=None):
+        def meter(roi,material_name,intent,locks,one_light=False,scene_wb=None,paper=None,asymmetric_dir=False):
             # Manual corrections remain independent offsets. Locked values are included
             # in the assisted forward pass, all unlocked offsets are applied afterward.
             base=Controls(**dict(locks))
-            return recommend(scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),one_light=one_light,scene_wb=scene_wb,paper=paper)
+            return recommend(scene(roi),material_name,intent=intent,base=base,locks=tuple(k for k,_ in locks),
+                             one_light=one_light,scene_wb=scene_wb,paper=paper,asymmetric_dir=asymmetric_dir)
         self._meter=lru_cache(maxsize=48)(meter)
 
     def resolve(self,settings=None):
@@ -464,9 +523,10 @@ class Darkroom:
             info=self.photo.info
             automatic=bool(info.get('auto_exposure', self.photo.anchor or settings.auto_exposure))
             hr=bool(info.get('highlight_recovery', False)) if partial_highlight.supports_stock(settings.stock) else settings.highlight_recovery
+            bcc=bool(info.get('bayer_chroma_clean', False)) if bayer_chroma_clean.supports_stock(settings.stock) else settings.bayer_chroma_clean
             settings=replace(settings,raw_exposure=info.get('raw_exposure',settings.raw_exposure),
                              raw_profile_version=info.get('raw_profile_version',settings.raw_profile_version),
-                             auto_exposure=automatic,highlight_recovery=hr)
+                             auto_exposure=automatic,highlight_recovery=hr,bayer_chroma_clean=bcc)
         # Meter the selected stock before any intentional lens filter.
         # Keep the identical recommendation across a filter A/B.
         if settings.one_light and self.photo.info.get('latitude')!='raw':
@@ -486,7 +546,7 @@ class Darkroom:
         locks=tuple((k,v) for k,v in settings.active_manual.as_dict().items() if k in settings.locks)
         delta=Controls()
         if settings.assist:
-            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb,settings.active_paper)
+            rec=self._meter(settings.subject,name,settings.intent,locks,settings.one_light,wb,settings.active_paper,settings.use_asymmetric_dir)
             decision=rec.as_dict()
             delta=rec.delta
             if self.photo.info['latitude']=='display-limited' and any(
@@ -523,17 +583,21 @@ def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, prese
         if target.exists() and (target.is_symlink() or not target.is_file() or target.samefile(photo.path)):
             raise ValueError('Destination must be a separate file')
     if sha256(photo.path)!=recipe.source: raise ValueError('Original changed since editing')
+    is_raw=photo.info.get('latitude')=='raw'
     if ((photo.info['native_width']>0 and max(photo.rgb.shape[:2])!=min(
             edge or math.inf,max(photo.info['native_width'],photo.info['native_height'])))
             or photo.info.get('highlight_variant')!=recipe.settings.highlight_variant
-            or (partial_highlight.supports_stock(recipe.settings.stock)
-                and bool(photo.info.get('highlight_recovery'))!=recipe.settings.use_highlight_recovery)):
+            or (is_raw and partial_highlight.supports_stock(recipe.settings.stock)
+                and bool(photo.info.get('highlight_recovery'))!=recipe.settings.use_highlight_recovery)
+            or (is_raw and bayer_chroma_clean.supports_stock(recipe.settings.stock)
+                and bool(photo.info.get('bayer_chroma_clean'))!=recipe.settings.use_bayer_chroma_clean)):
         photo=load(photo.path,edge=edge,anchor=recipe.anchor,expected=recipe.source,wide_tiff=recipe.settings.wide_tiff,
                    raw_exposure=recipe.settings.raw_exposure,auto_exposure=recipe.settings.auto_exposure,
                    raw_profile_version=recipe.settings.raw_profile_version,
                    one_light=recipe.settings.one_light,daylight_gate=recipe.settings.one_light or recipe.scene_wb is not None,
                    highlight_variant=recipe.settings.highlight_variant,
-                   highlight_recovery=recipe.settings.use_highlight_recovery)
+                   highlight_recovery=recipe.settings.use_highlight_recovery,
+                   bayer_chroma_clean_enabled=recipe.settings.use_bayer_chroma_clean)
     implementation=recipe.model
     if accelerated and recipe.settings.virtual:
         raise ValueError('Use a reference export for a Stock Lab variation.')

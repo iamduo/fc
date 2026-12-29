@@ -67,23 +67,50 @@ extension Edit {
         }
         return digest
     }
+    private func padSha256(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    private func applyFidelityHash(_ base: String, stock: Stock) -> String {
+        guard stock.supportsNegativeFidelity, stockVariant == nil, areaGrain == true, !useStockGrain else { return base }
+        let cat = Catalog.shared
+        var out = base
+        let nf = cat.fidelityModel ?? ""
+        let ad = asymmetricDir == true
+        let tp = twoPopGrain == true
+        let hr = highlightRecovery == true && (stock.id == "cinestill800t" || asymmetricDir != nil || twoPopGrain != nil || bayerChromaClean != nil)
+        let bc = bayerChromaClean == true
+        if ad { out = padSha256(out + nf + "asym-dir-v1") }
+        if tp { out = padSha256(out + nf + "two-pop-grain-v1") }
+        if hr { out = padSha256(out + (cat.partialHighlightModel ?? "") + "partial-highlight-v2") }
+        if bc { out = padSha256(out + (cat.bayerChromaCleanModel ?? "") + "bayer-chroma-clean-v1") }
+        return out
+    }
     private func baseModel(_ stock: Stock) -> String {
         if let variant { return variant.model }
         if let virtual {
-            let area = useHighlightRecovery ? (stock.highlightModel ?? stock.areaModel) : (areaGrain == true ? stock.areaModel : nil)
-            guard let area else { return virtual.fingerprint }
-            return SHA256.hash(data: Data((virtual.fingerprint + area).utf8))
-                .map { String(format: "%02x", $0) }.joined()
+            guard areaGrain == true, let area = stock.areaModel else { return virtual.fingerprint }
+            let grainID = applyFidelityHash(area, stock: stock)
+            return padSha256(virtual.fingerprint + grainID)
         }
-        if useHighlightRecovery, let hm = stock.highlightModel { return hm }
-        if useStockGrain { return stock.grainModel ?? stock.model }
-        return areaGrain == true ? stock.areaModel ?? stock.model : stock.model
+        let base: String
+        if useStockGrain { base = stock.grainModel ?? stock.model }
+        else if areaGrain == true { base = stock.areaModel ?? stock.model }
+        else { base = stock.model }
+        return applyFidelityHash(base, stock: stock)
     }
     func revision(_ stock: Stock, sceneWB: [Double]? = nil) -> String {
         if let variant { return variant.id }
         if let virtual { return virtual.revision + "-virtual-" + model(stock, sceneWB: sceneWB).prefix(12) }
         if lightbox, let view = stock.lightbox { return view.revision }
-        if useHighlightRecovery, let hr = stock.highlightRevision { return hr }
+        let eligible = stock.supportsNegativeFidelity && stockVariant == nil && areaGrain == true && !useStockGrain
+        if eligible {
+            let ad = asymmetricDir == true
+            let tp = twoPopGrain == true
+            let hr = highlightRecovery == true && (stock.id == "cinestill800t" || asymmetricDir != nil || twoPopGrain != nil || bayerChromaClean != nil)
+            let bc = bayerChromaClean == true
+            if ad && tp && hr && bc, let fr = stock.fidelityRevision { return fr }
+            if ad || tp || hr || bc { return "\(stock.parent)-unregistered-\(baseModel(stock).prefix(12))" }
+        }
         if useStockGrain { return stock.grainRevision ?? stock.revision }
         return areaGrain == true ? stock.areaRevision ?? stock.revision : stock.revision
     }

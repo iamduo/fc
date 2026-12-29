@@ -25,7 +25,7 @@ using Encoder = id<MTLComputeCommandEncoder>;
 struct Kernels {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
-    Pipeline expose, scatter, develop, finish, finishScan, neutral, grainNoise, grainFilter;
+    Pipeline expose, scatter, develop, finish, finishScan, neutral, grainNoise, grainNoiseCoarse, grainFilter;
 
     Kernels() {
         id<MTLLibrary> library = [device newDefaultLibrary];
@@ -60,10 +60,11 @@ struct Kernels {
         finishScan = build(@"finishPrintScan");
         neutral = build(@"neutralPrint");
         grainNoise = build(@"grainNoise");
+        grainNoiseCoarse = build(@"grainNoiseCoarse");
         grainFilter = build(@"grainFilter");
     }
     bool ready() const {
-        return queue && expose && scatter && develop && finish && finishScan && neutral && grainNoise && grainFilter;
+        return queue && expose && scatter && develop && finish && finishScan && neutral && grainNoise && grainNoiseCoarse && grainFilter;
     }
 };
 
@@ -94,13 +95,15 @@ struct TileEngine {
     const Kernels &kernels;
     int w = 0, h = 0;
     size_t capacity = 0;
-    Buffer input, exposure, density, temp, boxes, grain, view, filmCurve, paperCurve, exposureTable, lampBuffer;
+    Buffer input, exposure, density, temp, boxes, grain, grainCoarse, view, filmCurve, paperCurve, exposureTable, lampBuffer;
     Buffer halBuf, halTirTable, halPlateTable;
     bool grainShared = false;
+    bool grainTwoPop = false;
     Material *stock = nullptr;
     int filtered = 0;
     double gate = 0, diffusion = 0, halation = 0, optPitch = 0;
     double grainUm = 0, grainCorr = 0, grainPitch = 0, grainScale = 0, areaScale = 0;
+    double grainSigmaF = 0, grainSigmaC = 0, grainRhoC = 0, grainPixRmsC = 0;
     uint32_t grainSeed = 0, grainOriginX = 0, grainOriginY = 0, grainFullW = 0;
     bool grainValid = false;
     bool densityValid = false;
@@ -144,7 +147,7 @@ struct TileEngine {
 
     uint64_t tileBytes() const {
         return input.length + exposure.length + density.length + temp.length +
-               boxes.length + grain.length + halBuf.length;
+               boxes.length + grain.length + grainCoarse.length + halBuf.length;
     }
 
     void ensureTile(int width, int height, bool allocateInput) {
@@ -162,8 +165,10 @@ struct TileEngine {
             temp = nil;
             boxes = nil;
             grain = nil;
+            grainCoarse = nil;
             halBuf = nil;
             grainShared = false;
+            grainTwoPop = false;
             invalidatePixels();
         }
         if (allocateInput && !input) {
@@ -299,52 +304,93 @@ struct TileEngine {
         p.originX = originX; p.originY = originY; p.fullWidth = fullW;
         Knobs controls{x[0], x[1], x[2], x[3]};
 
-        vector<float> grainTaps;
-        int grainRadius = 0;
+        vector<float> grainTaps, grainTapsCoarse;
+        int grainRadius = 0, grainRadiusCoarse = 0;
         bool needGrain = !m.neutral && x[4] != 0;
+        bool useTwoPop = needGrain && m.useTwoPopGrain && x[8] > 0.0;
         bool grainDirty = false;
         bool useGpuGrain = false;
         if (needGrain) {
             const auto &o = m.optic;
-            grainDirty = !grainValid || !grain ||
+            grainDirty = !grainValid || !grain || grainTwoPop != useTwoPop || (useTwoPop && !grainCoarse) ||
                 grainUm != o.grain || grainCorr != o.correlation ||
                 grainPitch != pitch || grainSeed != seed || areaScale != x[8] ||
-                grainOriginX != originX || grainOriginY != originY || grainFullW != fullW;
-            if (grainDirty) {
-                double t = pitch / (2.0 * o.grain);
-                double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
-                grainScale = grainKernel(grainTaps, t, rms, x[8]) * o.rms;
-                grainRadius = int(grainTaps.size()) - 1;
-                // Keep the existing whole-proof fallback. Native tiles need
-                // the full kernel at their absolute Philox coordinates.
-                if (!allowCpuGrain || grainRadius <= 24) {
+                grainOriginX != originX || grainOriginY != originY || grainFullW != fullW ||
+                (useTwoPop && (grainSigmaF != m.tpSigmaFine || grainSigmaC != m.tpSigmaCoarse || grainRhoC != m.tpRhoCoarse));
+            if (useTwoPop) {
+                double tc = pitch / (2.0 * m.tpSigmaCoarse);
+                double rmsC = sqrt(acos(-1.0)) / tc * erf(tc) + expm1(-tc * tc) / (tc * tc);
+                if (grainDirty) {
+                    double tf = pitch / (2.0 * m.tpSigmaFine);
+                    double rmsF = sqrt(acos(-1.0)) / tf * erf(tf) + expm1(-tf * tf) / (tf * tf);
+                    grainKernel(grainTaps, tf, rmsF, 1.0);
+                    grainRadius = int(grainTaps.size()) - 1;
+                    grainKernel(grainTapsCoarse, tc, rmsC, 1.0);
+                    grainRadiusCoarse = int(grainTapsCoarse.size()) - 1;
                     useGpuGrain = true;
-                } else if (allowCpuGrain && originX == 0 && originY == 0 && fullW == uint32_t(w)) {
-                    vector<float> raw(size_t(w) * h * 3);
-                    grainScale = previewGrain(raw.data(), w, h, o, pitch, seed, x[8]);
-                    if (!grain || !grainShared) {
-                        grain = buffer(capacity * 16);
-                        grainShared = true;
-                    }
-                    auto *dst = static_cast<float *>(grain.contents);
-                    size_t n = size_t(w) * h;
-                    for (size_t i = 0; i < n; i++) {
-                        dst[4 * i] = raw[3 * i];
-                        dst[4 * i + 1] = raw[3 * i + 1];
-                        dst[4 * i + 2] = raw[3 * i + 2];
-                        dst[4 * i + 3] = 0.f;
-                    }
-                } else {
-                    return false;
                 }
+                grainPixRmsC = rmsC;
+                grainScale = o.rms;
+                auto keysF = philox(seed);
+                auto keysC = philox(uint32_t(seed + 1000003u));
+                p.keys[0] = uint32_t(keysF[0] & 0xffffffffu);
+                p.keys[1] = uint32_t(keysF[0] >> 32);
+                p.keys[2] = uint32_t(keysF[1] & 0xffffffffu);
+                p.keys[3] = uint32_t(keysF[1] >> 32);
+                p.coarseKeys[0] = uint32_t(keysC[0] & 0xffffffffu);
+                p.coarseKeys[1] = uint32_t(keysC[0] >> 32);
+                p.coarseKeys[2] = uint32_t(keysC[1] & 0xffffffffu);
+                p.coarseKeys[3] = uint32_t(keysC[1] >> 32);
+                p.useTwoPopGrain = 1;
+                p.common = sqrtf(float(m.tpRhoFine));
+                p.independent = sqrtf(1.f - float(m.tpRhoFine));
+                p.tpShC = sqrtf(float(m.tpRhoCoarse));
+                p.tpInC = sqrtf(1.f - float(m.tpRhoCoarse));
+                p.tpPixRmsC = float(rmsC);
+                p.tpInvPixC = 1.f / max(float(rmsC), 1e-6f);
+                p.tpSkewMax = float(m.tpSkewMax);
+                for (int c = 0; c < 3; c++) {
+                    p.tpAmp[c] = float(x[4] * o.rms * m.tpCalGain[c]);
+                    p.tpPLo[c] = float(m.tpPLo[c]);
+                    p.tpInvSpan[c] = 1.f / max(float(m.tpPHi[c] - m.tpPLo[c]), 1e-6f);
+                }
+            } else {
+                if (grainDirty) {
+                    double t = pitch / (2.0 * o.grain);
+                    double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
+                    grainScale = grainKernel(grainTaps, t, rms, x[8]) * o.rms;
+                    grainRadius = int(grainTaps.size()) - 1;
+                    // Keep the existing whole-proof fallback. Native tiles need
+                    // the full kernel at their absolute Philox coordinates.
+                    if (!allowCpuGrain || grainRadius <= 24) {
+                        useGpuGrain = true;
+                    } else if (allowCpuGrain && originX == 0 && originY == 0 && fullW == uint32_t(w)) {
+                        vector<float> raw(size_t(w) * h * 3);
+                        grainScale = previewGrain(raw.data(), w, h, o, pitch, seed, x[8]);
+                        if (!grain || !grainShared) {
+                            grain = buffer(capacity * 16);
+                            grainShared = true;
+                        }
+                        auto *dst = static_cast<float *>(grain.contents);
+                        size_t n = size_t(w) * h;
+                        for (size_t i = 0; i < n; i++) {
+                            dst[4 * i] = raw[3 * i];
+                            dst[4 * i + 1] = raw[3 * i + 1];
+                            dst[4 * i + 2] = raw[3 * i + 2];
+                            dst[4 * i + 3] = 0.f;
+                        }
+                    } else {
+                        return false;
+                    }
+                }
+                auto keys = philox(seed);
+                p.keys[0] = uint32_t(keys[0] & 0xffffffffu);
+                p.keys[1] = uint32_t(keys[0] >> 32);
+                p.keys[2] = uint32_t(keys[1] & 0xffffffffu);
+                p.keys[3] = uint32_t(keys[1] >> 32);
+                p.common = sqrtf(float(o.correlation));
+                p.independent = sqrtf(1.f - float(o.correlation));
             }
-            auto keys = philox(seed);
-            p.keys[0] = uint32_t(keys[0] & 0xffffffffu);
-            p.keys[1] = uint32_t(keys[0] >> 32);
-            p.keys[2] = uint32_t(keys[1] & 0xffffffffu);
-            p.keys[3] = uint32_t(keys[1] >> 32);
-            p.common = sqrtf(float(o.correlation));
-            p.independent = sqrtf(1.f - float(o.correlation));
         }
 
         id<MTLCommandBuffer> command = [kernels.queue commandBuffer];
@@ -382,6 +428,12 @@ struct TileEngine {
                 densityValid = false;
             }
             p.strength = float(m.strength);
+            p.useAsymDir = m.useAsymDir ? 1 : 0;
+            if (m.useAsymDir) {
+                for (int r = 0; r < 3; r++)
+                    for (int c = 0; c < 3; c++)
+                        p.dirK[r * 3 + c] = float(m.dirK[r][c]);
+            }
             p.paperEV = float(logTwo * x[1]);
             p.grain = float(x[4] * grainScale);
             copy_n(m.matrix, 9, p.matrix);
@@ -457,6 +509,7 @@ struct TileEngine {
                 launch(e, kernels.grainNoise, nil, grain);
                 GrainPass gp{};
                 gp.radius = grainRadius;
+                gp.coarse = 0;
                 // Grain support varies with sensor resolution and film gate.
                 // Bind all coefficients for both axes, independent of OpticalPass.
                 [e setBuffer:upload(grainTaps) offset:0 atIndex:4];
@@ -466,6 +519,20 @@ struct TileEngine {
                 gp.horizontal = 1;
                 [e setBytes:&gp length:sizeof(gp) atIndex:3];
                 launch(e, kernels.grainFilter, temp, grain);
+                if (useTwoPop) {
+                    if (!grainCoarse) grainCoarse = privateBuffer(capacity * 16);
+                    launch(e, kernels.grainNoiseCoarse, nil, grainCoarse);
+                    GrainPass gpc{};
+                    gpc.radius = grainRadiusCoarse;
+                    gpc.coarse = 1;
+                    [e setBuffer:upload(grainTapsCoarse) offset:0 atIndex:4];
+                    gpc.horizontal = 0;
+                    [e setBytes:&gpc length:sizeof(gpc) atIndex:3];
+                    launch(e, kernels.grainFilter, grainCoarse, temp);
+                    gpc.horizontal = 1;
+                    [e setBytes:&gpc length:sizeof(gpc) atIndex:3];
+                    launch(e, kernels.grainFilter, temp, grainCoarse);
+                }
             }
             Buffer lamp = view;
             if (m.paper) {
@@ -479,6 +546,7 @@ struct TileEngine {
             [e setBuffer:lamp offset:0 atIndex:4];
             [e setBuffer:paperCurve offset:0 atIndex:5];
             [e setBuffer:view offset:0 atIndex:6];
+            [e setBuffer:(useTwoPop && grainCoarse) ? grainCoarse : (grain ?: density) offset:0 atIndex:8];
             if (scan && scan->active != 0) {
                 [e setBytes:scan length:sizeof(*scan) atIndex:7];
                 launch(e, kernels.finishScan, density, output);
@@ -499,6 +567,10 @@ struct TileEngine {
                 grainUm = m.optic.grain; grainCorr = m.optic.correlation;
                 grainPitch = pitch; grainSeed = seed; areaScale = x[8];
                 grainOriginX = originX; grainOriginY = originY; grainFullW = fullW;
+                grainTwoPop = useTwoPop;
+                if (useTwoPop) {
+                    grainSigmaF = m.tpSigmaFine; grainSigmaC = m.tpSigmaCoarse; grainRhoC = m.tpRhoCoarse;
+                }
                 grainValid = true;
             }
         }
@@ -579,12 +651,20 @@ struct RegionState {
             }
         }
         if (x[4] != 0) {
-            double t = pitch / (2.0 * o.grain);
-            double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
-            vector<float> taps;
-            grainKernel(taps, t, rms, x[8]);
-            int grainRadius = int(taps.size()) - 1;
-            pad = max(pad, grainRadius);
+            if (m.useTwoPopGrain && x[8] > 0.0) {
+                double tc = pitch / (2.0 * m.tpSigmaCoarse);
+                double rmsC = sqrt(acos(-1.0)) / tc * erf(tc) + expm1(-tc * tc) / (tc * tc);
+                vector<float> tapsC;
+                grainKernel(tapsC, tc, rmsC, 1.0);
+                pad = max(pad, int(tapsC.size()) - 1);
+            } else {
+                double t = pitch / (2.0 * o.grain);
+                double rms = sqrt(acos(-1.0)) / t * erf(t) + expm1(-t * t) / (t * t);
+                vector<float> taps;
+                grainKernel(taps, t, rms, x[8]);
+                int grainRadius = int(taps.size()) - 1;
+                pad = max(pad, grainRadius);
+            }
         }
         return pad;
     }

@@ -315,11 +315,15 @@ data class Stock(
     val grainScale: Double?,
     val lightboxMatrix: List<Double>? = null,
     val lightboxRevision: String? = null,
+    val fidelityModel: String? = null,
+    val fidelityFast: String? = null,
+    val fidelityRevision: String? = null,
 ) {
     val parent: String get() = if (id == "ektachrome100") "reversal" else id
     val paper: Boolean get() = family == "Negative"
     val slide: Boolean get() = family == "Reversal"
     val instant: Boolean get() = family == "Instant"
+    val supportsNegativeFidelity: Boolean get() = paper && fidelityModel != null
     val underReviewCategory: UnderReviewCategory?
         get() = if (!underReview) null
         else if (slide) UnderReviewCategory.REVERSAL
@@ -400,6 +404,10 @@ data class Catalog(
     val transform: String,
     val slideViewModel: String = "",
     val scanImplementation: String = "",
+    val fidelityModel: String = "",
+    val fidelityFastModel: String = "",
+    val partialHighlightModel: String = "",
+    val bayerChromaCleanModel: String = "",
     val cameraProfiles: Map<String, Double> = emptyMap(),
     val cameraCurves: Map<String, List<Double>> = emptyMap(),
 ) {
@@ -673,6 +681,10 @@ data class Edit(
     val recipeAnchor: Double? = null,
     val paper: String? = null,
     val stockGrain: Boolean = false,
+    val highlightRecovery: Boolean = true,
+    val asymmetricDir: Boolean = true,
+    val twoPopGrain: Boolean = true,
+    val bayerChromaClean: Boolean = true,
     val virtual: VirtualStock? = null,
     val frozen: Decision? = null,
     val index: Int = 0,
@@ -801,6 +813,18 @@ data class Edit(
 
     private val useStockGrain: Boolean get() = stockGrain && virtual == null
 
+    private fun fidelityEligible(stock: Stock): Boolean =
+        areaGrain && !useStockGrain && stock.supportsNegativeFidelity
+
+    fun useHighlightRecovery(stock: Stock): Boolean = fidelityEligible(stock) && highlightRecovery
+    fun useAsymmetricDir(stock: Stock): Boolean = fidelityEligible(stock) && asymmetricDir
+    fun useTwoPopGrain(stock: Stock): Boolean = fidelityEligible(stock) && twoPopGrain
+    fun useBayerChromaClean(stock: Stock): Boolean = fidelityEligible(stock) && bayerChromaClean
+    fun useFullFidelity(stock: Stock): Boolean =
+        useAsymmetricDir(stock) && useTwoPopGrain(stock) && useHighlightRecovery(stock) && useBayerChromaClean(stock)
+    fun useAnyFidelity(stock: Stock): Boolean =
+        useAsymmetricDir(stock) || useTwoPopGrain(stock) || useHighlightRecovery(stock) || useBayerChromaClean(stock)
+
     fun areaScale(stock: Stock): Double {
         if (useStockGrain) return stock.grainScale ?: 0.0
         return if (areaGrain && stock.areaModel != null) 1.0 else 0.0
@@ -809,18 +833,34 @@ data class Edit(
     fun stockName(catalog: Catalog): String =
         virtual?.name ?: catalog.stocks.getOrNull(index)?.name ?: "Portra 400"
 
-    private fun baseModel(stock: Stock): String {
+    private fun applyFidelityHash(base: String, stock: Stock, catalog: Catalog): String {
+        if (!fidelityEligible(stock)) return base
+        var out = base
+        val nf = catalog.fidelityModel
+        if (asymmetricDir) out = sha256Hex(out + nf + "asym-dir-v1")
+        if (twoPopGrain) out = sha256Hex(out + nf + "two-pop-grain-v1")
+        if (highlightRecovery) out = sha256Hex(out + catalog.partialHighlightModel + "partial-highlight-v2")
+        if (bayerChromaClean) out = sha256Hex(out + catalog.bayerChromaCleanModel + "bayer-chroma-clean-v1")
+        return out
+    }
+
+    private fun baseModel(stock: Stock, catalog: Catalog): String {
         val v = virtual
         if (v != null) {
-            return if (areaGrain && stock.areaModel != null) sha256Hex(v.fingerprint + stock.areaModel)
+            val area = stock.areaModel
+            return if (areaGrain && area != null) sha256Hex(v.fingerprint + applyFidelityHash(area, stock, catalog))
             else v.fingerprint
         }
-        if (useStockGrain) return stock.grainModel ?: stock.model
-        return if (areaGrain) stock.areaModel ?: stock.model else stock.model
+        val base = when {
+            useStockGrain -> stock.grainModel ?: stock.model
+            areaGrain -> stock.areaModel ?: stock.model
+            else -> stock.model
+        }
+        return applyFidelityHash(base, stock, catalog)
     }
 
     fun model(stock: Stock, catalog: Catalog, sceneWB: DoubleArray? = null): String {
-        var digest = baseModel(stock)
+        var digest = baseModel(stock, catalog)
         val extraFilter: LensFilter? = when {
             stock.id == "neutral" -> null
             stock.slide -> lensFilter
@@ -850,6 +890,10 @@ data class Edit(
         val v = virtual
         if (v != null) return "${v.revision}-virtual-${model(stock, catalog, sceneWB).take(12)}"
         if (stock.slide && slideView == "lightbox") stock.lightboxRevision?.let { return it }
+        if (fidelityEligible(stock)) {
+            if (useFullFidelity(stock) && stock.fidelityRevision != null) return stock.fidelityRevision
+            if (useAnyFidelity(stock)) return "${stock.parent}-unregistered-${baseModel(stock, catalog).take(12)}"
+        }
         if (useStockGrain) return stock.grainRevision ?: stock.revision
         return if (areaGrain) stock.areaRevision ?: stock.revision else stock.revision
     }

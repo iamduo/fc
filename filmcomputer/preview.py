@@ -5,7 +5,7 @@ import math
 import os
 import numpy as np
 
-from . import balance, catalog, fast, halation, material, optics, slide_view, spectra
+from . import balance, catalog, fast, halation, material, negative_fidelity, optics, slide_view, spectra
 from .types import MATERIALS
 
 
@@ -27,12 +27,15 @@ class Tables:
     halation_tir: np.ndarray | None = None
     halation_plate: np.ndarray | None = None
     halation_ratios: np.ndarray | None = None
+    dir_k: np.ndarray | None = None
+    two_pop: negative_fidelity.TwoPopParams | None = None
 
 
 @lru_cache(maxsize=12)
-def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None, paper_code=None):
+def _variation_grid(name, dye_bytes, ceiling, size, bias, one_light=False, scene_wb=None, paper_code=None, use_asym=False):
     """Only a dye or density range change requires a new transmission grid."""
-    p = catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+    p = (negative_fidelity.process_asym(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+         if use_asym else catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code))
     dye = np.frombuffer(dye_bytes, np.float64).reshape(3, -1)
     layer = replace(p.film, dye=dye)
     weights = (p.lamp * 10.**(p.filters @ bias)[:, None] if p.paper
@@ -54,12 +57,18 @@ def prepare(recipe):
     one_light = bool(getattr(cfg, 'one_light', False)) and catalog.has_one_light_enlarger(name)
     scene_wb = balance.canonical_wb(getattr(recipe, 'scene_wb', None)) if (not one_light and catalog.uses_lab_timing(name)) else None
     paper_code = getattr(cfg, 'active_paper', None)
+    use_asym = bool(getattr(cfg, 'use_asymmetric_dir', False))
+    use_twopop = bool(getattr(cfg, 'use_two_pop_grain', False))
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     grid = 81 if (cfg.filtered or cfg.extra_filter or catalog.uses_scanner(name, paper_code)) or name not in MATERIALS else fast._GRID_VIEW
-    base = catalog.paper_prepared(name, grid, paper_code) if paper_code else catalog.prepared(name, grid)
+    if use_asym:
+        base = negative_fidelity.prepared_asym(name, grid, paper_code)
+    else:
+        base = catalog.paper_prepared(name, grid, paper_code) if paper_code else catalog.prepared(name, grid)
     p, exposure, film, inv, ceiling, _, paper, pinv, view, matrix = base
     if custom_lamp:
-        p = catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        p = (negative_fidelity.process_asym(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+             if use_asym else catalog.balance_process(name, one_light=one_light, scene_wb=scene_wb, paper=paper_code))
     if cfg.filtered and not cfg.extra_filter:
         exposure = fast._quad(catalog.table(name, 0, True)) if catalog.is_review(name) else fast._filtered_table(name)
     light = None
@@ -69,7 +78,7 @@ def prepare(recipe):
         # sensitometry, interlayer interaction and dye data, never a parent fit.
         from . import stock_lab
         vp = stock_lab.process(variation)
-        p = replace(p, film=vp.film, strength=vp.strength) if custom_lamp else vp
+        p = replace(p, film=vp.film, strength=vp.strength) if (custom_lamp or use_asym) else vp
         if not cfg.extra_filter:
             exposure = fast._quad(catalog.exposure_table(name, p.film.sensitivity, 0, cfg.filtered))
         film, maximum = fast._curves(p.film)
@@ -79,32 +88,38 @@ def prepare(recipe):
         if not (np.array_equal(ceiling, maximum) and np.array_equal(p.film.dye, base[0].film.dye)):
             dye = np.asarray(p.film.dye, np.float64).tobytes()
             if p.paper:
-                light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias), one_light, scene_wb, paper_code)
+                light = _variation_grid(name, dye, tuple(maximum), fast._GRID_LIGHT, tuple(bias), one_light, scene_wb, paper_code, use_asym)
             else:
-                view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None)
+                view = _variation_grid(name, dye, tuple(maximum), grid, (), False, None, None, False)
     if getattr(cfg, 'lightbox', False):
         matrix = fast._f(slide_view.matrix(p))
     if cfg.extra_filter:
         exposure = fast._quad(catalog.balance_exposure(name, p.film.sensitivity, cfg.extra_filter))
     if p.paper and light is None:
-        light = catalog.balance_print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        light = (negative_fidelity.print_lut_asym(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+                 if use_asym else catalog.balance_print_lut(name, *bias, one_light=one_light, scene_wb=scene_wb, paper=paper_code))
     shift = fast._f(p.offsets + material._LOG2 * ctl.film_ev + (0 if p.paper else p.correction @ bias))
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key = (name, cfg.extra_filter or cfg.filtered, vkey)
-    film_key = (name, vkey)
-    lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code) if p.paper else exp_key
-    paper_key = (name, paper_code)
-    view_key = (name, grid, vkey, paper_code)
+    film_key = (name, vkey, use_asym)
+    lamp_key = (name, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code, use_asym) if p.paper else exp_key
+    paper_key = (name, paper_code, use_asym)
+    view_key = (name, grid, vkey, paper_code, use_asym)
     hal_tir = hal_plate = hal_ratios = None
     if halation.has_spectral(name):
         sens = p.film.sensitivity if (variation and variation.changes) else None
         ht, hp = halation.exposure_tables(name, sens, cfg.active_filter)
         hal_tir, hal_plate = fast._quad(ht), fast._quad(hp)
         hal_ratios = fast._f(halation.reference_ratios(name))
+    dir_k = fast._f(negative_fidelity.dir_matrix(name, scale=negative_fidelity.dir_scale_for_process(name, p))) if use_asym else None
+    tp = None
+    if use_twopop:
+        tp = (negative_fidelity.compute_two_pop_params(p.film, p.offsets, catalog.optic(name))
+              if (variation and variation.changes) else negative_fidelity.two_pop_params(name))
     return Tables(exposure, film, inv, paper, pinv, light, view, matrix, shift,
                   p.strength, material._LOG2 * ctl.print_ev, grid,
                   (exp_key, film_key, lamp_key, paper_key, view_key),
-                  hal_tir, hal_plate, hal_ratios)
+                  hal_tir, hal_plate, hal_ratios, dir_k, tp)
 
 
 class ExposureCache:
@@ -172,14 +187,19 @@ def cpu(rgb, cfg, tables, checkpoint, cache=None):
             cache.store(rgb, key, field)
     checkpoint()
     out = field.ctypes.data
-    native.fc_develop(n, out, t.shift.ctypes.data, t.strength, t.film.ctypes.data)
+    if t.dir_k is not None:
+        negative_fidelity.apply_develop_asym_cpu(field, t.shift, t.dir_k, t.film)
+    else:
+        native.fc_develop(n, out, t.shift.ctypes.data, t.strength, t.film.ctypes.data)
     if f.diffusion:
         fast._scatter(field, plane, temp, pitch, optic, f.halation, f.diffusion, inhibit=True)
     if f.diffusion or f.halation:
         del plane, temp
     checkpoint()
     if f.grain:
-        if cfg.use_area_grain:
+        if t.two_pop is not None:
+            negative_fidelity.apply_grain_twopop_cpu(field, cfg.stock, int(f.seed), f.grain, pitch, t.inverse, t.two_pop)
+        elif cfg.use_area_grain:
             from . import grain_v2
             weights = grain_v2.kernel(optic.grain_um, pitch)
             radius = len(weights)//2
@@ -235,7 +255,8 @@ def render(recipe, display, settled, checkpoint, cache=None, *, crop=None, targe
         flat = rgb.ravel()
         sample = (flat[:3].tobytes(), flat[-3:].tobytes()) if flat.size >= 3 else ()
         source_key = (id(rgb), display.digest, display.anchor, cfg.raw_exposure, cfg.auto_exposure,
-                      cfg.raw_profile_version, cfg.highlight_variant, rgb.shape, display.info.get('decoder'), sample)
+                      cfg.raw_profile_version, cfg.highlight_variant, cfg.use_highlight_recovery,
+                      cfg.use_bayer_chroma_clean, rgb.shape, display.info.get('decoder'), sample)
         result = metal.checked_render(rgb, cfg, tables, checkpoint,
                                       source_key=source_key, crop=crop_box, out_size=out_size)
         if result is not None:
@@ -274,7 +295,12 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         from .detail import _margin
         pad = _margin(optic, pitch, f, cfg.stock)
     if f.grain:
-        if cfg.use_area_grain:
+        if getattr(cfg, 'use_two_pop_grain', False):
+            from . import grain_v2
+            tp = negative_fidelity.two_pop_params(cfg.stock)
+            grain_pad = max(len(grain_v2.kernel(tp.sigma_fine, pitch)) // 2,
+                            len(grain_v2.kernel(tp.sigma_coarse, pitch)) // 2)
+        elif cfg.use_area_grain:
             from . import grain_v2
             grain_pad = len(grain_v2.kernel(optic.grain_um, pitch)) // 2
         else:
@@ -292,14 +318,17 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
     paper_code = getattr(cfg, 'active_paper', None)
     if catalog.uses_scanner(cfg.stock, paper_code):
         return None
+    use_asym = bool(getattr(cfg, 'use_asymmetric_dir', False))
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     variation = getattr(cfg, 'virtual', None)
+    base_proc = (negative_fidelity.process_asym(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+                 if use_asym else catalog.balance_process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code))
     if variation and variation.changes:
         from . import stock_lab
         vp = stock_lab.process(variation)
-        proc = replace(catalog.balance_process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code), film=vp.film, strength=vp.strength) if custom_lamp else vp
+        proc = replace(base_proc, film=vp.film, strength=vp.strength) if (custom_lamp or use_asym) else vp
     else:
-        proc = catalog.balance_process(cfg.stock, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+        proc = base_proc
     if cfg.lightbox:
         proc = slide_view.for_view(proc, cfg.slide_view)
     ctl = recipe.final
@@ -317,12 +346,13 @@ def detail(recipe, photo, x, y, width, height, checkpoint):
         spectral[81:162, :3] = proc.view
     vkey = tuple(sorted(variation.changes.items())) if (variation and variation.changes) else ()
     exp_key, film_key, _, paper_key, view_key = tables.keys
-    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code, cfg.lightbox)
+    exact_lamp_key = ('exact', cfg.stock, float(ctl.warmth), float(ctl.tint), vkey, one_light, scene_wb, paper_code, cfg.lightbox, use_asym)
     exact_tables = replace(tables, light=spectral, keys=(exp_key, film_key, exact_lamp_key, paper_key, view_key))
     checkpoint()
     tile = np.ascontiguousarray(photo.rgb[top:bottom, left:right], dtype=np.float32)
     source_key = (id(photo.rgb), photo.digest, photo.anchor, cfg.raw_exposure, cfg.auto_exposure,
-                  cfg.raw_profile_version, cfg.highlight_variant, photo.rgb.shape, left, top, right, bottom)
+                  cfg.raw_profile_version, cfg.highlight_variant, cfg.use_highlight_recovery,
+                  cfg.use_bayer_chroma_clean, photo.rgb.shape, left, top, right, bottom)
     return metal.checked_render(
         tile, cfg, exact_tables, checkpoint,
         source_key=source_key,

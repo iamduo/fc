@@ -47,7 +47,8 @@ class CineStill800TTests(unittest.TestCase):
         self.assertIn('cinestill800t-v3', revs)
         self.assertIn('cinestill800t-v4', revs)
         self.assertIn('cinestill800t-v5', revs)
-        self.assertEqual(revs[-1], 'cinestill800t-v6')
+        self.assertIn('cinestill800t-v6', revs)
+        self.assertEqual(revs[-1], 'cinestill800t-v7')
         for stock in (*MATERIALS, *RELEASED_SLIDES.values()):
             v1 = reg[stock][0]
             self.assertEqual(material.fingerprint(stock), v1['reference_sha256'], stock)
@@ -138,8 +139,11 @@ class CineStill800TTests(unittest.TestCase):
                        manual=Controls(.15, -.1, .2, -.03), finish=Finish(.8, .9, 1., 36., 42))
         recipe = self.room.resolve(cfg)
         data = recipe.as_dict()
-        self.assertEqual(data['stock_revision'], 'cinestill800t-v6')
+        self.assertEqual(data['stock_revision'], 'cinestill800t-v7')
         self.assertTrue(data['settings']['highlight_recovery'])
+        self.assertTrue(data['settings']['asymmetric_dir'])
+        self.assertTrue(data['settings']['two_pop_grain'])
+        self.assertTrue(data['settings']['bayer_chroma_clean'])
         self.assertEqual(data['settings']['material'], 'negative')
         self.assertEqual(data['settings']['negative_stock'], 'cinestill800t')
         self.assertEqual(Recipe.parse(json.loads(freeze(data))), recipe)
@@ -201,18 +205,22 @@ class CineStill800TTests(unittest.TestCase):
                         '--material', 'negative', '--negative-stock', 'cinestill800t', '--plain'],
                        check=True, capture_output=True)
         sidecar = json.loads(Path(str(cli_out) + '.film.json').read_text())
-        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v6')
+        self.assertEqual(sidecar['stock_revision'], 'cinestill800t-v7')
         self.assertTrue(sidecar['settings']['highlight_recovery'])
+        self.assertTrue(sidecar['settings']['asymmetric_dir'])
+        self.assertTrue(sidecar['settings']['two_pop_grain'])
+        self.assertTrue(sidecar['settings']['bayer_chroma_clean'])
         self.assertEqual(sidecar['settings']['negative_stock'], 'cinestill800t')
-        # CLI --no-highlight-recovery preserves cinestill800t-v5
+        # CLI --legacy-negative preserves cinestill800t-v5
         cli_v5 = self.folder / 'cli-800t-v5.png'
         subprocess.run([sys.executable, '-m', 'filmcomputer', str(self.src), str(cli_v5),
                         '--material', 'negative', '--negative-stock', 'cinestill800t',
-                        '--no-highlight-recovery', '--plain'],
+                        '--legacy-negative', '--plain'],
                        check=True, capture_output=True)
         sidecar_v5 = json.loads(Path(str(cli_v5) + '.film.json').read_text())
         self.assertEqual(sidecar_v5['stock_revision'], 'cinestill800t-v5')
         self.assertNotIn('highlight_recovery', sidecar_v5['settings'])
+        self.assertNotIn('asymmetric_dir', sidecar_v5['settings'])
 
     def test_spectral_halation_invariants_and_v1_history(self):
         from filmcomputer import fast, halation
@@ -227,7 +235,8 @@ class CineStill800TTests(unittest.TestCase):
         self.assertIn('cinestill800t-v3', revs)
         self.assertIn('cinestill800t-v4', revs)
         self.assertIn('cinestill800t-v5', revs)
-        self.assertEqual(revs[-1], 'cinestill800t-v6')
+        self.assertIn('cinestill800t-v6', revs)
+        self.assertEqual(revs[-1], 'cinestill800t-v7')
         # Direct 3200 K spectral flat-field invariance.
         sens = stocks.process('cinestill800t').film.sensitivity
         ref = stocks.reference_white('cinestill800t')[:, None]

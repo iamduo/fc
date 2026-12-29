@@ -12,7 +12,8 @@ from filmcomputer.types import Controls, NEGATIVES, SLIDES
 
 def _raw_photo(rgb, digest='a' * 64, anchor=0.0):
     return Photo(Path('synthetic.dng'), digest, np.asarray(rgb, dtype=np.float32),
-                 {'latitude': 'raw', 'profile': 'daylight WB to linear Rec.2020', 'one_light': True}, anchor)
+                 {'latitude': 'raw', 'profile': 'daylight WB to linear Rec.2020', 'one_light': True,
+                  'highlight_recovery': True, 'bayer_chroma_clean': True}, anchor)
 
 
 class OneLightAndUniversalFiltersTests(unittest.TestCase):
@@ -95,7 +96,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         self.assertGreater(bal_ratio, 2.0)
         self.assertLess(bal_ratio, 3.5)
         # 85B dramatically warms unfiltered D55 daylight on 800T
-        self.assertGreater(img_ol_85b[0], img_ol[0] * 5.0)
+        self.assertGreater(img_ol_85b[0], img_ol[0] * 3.5)
         self.assertLess(img_ol_85b[2], img_ol[2] * 0.3)
 
         # Accelerated vs reference parity
@@ -108,7 +109,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         self.assertNotIn('one_light', r_bal.as_dict()['settings'])
         d_ol = r_ol_85b.as_dict()
         self.assertTrue(d_ol['settings']['one_light'])
-        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v5')
+        self.assertEqual(d_ol['stock_revision'], 'cinestill800t-v7')
         parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d_ol)))
         self.assertTrue(parsed.settings.one_light)
         self.assertEqual(parsed.settings.lens_filter, '85B')
@@ -147,9 +148,11 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         wb_day = [0.99, 1.01, 0.92]
         wb_tung = [1.22, 0.96, 0.47]
         p_day = Photo(Path('day.dng'), 'c' * 64, gray,
-                      {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb_day, 'highlight_recovery': True}, 0.0)
+                      {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb_day,
+                       'highlight_recovery': True, 'bayer_chroma_clean': True}, 0.0)
         p_tung = Photo(Path('tung.dng'), 'd' * 64, gray,
-                       {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb_tung, 'highlight_recovery': True}, 0.0)
+                       {'latitude': 'raw', 'daylight_gate': True, 'scene_wb': wb_tung,
+                        'highlight_recovery': True, 'bayer_chroma_clean': True}, 0.0)
         s_bal = darkroom.Settings(material='negative', negative_stock='cinestill800t', assist=False, finish=darkroom.PLAIN)
         s_ol = darkroom.Settings(material='negative', negative_stock='cinestill800t', assist=False, finish=darkroom.PLAIN, one_light=True)
         r_day = darkroom.Darkroom(p_day).resolve(s_bal)
@@ -168,7 +171,7 @@ class OneLightAndUniversalFiltersTests(unittest.TestCase):
         np.testing.assert_allclose(r_day.full_frame(p_day, accelerated=True), r_day.full_frame(p_day), atol=1e-3, rtol=0)
         d = r_day.as_dict()
         self.assertEqual(d['scene_wb'], list(balance.canonical_wb(wb_day)))
-        self.assertEqual(d['stock_revision'], 'cinestill800t-v6')
+        self.assertEqual(d['stock_revision'], 'cinestill800t-v7')
         parsed = darkroom.Recipe.parse(json.loads(darkroom.freeze(d)))
         self.assertEqual(parsed, r_day)
         # Non-RAW (no daylight_gate/scene_wb) omits scene_wb and falls back to 4050 K

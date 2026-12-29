@@ -3,13 +3,18 @@
 // Compile the released CPU kernel directly. Only the host-side coordination
 // from fast.py lives here. No changes to the Mac renderer or its fingerprint.
 #include "../../../filmcomputer/fast_kernel.cpp"
+#include "../../../filmcomputer/negative_fidelity_kernel.cpp"
 
 #include <memory>
 #include <numeric>
 #include "Draft.hpp"
 
+extern "C" void *pad_stock_timed_paper_fidelity(const char *path, const char *paper, const double *sceneWB,
+                                                int asymDir, int twoPopGrain) {
+    try { return new pad::Material(path, 0, sceneWB, paper, asymDir, twoPopGrain); } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_timed_paper(const char *path, const char *paper, const double *sceneWB) {
-    try { return new pad::Material(path, 0, sceneWB, paper); } catch (...) { return nullptr; }
+    return pad_stock_timed_paper_fidelity(path, paper, sceneWB, 0, 0);
 }
 extern "C" void *pad_stock_timed(const char *path, const double *sceneWB) {
     return pad_stock_timed_paper(path, nullptr, sceneWB);
@@ -22,8 +27,12 @@ extern "C" void *pad_stock_timed_from(void *baseStock, const double *sceneWB) {
         return m.release();
     } catch (...) { return nullptr; }
 }
+extern "C" void *pad_stock_paper_fidelity(const char *path, const char *paper, int oneLight,
+                                          int asymDir, int twoPopGrain) {
+    try { return new pad::Material(path, oneLight, nullptr, paper, asymDir, twoPopGrain); } catch (...) { return nullptr; }
+}
 extern "C" void *pad_stock_paper(const char *path, const char *paper, int oneLight) {
-    try { return new pad::Material(path, oneLight, nullptr, paper); } catch (...) { return nullptr; }
+    return pad_stock_paper_fidelity(path, paper, oneLight, 0, 0);
 }
 extern "C" void *pad_stock_mode(const char *path, int oneLight) {
     return pad_stock_paper(path, nullptr, oneLight);
@@ -228,16 +237,44 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
                         field[3*i+c]=max(0.f,field[3*i+c])*invD[c];
             });
         }
-        fc_develop(n,out,shift,m.strength,m.filmCurve.data());
+        if (m.useAsymDir) {
+            float k9[9];
+            for (int r=0;r<3;r++) for (int c=0;c<3;c++) k9[r*3+c]=float(m.dirK[r][c]);
+            fc_develop_asym(n,field,shift,k9,m.filmCurve.data());
+        } else {
+            fc_develop(n,out,shift,m.strength,m.filmCurve.data());
+        }
         for (int c=0;c<3;c++) mix(c,o.local/pitch,o.inhibition[c]*diffusion,true);
     }
     if (grain) {
-        auto keys=philox(seed);
-        vector<float> taps;
-        double t=pitch/(2*o.grain);
-        double rms=sqrt(acos(-1.))/t*erf(t)+expm1(-t*t)/(t*t);
-        double gain=grainKernel(taps,t,rms,scale)*grain*o.rms;
-        fc_grain(field,h,w,keys.data(),int(taps.size())-1,taps.data(),gain,o.correlation,m.finv);
+        if (m.useTwoPopGrain && scale > 0.0) {
+            auto keysF = philox(seed);
+            auto keysC = philox(uint32_t(seed + 1000003u));
+            vector<float> tapsF, tapsC;
+            double tf = pitch / (2.0 * m.tpSigmaFine);
+            double rmsF = sqrt(acos(-1.)) / tf * erf(tf) + expm1(-tf * tf) / (tf * tf);
+            grainKernel(tapsF, tf, rmsF, 1.0);
+            double tc = pitch / (2.0 * m.tpSigmaCoarse);
+            double rmsC = sqrt(acos(-1.)) / tc * erf(tc) + expm1(-tc * tc) / (tc * tc);
+            grainKernel(tapsC, tc, rmsC, 1.0);
+            float calG[3] = {float(m.tpCalGain[0]), float(m.tpCalGain[1]), float(m.tpCalGain[2])};
+            float pLo[3] = {float(m.tpPLo[0]), float(m.tpPLo[1]), float(m.tpPLo[2])};
+            float pHi[3] = {float(m.tpPHi[0]), float(m.tpPHi[1]), float(m.tpPHi[2])};
+            fc_grain_twopop(field, h, w, 0, 0, w,
+                            keysF.data(), keysC.data(),
+                            int(tapsF.size()) - 1, tapsF.data(),
+                            int(tapsC.size()) - 1, tapsC.data(),
+                            float(grain * o.rms), calG, pLo, pHi,
+                            float(m.tpRhoFine), float(m.tpRhoCoarse),
+                            float(rmsC), float(m.tpSkewMax), m.finv);
+        } else {
+            auto keys=philox(seed);
+            vector<float> taps;
+            double t=pitch/(2*o.grain);
+            double rms=sqrt(acos(-1.))/t*erf(t)+expm1(-t*t)/(t*t);
+            double gain=grainKernel(taps,t,rms,scale)*grain*o.rms;
+            fc_grain(field,h,w,keys.data(),int(taps.size())-1,taps.data(),gain,o.correlation,m.finv);
+        }
     }
     fc_finish(n,out,m.finv,m.paper?33:0,printerLUT(m,x),logTwo*x[1],m.paperCurve.data(),
               m.pinv,filter?81:m.grid,(filter&&!m.fine.empty()?m.fine:m.display).data(),m.matrix);

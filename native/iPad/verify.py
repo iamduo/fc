@@ -17,6 +17,10 @@ def _settings_for(key, code, **kw):
     if key in SLIDES.values():
         return darkroom.Settings(material='reversal', slide_stock=code, **kw)
     if catalog.is_negative(key):
+        kw.setdefault('asymmetric_dir', False)
+        kw.setdefault('two_pop_grain', False)
+        kw.setdefault('highlight_recovery', False)
+        kw.setdefault('bayer_chroma_clean', False)
         return darkroom.Settings(material='negative', negative_stock='portra400' if key == 'negative' else code, **kw)
     if catalog.is_instant(key):
         return darkroom.Settings(material='instant', instant_stock=code, **kw)
@@ -35,12 +39,16 @@ def compare(lib):
     lib.pad_stock_mode.restype = P
     lib.pad_stock_paper.argtypes = [S, S, I]
     lib.pad_stock_paper.restype = P
+    lib.pad_stock_paper_fidelity.argtypes = [S, S, I, I, I]
+    lib.pad_stock_paper_fidelity.restype = P
     lib.pad_slide_view.argtypes = [P, P]
     lib.pad_slide_view.restype = None
     lib.pad_stock_timed.argtypes = [S, P]
     lib.pad_stock_timed.restype = P
     lib.pad_stock_timed_paper.argtypes = [S, S, P]
     lib.pad_stock_timed_paper.restype = P
+    lib.pad_stock_timed_paper_fidelity.argtypes = [S, S, P, I, I]
+    lib.pad_stock_timed_paper_fidelity.restype = P
     lib.pad_draft_from.argtypes = [P, S, P, P]
     lib.pad_draft_from.restype = P
     lib.pad_preview_gain.argtypes = [P, c.c_double, I, I]
@@ -188,6 +196,8 @@ def compare(lib):
                                 s = darkroom.Settings(
                                     material='negative', negative_stock=code,
                                     lens_filter=f_code, one_light=True,
+                                    asymmetric_dir=False, two_pop_grain=False,
+                                    highlight_recovery=False, bayer_chroma_clean=False,
                                     finish=settings.finish, manual=cfg, virtual=variation)
                                 job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
                                 xs[8] = 1.
@@ -216,6 +226,8 @@ def compare(lib):
                                     s = darkroom.Settings(
                                         material='negative', negative_stock=code,
                                         lens_filter=f_code, one_light=False,
+                                        asymmetric_dir=False, two_pop_grain=False,
+                                        highlight_recovery=False, bayer_chroma_clean=False,
                                         finish=settings.finish, manual=cfg, virtual=variation)
                                     cwb = balance.canonical_wb(wb)
                                     job = darkroom.Recipe("", s.renderer_for(cwb), 0., s, Controls(), "{}", cwb)
@@ -249,6 +261,8 @@ def compare(lib):
                                 s = darkroom.Settings(
                                     material='negative', negative_stock=neg_stock,
                                     lens_filter=f_code, paper=pcode,
+                                    asymmetric_dir=False, two_pop_grain=False,
+                                    highlight_recovery=False, bayer_chroma_clean=False,
                                     finish=settings.finish, manual=cfg, virtual=variation)
                                 job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
                                 xs[8] = 1.
@@ -264,6 +278,8 @@ def compare(lib):
                                         s = darkroom.Settings(
                                             material='negative', negative_stock=neg_stock,
                                             lens_filter=f_code, one_light=True, paper=pcode,
+                                            asymmetric_dir=False, two_pop_grain=False,
+                                            highlight_recovery=False, bayer_chroma_clean=False,
                                             finish=settings.finish, manual=cfg)
                                         job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
                                         xs[8] = 1.
@@ -282,6 +298,8 @@ def compare(lib):
                                     s = darkroom.Settings(
                                         material='negative', negative_stock=neg_stock,
                                         one_light=False, paper=pcode,
+                                        asymmetric_dir=False, two_pop_grain=False,
+                                        highlight_recovery=False, bayer_chroma_clean=False,
                                         finish=settings.finish, manual=cfg)
                                     cwb = balance.canonical_wb(wb)
                                     job = darkroom.Recipe("", s.renderer_for(cwb), 0., s, Controls(), "{}", cwb)
@@ -300,7 +318,78 @@ def compare(lib):
             check_lab(lib,film,key)
         finally:
             lib.pad_close(film)
+    check_negative_fidelity(lib, rgb)
     check_scan(lib, rgb)
+
+
+def check_negative_fidelity(lib, rgb):
+    """Cross-check asymmetric 3x3 DIR + two-pop grain across all 25 color negatives (C++ vs Python)."""
+    h, w = rgb.shape[:2]
+    cfg = Controls(.3, -.14, .12, -.05)
+    finish = darkroom.Finish(grain=1., halation=.75, diffusion=1.1, gate_mm=36., seed=137)
+    xs = np.array((*cfg.vector(), finish.grain, finish.halation, finish.diffusion, finish.gate_mm, 1.0), "d")
+    changes = {'r.peak': -5., 'b.width': 15., 'g.shift': .2, 'g.maximum': -5.,
+               'r.contrast': 3., 'r.dye': -5., 'b.spread': 8., 'g.strength': 3., 'interaction': .05}
+    for ui_key, key in NEGATIVES.items():
+        s_path = bytes(DATA / f"{key}.fcp")
+        # Default paper with asymmetric DIR + two-pop grain
+        film = lib.pad_stock_paper_fidelity(s_path, None, 0, 1, 1)
+        assert film, f"fidelity stock failed for {key}"
+        try:
+            actual = np.empty_like(rgb)
+            assert lib.pad_render(film, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, actual.ctypes.data)
+            s = darkroom.Settings(material='negative', negative_stock=ui_key, finish=finish, manual=cfg)
+            job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
+            ref = preview.cpu(rgb, s, preview.prepare(job), lambda: None)
+            np.testing.assert_allclose(actual, ref, atol=4e-6, rtol=0, err_msg=f"fidelity {key}")
+
+            # Lab Scan M + Stock Lab + Lab Tech + Lab Timing on key stocks
+            if key in ('negative', 'cinestill800t', 'pro400h', 'ektar100', 'vision3_250d', 'aerocolor125'):
+                check_lab(lib, film, key, asymmetric_dir=True)
+                values = np.array([changes.get(k, 0.) for k in stock_lab.axes(key)], 'd')
+                profile = np.zeros(777, 'd')
+                draft = lib.pad_draft_from(film, s_path, values.ctypes.data, profile.ctypes.data)
+                assert draft
+                try:
+                    var = stock_lab.VirtualStock.draft(key, changes)
+                    sv = darkroom.Settings(material='negative', negative_stock=ui_key, finish=finish, manual=cfg, virtual=var)
+                    jv = darkroom.Recipe("", sv.renderer, 0., sv, Controls(), "{}")
+                    ref_v = preview.cpu(rgb, sv, preview.prepare(jv), lambda: None)
+                    assert lib.pad_render(draft, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, actual.ctypes.data)
+                    np.testing.assert_allclose(actual, ref_v, atol=4e-6, rtol=0, err_msg=f"fidelity draft {key}")
+                finally:
+                    lib.pad_close(draft)
+
+                if catalog.default_paper(key) != 'lab_scan_m':
+                    sm = lib.pad_stock_paper_fidelity(s_path, b"lab_scan_m", 0, 1, 1)
+                    assert sm
+                    try:
+                        s_sm = darkroom.Settings(material='negative', negative_stock=ui_key, paper='lab_scan_m', finish=finish, manual=cfg)
+                        j_sm = darkroom.Recipe("", s_sm.renderer, 0., s_sm, Controls(), "{}")
+                        ref_sm = preview.cpu(rgb, s_sm, preview.prepare(j_sm), lambda: None)
+                        assert lib.pad_render(sm, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, actual.ctypes.data)
+                        np.testing.assert_allclose(actual, ref_sm, atol=4e-6, rtol=0, err_msg=f"fidelity lab_scan_m {key}")
+                    finally:
+                        lib.pad_close(sm)
+
+                if catalog.uses_lab_timing(key):
+                    wb = [1.22, 0.96, 0.47]
+                    wb_arr = np.array(wb, 'd')
+                    cwb = balance.canonical_wb(wb)
+                    tf = lib.pad_stock_timed_paper_fidelity(s_path, None, wb_arr.ctypes.data, 1, 1)
+                    assert tf
+                    try:
+                        st = darkroom.Settings(material='negative', negative_stock=ui_key, one_light=False, finish=finish, manual=cfg)
+                        jt = darkroom.Recipe("", st.renderer_for(cwb), 0., st, Controls(), "{}", cwb)
+                        ref_t = preview.cpu(rgb, st, preview.prepare(jt), lambda: None)
+                        assert lib.pad_render(tf, rgb.ctypes.data, w, h, xs.ctypes.data, finish.seed, 0, actual.ctypes.data)
+                        np.testing.assert_allclose(actual, ref_t, atol=4e-6, rtol=0, err_msg=f"fidelity timed {key}")
+                        check_lab(lib, tf, key, scene_wb=cwb, asymmetric_dir=True)
+                    finally:
+                        lib.pad_close(tf)
+        finally:
+            lib.pad_close(film)
+    print("All 25 color-negative fidelity (asymmetric DIR + two-pop grain + Lab Scan M + Stock Lab + Lab Timing) OK", flush=True)
 
 
 def check_scan(lib, rgb):
@@ -427,6 +516,7 @@ def check_scan(lib, rgb):
                 s = darkroom.Settings(
                     material="negative", negative_stock="portra400",
                     paper=override, finish=finish, manual=m4_neg_cfg, area_grain=True, scan=sc,
+                    asymmetric_dir=False, two_pop_grain=False, highlight_recovery=False, bayer_chroma_clean=False,
                 )
                 job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
                 ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
@@ -474,6 +564,7 @@ def check_scan(lib, rgb):
                 s = darkroom.Settings(
                     material="negative", negative_stock="cinestill800t",
                     one_light=False, paper=override, finish=fin, manual=m4_neg_cfg, area_grain=True, scan=sc,
+                    asymmetric_dir=False, two_pop_grain=False, highlight_recovery=False, bayer_chroma_clean=False,
                 )
                 job = darkroom.Recipe("", s.renderer_for(cs_cwb), 0., s, Controls(), "{}", cs_cwb)
                 ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
@@ -502,6 +593,7 @@ def check_scan(lib, rgb):
                 s = darkroom.Settings(
                     material="negative", negative_stock="cinestill800t",
                     one_light=True, paper=override, finish=fin, manual=m4_neg_cfg, area_grain=True, scan=sc,
+                    asymmetric_dir=False, two_pop_grain=False, highlight_recovery=False, bayer_chroma_clean=False,
                 )
                 job = darkroom.Recipe("", s.renderer, 0., s, Controls(), "{}")
                 ref = scan_render.render_accelerated_cpu(rgb, s, preview.prepare(job), lambda: None)
@@ -761,7 +853,7 @@ def check_scan(lib, rgb):
     print("Scan M5 Manual Detail & pad_scan_scopes parity OK", flush=True)
 
 
-def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):
+def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None,asymmetric_dir=False):
     rng = np.random.default_rng(813)
     y,x = np.mgrid[:90,:140]
     z = (x+2*y)/320
@@ -777,7 +869,8 @@ def check_lab(lib,film,key,one_light=False,scene_wb=None,paper=None):
         if i==9: rgb[:,:,:] = field*cast
         evidence = scene.analyze(rgb,subject=subject)
         rec = assistant.recommend(evidence,key,intent=intent,base=Controls(*manual),
-                                  locks=("film_ev",) if mask else (),one_light=one_light,scene_wb=scene_wb,paper=paper)
+                                  locks=("film_ev",) if mask else (),one_light=one_light,scene_wb=scene_wb,paper=paper,
+                                  asymmetric_dir=asymmetric_dir)
         result = np.empty(8)
         reason = c.create_string_buffer(256)
         box = np.array([*roi,1.])

@@ -286,14 +286,14 @@ extern "C" int fc_run(const uint32_t *config, const uint8_t *ops, uint32_t steps
     @autoreleasepool {
         const uint32_t w = config[0], h = config[1];
         const size_t count = size_t(w) * h, bytes = count * 3 * sizeof(float);
-        const bool needHal = hasOp(ops, steps, 12);
+        const bool needAux = hasOp(ops, steps, 12) || hasOp(ops, steps, 20);
         if (!queue || !count || count > INT32_MAX / 3 || count * 16 > gpu.maxBufferLength ||
-            count * (needHal ? 76 : 44) > gpu.recommendedMaxWorkingSetSize / 2) return 0;
+            count * (needAux ? 76 : 44) > gpu.recommendedMaxWorkingSetSize / 2) return 0;
         id<MTLBuffer> frame = [gpu newBufferWithBytes:image length:bytes options:MTLResourceStorageModeShared];
         id<MTLBuffer> a = [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate];
         id<MTLBuffer> b = [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate];
-        id<MTLBuffer> hbuf = needHal ? [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate] : a;
-        id<MTLBuffer> sbuf = needHal ? [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate] : b;
+        id<MTLBuffer> hbuf = needAux ? [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate] : a;
+        id<MTLBuffer> sbuf = needAux ? [gpu newBufferWithLength:16 * count options:MTLResourceStorageModePrivate] : b;
         if (!frame || !a || !b || !hbuf || !sbuf) return 0;
         id<MTLBuffer> buffers[5];
         for (unsigned i = 0; i < 5; i++) {
@@ -335,7 +335,9 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         const uint32_t w = config[0], h = config[1];
         const size_t count = size_t(w) * h, bytes = count * 3 * sizeof(float);
         const bool needHal = hasOp(opt_ops, n_opt, 12);
-        const size_t basePerPx = needHal ? 76 : 44;
+        const bool needTwoPop = hasOp(grain_ops, n_grain, 20);
+        const bool needAux = needHal || needTwoPop;
+        const size_t basePerPx = needAux ? 76 : 44;
         const size_t cachePerPx = basePerPx + 40;
         if (!queue || !count || count > INT32_MAX / 3 || count * 16 > gpu.maxBufferLength) return 0;
         if (count * basePerPx > gpu.recommendedMaxWorkingSetSize / 2) return 2;
@@ -360,14 +362,14 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         const bool canCache = (count * cachePerPx) <= (gpu.recommendedMaxWorkingSetSize / 2);
         const bool denHit = canCache && den_key && slot.denKey == den_key && slot.densityBuf != nil;
         const bool optHit = !denHit && canCache && opt_key && slot.optKey == opt_key && slot.exposureBuf != nil;
-        const bool grainHit = canCache && n_grain > 0 && grain_key && slot.grainKey == grain_key && slot.grainBuf != nil;
+        const bool grainHit = !needTwoPop && canCache && n_grain > 0 && grain_key && slot.grainKey == grain_key && slot.grainBuf != nil;
 
         if (canCache) {
             if (!denHit && !optHit && !slot.exposureBuf)
                 slot.exposureBuf = [gpu newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
             if (!denHit && !slot.densityBuf)
                 slot.densityBuf = [gpu newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
-            if (n_grain > 0 && !grainHit && !slot.grainBuf)
+            if (!needTwoPop && n_grain > 0 && !grainHit && !slot.grainBuf)
                 slot.grainBuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
         } else {
             slot.resetKeys();
@@ -404,8 +406,8 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         id<MTLCommandBuffer> command = [queue commandBuffer];
         if (!command) return 0;
 
-        const bool runHal = !denHit && !optHit && needHal;
-        if (runHal) {
+        const bool runAux = (!denHit && !optHit && needHal) || (n_grain > 0 && needTwoPop);
+        if (runAux) {
             if (!slot.hbuf) slot.hbuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
             if (!slot.sbuf) slot.sbuf = [gpu newBufferWithLength:count * 16 options:MTLResourceStorageModePrivate];
             if (!slot.hbuf || !slot.sbuf) return 0;
@@ -459,7 +461,7 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
             bindCompute(enc, slot.a);
             encodeOps(enc, w, h, grain_ops, n_grain, false);
             [enc endEncoding];
-            if (slot.grainBuf && grain_key) {
+            if (!needTwoPop && slot.grainBuf && grain_key) {
                 id<MTLBlitCommandEncoder> blit = [command blitCommandEncoder];
                 [blit copyFromBuffer:slot.a sourceOffset:0 toBuffer:slot.grainBuf destinationOffset:0 size:count * 16];
                 [blit endEncoding];
@@ -506,7 +508,7 @@ extern "C" int fc_run_cached(uint64_t opt_key, uint64_t den_key, uint64_t grain_
         if (canCache) {
             if (!denHit && !optHit && slot.exposureBuf && opt_key) slot.optKey = opt_key;
             if (!denHit && slot.densityBuf && den_key) slot.denKey = den_key;
-            if (n_grain > 0 && !grainHit && slot.grainBuf && grain_key) slot.grainKey = grain_key;
+            if (!needTwoPop && n_grain > 0 && !grainHit && slot.grainBuf && grain_key) slot.grainKey = grain_key;
         }
         if (wantResize) {
             memcpy(out, slot.resizeOut.contents, size_t(out_w) * out_h * 12);

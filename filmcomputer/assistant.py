@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import numpy as np
 
-from . import catalog as _catalog, material as _material, papers as _papers, spectra as _spectra
+from . import catalog as _catalog, material as _material, negative_fidelity as _nf, papers as _papers, spectra as _spectra
 from .material import forward
 from .scene import Scene, _chroma
 from .types import Controls, FIELDS, STOCKS, NEGATIVES, SLIDES, INTENTS
@@ -76,12 +76,13 @@ class Region:
 
 class _Plan:
     """Frozen evidence, loss ranges and permissible actions, independent of proposals."""
-    def __init__(self, scene, material, intent, semantics, locks, base, one_light=False, scene_wb=None, paper=None):
+    def __init__(self, scene, material, intent, semantics, locks, base, one_light=False, scene_wb=None, paper=None, asymmetric_dir=False):
         self.base = base
         self.material = material
         self.one_light = bool(one_light)
         self.scene_wb = scene_wb
         self.paper = paper
+        self.asymmetric_dir = bool(asymmetric_dir) and _nf.supports_stock(material)
         self.locks = tuple(locks)
         self.intent = intent
         self.faces = semantics and scene.source=='face'
@@ -216,13 +217,23 @@ class _Objective:
             if plan.material == 'neutral':
                 self._process = None
             else:
-                p = _catalog.balance_process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
+                if plan.asymmetric_dir:
+                    p = _nf.process_asym(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
+                    self._scan_spec = _nf.scan_spec_asym(plan.material, 'lab_scan_m') if _catalog.uses_scanner(plan.material, plan.paper) else None
+                    self._dir_k = _nf.dir_matrix(plan.material)
+                else:
+                    p = _catalog.balance_process(plan.material, one_light=plan.one_light, scene_wb=plan.scene_wb, paper=plan.paper)
+                    self._scan_spec = _catalog.scan_spec(plan.material, 'lab_scan_m') if _catalog.uses_scanner(plan.material, plan.paper) else None
+                    self._dir_k = None
                 self._process = p
-                self._scan_spec = _catalog.scan_spec(plan.material, 'lab_scan_m') if _catalog.uses_scanner(plan.material, plan.paper) else None
                 exposed = _spectra.expose(pts, _catalog.table(plan.material, spectrum, False))
                 log_x = np.log10(np.maximum(exposed / _material._MID, 1.e-12))
-                diff = log_x - log_x.mean(axis=1, keepdims=True)
-                self._base_h = log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7)
+                if self._dir_k is not None:
+                    self._log_x = log_x
+                    self._base_h = None
+                else:
+                    diff = log_x - log_x.mean(axis=1, keepdims=True)
+                    self._base_h = log_x + p.offsets + p.strength * .7 * np.tanh(diff / .7)
         self.baseline = self(_ZERO)
 
     def _eval_forward(self, controls):
@@ -232,9 +243,12 @@ class _Objective:
         p = self._process
         if p is None:
             return _material._neutral(self._points, controls, bias)
-        h = self._base_h + _material._LOG2 * controls.film_ev
-        if not p.paper:
-            h = h + p.correction @ bias
+        if self._dir_k is not None:
+            h = _nf.asym_h_eff(self._log_x + _material._LOG2 * controls.film_ev, p.film, p.offsets, self._dir_k)
+        else:
+            h = self._base_h + _material._LOG2 * controls.film_ev
+            if not p.paper:
+                h = h + p.correction @ bias
         d = _eval_curves(p.film.curves, h, p.film.lo, p.film.hi)
         if p.paper:
             lamp = p.lamp * 10.**(p.filters @ bias)[:, None]
@@ -389,7 +403,7 @@ def _explain(plan,start,end):
 
 
 def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid',
-              semantics=True, uncertainty=True, stock_aware=True, base=Controls(), one_light=False, scene_wb=None, paper=None):
+              semantics=True, uncertainty=True, stock_aware=True, base=Controls(), one_light=False, scene_wb=None, paper=None, asymmetric_dir=False):
     """Propose a delta on top of manual settings. Refused edits return exactly zero."""
     if material not in STOCKS or method not in ('grid','gradient','hybrid') or intent not in INTENTS:
         raise ValueError('Unknown material, solver or intent')
@@ -397,7 +411,7 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
     if set(locks)-set(FIELDS):
         raise ValueError('Unknown control lock')
     target = material if stock_aware else 'neutral'
-    plan = _Plan(scene,target,intent,semantics,locks,base,one_light=one_light,scene_wb=scene_wb,paper=paper)
+    plan = _Plan(scene,target,intent,semantics,locks,base,one_light=one_light,scene_wb=scene_wb,paper=paper,asymmetric_dir=asymmetric_dir)
     audit = dict(material=material, evaluated_material=target, intent=intent, method=method,
                  semantics=bool(semantics), uncertainty=bool(uncertainty), stock_aware=bool(stock_aware),
                  locks=list(locks), subject_source=plan.source, samples=len(plan.points),
@@ -489,7 +503,8 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
         if disputed or (risk<1. and compensating):
             fallback = recommend(scene,material,intent=intent,locks=locks+('film_ev',),
                                  method=method,semantics=semantics,uncertainty=uncertainty,
-                                 stock_aware=stock_aware,base=base,one_light=one_light,scene_wb=scene_wb,paper=paper)
+                                 stock_aware=stock_aware,base=base,one_light=one_light,scene_wb=scene_wb,paper=paper,
+                                 asymmetric_dir=asymmetric_dir)
             audit['evaluations'] += fallback.diagnostics['evaluations']
             # Test equivalence on the actual two guarded prints, including
             # any back-off from spectral transfer. A matched lightness range
@@ -500,7 +515,13 @@ def recommend(scene: Scene, material, *, intent='auto', locks=(), method='hybrid
             if (fallback.status=='apply' and not disputed and not tie and
                     not any(proposed.vector()[2:]+fallback.delta.vector()[2:])):
                 def lightness(delta):
-                    rgb = _catalog.balance_forward(plan.points,target,plan.base+delta,one_light=plan.one_light,scene_wb=plan.scene_wb,paper=plan.paper) if forward is _material.forward else forward(plan.points,target,plan.base+delta)
+                    if forward is _material.forward:
+                        if plan.asymmetric_dir:
+                            rgb = _nf.forward_asym(plan.points,target,plan.base+delta,one_light=plan.one_light,scene_wb=plan.scene_wb,paper=plan.paper)
+                        else:
+                            rgb = _catalog.balance_forward(plan.points,target,plan.base+delta,one_light=plan.one_light,scene_wb=plan.scene_wb,paper=plan.paper)
+                    else:
+                        rgb = forward(plan.points,target,plan.base+delta)
                     return _ciel(rgb@_LUMA)
                 drift = np.abs(lightness(fallback.delta)-lightness(proposed))
                 audit['evaluations'] += 2

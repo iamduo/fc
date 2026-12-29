@@ -189,6 +189,10 @@ class LibraryStore internal constructor(filesDir: File) {
             slideView = if (o.optString("slideView") == "lightbox") "lightbox" else "lab_scan",
             scans = scans,
             stockGrain = o.optBoolean("stockGrain", false),
+            highlightRecovery = o.optBoolean("highlightRecovery", false),
+            asymmetricDir = o.optBoolean("asymmetricDir", false),
+            twoPopGrain = o.optBoolean("twoPopGrain", false),
+            bayerChromaClean = o.optBoolean("bayerChromaClean", false),
             virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
             frozen = frozen,
             index = o.optInt("index", defaultIndex),
@@ -235,6 +239,10 @@ class LibraryStore internal constructor(filesDir: File) {
             })
         }
         put("stockGrain", edit.stockGrain)
+        put("highlightRecovery", edit.highlightRecovery)
+        put("asymmetricDir", edit.asymmetricDir)
+        put("twoPopGrain", edit.twoPopGrain)
+        put("bayerChromaClean", edit.bayerChromaClean)
         edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }
         edit.frozen?.let { d ->
             put("frozen", JSONObject().apply {

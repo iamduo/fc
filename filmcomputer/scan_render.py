@@ -18,7 +18,7 @@ import sys
 
 import numpy as np
 
-from . import balance, catalog, fast, halation, material, optics, papers, review, slide_view, spectra
+from . import balance, catalog, fast, halation, material, negative_fidelity, optics, papers, review, slide_view, spectra
 from .detail import _add_noise, _margin
 from .scan import ScanFinish, apply_scan_reference
 
@@ -97,14 +97,17 @@ def _slide_handle(path_str: str):
     return handle
 
 
-def _pregamut_paper_finish(d, p, controls, bias, stock, code):
+def _pregamut_paper_finish(d, p, controls, bias, stock, code, *, use_asym=False):
     """Exact pre-gamut linear sRGB after paper viewing, slide viewing, or Lab Scan M."""
     if p.paper is not None:
         lamp = p.lamp * 10.0 ** (p.filters @ bias)[:, None]
         paper_x = material._transmit(d, p.film.dye, lamp)
         e = np.log10(np.maximum(paper_x, 1e-15)) + material._LOG2 * controls.print_ev
         if catalog.uses_scanner(stock, code):
-            spec = review.scan_spec(stock, 'lab_scan_m') if stock in review.DEFAULTS else papers.scan_spec(stock, 'lab_scan_m')
+            if use_asym:
+                spec = negative_fidelity.scan_spec_asym(stock, 'lab_scan_m')
+            else:
+                spec = review.scan_spec(stock, 'lab_scan_m') if stock in review.DEFAULTS else papers.scan_spec(stock, 'lab_scan_m')
             return papers.scan_eval(e, spec)
         return material._transmit(p.paper.develop(e), p.paper.dye, p.view)
     return material._transmit(d, p.film.dye, p.view)
@@ -183,6 +186,8 @@ def pregamut_reference_crop(photo, recipe, x: int, y: int, width: int, height: i
     one_light = bool(cfg.use_one_light)
     scene_wb = balance.canonical_wb(recipe.scene_wb) if (not one_light and catalog.uses_lab_timing(film)) else None
     paper_code = cfg.active_paper
+    use_asym = bool(getattr(cfg, 'use_asymmetric_dir', False))
+    use_twopop = bool(getattr(cfg, 'use_two_pop_grain', False))
     custom_lamp = one_light or scene_wb is not None or bool(paper_code)
     pitch = f.gate_mm * 1000.0 / max(h, w)
     optic = catalog.optic(film)
@@ -190,25 +195,27 @@ def pregamut_reference_crop(photo, recipe, x: int, y: int, width: int, height: i
     top, left = max(y - pad, 0), max(x - pad, 0)
     bottom, right = min(h, y + height + pad), min(w, x + width + pad)
     tile = a[top:bottom, left:right]
-    base_proc = catalog.balance_process(film, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+    base_proc = (negative_fidelity.process_asym(film, one_light=one_light, scene_wb=scene_wb, paper=paper_code)
+                 if use_asym else catalog.balance_process(film, one_light=one_light, scene_wb=scene_wb, paper=paper_code))
     if cfg.extra_filter:
         from . import stock_lab
         if cfg.virtual:
             vp = stock_lab.process(cfg.virtual)
-            process = replace(base_proc, film=vp.film, strength=vp.strength) if custom_lamp else vp
+            process = replace(base_proc, film=vp.film, strength=vp.strength) if (custom_lamp or use_asym) else vp
         else:
             process = base_proc
         exposure = catalog.balance_exposure(film, process.film.sensitivity, cfg.extra_filter)
     elif cfg.virtual:
         from . import stock_lab
         vp = stock_lab.process(cfg.virtual)
-        process = replace(base_proc, film=vp.film, strength=vp.strength) if custom_lamp else vp
+        process = replace(base_proc, film=vp.film, strength=vp.strength) if (custom_lamp or use_asym) else vp
         exposure = catalog.exposure_table(film, process.film.sensitivity, 0, cfg.filtered)
     else:
         exposure = catalog.table(film, 0, cfg.filtered)
         process = base_proc
     if cfg.lightbox:
         process = slide_view.for_view(process, cfg.slide_view)
+    dir_k = negative_fidelity.dir_matrix(film, scale=negative_fidelity.dir_scale_for_process(film, process)) if use_asym else None
     bias = np.array([ctl.warmth, ctl.tint])
     step = max(1, material._TILE // max(1, tile.shape[1]))
     if not spatial:
@@ -216,9 +223,10 @@ def pregamut_reference_crop(photo, recipe, x: int, y: int, width: int, height: i
         for start in range(0, len(tile), step):
             block = tile[start:start + step].reshape(-1, 3)
             incident = spectra.expose(np.maximum(block.astype(float), 0.0), exposure)
-            density = material._density(incident, process, ctl, bias)
+            density = (negative_fidelity.density_asym(incident, process, ctl, dir_k)
+                       if dir_k is not None else material._density(incident, process, ctl, bias))
             result[start:start + step].reshape(-1, 3)[:] = _pregamut_paper_finish(
-                density, process, ctl, bias, film, paper_code)
+                density, process, ctl, bias, film, paper_code, use_asym=use_asym)
         return result
     field = np.empty(tile.shape, 'f')
     for start in range(0, len(tile), step):
@@ -234,13 +242,18 @@ def pregamut_reference_crop(photo, recipe, x: int, y: int, width: int, height: i
         optics._optical(field, pitch, optic, f.halation, f.diffusion, temp)
     for start in range(0, len(tile), step):
         cell = field[start:start + step].reshape(-1, 3)
-        cell[:] = material._density(cell.astype(float), process, ctl, bias)
+        cell[:] = (negative_fidelity.density_asym(cell.astype(float), process, ctl, dir_k)
+                   if dir_k is not None else material._density(cell.astype(float), process, ctl, bias))
     if f.diffusion:
         optics._adjacency(field, pitch, optic, f.diffusion, temp)
     del temp
     central = field if field.shape[:2] == (height, width) else field[y - top:y - top + height, x - left:x - left + width].copy()
     maximum = process.film.develop(np.full((1, 3), process.film.hi if process.paper else process.film.lo))[0]
-    if f.grain and cfg.use_area_grain:
+    if f.grain and use_twopop:
+        tp = (negative_fidelity.compute_two_pop_params(process.film, process.offsets, optic)
+              if cfg.virtual else negative_fidelity.two_pop_params(film))
+        negative_fidelity.add_noise_two_pop(central, (y, x), (h, w), film, f.seed, f.grain, pitch, maximum, tp)
+    elif f.grain and cfg.use_area_grain:
         if catalog.is_custom(film):
             catalog.add_noise(central, (y, x), (h, w), film, f.seed, f.grain, pitch, maximum)
         else:
@@ -250,7 +263,7 @@ def pregamut_reference_crop(photo, recipe, x: int, y: int, width: int, height: i
     pixels = central.reshape(-1, 3)
     for start in range(0, len(pixels), material._TILE):
         block = pixels[start:start + material._TILE]
-        block[:] = _pregamut_paper_finish(np.clip(block.astype(float), 0.0, maximum), process, ctl, bias, film, paper_code)
+        block[:] = _pregamut_paper_finish(np.clip(block.astype(float), 0.0, maximum), process, ctl, bias, film, paper_code, use_asym=use_asym)
     return central
 
 
@@ -287,14 +300,19 @@ def pregamut_accelerated(rgb: np.ndarray, cfg, t, checkpoint, cache=None) -> np.
             cache.store(rgb, key, field)
     checkpoint()
     out = field.ctypes.data
-    native.fc_develop(n, out, t.shift.ctypes.data, t.strength, t.film.ctypes.data)
+    if getattr(t, 'dir_k', None) is not None:
+        negative_fidelity.apply_develop_asym_cpu(field, t.shift, t.dir_k, t.film)
+    else:
+        native.fc_develop(n, out, t.shift.ctypes.data, t.strength, t.film.ctypes.data)
     if f.diffusion:
         fast._scatter(field, plane, temp, pitch, optic, f.halation, f.diffusion, inhibit=True)
     if f.diffusion or f.halation:
         del plane, temp
     checkpoint()
     if f.grain:
-        if cfg.use_area_grain:
+        if getattr(t, 'two_pop', None) is not None:
+            negative_fidelity.apply_grain_twopop_cpu(field, cfg.stock, int(f.seed), f.grain, pitch, t.inverse, t.two_pop)
+        elif cfg.use_area_grain:
             from . import grain_v2
             weights = grain_v2.kernel(optic.grain_um, pitch)
             radius = len(weights) // 2

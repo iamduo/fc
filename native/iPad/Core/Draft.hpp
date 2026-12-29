@@ -40,6 +40,10 @@ static void customize(Material &m,const char *path,const double *changes,double 
     shared.read(filters,filterCount);
     auto &film=m.film;
     m.strength+=changes[24];
+    if (m.useAsymDir && m.baseStrength > 1e-6) {
+        double dirScale = max(0.0, m.strength / m.baseStrength);
+        for (int i=0;i<3;i++) for (int j=0;j<3;j++) m.dirK[i][j] *= dirScale;
+    }
     const double lo=film.x.front(), hi=film.x.back();
     V bottom=film.develop({lo,lo,lo}),top=film.develop({hi,hi,hi});
     bool rebuild=false;
@@ -125,6 +129,22 @@ static void customize(Material &m,const char *path,const double *changes,double 
         float inv=1/ceiling[c];
         rebuild |= m.finv[c]!=inv;
         m.finv[c]=inv;
+    }
+    if (m.useTwoPopGrain) {
+        V dLo = develop({m.offsets[0] - 3.0 * logTwo, m.offsets[1] - 3.0 * logTwo, m.offsets[2] - 3.0 * logTwo});
+        V dMid = develop(m.offsets);
+        V dHi = develop({m.offsets[0] + 2.5 * logTwo, m.offsets[1] + 2.5 * logTwo, m.offsets[2] + 2.5 * logTwo});
+        for (int c = 0; c < 3; c++) {
+            double invM = 1.0 / max(ceiling[c], 1e-12);
+            m.tpPLo[c] = clamp(dLo[c] * invM, 0.0, 1.0);
+            double pMid = clamp(dMid[c] * invM, 0.0, 1.0);
+            m.tpPHi[c] = clamp(dHi[c] * invM, 0.0, 1.0);
+            double u = clamp((pMid - m.tpPLo[c]) / max(m.tpPHi[c] - m.tpPLo[c], 1e-6), 0.0, 1.0);
+            double fMid = u * u * (3.0 - 2.0 * u);
+            if (c == 2) fMid *= fMid;
+            double vMix = fMid * m.tpVFine + (1.0 - fMid) * m.tpVCoarse;
+            m.tpCalGain[c] = sqrt(m.tpVBase / max(vMix, 1e-12));
+        }
     }
     if (!rebuild) return;
     if (m.paper) {

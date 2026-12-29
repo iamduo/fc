@@ -30,12 +30,20 @@ extension Edit {
     var supportsHalation: Bool {
         stock_variant == nil || activeVariant?.isHighlightRecovery == true
     }
+    var negativeFidelityState: Bool? {
+        guard material == "negative", stock_variant == nil else { return nil }
+        let a = asymmetric_dir == true, t = two_pop_grain == true
+        let h = highlight_recovery == true, b = bayer_chroma_clean == true
+        if a && t && h && b { return true }
+        if !a && !t && !h && !b { return false }
+        return nil
+    }
     var versions: StockVersions {
         let list = stockVariants(for: stockID)
         return StockVersions(stock: stockID, area: area_grain, grain: stock_grain,
                              view: material == "reversal" ? effectiveSlideView : nil,
                              variant: stock_variant, variants: list.isEmpty ? nil : list,
-                             highlightRecovery: highlight_recovery)
+                             negativeFidelity: negativeFidelityState)
     }
     var versionedName: String {
         guard virtual == nil, let badge = versions.badge else { return stockName }
@@ -50,8 +58,18 @@ extension Edit {
         stock_variant = version.variant
         area_grain = version.areaGrain
         stock_grain = version.stockGrain ? true : nil
-        if let hr = version.highlightRecovery { highlight_recovery = hr ? true : nil }
-        else if version.variant != nil { highlight_recovery = nil }
+        if let fid = version.negativeFidelity {
+            let v: Bool? = fid ? true : nil
+            highlight_recovery = v
+            asymmetric_dir = v
+            two_pop_grain = v
+            bayer_chroma_clean = v
+        } else if version.variant != nil && material == "negative" {
+            highlight_recovery = nil
+            asymmetric_dir = nil
+            two_pop_grain = nil
+            bayer_chroma_clean = nil
+        }
         if let view = version.slideView { slide_view = view }
         switchScanOutput(from: prevKey)
     }
@@ -59,7 +77,11 @@ extension Edit {
         stock_variant = nil
         stock_grain = nil
         area_grain = true
-        highlight_recovery = stockID == "cinestill800t" ? true : nil
+        let isNeg = material == "negative"
+        highlight_recovery = isNeg ? true : nil
+        asymmetric_dir = isNeg ? true : nil
+        two_pop_grain = isNeg ? true : nil
+        bayer_chroma_clean = isNeg ? true : nil
     }
     mutating func setStock(_ id: String) {
         let prevKey = scanStorageKey
