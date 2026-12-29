@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film Computer (1) · a Phone (1)-era prototype</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --red:#D71921;
+  --paper:#efefec; --ink:#0d0d0d; --mute:#6d6d6a; --line:rgba(0,0,0,.12);
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;
+  --img:url("../../experiments/light-path/coast.webp");
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 32px}
+.dm circle{fill:currentColor}.dm circle.o{opacity:.12}
+.mono{font-family:var(--mono)}
+
+/* page */
+header.hero{padding:56px 0 28px;display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end;border-bottom:1px solid var(--line)}
+header.hero .title{display:flex;align-items:center;gap:18px}
+header.hero .reddot{width:14px;height:14px;border-radius:50%;background:var(--red)}
+header.hero .meta{font:11px/1.8 var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--mute);text-align:right}
+.brief{display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:32px;padding:28px 0 36px}
+.brief p{margin:0}
+.brief .lead{font-size:19px;line-height:1.45;letter-spacing:-.01em}
+.brief h3{margin:0 0 6px;font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.brief h3 b{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ink);margin-right:8px;vertical-align:1px}
+.brief .k{color:var(--mute);font-size:14px}
+.bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 14px;font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.seg2{display:inline-flex;border:1px solid var(--line);border-radius:16px;padding:2px}
+.seg2 button{height:26px;padding:0 12px;border-radius:13px;font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.seg2 button.on{background:var(--ink);color:var(--paper)}
+.bar .hint{flex-basis:100%;text-transform:none;letter-spacing:0;font-size:12px;margin-top:2px}
+.plain{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:15px;font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+section.part{padding:72px 0 0}
+.ph{display:grid;grid-template-columns:1fr 1.2fr;gap:40px;align-items:end;margin-bottom:24px}
+.ph .n{font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ph h2{margin:6px 0 0;font-size:36px;line-height:1.05;letter-spacing:-.025em;font-weight:500}
+.ph p{margin:0;color:#333}
+.fit{position:relative;width:100%}
+.board{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 30px 70px -20px rgba(0,0,0,.45)}
+.duo{display:grid;grid-template-columns:1.75fr 1fr;gap:36px;align-items:start;margin-top:36px}
+.notes{font-size:14px;color:#333}
+.notes h4{margin:0 0 6px;font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}
+.notes p{margin:0 0 18px}
+.notes ul{margin:0 0 18px;padding-left:18px}
+footer{margin:96px 0 0;padding:28px 0 60px;border-top:1px solid var(--line);font:11px/1.8 var(--mono);letter-spacing:.06em;color:var(--mute);display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+
+/* ---------- the app: shared by Mac and iPad ---------- */
+.fc{
+  --bg:#060606; --plate:rgba(255,255,255,.028); --edge:rgba(255,255,255,.15); --edge2:rgba(255,255,255,.07);
+  --trace:rgba(255,255,255,.075); --trace2:rgba(255,255,255,.2); --text:#f3f3f1; --dim:rgba(255,255,255,.52);
+  --track:rgba(255,255,255,.07); --stage:#0b0b0b; --glyph:#fff;
+  --lit:0 0 3px #fff,0 0 10px rgba(255,255,255,.65);
+  background:var(--bg);color:var(--text);font-family:var(--sans);display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none
+}
+.fc.white{
+  --bg:#dcdcd8; --plate:rgba(255,255,255,.42); --edge:rgba(0,0,0,.17); --edge2:rgba(0,0,0,.08);
+  --trace:rgba(0,0,0,.075); --trace2:rgba(0,0,0,.25); --text:#121212; --dim:rgba(0,0,0,.52);
+  --track:rgba(0,0,0,.12); --stage:#121212; --glyph:#111;
+  --lit:none;
+}
+/* White light can't read on a light plate, so lit glyphs in the white deck are drawn in ink. */
+.fc.white .top .gl{stroke:#111;filter:none}
+.fc.white .top .gt{stroke:rgba(0,0,0,.12)}
+.fc.white .coil .ring{filter:none}
+.mac{width:1280px;height:800px;border-radius:14px}
+.pad{width:1180px;height:820px;border-radius:30px;outline:14px solid #1b1b1b}
+.top{height:52px;flex:none;display:flex;align-items:center;padding:0 18px;gap:16px;border-bottom:1px solid var(--edge2);position:relative;z-index:3}
+.pad .top{height:62px;padding:0 22px}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:var(--edge)}
+.brand{display:flex;align-items:center;gap:9px;font-weight:500;font-size:15px;letter-spacing:-.01em}
+.brand .one{font:13px var(--mono);color:var(--dim)}
+.back{font-size:15px;display:flex;gap:6px;align-items:center}
+.stages{margin-left:64px;display:flex;align-items:center;gap:2px}
+.pad .stages{margin-left:40px}
+.stages svg{margin-right:8px}
+.stages button{height:30px;padding:0 12px;font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);border-radius:15px}
+.stages button.on{color:var(--text)}
+.pad .stages button{height:40px;padding:0 16px;font-size:13px}
+.tools{margin-left:auto;display:flex;gap:6px;align-items:center}
+.tb{height:30px;padding:0 11px;border-radius:15px;border:1px solid var(--edge);font:11px var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--dim);display:flex;align-items:center;gap:7px;white-space:nowrap}
+.pad .tb{height:40px;border-radius:20px;padding:0 14px;font-size:12px}
+.led{width:5px;height:5px;border-radius:50%;background:var(--track)}
+.tb.on{color:var(--text)}.tb.on .led{background:var(--glyph);box-shadow:var(--lit)}
+.sep{width:1px;height:18px;background:var(--edge2);margin:0 4px}
+.icon{width:30px;height:30px;display:grid;place-items:center;color:var(--dim)}
+.export{height:30px;padding:0 15px;border-radius:15px;background:var(--text);color:var(--bg);font-size:13px;font-weight:500}
+.pad .export{height:40px;border-radius:20px;padding:0 18px}
+
+.stage{flex:1;position:relative;background:var(--stage);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.pw{display:flex;align-items:center;gap:20px;margin-left:44px}
+.photo{position:relative;width:660px;height:440px;border-radius:2px;overflow:hidden;cursor:crosshair;touch-action:none;background:#000}
+.pad .photo{width:630px;height:420px}
+.img{position:absolute;inset:0;background:var(--img) center/cover;will-change:filter}
+.img.before{display:none}
+.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.slashline{stroke:#fff;stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px rgba(255,255,255,.8))}
+.wtag{position:absolute;top:10px;font:10px var(--mono);letter-spacing:.1em;color:#fff;text-transform:uppercase;text-shadow:0 1px 3px #000;display:none}
+.bracket{position:absolute;width:46px;height:46px;transform:translate(-50%,-50%);pointer-events:none}
+.meter{display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+.seg{width:4px;height:20px;border-radius:2px;background:var(--track);transition:background .08s,box-shadow .08s}
+.fc .stage .seg{background:rgba(255,255,255,.07)}
+.seg.on,.fc .stage .seg.on{background:#fff;box-shadow:0 0 2px #fff,0 0 7px rgba(255,255,255,.45)}
+.fc .stage .seg.on,.fc .stage .mdot.on{opacity:.82}
+.mdot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.07);margin-top:9px}
+.mdot.on{background:#fff;box-shadow:0 0 3px #fff,0 0 12px rgba(255,255,255,.75)}
+.mlabel{position:absolute;left:16px;bottom:-2px;writing-mode:vertical-rl;transform:rotate(180deg);font:9.5px var(--mono);letter-spacing:.14em;color:rgba(255,255,255,.55);white-space:nowrap}
+.stagecap{position:absolute;left:22px;top:16px;font:10px/1.7 var(--mono);letter-spacing:.12em;color:rgba(255,255,255,.4);text-transform:uppercase}
+.stagecap b{color:rgba(255,255,255,.85);font-weight:400}
+
+/* see-through */
+.xray{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:18px;perspective:1400px}
+.xstack{display:flex;align-items:flex-start}
+.xl{display:flex;flex-direction:column;align-items:center;gap:22px;margin-left:-70px;cursor:pointer}
+.xl:first-child{margin-left:0}
+.xp{width:250px;height:167px;transform:perspective(900px) rotateY(-50deg);transform-origin:50% 50%;border-radius:3px;outline:1px solid rgba(255,255,255,.25);box-shadow:-30px 20px 40px rgba(0,0,0,.6);transition:transform .5s cubic-bezier(.2,.8,.2,1),outline-color .2s;overflow:hidden}
+.xp i{position:absolute;inset:0;background:var(--img) center/cover}
+.xl:hover .xp{transform:perspective(900px) rotateY(-36deg) translateZ(20px)}
+.xl.on .xp{outline:2px solid #fff;box-shadow:0 0 4px #fff,0 0 18px rgba(255,255,255,.5),-30px 20px 40px rgba(0,0,0,.6)}
+.xl span{font:10px/1.5 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.5);text-align:center}
+.xl.on span{color:#fff}
+.xcap{font:11px var(--mono);letter-spacing:.08em;color:rgba(255,255,255,.55);max-width:640px;text-align:center}
+
+/* glyph view */
+.gview{position:absolute;inset:0;display:none;align-items:center;justify-content:center;gap:60px;background:#050505}
+.gview svg.back{height:92%}
+.g{fill:none;stroke-linecap:round}
+.gt{stroke:rgba(255,255,255,.06)}
+.gl{stroke:#fff;opacity:0;transition:opacity .12s}
+.gl.on{opacity:1}.gl.dim{opacity:.32}
+.gl.breath{animation:breath 1.6s ease-in-out infinite}
+@keyframes breath{50%{opacity:.25}}
+.legend{width:300px;color:#fff}
+.legend .row{display:grid;grid-template-columns:96px 1fr;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.1);font:11px/1.5 var(--mono);letter-spacing:.06em}
+.legend .row span:first-child{color:rgba(255,255,255,.45);text-transform:uppercase}
+.legend h5{margin:0 0 12px;font:11px var(--mono);letter-spacing:.14em;color:rgba(255,255,255,.55)}
+.legend button{margin-top:16px;height:34px;padding:0 16px;border-radius:17px;border:1px solid rgba(255,255,255,.3);font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#fff}
+
+/* transparent back: the deck */
+.deck{height:236px;flex:none;position:relative;display:grid;grid-template-columns:262px 1fr 292px;gap:14px;padding:14px 16px 18px;border-top:1px solid var(--edge2)}
+.pad .deck{height:262px;grid-template-columns:250px 1fr 272px;padding:16px 20px 22px}
+.pcb{position:absolute;left:0;top:0;pointer-events:none}
+.pcb path{fill:none;stroke:var(--trace);stroke-width:1.2}
+.pcb circle{fill:none;stroke:var(--trace);stroke-width:1.2}
+.pcb rect{fill:none;stroke:var(--trace);stroke-width:1.2}
+.pcb text{fill:var(--trace);font:8px var(--mono);letter-spacing:.14em}
+.pcb text.rev{fill:var(--trace2)}
+.pcb .flex{stroke:var(--trace2);stroke-width:1;opacity:.6}
+.pcb .pulse{stroke:var(--glyph);stroke-width:2;stroke-dasharray:60 4000;stroke-dashoffset:60;opacity:0}
+.pcb .pulse.go{animation:pulse .9s ease-out}
+@keyframes pulse{0%{stroke-dashoffset:60;opacity:1}90%{opacity:1}100%{stroke-dashoffset:-1400;opacity:0}}
+.mod{position:relative;border:1px solid var(--edge);border-radius:18px;background:var(--plate);padding:13px 16px;min-width:0}
+.sc{position:absolute;width:8px;height:8px;border-radius:50%;border:1px solid var(--edge);background:linear-gradient(45deg,transparent 44%,var(--edge) 44% 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--edge) 44% 56%,transparent 56%)}
+.print{position:absolute;right:16px;bottom:7px;font:8.5px var(--mono);letter-spacing:.16em;color:var(--trace2)}
+.lbl{font:10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.stockname{font-size:23px;font-weight:500;letter-spacing:-.02em;margin-top:5px;display:flex;align-items:center;gap:6px}
+.stockname small{font-size:13px;color:var(--dim)}
+.meta{font:11px var(--mono);letter-spacing:.06em;color:var(--dim);margin-top:2px}
+.frames{display:flex;align-items:center;gap:8px;margin-top:13px;font:11px var(--mono);color:var(--dim)}
+.fdots{display:flex;gap:2.4px;margin-top:7px}
+.fdots i{width:3.6px;height:3.6px;border-radius:50%;background:var(--track)}
+.fdots i.on{background:var(--glyph);box-shadow:var(--lit)}
+.fdots i.cur{transform:scale(1.6)}
+.trow{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:4px}
+.trow button{height:26px;padding:0 9px;border-radius:13px;font:10.5px var(--mono);letter-spacing:.06em;color:var(--dim);border:1px solid transparent}
+.trow button.on{border-color:var(--edge);color:var(--text)}
+.pad .trow button{height:34px;padding:0 12px}
+.ch{display:flex;align-items:center;gap:10px;height:24px}
+.ch .nm{font-size:15px;font-weight:500;display:flex;align-items:center;gap:8px}
+.rdot{width:7px;height:7px;border-radius:50%;background:var(--red);display:none}
+.rdot.on{display:block}
+.ch .ev{font:11px var(--mono);color:var(--dim)}
+.ch .note{margin-left:auto;font:10.5px var(--mono);letter-spacing:.06em;color:var(--dim)}
+.pill{height:24px;padding:0 11px;border-radius:12px;border:1px solid var(--edge);font:10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;display:flex;align-items:center;gap:6px;margin-left:14px}
+.pv{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
+.pv button{position:relative;height:68px;border-radius:7px;background-image:var(--img);background-size:520%;outline:1px solid var(--edge2);outline-offset:0;overflow:hidden}
+.pad .pv button{height:82px}
+.pv button.cur{outline:2px solid var(--text)}
+.pv span{position:absolute;left:6px;bottom:4px;font:10px var(--mono);color:#fff;text-shadow:0 1px 2px #000,0 0 6px rgba(0,0,0,.7)}
+.ruler{position:relative;height:46px;margin-top:6px;cursor:ew-resize;touch-action:none}
+.tk{position:absolute;top:11px;width:2px;height:2px;border-radius:50%;background:var(--dim);transform:translateX(-50%)}
+.tk.M{width:4px;height:4px;top:10px;background:var(--text)}
+.tl{position:absolute;top:20px;font:10px var(--mono);color:var(--dim);transform:translateX(-50%)}
+.tl.z{color:var(--text)}
+.needle{position:absolute;top:0;height:20px;width:2px;background:var(--red);transform:translateX(-50%)}
+.needle::before{content:"";position:absolute;left:50%;top:-1px;width:7px;height:7px;border-radius:50%;background:var(--red);transform:translateX(-50%)}
+.rend{position:absolute;bottom:0;font:9.5px var(--mono);color:var(--dim)}
+.lab{display:grid;grid-template-columns:112px 1fr;gap:14px;align-items:center;padding-right:12px}
+.lab .coil{width:112px;height:112px}
+.coil{position:relative;width:120px;height:120px;cursor:pointer;display:grid;place-items:center;color:var(--text)}
+.coil svg.c{position:absolute;inset:0}
+.coil .ring{fill:none;stroke:var(--glyph);stroke-width:3.4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transform:rotate(-90deg);transform-origin:60px 60px;transition:stroke-dashoffset .25s}
+.coil .ring.on{stroke-dashoffset:0}
+.coil .ring.metering{animation:draw 1.1s cubic-bezier(.3,.6,.2,1)}
+@keyframes draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+.coil .tot{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px}
+.coil .tot small{font:8.5px var(--mono);letter-spacing:.14em;color:var(--dim)}
+.labhead{display:flex;align-items:center;gap:8px}
+.labhead b{font-size:15px;font-weight:500}
+.status{font:10px/1.5 var(--mono);color:var(--dim);margin-top:3px;letter-spacing:.03em;min-height:30px}
+.reads{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:6px;margin-top:16px;border-top:1px solid var(--edge2);padding-top:10px}
+.reads div{font:13.5px var(--mono);white-space:nowrap}
+.reads span{display:block;font:9px var(--mono);letter-spacing:.14em;color:var(--dim);margin-bottom:3px}
+.reads .t{color:var(--text)}
+
+/* glyph vocabulary */
+table.voc{width:100%;border-collapse:collapse;font-size:14px}
+table.voc th{text-align:left;font:10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);font-weight:400;padding:0 12px 10px 0;border-bottom:1px solid var(--line)}
+table.voc td{padding:14px 16px 14px 0;border-bottom:1px solid var(--line);vertical-align:middle}
+table.voc td:first-child{width:118px}
+.vg{width:96px;height:64px;background:#060606;border-radius:12px;display:grid;place-items:center}
+.vg svg{overflow:visible}
+.vg .gl{opacity:1}
+.chase .gl{animation:chase 2.4s steps(1) infinite}
+@keyframes chase{0%{opacity:.08}50%{opacity:1}}
+.sweep{stroke-dasharray:100;animation:sweep 2.6s cubic-bezier(.3,.6,.2,1) infinite}
+@keyframes sweep{0%{stroke-dashoffset:100}55%,100%{stroke-dashoffset:0}}
+.fillup .gl{animation:fillup 3s steps(1) infinite}
+@keyframes fillup{0%{opacity:.07}}
+
+/* library */
+.libboard{background:#060606;color:#f3f3f1;border-radius:18px;padding:26px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px;position:relative;overflow:hidden}
+.roll{position:relative;border:1px solid rgba(255,255,255,.15);border-radius:20px;padding:14px;background:rgba(255,255,255,.025)}
+.can{position:relative;height:126px;border-radius:14px;border:1px solid rgba(255,255,255,.14);overflow:hidden;background:repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 1px,transparent 1px 9px)}
+.can .spool{position:absolute;left:-26px;top:50%;width:76px;height:76px;border-radius:50%;transform:translateY(-50%);border:1px solid rgba(255,255,255,.18);background:repeating-radial-gradient(circle,rgba(255,255,255,.12) 0 1px,transparent 1px 5px)}
+.strip{position:absolute;left:44px;right:-40px;top:24px;height:78px;display:flex;gap:4px;padding:13px 0;background:#141414;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.strip::before,.strip::after{content:"";position:absolute;left:0;right:0;height:6px;background:radial-gradient(circle,rgba(255,255,255,.35) 1.4px,transparent 1.8px) 0 0/9px 6px}
+.strip::before{top:3px}.strip::after{bottom:3px}
+.strip i{flex:none;width:78px;height:52px;background:var(--img);background-size:300%}
+.roll:hover .strip{transform:translateX(-60px)}
+.roll h4{margin:14px 0 0;font-size:17px;font-weight:500;letter-spacing:-.01em}
+.roll .m{font:10.5px var(--mono);letter-spacing:.07em;color:rgba(255,255,255,.5);margin-top:2px}
+.roll .fd{display:flex;gap:2.6px;margin-top:12px;flex-wrap:wrap}
+.roll .fd i{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.08)}
+.roll .fd i.on{background:#fff;box-shadow:0 0 3px #fff,0 0 8px rgba(255,255,255,.55)}
+.roll .cnt{position:absolute;right:16px;top:156px}
+.roll:hover .fd i.on{animation:chase2 1.2s steps(1) infinite;animation-delay:calc(var(--i) * 30ms)}
+@keyframes chase2{0%{opacity:.25}20%{opacity:1}}
+
+/* stock lab teardown */
+.labboard{background:#060606;color:#f3f3f1;border-radius:18px;padding:26px 30px;display:grid;grid-template-columns:640px 1fr;gap:30px;align-items:center}
+.tear polygon{fill:rgba(255,255,255,.035);stroke:rgba(255,255,255,.28);stroke-width:1;cursor:pointer;transition:fill .15s}
+.tear g:hover polygon{fill:rgba(255,255,255,.08)}
+.tear g.on polygon{stroke:#fff;stroke-width:2;filter:url(#glow);fill:rgba(255,255,255,.07)}
+.tear line{stroke:rgba(255,255,255,.22);stroke-dasharray:2 3}
+.tear text{fill:rgba(255,255,255,.55);font:10px var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+.tear g.on text{fill:#fff}
+.tear .sw{stroke:none}
+.spec h3{margin:0;font-size:24px;font-weight:500;letter-spacing:-.02em}
+.spec .k{font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.5);margin-top:4px}
+.spec p{color:rgba(255,255,255,.72);font-size:14px;margin:14px 0 18px;min-height:44px}
+.plot{display:block;cursor:crosshair}
+.plot circle{fill:#fff;opacity:.08}
+.plot circle.on{opacity:.95}
+.plot circle.hl{fill:var(--red);opacity:1}
+.axis{display:flex;justify-content:space-between;font:10px var(--mono);color:rgba(255,255,255,.45);margin-top:6px}
+.readout{display:flex;gap:28px;margin-top:16px;font:12px var(--mono);border-top:1px solid rgba(255,255,255,.12);padding-top:12px}
+.readout span{display:block;font-size:9px;letter-spacing:.14em;color:rgba(255,255,255,.45)}
+.caveat{font:10.5px var(--mono);color:rgba(255,255,255,.4);margin-top:14px;letter-spacing:.03em}
+
+/* system */
+.sys{display:grid;grid-template-columns:repeat(3,1fr);gap:36px}
+.sw2{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.sw2 i{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);flex:none}
+.sw2 code{margin-left:auto;font:11px var(--mono);color:var(--mute)}
+.sys h4{margin:0 0 10px;font:11px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.sys p,.sys li{font-size:13.5px;color:#333}
+.sys ul{padding-left:18px;margin:0}
+.sys li{margin-bottom:8px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:960px){.brief,.ph,.duo,.sys{grid-template-columns:1fr}.libboard{grid-template-columns:1fr 1fr}.labboard{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="glow" filterUnits="userSpaceOnUse" x="-2000" y="-2000" width="6000" height="6000"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs></svg>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="title"><span id="heroTitle"></span><span class="reddot" title="The only red: a recorded edit"></span></div>
+    <div class="meta">Prototype 03 · HTML mockup<br>Nothing × Film Computer<br>Branch prototype/nothing-phone-1</div>
+  </header>
+
+  <div class="brief">
+    <p class="lead">Summer 2022. Nothing has just shipped Phone (1), with a clear back, a Glyph Interface of light strips and an OS drawn in dots. Film Computer hires the same team to build its darkroom. This is the first prototype they would show.</p>
+    <div><h3><b></b>Transparent</h3><p class="k">Show what the software does, not ornaments. The control deck is a clear back over the pipeline it drives. See-through opens the photograph into the layers that made it.</p></div>
+    <div><h3><b></b>Glyph</h3><p class="k">Light reports a change, then holds still. Four zones map to the Phone (1) back: Lab Tech, Wipe, stage and render. Turn on Glyph view and you can read them from across the room.</p></div>
+    <div><h3><b></b>Dot</h3><p class="k">Big numbers are drawn on a dot grid and labels use monospace. Red appears in one place only, a recorded manual offset. It never signals a warning.</p></div>
+  </div>
+
+  <div class="bar">
+    <span>Chassis</span>
+    <span class="seg2" id="chassis"><button class="on" data-c="black">Black</button><button data-c="white">White</button></span>
+    <button class="plain" id="reset">Reset</button>
+    <span class="hint">Drag the ruler or a preview · click the coil to switch Lab Tech · try Wipe, See-through and Glyph view · ← → nudge by 0.10, ⇧ by 0.01</span>
+  </div>
+  <div class="fit" id="fitMac"><div class="board fc mac" id="mac"></div></div>
+
+  <div class="duo">
+    <div class="fit" id="fitPad"><div class="board fc pad" id="pad"></div></div>
+    <div class="notes">
+      <h4>Same darkroom on iPad</h4>
+      <p>Both screens share one state, so a change on Mac shows up here as it happens, and the reverse. The same goes for Library, Stock Lab, Lab Tech, adjustment ranges, previews and recipes. Only the input changes.</p>
+      <ul>
+        <li>Targets grow to 40 pt and previews to 82 pt.</li>
+        <li>Sweep across the previews and lift to keep a value. Slide off the row to cancel.</li>
+        <li>The Wipe slash follows your finger. On Mac it follows the pointer.</li>
+        <li>Glyph view takes over the stage while a roll exports, so you can put the iPad down and watch from across the room.</li>
+      </ul>
+      <h4>What this mockup leaves alone</h4>
+      <p>The renderer, stock profiles, recipe format and existing edits stay as they are. The brightness on screen is a CSS approximation for the mockup. It doesn't come from the film model.</p>
+    </div>
+  </div>
+
+  <section class="part" id="glyphs">
+    <div class="ph"><div><div class="n">01 — Glyph vocabulary</div><h2>Six lights, one meaning each</h2></div>
+      <p>Each Phone (1) light zone becomes one part of the darkroom. Glyphs sit outside the picture so they never tint what you're judging. The Wipe slash is the one exception, because you drag it. They dim while Inspect is open. With Reduce Motion on, they switch state without sweeping.</p></div>
+    <table class="voc" id="voc"></table>
+  </section>
+
+  <section class="part" id="library">
+    <div class="ph"><div><div class="n">02 — Library</div><h2>Rolls in clear cartridges</h2></div>
+      <p>Each roll looks like a see-through canister with its frames on the strip inside. Hover to advance the film. The dot row works like a frame counter, one dot per exposure, and lit dots are frames you've developed. The roll card works the same on Mac and iPad.</p></div>
+    <div class="libboard" id="lib"></div>
+  </section>
+
+  <section class="part" id="stocklab">
+    <div class="ph"><div><div class="n">03 — Stock Lab</div><h2>A teardown of the film</h2></div>
+      <p>The phone was sold on its exploded view, so Stock Lab opens on one too. Select a layer to read its response on the same 81-sample, 380–780 nm grid that Stock Lab uses. Hover the plot to read a wavelength.</p></div>
+    <div class="labboard">
+      <svg class="tear" id="tear" viewBox="0 0 640 470" width="640" height="470"></svg>
+      <div class="spec" id="spec"></div>
+    </div>
+  </section>
+
+  <section class="part" id="system">
+    <div class="ph"><div><div class="n">04 — System</div><h2>What carries into native</h2></div>
+      <p>The system is small enough to rebuild in SwiftUI and share between Mac and iPad. The current brand mark and coral signal stay in the shipping app until this direction is chosen.</p></div>
+    <div class="sys">
+      <div>
+        <h4>Colour</h4>
+        <div class="sw2"><i style="background:#060606"></i>Chassis black<code>#060606</code></div>
+        <div class="sw2"><i style="background:#dcdcd8"></i>Chassis white<code>#DCDCD8</code></div>
+        <div class="sw2"><i style="background:linear-gradient(135deg,rgba(255,255,255,.6),rgba(255,255,255,.1)),#888"></i>Clear plate · 3% white<code>rgba</code></div>
+        <div class="sw2"><i style="background:#fff;box-shadow:0 0 8px #fff,inset 0 0 0 1px #ccc"></i>Glyph light<code>#FFFFFF + glow</code></div>
+        <div class="sw2"><i style="background:#D71921"></i>Recorded edit · only red<code>#D71921</code></div>
+      </div>
+      <div>
+        <h4>Type</h4>
+        <p><span style="font-size:22px;font-weight:500;letter-spacing:-.02em">Portra 400</span><br>Names in Helvetica Neue, medium weight.</p>
+        <p><span class="mono" style="font-size:13px;letter-spacing:.1em">MANUAL 0.00 · LAB +0.30</span><br>Readings and labels in monospace, all caps.</p>
+        <p><span id="typeDots"></span><br>Values you watch, drawn on a 5 × 7 dot grid. Unlit dots appear only on the Lab Tech dial.</p>
+      </div>
+      <div>
+        <h4>Native mapping</h4>
+        <ul>
+          <li><b>Glyph</b>: one SwiftUI <span class="mono">Canvas</span> view in the shared brand file, with ring, strip, slash and dot shapes, used by both apps.</li>
+          <li><b>Clear deck</b>: a material plate over a static trace drawing, rasterized once per size so slider drags stay smooth.</li>
+          <li><b>See-through</b>: four existing preview passes (scene, negative, output, finish). No new renders.</li>
+          <li><b>Glyph view</b>: on Mac when the window is in the background during export, and on iPad when you choose it.</li>
+          <li>Open question: should the stage ring replace the Develop, Output and Finish labels, or stay beside them?</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Film Computer (1) · interface study · no renderer, stock or recipe changes</span>
+    <span>Sample artwork: generated coastal scene (experiments/light-path)</span>
+  </footer>
+</div>
+
+<script>
+/* ---------- dot matrix ---------- */
+const F={
+'0':['01110','10001','10011','10101','11001','10001','01110'],'1':['00100','01100','00100','00100','00100','00100','01110'],
+'2':['01110','10001','00001','00010','00100','01000','11111'],'3':['11111','00010','00100','00010','00001','10001','01110'],
+'4':['00010','00110','01010','10010','11111','00010','00010'],'5':['11111','10000','11110','00001','00001','10001','01110'],
+'6':['00110','01000','10000','11110','10001','10001','01110'],'7':['11111','00001','00010','00100','01000','01000','01000'],
+'8':['01110','10001','10001','01110','10001','10001','01110'],'9':['01110','10001','10001','01111','00001','00010','01100'],
+'+':['00000','00100','00100','11111','00100','00100','00000'],'-':['00000','00000','00000','11111','00000','00000','00000'],
+'.':['00','00','00','00','00','11','11'],' ':['000','000','000','000','000','000','000'],
+'(':['00010','00100','01000','01000','01000','00100','00010'],')':['01000','00100','00010','00010','00010','00100','01000'],
+'/':['00001','00010','00010','00100','01000','01000','10000'],
+'A':['01110','10001','10001','11111','10001','10001','10001'],'B':['11110','10001','10001','11110','10001','10001','11110'],
+'C':['01110','10001','10000','10000','10000','10001','01110'],'D':['11100','10010','10001','10001','10001','10010','11100'],
+'E':['11111','10000','10000','11110','10000','10000','11111'],'F':['11111','10000','10000','11110','10000','10000','10000'],
+'G':['01110','10001','10000','10111','10001','10001','01111'],'H':['10001','10001','10001','11111','10001','10001','10001'],
+'I':['01110','00100','00100','00100','00100','00100','01110'],'K':['10001','10010','10100','11000','10100','10010','10001'],
+'L':['10000','10000','10000','10000','10000','10000','11111'],'M':['10001','11011','10101','10101','10001','10001','10001'],
+'N':['10001','10001','11001','10101','10011','10001','10001'],'O':['01110','10001','10001','10001','10001','10001','01110'],
+'P':['11110','10001','10001','11110','10000','10000','10000'],'R':['11110','10001','10001','11110','10100','10010','10001'],
+'S':['01111','10000','10000','01110','00001','00001','11110'],'T':['11111','00100','00100','00100','00100','00100','00100'],
+'U':['10001','10001','10001','10001','10001','10001','01110'],'V':['10001','10001','10001','10001','10001','01010','00100'],
+'W':['10001','10001','10001','10101','10101','10101','01010'],'X':['10001','10001','01010','00100','01010','10001','10001'],
+'Y':['10001','10001','01010','00100','00100','00100','00100']};
+function dm(str,{d=3,off=false}={}){
+  let x=0,dots='';
+  for(const ch of str.toUpperCase()){
+    const g=F[ch]||F[' '],w=g[0].length;
+    g.forEach((row,ry)=>{for(let cx=0;cx<w;cx++){const on=row[cx]==='1';if(on||off)dots+=`<circle cx="${((x+cx)*d+d/2).toFixed(1)}" cy="${(ry*d+d/2).toFixed(1)}" r="${(d*.4).toFixed(2)}"${on?'':' class="o"'}/>`;}});
+    x+=w+1;
+  }
+  x=Math.max(0,x-1);
+  return `<svg class="dm" width="${x*d}" height="${7*d}" viewBox="0 0 ${x*d} ${7*d}" aria-label="${str}">${dots}</svg>`;
+}
+const fmt=v=>Math.abs(v)<.005?'0.00':(v>0?'+':'-')+Math.abs(v).toFixed(2);
+const fmtU=v=>fmt(v).replace('-','−');
+
+/* ---------- geometry helpers ---------- */
+function arc(cx,cy,r,a0,a1){const p=a=>[cx+r*Math.sin(a*Math.PI/180),cy-r*Math.cos(a*Math.PI/180)];const[x0,y0]=p(a0),[x1,y1]=p(a1);return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1-a0>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;}
+const STAGES=['develop','output','finish'];
+const ARCS={develop:[10,80],output:[100,170],finish:[190,260],export:[280,350]};
+function stageRing(size=22){
+  const c=size/2,r=size/2-2.5;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${Object.entries(ARCS).map(([k,[a,b]])=>`<path class="g gt" stroke-width="2.4" d="${arc(c,c,r,a,b)}"/><path class="g gl" data-g="arc-${k}" stroke-width="2.4" d="${arc(c,c,r,a,b)}" filter="url(#glow)"/>`).join('')}</svg>`;
+}
+function mark(){ /* the Film Computer rays, drawn in dots */
+  const rays=[[1,14,2],[7,18,5],[13,21,10],[19,24,15],[25,27,20]];let s='';
+  rays.forEach(([b,x,y])=>{for(let t=0;t<=1.001;t+=.25){s+=`<circle cx="${(b+(x-b)*t).toFixed(1)}" cy="${(24+(y-24)*t).toFixed(1)}" r="1.35" fill="currentColor"/>`;}});
+  return `<svg width="26" height="23" viewBox="0 0 30 26">${s}</svg>`;
+}
+
+/* ---------- state ---------- */
+const CTRL={
+  develop:{name:'Film Exposure',min:-3,max:3,note:'Light reaching the film',side:'Output · Endura ›'},
+  output:{name:'Print Exposure',min:-2,max:2,note:'More light, darker print',side:'Endura ▾'},
+  finish:{name:'Digital Exposure',min:-2,max:2,note:'After the chosen output',side:'Tone ›'}
+};
+const fresh=()=>({stage:'develop',v:{develop:0,output:0,finish:0},lab:.3,labOn:true,hover:null,wipe:false,wipePos:42,xray:false,flip:false,chassis:'black',bx:58,by:54,render:8,proof:true,exportN:null,meter:''});
+let S=fresh();
+function ev(over){
+  const v={...S.v};if(over)v[over[0]]=over[1];
+  return v.develop*.55+(S.labOn?S.lab:0)*.55-v.output*.5+v.finish*.75;
+}
+const look=e=>`brightness(${Math.pow(2,e*.75).toFixed(3)}) contrast(1.04) saturate(1.06)`;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ---------- build one darkroom (Mac or iPad) ---------- */
+function screws(){return ['left:7px;top:7px','right:7px;top:7px','left:7px;bottom:7px','right:7px;bottom:7px'].map(p=>`<i class="sc" style="${p}"></i>`).join('');}
+function pcb(W,H,seed){
+  let s=seed;const r=()=>(s=(s*16807)%2147483647)/2147483647;let p='';
+  for(let i=0;i<38;i++){
+    let x=Math.round(r()*W/8)*8,y=r()<.5?0:H;const dir=y?-1:1;let d=`M${x} ${y}`;
+    y+=dir*(14+r()*H*.45);d+=`L${x} ${y.toFixed(0)}`;
+    const dx=(r()<.5?-1:1)*(8+r()*26);x+=dx;y+=dir*Math.abs(dx);d+=`L${x.toFixed(0)} ${y.toFixed(0)}`;
+    x+=(r()<.5?-1:1)*(24+r()*150);d+=`L${x.toFixed(0)} ${y.toFixed(0)}`;
+    p+=`<path d="${d}"/><circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="2.4"/>`;
+  }
+  const chips=[[W*.08,H*.62,70,34,'FC1-STK'],[W*.36,H*.18,120,28,'DEV / OUT / FIN'],[W*.6,H*.7,90,30,'PREVIEW GPU'],[W*.84,H*.2,74,40,'LAB TECH IC']];
+  chips.forEach(([x,y,w,h,t])=>{p+=`<rect x="${x.toFixed(0)}" y="${y.toFixed(0)}" width="${w}" height="${h}" rx="3"/><text x="${(x+6).toFixed(0)}" y="${(y+h+11).toFixed(0)}">${t}</text>`;});
+  const fy=H-8;let flex='';for(let k=0;k<4;k++)flex+=`<path class="flex" d="M24 ${fy-k*2.2}H${W-24}"/>`;
+  return `<svg class="pcb" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${p}${flex}<path class="pulse" d="M24 ${fy-3}H${W-24}"/><text class="rev" x="${W-210}" y="${H-14}">FILM COMPUTER (1) · REV A · 2022</text></svg>`;
+}
+function backSvg(){
+  const segs=[...Array(8)].map((_,i)=>{const y1=548-i*9,y0=y1-6.5;return `<path class="g gt" stroke-width="6" d="M180 ${y0}V${y1}"/><path class="g gl" data-g="s${i}" stroke-width="6" d="M180 ${y0}V${y1}" filter="url(#glow)"/>`;}).join('');
+  const coil=[...Array(9)].map((_,i)=>`<circle cx="180" cy="335" r="${32+i*8}" fill="none" stroke="rgba(255,255,255,.07)"/>`).join('');
+  const arcs=Object.entries(ARCS).map(([k,[a,b]])=>`<path class="g gt" stroke-width="7" d="${arc(180,335,124,a+3,b-3)}"/><path class="g gl" data-g="big-${k}" stroke-width="7" d="${arc(180,335,124,a+3,b-3)}" filter="url(#glow)"/>`).join('');
+  return `<svg class="back" viewBox="0 0 360 620">
+    <rect x="8" y="8" width="344" height="604" rx="44" fill="none" stroke="rgba(255,255,255,.18)"/>
+    <rect x="18" y="18" width="324" height="584" rx="36" fill="none" stroke="rgba(255,255,255,.06)"/>
+    <circle cx="96" cy="84" r="15" fill="none" stroke="rgba(255,255,255,.2)"/><circle cx="96" cy="128" r="15" fill="none" stroke="rgba(255,255,255,.2)"/>
+    <circle class="g gt" cx="96" cy="106" r="50" stroke-width="7"/><circle class="g gl" data-g="lab" cx="96" cy="106" r="50" stroke-width="7" filter="url(#glow)"/>
+    <path class="g gt" stroke-width="7" d="M292 46L236 156"/><path class="g gl" data-g="slash" stroke-width="7" d="M292 46L236 156" filter="url(#glow)"/>
+    ${coil}${arcs}${segs}
+    <circle class="g gt" cx="180" cy="572" r="4" stroke-width="5"/><circle class="g gl" data-g="dot" cx="180" cy="572" r="4" stroke-width="5" fill="#fff" filter="url(#glow)"/>
+    <text x="40" y="596" fill="rgba(255,255,255,.25)" font-family="ui-monospace,Menlo,monospace" font-size="8" letter-spacing="2">FILM COMPUTER (1)</text>
+  </svg>`;
+}
+function build(root,pad){
+  const W=pad?1180:1280,H=pad?262:236;
+  root.innerHTML=`
+  <div class="top">
+    ${pad?`<button class="back">‹ Library</button>`:`<div class="lights"><i></i><i></i><i></i></div><div class="brand">${mark()}<span>Film Computer</span><span class="one">(1)</span></div>`}
+    <nav class="stages">${stageRing(pad?26:22)}${STAGES.map(s=>`<button data-stage="${s}">${s}</button>`).join('')}</nav>
+    <div class="tools">
+      <button class="tb" data-t="wipe"><i class="led"></i>Wipe</button>
+      <button class="tb" data-t="xray"><i class="led"></i>See-through</button>
+      <button class="tb" data-t="flip"><i class="led"></i>Glyph view</button>
+      ${pad?'':`<span class="sep"></span><button class="tb">Proofs</button><span class="icon">↶</span><span class="icon">↷</span>`}
+      <button class="export" data-t="export">Export ↗</button>
+    </div>
+  </div>
+  <div class="stage">
+    <div class="stagecap" data-k="cap"></div>
+    <div class="pw" data-k="pw">
+      <div class="photo" data-k="photo">
+        <div class="img" data-k="img"></div><div class="img before" data-k="before"></div>
+        <svg class="overlay" viewBox="0 0 100 100" preserveAspectRatio="none"><line class="slashline" data-k="slash" x1="0" y1="0" x2="0" y2="100" style="display:none"/></svg>
+        <span class="wtag" data-k="wl" style="left:12px">Saved</span><span class="wtag" data-k="wr" style="right:12px">Draft</span>
+        <svg class="bracket" data-k="bracket" viewBox="0 0 46 46"><path d="M2 12V2H12M34 2H44V12M44 34V44H34M12 44H2V34" fill="none" stroke="#fff" stroke-width="1.6"/></svg>
+      </div>
+      <div class="meter">${[...Array(8)].map((_,i)=>`<i class="seg" data-s="${7-i}"></i>`).join('')}<i class="mdot" data-k="mdot"></i><span class="mlabel" data-k="mlabel"></span></div>
+    </div>
+    <div class="xray" data-k="xray">
+      <div class="xstack">
+        ${[['scene','01 Scene'],['develop','02 Negative'],['output','03 Endura print'],['finish','04 Finish']].map(([k,l])=>`<div class="xl" data-x="${k}"><div class="xp" style="position:relative"><i data-xp="${k}"></i></div><span>${l}</span></div>`).join('')}
+      </div>
+      <div class="xcap">The same frame, opened into the passes that made it. Select a layer to open its stage.</div>
+    </div>
+    <div class="gview" data-k="gview">${backSvg()}
+      <div class="legend"><h5>GLYPH VIEW · PUT IT DOWN AND WATCH</h5>
+        <div class="row"><span>Ring</span><span data-k="lg-lab"></span></div>
+        <div class="row"><span>Slash</span><span data-k="lg-wipe"></span></div>
+        <div class="row"><span>Arcs</span><span data-k="lg-stage"></span></div>
+        <div class="row"><span>Strip + dot</span><span data-k="lg-render"></span></div>
+        <button data-t="batch">Export roll · 24 frames</button>
+      </div>
+    </div>
+  </div>
+  <div class="deck">
+    ${pcb(W,H,pad?7:3)}
+    <section class="mod">${screws()}
+      <div class="lbl">Stock · 01</div>
+      <div class="stockname">Portra 400 <small>⌄</small></div>
+      <div class="meta">NEGATIVE / 36 MM / ISO 400</div>
+      <div class="frames">FRAME ${dm('12',{d:2.4})} / 36</div>
+      <div class="fdots">${[...Array(36)].map((_,i)=>`<i class="${i<12?'on':''}${i===11?' cur':''}"></i>`).join('')}</div>
+      <div class="trow"><button>Crop</button><button>Split</button><button class="on">Fit</button><button>1:1</button></div>
+    </section>
+    <section class="mod">${screws()}
+      <div class="ch"><span class="nm"><i class="rdot" data-k="rdot"></i><span data-k="cname"></span></span><span data-k="cval"></span><span class="ev">EV</span><span class="note" data-k="cnote"></span><span class="pill" data-k="cside"></span></div>
+      <div class="pv" data-k="pv">${[...Array(5)].map((_,i)=>`<button data-p="${i}"><span></span></button>`).join('')}</div>
+      <div class="ruler" tabindex="0" data-k="ruler" aria-label="Exposure ruler"></div>
+      <span class="print">FC(1)-CTRL</span>
+    </section>
+    <section class="mod lab">${screws()}
+      <div class="coil" data-k="coil" title="Switch Lab Tech">
+        <svg class="c" viewBox="0 0 120 120">
+          ${[...Array(7)].map((_,i)=>`<circle cx="60" cy="60" r="${18+i*5.5}" fill="none" stroke="var(--trace2)" stroke-width=".8" opacity=".5"/>`).join('')}
+          <circle cx="60" cy="60" r="55" fill="none" stroke="var(--track)" stroke-width="3.4"/>
+          <circle class="ring" data-k="ring" cx="60" cy="60" r="55" pathLength="100" filter="url(#glow)"/>
+        </svg>
+        <div class="tot"><span data-k="ltot"></span><small>TOTAL EV</small></div>
+      </div>
+      <div>
+        <div class="labhead"><b>Lab Tech</b></div>
+        <div class="status" data-k="lstatus"></div>
+        <div class="reads"><div><span>MANUAL</span><b data-k="rm"></b></div><div><span>LAB</span><b data-k="rl"></b></div><div class="t"><span>TOTAL</span><b data-k="rt"></b></div></div>
+      </div>
+      <span class="print">FC(1)-LT</span>
+    </section>
+  </div>`;
+  root._ruler=null;
+  wire(root);
+}
+const ROOTS=[];
+const q=(r,k)=>r.querySelector(`[data-k="${k}"]`);
+
+/* ---------- render pipeline indicator ---------- */
+let rtimer=[];
+const PH=[[3,'PREVIEW'],[6,'SETTLED'],[8,'FULL SIZE']];
+function kick(){
+  rtimer.forEach(clearTimeout);rtimer=[];S.render=0;S.proof=false;S.meter='PREVIEW';
+  ROOTS.forEach(r=>{const p=r.querySelector('.pulse');p.classList.remove('go');void p.getBBox();p.classList.add('go');});
+  let t=0;
+  for(let i=1;i<=8;i++){t+=i===4?260:i===7?320:70;rtimer.push(setTimeout(()=>{S.render=i;S.meter=PH.find(p=>i<=p[0])[1];paint();},t));}
+  rtimer.push(setTimeout(()=>{S.proof=true;S.meter='PROOF READY';paint();},t+420));
+  paint();
+}
+let etimer=null;
+function batch(){
+  clearInterval(etimer);S.exportN=0;paint();
+  etimer=setInterval(()=>{S.exportN++;if(S.exportN>=24){clearInterval(etimer);setTimeout(()=>{S.exportN=null;paint();},2200);}paint();},170);
+}
+function meterAnim(){ROOTS.forEach(r=>{const g=q(r,'ring');g.classList.remove('metering');void g.getBBox();g.classList.add('metering');});}
+
+/* ---------- interactions ---------- */
+function setVal(v,commit){const c=CTRL[S.stage];S.v[S.stage]=Math.round(clamp(v,c.min,c.max)*100)/100;paint();if(commit)kick();}
+function wire(r){
+  r.addEventListener('click',e=>{
+    const b=e.target.closest('button,[data-x],[data-k="coil"]');if(!b||!r.contains(b))return;
+    if(b.dataset.stage){S.stage=b.dataset.stage;S.hover=null;paint();kick();}
+    else if(b.dataset.t==='wipe'){S.wipe=!S.wipe;if(S.wipe){S.xray=false;S.flip=false;}paint();}
+    else if(b.dataset.t==='xray'){S.xray=!S.xray;if(S.xray){S.flip=false;}paint();}
+    else if(b.dataset.t==='flip'){S.flip=!S.flip;if(S.flip){S.xray=false;}paint();}
+    else if(b.dataset.t==='export'||b.dataset.t==='batch'){if(b.dataset.t==='export'){S.flip=true;S.xray=false;}batch();}
+    else if(b.dataset.x){if(b.dataset.x!=='scene'){S.stage=b.dataset.x;kick();}else paint();}
+    else if(b.dataset.k==='coil'){S.labOn=!S.labOn;paint();if(S.labOn)meterAnim();kick();}
+  });
+  /* previews: hover or sweep to preview, release to keep */
+  const pv=q(r,'pv');let sweeping=false;
+  const pvVal=el=>+el.dataset.v;
+  pv.addEventListener('pointerover',e=>{const b=e.target.closest('button');if(b){S.hover=pvVal(b);paint();}});
+  pv.addEventListener('pointerleave',()=>{S.hover=null;sweeping=false;paint();});
+  pv.addEventListener('pointerdown',e=>{sweeping=true;pv.releasePointerCapture?.(e.pointerId);});
+  pv.addEventListener('pointerup',e=>{const b=e.target.closest('button');if(b&&sweeping){S.hover=null;setVal(pvVal(b),true);}sweeping=false;});
+  /* ruler */
+  const ru=q(r,'ruler');let drag=false;
+  const fromX=e=>{const rc=ru.getBoundingClientRect(),c=CTRL[S.stage];const f=clamp((e.clientX-rc.left)/rc.width,0,1);return Math.round((c.min+f*(c.max-c.min))*20)/20;};
+  ru.addEventListener('pointerdown',e=>{drag=true;ru.setPointerCapture(e.pointerId);setVal(fromX(e));});
+  ru.addEventListener('pointermove',e=>{if(drag)setVal(fromX(e));});
+  ru.addEventListener('pointerup',()=>{if(drag){drag=false;kick();}});
+  ru.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const st=(e.shiftKey?.01:.1)*(e.key==='ArrowLeft'?-1:1);setVal(S.v[S.stage]+st,true);});
+  /* photo: move bracket, or the wipe slash */
+  const ph=q(r,'photo');let pd=false;
+  const mv=e=>{const rc=ph.getBoundingClientRect();const x=clamp((e.clientX-rc.left)/rc.width*100,2,98),y=clamp((e.clientY-rc.top)/rc.height*100,3,97);if(S.wipe)S.wipePos=x;else{S.bx=x;S.by=y;}paint();};
+  ph.addEventListener('pointerdown',e=>{pd=true;ph.setPointerCapture(e.pointerId);mv(e);});
+  ph.addEventListener('pointermove',e=>{if(pd)mv(e);});
+  ph.addEventListener('pointerup',()=>{pd=false;});
+}
+
+/* ---------- paint every darkroom from the one state ---------- */
+function ruler(r){
+  if(r._ruler===S.stage)return;r._ruler=S.stage;
+  const c=CTRL[S.stage],ru=q(r,'ruler');let h='';
+  for(let i=Math.round(c.min*10);i<=Math.round(c.max*10);i++){
+    const v=i/10,x=(v-c.min)/(c.max-c.min)*100,M=i%5===0;
+    h+=`<i class="tk${M?' M':''}" style="left:${x}%"></i>`;
+    if(M&&Math.abs(v)<c.max)h+=`<span class="tl${i===0?' z':''}" style="left:${x}%">${i===0?'0':(v>0?'+':'−')+Math.abs(v)}</span>`;
+  }
+  h+=`<span class="rend" style="left:0">${fmtU(c.min)}</span><span class="rend" style="right:0">${fmtU(c.max)} EV</span><i class="needle" data-k="needle"></i>`;
+  ru.innerHTML=h;
+}
+function paint(){
+  const c=CTRL[S.stage],cur=S.v[S.stage];
+  const shown=S.hover!==null?ev([S.stage,S.hover]):ev();
+  const saved=(S.labOn?S.lab:0)*.55;
+  const done=STAGES.indexOf(S.stage);
+  const n=S.exportN;
+  const segOn=i=>n!==null?i<Math.ceil(n/24*8):i<S.render;
+  const dotOn=n!==null?n>=24:S.proof;
+  ROOTS.forEach(r=>{
+    r.classList.toggle('white',S.chassis==='white');
+    r.querySelectorAll('[data-stage]').forEach(b=>b.classList.toggle('on',b.dataset.stage===S.stage));
+    ['wipe','xray','flip'].forEach(t=>r.querySelector(`[data-t="${t}"]`).classList.toggle('on',!!S[t]));
+    /* stage arcs: top bar and glyph view */
+    for(const k of Object.keys(ARCS)){
+      const i=STAGES.indexOf(k);
+      r.querySelectorAll(`[data-g="arc-${k}"],[data-g="big-${k}"]`).forEach(g=>{
+        g.classList.toggle('on',k===S.stage||(k==='export'&&n!==null));
+        g.classList.toggle('dim',i>=0&&i<done);
+        g.classList.toggle('breath',k==='export'&&n!==null&&n<24);
+      });
+    }
+    /* photo */
+    q(r,'img').style.filter=look(shown);
+    q(r,'bracket').style.cssText=`left:${S.bx}%;top:${S.by}%;display:${S.wipe?'none':'block'}`;
+    const bf=q(r,'before'),sl=q(r,'slash');
+    const t=9;
+    if(S.wipe){
+      bf.style.display='block';bf.style.filter=look(saved);
+      bf.style.clipPath=`polygon(0 0,${S.wipePos+t}% 0,${S.wipePos-t}% 100%,0 100%)`;
+      sl.style.display='';sl.setAttribute('x1',S.wipePos+t);sl.setAttribute('x2',S.wipePos-t);
+    }else{bf.style.display='none';sl.style.display='none';}
+    q(r,'wl').style.display=q(r,'wr').style.display=S.wipe?'block':'none';
+    r.querySelectorAll('.stage .seg').forEach(s=>s.classList.toggle('on',segOn(+s.dataset.s)));
+    q(r,'mdot').classList.toggle('on',dotOn);
+    q(r,'mlabel').textContent=n!==null?`EXPORT ${String(n).padStart(2,'0')}/24`:S.meter||'PROOF READY';
+    q(r,'cap').innerHTML=`${S.stage}<br><b>${c.name} ${fmtU(cur)} EV</b>`;
+    q(r,'pw').style.visibility=(S.xray||S.flip)?'hidden':'visible';
+    q(r,'cap').style.visibility=(S.xray||S.flip)?'hidden':'visible';
+    /* see-through */
+    q(r,'xray').style.display=S.xray?'flex':'none';
+    if(S.xray){
+      const e1=S.v.develop*.55+saved;
+      const fl={scene:'saturate(.8) contrast(.86) brightness(1.05)',develop:`invert(1) sepia(.7) saturate(2.1) hue-rotate(-18deg) brightness(${(.9-e1*.08).toFixed(2)})`,output:look(e1-S.v.output*.5),finish:look(ev())};
+      r.querySelectorAll('[data-xp]').forEach(p=>p.style.filter=fl[p.dataset.xp]);
+      r.querySelectorAll('[data-x]').forEach(l=>l.classList.toggle('on',l.dataset.x===S.stage));
+    }
+    /* glyph view */
+    q(r,'gview').style.display=S.flip?'flex':'none';
+    if(S.flip){
+      r.querySelector('[data-g="lab"]').classList.toggle('on',S.labOn);
+      r.querySelector('[data-g="slash"]').classList.toggle('on',S.wipe);
+      for(let i=0;i<8;i++)r.querySelector(`[data-g="s${i}"]`).classList.toggle('on',segOn(i));
+      r.querySelector('[data-g="dot"]').classList.toggle('on',dotOn);
+      q(r,'lg-lab').textContent=S.labOn?`Lab Tech on · ${fmtU(S.lab)} EV`:'Lab Tech off';
+      q(r,'lg-wipe').textContent=S.wipe?`Wipe at ${Math.round(S.wipePos)}%`:'No comparison';
+      q(r,'lg-stage').textContent=n!==null?'Export':`${S.stage[0].toUpperCase()+S.stage.slice(1)} open${done?` · ${STAGES.slice(0,done).join(', ')} done`:''}`;
+      q(r,'lg-render').textContent=n!==null?(n>=24?'Roll exported':`Exporting ${n} of 24`):(S.proof?'Final proof matches export':`Rendering · ${S.meter.toLowerCase()}`);
+    }
+    /* control deck */
+    q(r,'cname').textContent=c.name;
+    q(r,'cval').innerHTML=dm(fmt(cur),{d:2.6});
+    q(r,'rdot').classList.toggle('on',Math.abs(cur)>.004);
+    q(r,'cnote').textContent=c.note;
+    q(r,'cside').textContent=c.side;
+    const offs=[-1,-.5,0,.5,1];
+    r.querySelectorAll('[data-p]').forEach((b,i)=>{
+      const v=Math.round(clamp(cur+offs[i],c.min,c.max)*100)/100;b.dataset.v=v;
+      b.style.backgroundPosition=`${S.bx}% ${S.by}%`;b.style.filter=look(ev([S.stage,v]));
+      b.classList.toggle('cur',i===2);b.querySelector('span').textContent=fmtU(v);
+    });
+    ruler(r);
+    q(r,'needle').style.left=`${(cur-c.min)/(c.max-c.min)*100}%`;
+    /* lab tech */
+    const lab=S.stage==='develop'&&S.labOn?S.lab:0;
+    q(r,'ring').classList.toggle('on',S.labOn);
+    q(r,'ltot').innerHTML=dm(fmt(cur+lab),{d:2.5,off:true});
+    q(r,'rm').textContent=fmt(cur);q(r,'rl').textContent=fmt(lab);q(r,'rt').textContent=fmt(cur+lab);
+    q(r,'lstatus').innerHTML=!S.labOn?'OFF · YOUR EXPOSURE ONLY':S.stage==='develop'?'ON · METERED THE CAR<br>BRIGHT SKY, PROTECTED':`ON · ASSISTS FILM EXPOSURE<br>NOTHING TO ADD IN ${S.stage.toUpperCase()}`;
+  });
+}
+
+/* ---------- static sections ---------- */
+document.getElementById('heroTitle').innerHTML=dm('FILM COMPUTER (1)',{d:5});
+document.getElementById('typeDots').innerHTML=dm('+0.30',{d:4});
+
+const G=(inner,w=60,h=40)=>`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`;
+const VOC=[
+  [G(`<circle class="g gt" cx="30" cy="20" r="15" stroke-width="3.4"/><circle class="g gl sweep" pathLength="100" cx="30" cy="20" r="15" stroke-width="3.4" stroke="#fff" filter="url(#glow)" transform="rotate(-90 30 20)"/>`),'Lab Tech ring','Camera ring','Lab Tech is on. The ring draws once around each time it meters, then holds steady.','Around the coil in the deck','Same'],
+  [G(Object.values(ARCS).map(([a,b],i)=>`<path class="g gt" stroke-width="3.4" d="${arc(30,20,15,a,b)}"/>${i<2?`<path class="g gl" stroke="#fff" stroke-width="3.4" opacity="${i?1:.32}" d="${arc(30,20,15,a,b)}" filter="url(#glow)"/>`:''}`).join('')),'Stage ring','Centre ring','Four arcs for Develop, Output, Finish and Export. The open stage is lit and earlier stages glow faintly. Export breathes while it runs.','Top bar, before the stage names','Same, at 26 pt'],
+  [G(`<g class="fillup">${[...Array(8)].map((_,i)=>`<path class="g gt" stroke-width="3.4" d="M30 ${33-i*3.4}v-2"/><path class="g gl" stroke="#fff" stroke-width="3.4" style="animation-delay:${i*.25}s;opacity:1" d="M30 ${33-i*3.4}v-2" filter="url(#glow)"/>`).join('')}</g><circle cx="30" cy="38" r="1.6" fill="#fff" filter="url(#glow)"/>`,60,42),'Render strip','Charging strip','Eight segments fill as the preview settles into a full-size render. The dot lights when the final proof matches the export. During a batch export, it counts frames.','Right of the photograph','Same'],
+  [G(`<path class="g gt" stroke-width="3.4" d="M38 6L22 34"/><path class="g gl" stroke="#fff" stroke-width="3.4" d="M38 6L22 34" filter="url(#glow)"/>`),'Wipe slash','The slash','The compare divider. The saved version is on the left of the slash and your draft is on the right. Drag it across the photograph.','On the photograph','Follows your finger'],
+  [G(`<g class="chase">${[...Array(12)].map((_,i)=>`<circle class="gl" cx="${8+i*4}" cy="20" r="1.3" fill="#fff" style="animation-delay:${i*.12}s"/>`).join('')}</g>`),'Frame dots','—','One dot for each frame on the roll. A lit dot is a frame you have developed, and the open frame is slightly larger.','Stock module and Library','Same'],
+  [G(`<circle cx="30" cy="20" r="5" fill="#D71921"/>`),'Red dot','Recording dot','The only red in the interface. It means a manual offset is recorded on this control. It is not a warning.','Beside the control name','Same'],
+];
+document.getElementById('voc').innerHTML=`<tr><th></th><th>Glyph</th><th>From Phone (1)</th><th>What it means</th><th>Mac</th><th>iPad</th></tr>`+
+  VOC.map(([g,n,p,m,a,b])=>`<tr><td><div class="vg">${g}</div></td><td><b style="font-weight:500">${n}</b></td><td class="mono" style="font-size:12px;color:var(--mute)">${p}</td><td style="max-width:380px">${m}</td><td style="font-size:13px">${a}</td><td style="font-size:13px">${b}</td></tr>`).join('');
+
+const ROLLS=[['Portra 400','NEGATIVE · ENDURA',24,'saturate(1.05) contrast(.95) sepia(.08)'],['CineStill 800T','NEGATIVE · KODAK 2383',12,'hue-rotate(-12deg) saturate(.9) brightness(.8)'],['Ektachrome 100','REVERSAL · LIGHTBOX',36,'saturate(1.3) contrast(1.15)'],['Vision3 250D','NEGATIVE · LAB SCAN M',5,'saturate(.8) contrast(.9) brightness(1.05)']];
+document.getElementById('lib').innerHTML=ROLLS.map(([n,m,k,f],ri)=>`<div class="roll">
+  <div class="can"><div class="spool"></div><div class="strip">${[...Array(7)].map((_,i)=>`<i style="background-position:${(i*37+ri*21)%100}% ${(i*23+ri*31)%100}%;filter:${f}"></i>`).join('')}</div></div>
+  <h4>${n}</h4><div class="m">${m}</div>
+  <div class="fd">${[...Array(36)].map((_,i)=>`<i class="${i<k?'on':''}" style="--i:${i}"></i>`).join('')}</div>
+  <div class="cnt" style="color:#fff">${dm(String(k).padStart(2,'0'),{d:2.6})}</div>
+</div>`).join('');
+
+/* stock lab teardown */
+const g=(l,m,s)=>Math.exp(-((l-m)**2)/(2*s*s));
+const LAYERS=[
+  {n:'Overcoat',k:'Protective gelatin',f:l=>.04,mode:'Absorption',d:'A clear protective coat. Scuffs land here, not on the image.'},
+  {n:'Blue record',k:'Sensitive to blue · forms yellow dye',f:l=>g(l,445,24),sw:'#e6c84a',mode:'Sensitivity',d:'The top emulsion records blue light and develops into yellow dye.'},
+  {n:'Yellow filter',k:'Stops blue going deeper',f:l=>1/(1+Math.exp((l-505)/9)),mode:'Absorption',d:'It keeps blue light out of the green and red records below, then washes out in processing.'},
+  {n:'Green record',k:'Sensitive to green · forms magenta dye',f:l=>g(l,548,27),sw:'#c8488f',mode:'Sensitivity',d:'Records green light and develops into magenta dye.'},
+  {n:'Red record',k:'Sensitive to red · forms cyan dye',f:l=>g(l,648,25),sw:'#3fb3c7',mode:'Sensitivity',d:'The deepest emulsion records red light and develops into cyan dye.'},
+  {n:'Anti-halation',k:'Absorbs light that gets through',f:l=>.82,mode:'Absorption',d:'It stops light from reflecting back into the emulsion. CineStill removes the remjet layer that does this job, so bright lights bloom red.'},
+  {n:'Base',k:'Clear support',f:l=>.03,mode:'Absorption',d:'The flexible clear film that every coated layer sits on.'},
+];
+let sel=1,hov=null;
+const iso=(x,y,z)=>[240+(x-y)*.866,280+(x+y)*.5-z];
+function tear(){
+  const w=250,h=170,gap=36,N=LAYERS.length;let s='';
+  for(let i=N-1;i>=0;i--){
+    const z=(N-1-i)*gap-60,o=-w/2,p=-h/2;
+    const pts=[[o,p],[o+w,p],[o+w,p+h],[o,p+h]].map(([x,y])=>iso(x,y,z).map(v=>v.toFixed(1)).join(',')).join(' ');
+    const [ax,ay]=iso(o+w,p,z);
+    const L=LAYERS[i];
+    s+=`<g data-l="${i}" class="${i===sel?'on':''}"><polygon points="${pts}"/><line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="500" y2="${ay.toFixed(1)}"/>${L.sw?`<circle class="sw" cx="508" cy="${ay.toFixed(1)}" r="3.5" fill="${L.sw}"/>`:''}<text x="${L.sw?518:506}" y="${(ay+3.5).toFixed(1)}">${L.n}</text></g>`;
+  }
+  const T=document.getElementById('tear');T.innerHTML=s;
+  T.querySelectorAll('g').forEach(el=>el.addEventListener('click',()=>{sel=+el.dataset.l;tear();spec();}));
+}
+function spec(){
+  const L=LAYERS[sel],cols=81,rows=13,d=5.6;let dots='',peak=380,pv=-1;
+  for(let c=0;c<cols;c++){const lam=380+c*5,v=L.f(lam);if(v>pv){pv=v;peak=lam;}const hgt=Math.round(v*rows);
+    for(let r=0;r<rows;r++){const on=r<hgt;dots+=`<circle cx="${(c*d+d/2).toFixed(1)}" cy="${((rows-1-r)*d+d/2).toFixed(1)}" r="1.9" class="${on?(hov===c?'hl':'on'):''}"/>`;}}
+  const lam=hov===null?null:380+hov*5;
+  const sens=L.mode==='Sensitivity';
+  document.getElementById('spec').innerHTML=`<h3>${L.n}</h3><div class="k">${L.k}</div><p>${L.d}</p>
+    <div class="lbl" style="color:rgba(255,255,255,.5);font:10px var(--mono);letter-spacing:.14em;margin-bottom:8px">${L.mode.toUpperCase()} · 81 SAMPLES</div>
+    <svg class="plot" id="plot" width="${cols*d}" height="${rows*d}" viewBox="0 0 ${cols*d} ${rows*d}">${dots}</svg>
+    <div class="axis" style="width:${cols*d}px"><span>380</span><span>480</span><span>580</span><span>680</span><span>780 nm</span></div>
+    <div class="readout"><div><span>${sens?'PEAK':'HIGHEST'}</span>${sens||L.f(400)!==L.f(700)?peak+' nm':'flat'}</div><div><span>WAVELENGTH</span>${lam?lam+' nm':'—'}</div><div><span>RELATIVE</span>${lam?L.f(lam).toFixed(2):'—'}</div></div>
+    <div class="caveat">Illustrative curves for the mockup. Stock Lab reads the selected stock profile.</div>`;
+  const P=document.getElementById('plot');
+  P.addEventListener('pointermove',e=>{const rc=P.getBoundingClientRect();const c=clamp(Math.floor((e.clientX-rc.left)/rc.width*cols),0,cols-1);if(c!==hov){hov=c;spec();}});
+  P.addEventListener('pointerleave',()=>{hov=null;spec();});
+}
+tear();spec();
+
+/* ---------- boot ---------- */
+const mac=document.getElementById('mac'),pad=document.getElementById('pad');
+build(mac,false);build(pad,true);ROOTS.push(mac,pad);
+function fit(){
+  [[mac,'fitMac',1280,800],[pad,'fitPad',1208,848]].forEach(([b,id,w,h])=>{
+    const box=document.getElementById(id),s=box.clientWidth/w;b.style.transform=`scale(${s})${b===pad?' translate(14px,14px)':''}`;box.style.height=h*s+'px';
+  });
+}
+addEventListener('resize',fit);fit();
+document.getElementById('chassis').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.chassis=b.dataset.c;document.querySelectorAll('#chassis button').forEach(x=>x.classList.toggle('on',x===b));paint();});
+document.getElementById('reset').addEventListener('click',()=>{const c=S.chassis;S=fresh();S.chassis=c;ROOTS.forEach(r=>r._ruler=null);paint();});
+/* deep links for review captures, e.g. #output,ev=-0.5,wipe */
+for(const t of location.hash.slice(1).split(',').filter(Boolean)){
+  if(STAGES.includes(t))S.stage=t;
+  else if(t.startsWith('ev='))S.v[S.stage]=+t.slice(3);
+  else if(t==='white'){S.chassis='white';document.querySelectorAll('#chassis button').forEach(x=>x.classList.toggle('on',x.dataset.c==='white'));}
+  else if(t==='laboff')S.labOn=false;
+  else if(t==='export'){S.flip=true;S.exportN=15;}
+  else if(t in S)S[t]=true;
+}
+paint();
+</script>
+</body>
+</html>
