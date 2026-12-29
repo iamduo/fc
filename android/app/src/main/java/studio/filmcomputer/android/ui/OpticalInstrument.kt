@@ -1,0 +1,1333 @@
+package studio.filmcomputer.android.ui
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import studio.filmcomputer.android.core.LensFilter
+import studio.filmcomputer.android.core.ScanFinish
+import studio.filmcomputer.android.core.ScanMath
+import studio.filmcomputer.android.core.ScanScopes
+import studio.filmcomputer.android.core.Stock
+import studio.filmcomputer.android.core.StockProfile
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Film Computer v3 ("Optical Instrument") reusable darkroom instrument components.
+ */
+
+@Composable
+fun OpticalModeToggleButton(
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val toggle = LocalOpticalModeToggle.current
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                toggle()
+            }
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 5.dp)
+            .semantics {
+                contentDescription = "Switch between Darkroom and Light Table mode"
+                stateDescription = palette.mode.label
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Canvas(modifier = Modifier.size(10.dp)) {
+            val r = size.minDimension * 0.5f
+            val c = Offset(size.width * 0.5f, size.height * 0.5f)
+            val clipCircle = Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r))
+            }
+            clipPath(clipCircle) {
+                drawRect(Color(0xFFF0EEE8))
+                val darkHalf = Path().apply {
+                    moveTo(size.width, 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(darkHalf, Color(0xFF0A0A0C))
+            }
+            drawCircle(
+                color = palette.lineStrong,
+                radius = r - 0.5f,
+                center = c,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+        Text(
+            text = if (compact) palette.mode.shortLabel else palette.mode.label,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.0.sp,
+            color = palette.ink2,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Monospaced architectural Swiss hairline section header (`01 / FILM EXPOSURE` … `−1.5 … +1.5 EV`). */
+@Composable
+fun OpticalSectionHeader(
+    index: String,
+    title: String,
+    trailing: String? = null,
+    trailingAccent: Boolean = false,
+    onTrailingClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "$index / ${title.uppercase()}",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.15.sp,
+            color = palette.ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = trailing.uppercase(),
+                fontSize = 9.5.sp,
+                fontWeight = if (onTrailingClick != null || trailingAccent) FontWeight.SemiBold else FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.0.sp,
+                color = when {
+                    trailingAccent -> palette.coral
+                    onTrailingClick != null -> palette.ink
+                    else -> palette.ink2
+                },
+                maxLines = 1,
+                modifier = if (onTrailingClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable(role = Role.Button, onClick = onTrailingClick)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                } else {
+                    Modifier
+                },
+            )
+        }
+    }
+}
+
+sealed interface ReticleMode {
+    data class Sensitometer(
+        val value: Double,
+        val minVal: Double = -1.5,
+        val maxVal: Double = 1.5,
+        val isSlide: Boolean = false,
+        val profile: StockProfile? = null,
+    ) : ReticleMode
+
+    data class ColorHead(
+        val warmth: Double,
+        val tint: Double,
+        val maxWarmth: Double = 0.60,
+        val maxTint: Double = 0.45,
+        val onPreview: ((Double, Double) -> Unit)? = null,
+        val onCommit: ((Double, Double) -> Unit)? = null,
+    ) : ReticleMode
+
+    data class ToneLoupe(
+        val finish: ScanFinish,
+        val scopes: ScanScopes?,
+    ) : ReticleMode
+
+    data class HorizonLevel(
+        val angleDeg: Double,
+        val maxDeg: Double = 15.0,
+    ) : ReticleMode
+}
+
+/**
+ * Circular darkroom photometer / sensitometer reticle.
+ * Renders a 48-tick outer lens-barrel graduation ring, coral outer index chevron,
+ * machined dark anodized bezel (with crisp double machined rim in Light Table mode),
+ * and an inner glass aperture for H&D / E-6 reversal curve, interactive 2D Color Head,
+ * live Tone Loupe, or Horizon Level.
+ */
+@Composable
+fun OpticalReticle(
+    mode: ReticleMode,
+    size: Dp = 128.dp,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val textMeasurer = rememberTextMeasurer()
+    val haptic = LocalHapticFeedback.current
+    val latestMode by rememberUpdatedState(mode)
+
+    val interactiveModifier = if (mode is ReticleMode.ColorHead && (mode.onPreview != null || mode.onCommit != null)) {
+        Modifier
+            .pointerInput(Unit) {
+                detectTapGestures { pt ->
+                    val ch = latestMode as? ReticleMode.ColorHead ?: return@detectTapGestures
+                    val cx = this.size.width * 0.5f
+                    val cy = this.size.height * 0.5f
+                    val spanR = (min(this.size.width, this.size.height) * 0.35f * 0.66f).coerceAtLeast(1f)
+                    val w = (((pt.x - cx) / spanR) * ch.maxWarmth).coerceIn(-ch.maxWarmth, ch.maxWarmth)
+                    val t = (((cy - pt.y) / spanR) * ch.maxTint).coerceIn(-ch.maxTint, ch.maxTint)
+                    val rw = (w * 100.0).roundToInt() / 100.0
+                    val rt = (t * 100.0).roundToInt() / 100.0
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    ch.onCommit?.invoke(rw, rt) ?: ch.onPreview?.invoke(rw, rt)
+                }
+            }
+            .pointerInput(Unit) {
+                var lastW = 0.0
+                var lastT = 0.0
+                detectDragGestures(
+                    onDragStart = { pt ->
+                        val ch = latestMode as? ReticleMode.ColorHead ?: return@detectDragGestures
+                        val cx = this.size.width * 0.5f
+                        val cy = this.size.height * 0.5f
+                        val spanR = (min(this.size.width, this.size.height) * 0.35f * 0.66f).coerceAtLeast(1f)
+                        lastW = ((((pt.x - cx) / spanR) * ch.maxWarmth).coerceIn(-ch.maxWarmth, ch.maxWarmth) * 100.0).roundToInt() / 100.0
+                        lastT = ((((cy - pt.y) / spanR) * ch.maxTint).coerceIn(-ch.maxTint, ch.maxTint) * 100.0).roundToInt() / 100.0
+                        ch.onPreview?.invoke(lastW, lastT)
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val ch = latestMode as? ReticleMode.ColorHead ?: return@detectDragGestures
+                        val cx = this.size.width * 0.5f
+                        val cy = this.size.height * 0.5f
+                        val spanR = (min(this.size.width, this.size.height) * 0.35f * 0.66f).coerceAtLeast(1f)
+                        lastW = ((((change.position.x - cx) / spanR) * ch.maxWarmth).coerceIn(-ch.maxWarmth, ch.maxWarmth) * 100.0).roundToInt() / 100.0
+                        lastT = ((((cy - change.position.y) / spanR) * ch.maxTint).coerceIn(-ch.maxTint, ch.maxTint) * 100.0).roundToInt() / 100.0
+                        ch.onPreview?.invoke(lastW, lastT)
+                    },
+                    onDragEnd = {
+                        val ch = latestMode as? ReticleMode.ColorHead ?: return@detectDragGestures
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ch.onCommit?.invoke(lastW, lastT)
+                    },
+                    onDragCancel = {
+                        val ch = latestMode as? ReticleMode.ColorHead ?: return@detectDragGestures
+                        ch.onCommit?.invoke(ch.warmth, ch.tint)
+                    },
+                )
+            }
+    } else {
+        Modifier
+    }
+
+    Canvas(modifier = modifier.size(size).then(interactiveModifier)) {
+        val side = this.size.minDimension
+        val cx = this.size.width * 0.5f
+        val cy = this.size.height * 0.5f
+        val center = Offset(cx, cy)
+        val housingR = side * 0.47f
+        val coral = palette.coral
+
+        // Double machined rim in Light Table mode so the dark anodized reticle seats physically into baryta paper
+        if (palette.isLight) {
+            drawCircle(
+                color = Color(0x29151517),
+                radius = housingR + 1.5.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.4.dp.toPx()),
+            )
+        }
+
+        // Dark anodized bezel body
+        drawCircle(
+            color = if (palette.isLight) Color(0xFF121215) else Color(0xFF070709),
+            radius = housingR,
+            center = center,
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.14f),
+            radius = housingR,
+            center = center,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        // 48-tick outer lens-barrel graduation ring (-135° to +135°)
+        val rOut = side * 0.44f
+        for (i in 0..48) {
+            val deg = -135.0 + (i / 48.0) * 270.0 - 90.0
+            val rad = deg * PI / 180.0
+            val major = i % 8 == 0
+            val tickLen = if (major) side * 0.032f else side * 0.015f
+            val ca = cos(rad).toFloat()
+            val sa = sin(rad).toFloat()
+            drawLine(
+                color = when {
+                    i == 24 -> Color.White.copy(alpha = 0.82f)
+                    major -> Color.White.copy(alpha = 0.42f)
+                    else -> Color.White.copy(alpha = 0.15f)
+                },
+                start = Offset(cx + ca * rOut, cy + sa * rOut),
+                end = Offset(cx + ca * (rOut - tickLen), cy + sa * (rOut - tickLen)),
+                strokeWidth = if (major) 1.1.dp.toPx() else 0.7.dp.toPx(),
+            )
+        }
+
+        // Normalized outer index chevron angle
+        val normIndex = when (mode) {
+            is ReticleMode.Sensitometer -> {
+                val span = (mode.maxVal - mode.minVal).coerceAtLeast(1e-5)
+                ((mode.value - mode.minVal) / span).coerceIn(0.0, 1.0)
+            }
+            is ReticleMode.ColorHead -> ((mode.warmth / mode.maxWarmth + 1.0) * 0.5).coerceIn(0.0, 1.0)
+            is ReticleMode.ToneLoupe -> ((mode.finish.exposure + 2.0) / 4.0).coerceIn(0.0, 1.0)
+            is ReticleMode.HorizonLevel -> ((mode.angleDeg / mode.maxDeg + 1.0) * 0.5).coerceIn(0.0, 1.0)
+        }
+        val chevronDeg = (-135.0 + normIndex * 270.0).toFloat()
+        rotate(degrees = chevronDeg, pivot = center) {
+            val chevHalf = side * 0.017f
+            val chevDepth = side * 0.042f
+            val p = Path().apply {
+                moveTo(cx - chevHalf, cy - rOut)
+                lineTo(cx + chevHalf, cy - rOut)
+                lineTo(cx, cy - rOut + chevDepth)
+                close()
+            }
+            drawPath(p, color = coral)
+        }
+
+        // Inner circular glass aperture
+        val innerR = side * 0.35f
+        drawCircle(
+            color = Color.White.copy(alpha = 0.13f),
+            radius = innerR,
+            center = center,
+            style = Stroke(width = 0.8.dp.toPx()),
+        )
+
+        val innerClip = Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(cx - innerR, cy - innerR, cx + innerR, cy + innerR))
+        }
+
+        clipPath(innerClip) {
+            when (mode) {
+                is ReticleMode.Sensitometer -> {
+                    val x0 = cx - innerR * 0.78f
+                    val x1 = cx + innerR * 0.78f
+                    val y0 = cy + innerR * 0.50f
+                    val y1 = cy - innerR * 0.62f
+                    val shift = (mode.value / 6.0).coerceIn(-0.45, 0.45)
+
+                    val channelSpecs = listOf(
+                        Triple(Color(0xC05EBDFF), -0.045, 6.6),
+                        Triple(Color(0xC074E7BF), 0.0, 7.0),
+                        Triple(Color(0xD2FF8A66), 0.045, 7.4),
+                    )
+                    channelSpecs.forEach { (col, off, slope) ->
+                        val path = Path()
+                        for (i in 0..40) {
+                            val t = i / 40.0
+                            val rawD = 1.0 / (1.0 + exp(-slope * (t - 0.5 + off - shift * 0.45)))
+                            // E-6 reversal slides invert D-Log H density vs exposure!
+                            val d = if (mode.isSlide) 1.0 - rawD else rawD
+                            val px = x0 + (t * (x1 - x0)).toFloat()
+                            val py = y0 - (d * (y0 - y1)).toFloat()
+                            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                        }
+                        drawPath(path, color = col, style = Stroke(width = 1.35.dp.toPx()))
+                    }
+
+                    // Live middle-gray placement crosshair & coral dot
+                    val u = (0.5 + mode.value / 4.2).coerceIn(0.14, 0.86)
+                    val rawD = 1.0 / (1.0 + exp(-7.0 * (u - 0.5 - shift * 0.45)))
+                    val d = if (mode.isSlide) 1.0 - rawD else rawD
+                    val mx = x0 + (u * (x1 - x0)).toFloat()
+                    val my = y0 - (d * (y0 - y1)).toFloat()
+
+                    drawLine(
+                        color = coral.copy(alpha = 0.48f),
+                        start = Offset(mx, cy - innerR),
+                        end = Offset(mx, cy + innerR),
+                        strokeWidth = 0.9.dp.toPx(),
+                    )
+                    drawCircle(color = coral, radius = 3.2.dp.toPx(), center = Offset(mx, my))
+                    drawCircle(
+                        color = Color.White,
+                        radius = 6.2.dp.toPx(),
+                        center = Offset(mx, my),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+
+                    val caption = textMeasurer.measure(
+                        text = if (mode.isSlide) "E-6 D-LOG H" else "H&D CURVE",
+                        style = TextStyle(
+                            fontSize = max(side * 0.056f, 6.5.sp.toPx()).toSp(),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.52f),
+                        ),
+                    )
+                    drawText(
+                        textLayoutResult = caption,
+                        topLeft = Offset(cx - caption.size.width / 2f, cy + innerR - caption.size.height - side * 0.045f),
+                    )
+                }
+
+                is ReticleMode.ColorHead -> {
+                    // Concentric calibration rings & axes
+                    for (f in listOf(0.36f, 0.70f)) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.12f),
+                            radius = innerR * f,
+                            center = center,
+                            style = Stroke(width = 0.8.dp.toPx()),
+                        )
+                    }
+                    drawLine(Color.White.copy(0.10f), Offset(cx - innerR, cy), Offset(cx + innerR, cy), 0.7.dp.toPx())
+                    drawLine(Color.White.copy(0.10f), Offset(cx, cy - innerR), Offset(cx, cy + innerR), 0.7.dp.toPx())
+
+                    val compassStyle = TextStyle(
+                        fontSize = max(side * 0.068f, 7.sp.toPx()).toSp(),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val cLayout = textMeasurer.measure("C", compassStyle.copy(color = Color(0xCC5EBDFF)))
+                    val wLayout = textMeasurer.measure("W", compassStyle.copy(color = Color(0xD2FFCF7A)))
+                    val gLayout = textMeasurer.measure("G", compassStyle.copy(color = Color(0xCC74E7BF)))
+                    val mLayout = textMeasurer.measure("M", compassStyle.copy(color = Color(0xCCDC7ED6)))
+                    val inset = innerR * 0.76f
+                    drawText(cLayout, topLeft = Offset(cx - inset - cLayout.size.width * 0.5f, cy - cLayout.size.height * 0.5f))
+                    drawText(wLayout, topLeft = Offset(cx + inset - wLayout.size.width * 0.5f, cy - wLayout.size.height * 0.5f))
+                    drawText(gLayout, topLeft = Offset(cx - gLayout.size.width * 0.5f, cy - inset - gLayout.size.height * 0.5f))
+                    drawText(mLayout, topLeft = Offset(cx - mLayout.size.width * 0.5f, cy + inset - mLayout.size.height * 0.5f))
+
+                    val bx = cx + ((mode.warmth / mode.maxWarmth).coerceIn(-1.0, 1.0) * (innerR * 0.66)).toFloat()
+                    val by = cy - ((mode.tint / mode.maxTint).coerceIn(-1.0, 1.0) * (innerR * 0.66)).toFloat()
+                    drawLine(Color.White.copy(alpha = 0.45f), center, Offset(bx, by), 1.dp.toPx())
+                    drawCircle(color = coral, radius = 3.5.dp.toPx(), center = Offset(bx, by))
+                    drawCircle(Color.White, radius = 6.5.dp.toPx(), center = Offset(bx, by), style = Stroke(1.1.dp.toPx()))
+                }
+
+                is ReticleMode.ToneLoupe -> {
+                    val x0 = cx - innerR * 0.78f
+                    val x1 = cx + innerR * 0.78f
+                    val y0 = cy + innerR * 0.44f
+                    val y1 = cy - innerR * 0.58f
+                    val spanX = x1 - x0
+                    val spanY = y0 - y1
+
+                    val scopes = mode.scopes
+                    if (scopes != null && scopes.histR.isNotEmpty()) {
+                        listOf(
+                            scopes.histB to Color(0x285EBDFF),
+                            scopes.histG to Color(0x2874E7BF),
+                            scopes.histR to Color(0x2EFF8A66),
+                        ).forEach { (arr, fillCol) ->
+                            val path = Path().apply {
+                                moveTo(x0, y0)
+                                arr.forEachIndexed { idx, v ->
+                                    val t = idx.toFloat() / (arr.lastIndex.coerceAtLeast(1))
+                                    lineTo(x0 + t * spanX, y0 - v.coerceIn(0f, 1f) * spanY * 0.86f)
+                                }
+                                lineTo(x1, y0)
+                                close()
+                            }
+                            drawPath(path, color = fillCol)
+                        }
+                    } else {
+                        // Graceful neutral spectral histogram envelope while preview renders
+                        listOf(
+                            0.28f to Color(0x265EBDFF),
+                            0.50f to Color(0x2674E7BF),
+                            0.70f to Color(0x2BFF8A66),
+                        ).forEach { (off, fillCol) ->
+                            val path = Path().apply {
+                                moveTo(x0, y0)
+                                for (i in 0..32) {
+                                    val t = i / 32f
+                                    val v = (0.16 + 0.62 * exp(-((t - off) * 3.8).pow(2)) + 0.40 * exp(-((t - 0.15) * 6.2).pow(2)))
+                                        .coerceIn(0.0, 1.0)
+                                    lineTo(x0 + t * spanX, y0 - (v * spanY * 0.82).toFloat())
+                                }
+                                lineTo(x1, y0)
+                                close()
+                            }
+                            drawPath(path, color = fillCol)
+                        }
+                    }
+
+                    // Clean diagonal baseline chord
+                    drawLine(Color.White.copy(alpha = 0.22f), Offset(x0, y0), Offset(x1, y1), 0.9.dp.toPx())
+
+                    // Live tone transfer curve
+                    val curve = Path()
+                    for (i in 0..40) {
+                        val t = i / 40.0
+                        val y = ScanMath.evalToneCurve(t, mode.finish).coerceIn(0.0, 1.0)
+                        val px = x0 + (t * spanX).toFloat()
+                        val py = y0 - (y * spanY).toFloat()
+                        if (i == 0) curve.moveTo(px, py) else curve.lineTo(px, py)
+                    }
+                    drawPath(curve, color = Color(0xFFF3F2EE), style = Stroke(width = 1.5.dp.toPx()))
+
+                    val caption = textMeasurer.measure(
+                        text = "TONE LOUPE",
+                        style = TextStyle(
+                            fontSize = max(side * 0.056f, 6.5.sp.toPx()).toSp(),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.52f),
+                        ),
+                    )
+                    drawText(
+                        textLayoutResult = caption,
+                        topLeft = Offset(cx - caption.size.width / 2f, cy + innerR - caption.size.height - side * 0.055f),
+                    )
+                }
+
+                is ReticleMode.HorizonLevel -> {
+                    // Fixed reference horizon
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.24f),
+                        start = Offset(cx - innerR * 0.78f, cy),
+                        end = Offset(cx + innerR * 0.78f, cy),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    // Tilting coral horizon bar
+                    rotate(degrees = mode.angleDeg.toFloat(), pivot = center) {
+                        drawLine(
+                            color = coral,
+                            start = Offset(cx - innerR * 0.68f, cy),
+                            end = Offset(cx + innerR * 0.68f, cy),
+                            strokeWidth = 1.9.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawCircle(color = coral, radius = 3.2.dp.toPx(), center = center)
+                    }
+                    val caption = textMeasurer.measure(
+                        text = "HORIZON LEVEL",
+                        style = TextStyle(
+                            fontSize = max(side * 0.052f, 6.sp.toPx()).toSp(),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.50f),
+                        ),
+                    )
+                    drawText(
+                        textLayoutResult = caption,
+                        topLeft = Offset(cx - caption.size.width / 2f, cy + innerR - caption.size.height - side * 0.055f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+data class StockRebateMeta(
+    val chemistry: String,
+    val illuminant: String,
+    val speed: String,
+    val edgeColor: Color,
+)
+
+fun stockRebateMeta(stock: Stock?): StockRebateMeta {
+    if (stock == null) return StockRebateMeta("C-41", "5500K", "400", Color(0xFFFF7852))
+    val id = stock.id.lowercase()
+    val name = stock.name.lowercase()
+    val chemistry = when {
+        id == "neutral" -> "RAW"
+        id.contains("kodachrome") || name.contains("kodachrome") -> "K-14"
+        stock.slide -> "E-6"
+        stock.instant -> "INST"
+        id.contains("vision3") || id.contains("5219") || id.contains("5207") || id.contains("250d") || id.contains("500t") -> "ECN-2"
+        stock.paper -> "C-41"
+        else -> "FILM"
+    }
+    val illuminant = when {
+        id == "neutral" -> "sRGB"
+        stock.tungsten || id.contains("800t") || id.contains("500t") -> "3200K"
+        stock.slide -> "D50"
+        else -> "5500K"
+    }
+    val speedRegex = Regex("""(\d{2,4}[tTdD]?)""")
+    val speed = when {
+        id == "neutral" -> "LIN"
+        id == "original" -> "ORIG"
+        else -> speedRegex.find(stock.name)?.value?.uppercase()
+            ?: speedRegex.find(stock.id)?.value?.uppercase()
+            ?: if (stock.slide) "100" else if (stock.instant) "600" else "400"
+    }
+    val edgeColor = when {
+        stock.tungsten || id.contains("800t") || id.contains("500t") -> Color(0xFF5EBDFF)
+        stock.slide && (id.contains("velvia") || id.contains("provia")) -> Color(0xFF74E7BF)
+        stock.slide && id.contains("kodachrome") -> Color(0xFFFFCF7A)
+        stock.slide -> Color(0xFF74E7BF)
+        stock.instant -> Color(0xFFE076D2)
+        id == "neutral" -> Color(0xFF8C8C92)
+        else -> Color(0xFFFF7852)
+    }
+    return StockRebateMeta(chemistry, illuminant, speed, edgeColor)
+}
+
+/**
+ * 35mm micro-sprocket archival film specimen card showing chemistry (`C-41 / E-6 / K-14`),
+ * illuminant (`5500K / D50 / 3200K`), and crisp speed numeral (`400`, `800T`, `100`, `50`, `64`).
+ */
+@Composable
+fun ArchivalRebateBadge(
+    stock: Stock,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val meta = remember(stock.id) { stockRebateMeta(stock) }
+    val shape = RoundedCornerShape(7.dp)
+
+    Column(
+        modifier = modifier
+            .width(84.dp)
+            .clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.lineStrong, shape)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        SprocketRow(palette.lineStrong)
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = meta.chemistry,
+                    fontSize = 7.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink2,
+                    maxLines = 1,
+                )
+                Text(
+                    text = meta.illuminant,
+                    fontSize = 7.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink2,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = meta.speed,
+                fontSize = if (meta.speed.length >= 4) 19.sp else 23.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-0.8).sp,
+                lineHeight = 24.sp,
+                color = palette.ink,
+                maxLines = 1,
+            )
+        }
+        SprocketRow(palette.lineStrong)
+    }
+}
+
+@Composable
+private fun SprocketRow(color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        repeat(5) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(color),
+            )
+        }
+    }
+}
+
+/**
+ * Continuous 3-channel RGB 81λ spectral sensitivity datasheet curves (380–780 nm)
+ * over a 2 dp visible-spectrum wavelength rule (400 · 500 · 600 · 700 NM),
+ * with a live dashed Wratten filter transmittance curve overlay whenever a filter is mounted.
+ */
+@Composable
+fun SpectralSensitivityCard(
+    stock: Stock,
+    mountedFilter: LensFilter?,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val shape = RoundedCornerShape(7.dp)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.line, shape)
+            .padding(horizontal = 11.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "81λ SPECTRAL SENSITIVITY",
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.0.sp,
+                color = palette.ink2,
+            )
+            Text(
+                text = if (mountedFilter != null) "380 — 780 NM · ${mountedFilter.code} CURVE" else "380 — 780 NM",
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.8.sp,
+                color = if (mountedFilter != null) palette.coral else palette.ink2,
+            )
+        }
+
+        Spacer(Modifier.height(5.dp))
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp),
+        ) {
+            val w = size.width
+            val h = size.height
+            val gridColor = if (palette.isLight) Color(0x14151517) else Color(0x12FFFFFF)
+            for (i in 1..7) {
+                val x = w * (i / 8f)
+                drawLine(gridColor, Offset(x, 2f), Offset(x, h - 2f), strokeWidth = 1f)
+            }
+
+            val baseline = stock.baseline?.sensitivity
+            if (baseline != null && baseline.size >= 3 && baseline.all { it.size >= 8 }) {
+                // baseline.sensitivity order is [R, G, B] in log or linear scale; normalize cleanly
+                val all = baseline.flatten()
+                val minV = all.minOrNull() ?: 0.0
+                val maxV = (all.maxOrNull() ?: 1.0).coerceAtLeast(minV + 0.05)
+                val span = maxV - minV
+                // Draw B, G, R from back to front
+                val order = listOf(
+                    2 to palette.curveBlue,
+                    1 to palette.curveGreen,
+                    0 to palette.curveRed,
+                )
+                order.forEach { (idx, col) ->
+                    val series = baseline[idx]
+                    val fillPath = Path().apply { moveTo(0f, h - 2f) }
+                    val strokePath = Path()
+                    series.forEachIndexed { i, raw ->
+                        val t = i.toFloat() / (series.lastIndex.coerceAtLeast(1))
+                        val norm = ((raw - minV) / span).coerceIn(0.0, 1.0)
+                        val px = t * w
+                        val py = h - 4f - (norm * (h - 10f)).toFloat()
+                        fillPath.lineTo(px, py)
+                        if (i == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
+                    }
+                    fillPath.lineTo(w, h - 2f)
+                    fillPath.close()
+                    drawPath(fillPath, color = col.copy(alpha = 0.13f))
+                    drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
+                }
+            } else {
+                // Calibrated analytic fallback for stocks without baseline arrays (e.g., Neutral / Instant)
+                val peaks = listOf(
+                    Triple(0.20, 0.09, palette.curveBlue),
+                    Triple(0.48, 0.10, palette.curveGreen),
+                    Triple(0.74, 0.09, palette.curveRed),
+                )
+                peaks.forEachIndexed { idx, (centerNorm, widthNorm, col) ->
+                    val peakH = 0.78 + idx * 0.06
+                    val fillPath = Path().apply { moveTo(0f, h - 2f) }
+                    val strokePath = Path()
+                    for (s in 0..80) {
+                        val t = s / 80.0
+                        val z = (t - centerNorm) / widthNorm
+                        val v = peakH * exp(-0.5 * z * z)
+                        val px = (t * w).toFloat()
+                        val py = h - 4f - (v * (h - 10f)).toFloat()
+                        fillPath.lineTo(px, py)
+                        if (s == 0) strokePath.moveTo(px, py) else strokePath.lineTo(px, py)
+                    }
+                    fillPath.lineTo(w, h - 2f)
+                    fillPath.close()
+                    drawPath(fillPath, color = col.copy(alpha = 0.13f))
+                    drawPath(strokePath, color = col.copy(alpha = 0.90f), style = Stroke(width = 1.6.dp.toPx()))
+                }
+            }
+
+            // Live dashed Wratten filter transmittance curve overlay (mapped 400..700nm into 380..780nm)
+            if (mountedFilter != null) {
+                val filterPath = Path()
+                for (i in 0..30) {
+                    val nm = 400.0 + i * 10.0
+                    val tX = ((nm - 380.0) / 400.0).coerceIn(0.0, 1.0)
+                    val tr = (mountedFilter.rawTransmittance(i) / 100.0).coerceIn(0.0, 1.0)
+                    val px = (tX * w).toFloat()
+                    val py = h - 4f - (tr * (h - 10f)).toFloat()
+                    if (i == 0) filterPath.moveTo(px, py) else filterPath.lineTo(px, py)
+                }
+                drawPath(
+                    path = filterPath,
+                    color = palette.ink.copy(alpha = 0.85f),
+                    style = Stroke(
+                        width = 1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                    ),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // 2 dp visible-spectrum wavelength rule
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        0.00f to Color(0xFF6C4CFF),
+                        0.22f to Color(0xFF3A8DFF),
+                        0.46f to Color(0xFF3CD998),
+                        0.68f to Color(0xFFF0C94D),
+                        0.85f to Color(0xFFF06D42),
+                        1.00f to Color(0xFFC92D35),
+                    ),
+                ),
+        )
+
+        Spacer(Modifier.height(3.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            listOf("400", "500", "600", "700 NM").forEach { lbl ->
+                Text(
+                    text = lbl,
+                    fontSize = 7.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.ink3,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 41-tick etched 1 dp micrometer caliper track with center baseline dot and symmetric
+ * chevron + hairline needle. Optical Coral ONLY when `focused == true`; crisp ink on
+ * secondary tracks.
+ */
+@Composable
+fun OpticalCaliperSlider(
+    value: Float,
+    minVal: Float,
+    maxVal: Float,
+    defaultVal: Float,
+    focused: Boolean,
+    step: Float = 0f,
+    onChange: (Float) -> Unit,
+    onCommit: ((Float) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val haptic = LocalHapticFeedback.current
+    val span = (maxVal - minVal).coerceAtLeast(1e-5f)
+    val latestOnChange by rememberUpdatedState(onChange)
+    val latestOnCommit by rememberUpdatedState(onCommit)
+    var lastSnap by remember { mutableIntStateOf(Int.MIN_VALUE) }
+
+    fun snap(raw: Float): Float {
+        val clamped = raw.coerceIn(minVal, maxVal)
+        return if (step > 0f) ((clamped / step).roundToInt() * step).coerceIn(minVal, maxVal) else clamped
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .pointerInput(minVal, maxVal, defaultVal, step) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnChange(defaultVal)
+                        latestOnCommit?.invoke(defaultVal)
+                    },
+                    onTap = { pt ->
+                        val pad = 8.dp.toPx()
+                        val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                        val f = ((pt.x - pad) / usable).coerceIn(0f, 1f)
+                        val v = snap(minVal + f * span)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnChange(v)
+                        latestOnCommit?.invoke(v)
+                    },
+                )
+            }
+            .pointerInput(minVal, maxVal, step) {
+                var liveVal = value
+                detectHorizontalDragGestures(
+                    onDragStart = { pt ->
+                        lastSnap = Int.MIN_VALUE
+                        val pad = 8.dp.toPx()
+                        val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                        val f = ((pt.x - pad) / usable).coerceIn(0f, 1f)
+                        liveVal = snap(minVal + f * span)
+                        latestOnChange(liveVal)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val pad = 8.dp.toPx()
+                        val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                        val f = ((change.position.x - pad) / usable).coerceIn(0f, 1f)
+                        val v = snap(minVal + f * span)
+                        liveVal = v
+                        val idx = (v / step.coerceAtLeast(span / 40f)).roundToInt()
+                        if (idx != lastSnap) {
+                            lastSnap = idx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        latestOnChange(v)
+                    },
+                    onDragEnd = { latestOnCommit?.invoke(liveVal) },
+                    onDragCancel = { latestOnCommit?.invoke(liveVal) },
+                )
+            },
+    ) {
+        val pad = 8.dp.toPx()
+        val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+        val midY = size.height * 0.56f
+        val norm = ((value - minVal) / span).coerceIn(0f, 1f)
+        val defNorm = ((defaultVal - minVal) / span).coerceIn(0f, 1f)
+        val loSpan = min(defNorm, norm)
+        val hiSpan = max(defNorm, norm)
+
+        // 41 etched micrometer ticks (0..40)
+        for (i in 0..40) {
+            val t = i / 40f
+            val x = pad + t * usable
+            val major = i % 10 == 0
+            val mid = !major && i % 5 == 0
+            val inSpan = t >= loSpan - 0.008f && t <= hiSpan + 0.008f
+            val tickH = when {
+                major -> 11.dp.toPx()
+                mid -> 7.5.dp.toPx()
+                else -> 4.dp.toPx()
+            }
+            val alpha = when {
+                inSpan -> 0.88f
+                major -> 0.44f
+                else -> 0.22f
+            }
+            drawRect(
+                color = palette.ink.copy(alpha = alpha),
+                topLeft = Offset(x - 0.5.dp.toPx(), midY - tickH / 2f),
+                size = Size(1.dp.toPx(), tickH),
+            )
+        }
+
+        // Center/default baseline dot
+        val defX = pad + defNorm * usable
+        drawCircle(
+            color = palette.ink.copy(alpha = 0.72f),
+            radius = 1.6.dp.toPx(),
+            center = Offset(defX, size.height - 2.5.dp.toPx()),
+        )
+
+        // Symmetric chevron + hairline needle (Coral ONLY on focused track; crisp ink on secondary!)
+        val cx = pad + norm * usable
+        val needleColor = if (focused) palette.coral else palette.ink.copy(alpha = 0.94f)
+        val capHalf = 3.6.dp.toPx()
+        val capH = 4.6.dp.toPx()
+        val chevron = Path().apply {
+            moveTo(cx - capHalf, 1.dp.toPx())
+            lineTo(cx + capHalf, 1.dp.toPx())
+            lineTo(cx, 1.dp.toPx() + capH)
+            close()
+        }
+        drawPath(chevron, color = needleColor)
+        drawRect(
+            color = needleColor,
+            topLeft = Offset(cx - 0.85.dp.toPx(), 4.5.dp.toPx()),
+            size = Size(1.7.dp.toPx(), size.height - 7.5.dp.toPx()),
+        )
+    }
+}
+
+/**
+ * Precision monochrome anodized switch (keeps Optical Coral strictly for measurement fiducials).
+ */
+@Composable
+fun OpticalMeterSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val haptic = LocalHapticFeedback.current
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 17.dp else 2.dp,
+        animationSpec = tween(durationMillis = 140),
+        label = "meterSwitchThumb",
+    )
+
+    Box(
+        modifier = modifier
+            .size(width = 36.dp, height = 21.dp)
+            .clip(CircleShape)
+            .background(if (checked) palette.invBg else palette.elev)
+            .border(1.dp, if (checked) palette.invBg else palette.lineStrong, CircleShape)
+            .clickable(enabled = enabled, role = Role.Switch) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
+            .semantics {
+                selected = checked
+                stateDescription = if (checked) "On" else "Off"
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(15.dp)
+                .clip(CircleShape)
+                .background(if (checked) palette.invInk else palette.ink2),
+        )
+    }
+}
+
+/**
+ * Frosted smoked-glass floating pill dock (`rgba(16,16,20,0.82)`, `1 dp` hairline rim)
+ * for gallery inspection controls and contact sheet batch actions.
+ */
+@Composable
+fun OpticalFloatingDock(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(palette.glass)
+            .border(1.dp, palette.glassLine, CircleShape)
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        content = content,
+    )
+}
+
+@Composable
+fun OpticalDockButton(
+    label: String,
+    active: Boolean = false,
+    accent: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val palette = LocalOpticalPalette.current
+    val bg = when {
+        accent -> palette.coral
+        active -> Color(0xFFF3F2EE)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        accent -> Color(0xFF0A0A0C)
+        active -> Color(0xFF0C0C0E)
+        else -> Color(0xCCF3F2EE)
+    }
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (leading != null) leading()
+        Text(
+            text = label.uppercase(),
+            fontSize = 9.5.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (active || accent) FontWeight.SemiBold else FontWeight.Medium,
+            letterSpacing = 0.85.sp,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun OpticalDockDivider() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .width(1.dp)
+            .height(14.dp)
+            .background(Color.White.copy(alpha = 0.16f)),
+    )
+}
+
+@Immutable
+data class OpticalLedgerEntry(
+    val label: String,
+    val value: String,
+    val emphasized: Boolean = false,
+    val labelColor: Color? = null,
+    val valueColor: Color? = null,
+)
+
+/** Recessed archival telemetry ledger (`MANUAL / LAB / TOTAL`, `MIRED / FACTOR / KELVIN`, etc.). */
+@Composable
+fun OpticalLedger(
+    entries: List<OpticalLedgerEntry>,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.line, shape)
+            .padding(horizontal = 11.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        entries.forEach { item ->
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.label.uppercase(),
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.0.sp,
+                    color = item.labelColor ?: palette.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = item.value,
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = if (item.emphasized) FontWeight.SemiBold else FontWeight.Medium,
+                    color = item.valueColor ?: palette.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Crisp 9 dp optical corner fiducials framing a photograph in the darkroom photo well. */
+@Composable
+fun OpticalFiducialsOverlay(
+    modifier: Modifier = Modifier,
+    inset: Dp = 6.dp,
+    arm: Dp = 9.dp,
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val m = inset.toPx()
+        val a = arm.toPx()
+        val stroke = 1.dp.toPx()
+        val col = Color.White.copy(alpha = 0.18f)
+        // TL
+        drawLine(col, Offset(m, m), Offset(m + a, m), stroke)
+        drawLine(col, Offset(m, m), Offset(m, m + a), stroke)
+        // TR
+        drawLine(col, Offset(size.width - m, m), Offset(size.width - m - a, m), stroke)
+        drawLine(col, Offset(size.width - m, m), Offset(size.width - m, m + a), stroke)
+        // BL
+        drawLine(col, Offset(m, size.height - m), Offset(m + a, size.height - m), stroke)
+        drawLine(col, Offset(m, size.height - m), Offset(m, size.height - m - a), stroke)
+        // BR
+        drawLine(col, Offset(size.width - m, size.height - m), Offset(size.width - m - a, size.height - m), stroke)
+        drawLine(col, Offset(size.width - m, size.height - m), Offset(size.width - m, size.height - m - a), stroke)
+    }
+}
+
+@Composable
+fun OpticalPill(
+    text: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accent: Boolean = false,
+) {
+    val palette = LocalOpticalPalette.current
+    val shape = RoundedCornerShape(6.dp)
+    val bg = when {
+        accent && active -> palette.coral
+        active -> palette.invBg
+        else -> palette.elev
+    }
+    val fg = when {
+        !enabled -> palette.ink3
+        accent && active -> Color(0xFF0A0A0C)
+        active -> palette.invInk
+        else -> palette.ink2
+    }
+    val borderColor = if (active) bg else palette.line
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text.uppercase(),
+            fontSize = 9.5.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            letterSpacing = 0.75.sp,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun OpticalSegmentedBar(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, palette.line, shape),
+    ) {
+        labels.forEachIndexed { idx, label ->
+            val active = idx == selectedIndex
+            if (idx > 0) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(30.dp)
+                        .background(palette.line),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(30.dp)
+                    .background(if (active) palette.invBg else Color.Transparent)
+                    .clickable(role = Role.Button) { onSelect(idx) }
+                    .semantics { selected = active },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label.uppercase(),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = 0.7.sp,
+                    color = if (active) palette.invInk else palette.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 3.dp),
+                )
+            }
+        }
+    }
+}

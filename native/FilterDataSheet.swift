@@ -395,30 +395,42 @@ struct FilterDataSheet: View {
     // MARK: - Flat Filter Selector & Spec Strip (matches PanelOption & StockLab Data sheet)
 
     private var selectorStrip: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 6) {
             ForEach(LensFilter.allCases, id: \.self) { lens in
                 let on = lens == selected
+                let isMounted = mounted == lens
                 Button { selected = lens } label: {
-                    VStack(spacing: 4) {
-                        HStack(spacing: 6) {
-                            Circle().fill(lens.glass)
-                                .frame(width: 8, height: 8)
-                            Text(lens.rawValue)
-                                .font(.system(size: 14, weight: on ? .semibold : .regular, design: .monospaced))
+                    VStack(spacing: 5) {
+                        ZStack {
+                            FilterRing(lens: lens, seated: false, lifting: on)
+                                .frame(width: 34, height: 34)
+                                .rotationEffect(.degrees(on ? 0 : -24))
+                            if isMounted {
+                                Capsule(style: .continuous)
+                                    .fill(sheetAccent)
+                                    .frame(width: 2.4, height: 5)
+                                    .shadow(color: sheetAccent.opacity(0.75), radius: 2.5)
+                                    .offset(y: -14.2)
+                            }
                         }
+                        Text(lens.rawValue)
+                            .font(.system(size: 11, weight: on ? .semibold : .medium, design: .monospaced))
+                            .foregroundStyle(on ? .white : sheetSilver)
                         Text(lens.compensation)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(sheetSilver)
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(isMounted ? sheetAccent : sheetSilver.opacity(0.75))
                     }
-                    .foregroundStyle(on ? .white : sheetSilver)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
+                    .padding(.vertical, 8)
+                    .background(
+                        (on ? FilmIdentity.elevated : FilmIdentity.surface),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(on ? Color.white.opacity(0.85) : sheetRule, lineWidth: on ? 1.1 : 0.7)
+                    )
                     .contentShape(Rectangle())
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(on ? sheetAccent : sheetRule)
-                            .frame(height: on ? 2 : 0.5)
-                    }
                 }
             }
         }
@@ -428,35 +440,45 @@ struct FilterDataSheet: View {
         let cctText = spec.cct5500 > 20000 ? "5500 → >20,000 K" : "5500 → \(spec.cct5500) K"
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 16) {
-                FilterRing(lens: selected, seated: false)
-                    .frame(width: 52, height: 52)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(selected.rawValue)  \(selected.finish.name) · Model data")
-                        .font(.title3.bold())
+                FilterRing(lens: selected, seated: false, lifting: true)
+                    .frame(width: 60, height: 60)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(selected.rawValue)
+                            .font(.system(size: 36, weight: .light).monospacedDigit())
+                            .tracking(-1.4)
+                        Text(selected.finish.name)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
                     Text(spec.summary)
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 12.5))
                         .foregroundStyle(sheetSilver)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
             }
 
-            Hairline()
-
             if narrow {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 10) {
                     metricColumn("COMPENSATION", selected.compensation, String(format: "%.2f× · applied once", spec.factor))
                     metricColumn("LUMINOUS T", String(format: "%.1f%%", spec.lumT), String(format: "%.2f EV raw loss", spec.lumStops))
                     metricColumn("SHIFT (D55)", "\(OpticalInk.signed(spec.miredD55, decimals: 1)) MK⁻¹", cctText)
                     metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
                 }
+                .padding(12)
+                .background(FilmIdentity.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(sheetRule, lineWidth: 0.8))
             } else {
-                HStack(alignment: .top, spacing: 20) {
+                HStack(alignment: .top, spacing: 18) {
                     metricColumn("COMPENSATION", selected.compensation, String(format: "%.2f× · applied once", spec.factor))
                     metricColumn("LUMINOUS T", String(format: "%.1f%%", spec.lumT), String(format: "%.2f EV raw loss", spec.lumStops))
                     metricColumn("SHIFT (D55)", "\(OpticalInk.signed(spec.miredD55, decimals: 1)) MK⁻¹", cctText)
                     metricColumn("REFERENCE", "Wratten 2", "\(spec.traceStep) · slot \(spec.slot)")
                 }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background(FilmIdentity.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(sheetRule, lineWidth: 0.8))
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -29,10 +30,13 @@ internal fun ScanWorkspace(
     compareOutputs: Boolean,
     close: (Edit?, Offset) -> Unit,
 ) {
-    val state = remember(frame.id) { ScanState(entry, stock, compareOutputs).apply {
-        this.point = point
-        previewBitmap = vm.activePreview
-    } }
+    val palette = LocalOpticalPalette.current
+    val state = remember(frame.id) {
+        ScanState(entry, stock, compareOutputs).apply {
+            this.point = point
+            previewBitmap = vm.activePreview
+        }
+    }
     fun cancel() {
         if (state.dirty) state.panel = ScanPanel.DISCARD else close(null, point)
     }
@@ -44,10 +48,11 @@ internal fun ScanWorkspace(
         ScanPanel.PROOFS, ScanPanel.PRESETS -> SavedScans(vm, frame, state)
         ScanPanel.DISCARD -> AlertDialog(
             onDismissRequest = { state.panel = null },
-            title = { Text("Discard Finish changes?") },
-            text = { Text("This will discard your draft on every output. Saved proofs will stay available.") },
-            confirmButton = { TextButton(onClick = { close(null, point) }) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { state.panel = null }) { Text("Keep editing") } },
+            containerColor = palette.rail,
+            title = { Text("Discard Finish changes?", color = palette.ink) },
+            text = { Text("This will discard your draft on every output. Saved proofs will stay available.", color = palette.ink2) },
+            confirmButton = { TextButton(onClick = { close(null, point) }) { Text("Discard", color = palette.danger) } },
+            dismissButton = { TextButton(onClick = { state.panel = null }) { Text("Keep editing", color = palette.ink) } },
         )
         else -> Unit
     }
@@ -57,13 +62,14 @@ internal fun ScanWorkspace(
 internal fun ScanWorkspaceContent(
     engine: DarkroomEngine, frame: Frame, state: ScanState, cancel: () -> Unit, apply: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     ScanRendering(engine, frame, state)
-    BoxWithConstraints(Modifier.fillMaxSize().background(FcColors.Stage).safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg).safeDrawingPadding()) {
         val availableWidth = maxWidth
         val side = maxWidth > maxHeight && maxWidth >= 500.dp
         val shallow = maxHeight < 470.dp
-        val toolsWidth = (maxWidth * .34f).coerceIn(264.dp, 408.dp)
-        val deckHeight = (maxHeight * .35f).coerceIn(174.dp, 410.dp).coerceAtMost(maxHeight * .42f)
+        val toolsWidth = (maxWidth * .36f).coerceIn(278.dp, 418.dp)
+        val deckHeight = (maxHeight * .38f).coerceIn(184.dp, 420.dp).coerceAtMost(maxHeight * .44f)
         Column(Modifier.fillMaxSize()) {
             ScanHeader(state, state.entry.stockName(engine.catalog), availableWidth, cancel, apply)
             HairlineDivider()
@@ -71,7 +77,7 @@ internal fun ScanWorkspaceContent(
                 Row(Modifier.weight(1f)) {
                     ScanStage(engine, frame, state, shallow, Modifier.weight(1f).fillMaxHeight())
                     if (!state.collapsed) {
-                        VerticalDivider(color = FcColors.Rule)
+                        VerticalDivider(color = palette.line)
                         ScanInspector(state, Modifier.fillMaxHeight().width(toolsWidth))
                     }
                 }
@@ -85,9 +91,18 @@ internal fun ScanWorkspaceContent(
         }
         state.notice?.let { message ->
             LaunchedEffect(message) { delay(3400); state.notice = null }
-            Text(message, Modifier.align(Alignment.BottomCenter).padding(12.dp)
-                .background(FcColors.PanelElevated, RoundedCornerShape(10.dp))
-                .clickable { state.notice = null }.padding(14.dp), fontSize = 14.sp, color = Color.White)
+            Text(
+                message,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(12.dp)
+                    .background(palette.glass, RoundedCornerShape(10.dp))
+                    .border(1.dp, palette.glassLine, RoundedCornerShape(10.dp))
+                    .clickable { state.notice = null }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                fontSize = 12.5.sp,
+                color = Color(0xFFF3F2EE),
+            )
         }
     }
     if (state.panel == ScanPanel.GUIDE) ScanGuide { state.panel = null }
@@ -97,25 +112,58 @@ internal fun ScanWorkspaceContent(
 
 @Composable
 private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit, apply: () -> Unit) {
+    val palette = LocalOpticalPalette.current
     var menu by remember { mutableStateOf(false) }
     var output by remember { mutableStateOf(false) }
     val roomy = width >= 750.dp
     val showGuide = width >= 390.dp
-    Row(Modifier.fillMaxWidth().height(if (roomy) 52.dp else 48.dp).padding(horizontal = 5.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(if (roomy) 54.dp else 48.dp)
+            .background(palette.rail)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ScanTextButton("Cancel", action = cancel)
         Box(Modifier.weight(1f)) {
-            Column(Modifier.fillMaxWidth().clickable(enabled = s.stock.paper) { output = true }
-                .padding(horizontal = 4.dp).testTag("scan-output-menu")) {
-                Text(if (width >= 420.dp) "Finish  ·  " + film else "Finish", fontSize = 15.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                Text(s.outputTitle + if (s.stock.paper) " ▾" else "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 11.sp, color = if (s.dirty) FcColors.Marker else FcColors.Silver)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = s.stock.paper) { output = true }
+                    .padding(horizontal = 4.dp)
+                    .testTag("scan-output-menu"),
+            ) {
+                Text(
+                    if (width >= 420.dp) "Finish  ·  $film" else "Finish",
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.ink,
+                )
+                Text(
+                    (s.outputTitle + if (s.stock.paper) " ▾" else "").uppercase(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.7.sp,
+                    color = if (s.dirty) palette.coral else palette.ink2,
+                )
             }
-            DropdownMenu(expanded = output, onDismissRequest = { output = false }) {
+            DropdownMenu(expanded = output, onDismissRequest = { output = false }, containerColor = palette.rail) {
                 PrintPaper.entries.forEach { paper ->
-                    DropdownMenuItem(text = { Text(paper.label, color = if (s.outputId == paper.code) FcColors.Marker else FcColors.Ink) },
-                        onClick = { output = false; s.choose(paper) })
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                paper.label,
+                                color = if (s.outputId == paper.code) palette.coral else palette.ink,
+                                fontWeight = if (s.outputId == paper.code) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                        onClick = { output = false; s.choose(paper) },
+                    )
                 }
             }
         }
@@ -123,20 +171,31 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
         if (roomy) {
             ScanTextButton("Presets") { s.panel = ScanPanel.PRESETS }
             ScanTextButton("Proofs", s.pinned != null) { s.panel = ScanPanel.PROOFS }
+            OpticalModeToggleButton(compact = true)
         }
-        IconButton(onClick = s::undo, enabled = s.canUndo, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Undo, "Undo Finish change", Modifier.size(18.dp))
+        IconButton(onClick = s::undo, enabled = s.canUndo, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.AutoMirrored.Filled.Undo,
+                "Undo Finish change",
+                tint = if (s.canUndo) palette.ink2 else palette.ink3.copy(alpha = 0.30f),
+                modifier = Modifier.size(17.dp),
+            )
         }
-        IconButton(onClick = s::redo, enabled = s.canRedo, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.AutoMirrored.Filled.Redo, "Redo Finish change", Modifier.size(18.dp))
+        IconButton(onClick = s::redo, enabled = s.canRedo, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.AutoMirrored.Filled.Redo,
+                "Redo Finish change",
+                tint = if (s.canRedo) palette.ink2 else palette.ink3.copy(alpha = 0.30f),
+                modifier = Modifier.size(17.dp),
+            )
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Default.MoreHoriz, "Finish tools", tint = if (s.clipping || s.bypass) FcColors.Marker else FcColors.Ink)
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.MoreHoriz, "Finish tools", tint = if (s.clipping || s.bypass) palette.coral else palette.ink2)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = palette.rail) {
                 @Composable fun option(title: String, action: () -> Unit) {
-                    DropdownMenuItem(text = { Text(title) }, onClick = { menu = false; action() })
+                    DropdownMenuItem(text = { Text(title, color = palette.ink) }, onClick = { menu = false; action() })
                 }
                 if (!roomy) {
                     if (!showGuide) option("Guide") { s.panel = ScanPanel.GUIDE }
@@ -157,19 +216,41 @@ private fun ScanHeader(s: ScanState, film: String, width: Dp, cancel: () -> Unit
                 option("Reset this output") { s.reset() }
             }
         }
-        Button(onClick = apply, enabled = s.decision != null, contentPadding = PaddingValues(horizontal = 13.dp),
-            shape = RoundedCornerShape(9.dp), modifier = Modifier.height(36.dp).testTag("scan-apply")) {
-            Text("Apply", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Button(
+            onClick = apply,
+            enabled = s.decision != null,
+            colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            shape = RoundedCornerShape(7.dp),
+            modifier = Modifier.height(34.dp).testTag("scan-apply"),
+        ) {
+            Text(
+                if (width >= 520.dp) "Apply Finish ✓" else "Apply ✓",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
 
 @Composable
 internal fun ScanTextButton(title: String, selected: Boolean = false, modifier: Modifier = Modifier, action: () -> Unit) {
-    Box(modifier.semantics { this.selected = selected }.clickable(role = Role.Button, onClick = action)
-        .padding(horizontal = 7.dp).heightIn(min = 36.dp), contentAlignment = Alignment.Center) {
-        Text(title, color = if (selected) FcColors.Marker else FcColors.Silver, maxLines = 1,
-            fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+    val palette = LocalOpticalPalette.current
+    Box(
+        modifier
+            .semantics { this.selected = selected }
+            .clickable(role = Role.Button, onClick = action)
+            .padding(horizontal = 7.dp)
+            .heightIn(min = 36.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            title,
+            color = if (selected) palette.ink else palette.ink2,
+            maxLines = 1,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        )
     }
 }
 
@@ -223,7 +304,7 @@ private fun ScanRendering(engine: DarkroomEngine, frame: Frame, state: ScanState
     val mask = if (state.clipping || state.bypass) -1 else state.maskZone
     val clipping = state.clipping
     val adjusting = state.adjusting
-    val inspect = state.tab == ScanTab.INSPECT
+    val inspect = state.tab == ScanTab.INSPECT || state.tab == ScanTab.TONE
     LaunchedEffect(edit, decision, mask, clipping, adjusting, inspect) {
         if (adjusting) delay(28)
         val result = state.render {

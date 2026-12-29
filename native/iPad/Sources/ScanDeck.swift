@@ -43,6 +43,7 @@ struct ScanDeck: View {
     @Environment(PhotoLibrary.self) private var library: PhotoLibrary?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.opticalLightTable) private var lightTable
 
     private let entryEdit: Edit
     private let baseEdit: Edit
@@ -1017,24 +1018,25 @@ struct ScanDeck: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let base = AnyView(
             GeometryReader { geo in
                 let sideInspector = geo.size.width > geo.size.height && geo.size.width >= 900
-                let inspectorWidth = min(400, max(350, geo.size.width * 0.32))
+                let inspectorWidth = min(400, max(356, geo.size.width * 0.32))
                 let compact = geo.size.width < 760
                 VStack(spacing: 0) {
                     topBar(compact: compact, shortenTools: geo.size.width < 940)
-                    Divider()
+                    OpticalHairline()
                     if sideInspector {
                         HStack(spacing: 0) {
                             canvasStage(width: geo.size.width - inspectorWidth - 1, collapsed: false)
-                            Divider()
+                            OpticalHairline(vertical: true)
                             inspectorPanel(portrait: false, compact: false)
                                 .frame(width: inspectorWidth)
                         }
                     } else {
                         canvasStage(width: geo.size.width, collapsed: deckCollapsed)
-                        Divider()
+                        OpticalHairline()
                         inspectorPanel(portrait: true, compact: compact)
                             .frame(height: deckCollapsed ? 54 : min(410, geo.size.height * 0.35))
                     }
@@ -1042,10 +1044,10 @@ struct ScanDeck: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white)
-            .background(Color.surround)
-            .preferredColorScheme(.dark)
-            .tint(.marker)
+            .foregroundStyle(p.ink)
+            .background(p.bg)
+            .preferredColorScheme(lightTable ? .light : .dark)
+            .tint(p.coral)
             .ignoresSafeArea(.container, edges: [.top, .bottom])
             .statusBarHidden(true)
             .interactiveDismissDisabled(isDirty)
@@ -1213,17 +1215,18 @@ struct ScanDeck: View {
     // MARK: - Top bar
 
     private var outputLabel: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("Finish").font(.system(size: 17, weight: .semibold))
-                Text(session.filmName).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.silver)
+                Text("Finish").font(.system(size: 16.5, weight: .semibold)).foregroundStyle(p.ink)
+                Text(session.filmName).font(.system(size: 14.5, weight: .medium)).foregroundStyle(p.inkSecondary)
             }
             HStack(spacing: 5) {
-                Text(outputTitle).font(.system(size: 13, weight: .medium))
+                Text(outputTitle).font(.system(size: 12.5, weight: .medium, design: .monospaced))
                 if isNegative { Image(systemName: "chevron.up.chevron.down").font(.caption2) }
-                if !draft.isIdentity { Text("Modified").font(.caption2) }
+                if !draft.isIdentity { Text("MODIFIED").font(.system(size: 9.5, weight: .semibold, design: .monospaced)) }
             }
-            .foregroundStyle(draft.isIdentity && draftOutput == entryOutput ? Color.silver : Color.marker)
+            .foregroundStyle(draft.isIdentity && draftOutput == entryOutput ? p.inkSecondary : p.coral)
         }
         .lineLimit(1)
         .frame(minHeight: 44)
@@ -1231,11 +1234,12 @@ struct ScanDeck: View {
     }
 
     private func topBar(compact: Bool, shortenTools: Bool) -> some View {
-        HStack(spacing: compact ? 6 : 10) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: compact ? 6 : 10) {
             Button { requestCancel() } label: {
                 Text("Cancel")
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(Color.silver)
+                    .font(.system(size: 15.5, weight: .regular))
+                    .foregroundStyle(p.inkSecondary)
                     .frame(minWidth: 54, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -1263,22 +1267,24 @@ struct ScanDeck: View {
             HStack(spacing: compact ? 2 : 4) {
                 Button { draftUndo() } label: {
                     Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 17))
+                        .font(.system(size: 16.5))
+                        .foregroundStyle(p.ink)
                         .frame(width: 40, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("scan-undo")
                 .accessibilityLabel("Undo Finish change")
-                .disabled(!canDraftUndo).opacity(canDraftUndo ? 1 : 0.42)
+                .disabled(!canDraftUndo).opacity(canDraftUndo ? 1 : 0.40)
                 .keyboardShortcut("z")
 
                 Button { draftRedo() } label: {
                     Image(systemName: "arrow.uturn.forward")
-                        .font(.system(size: 17))
+                        .font(.system(size: 16.5))
+                        .foregroundStyle(p.ink)
                         .frame(width: 40, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("scan-redo")
                 .accessibilityLabel("Redo Finish change")
-                .disabled(!canDraftRedo).opacity(canDraftRedo ? 1 : 0.42)
+                .disabled(!canDraftRedo).opacity(canDraftRedo ? 1 : 0.40)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
 
                 clippingButton(compact: shortenTools)
@@ -1289,6 +1295,7 @@ struct ScanDeck: View {
                         if !compact { Text("Guide") }
                     }
                     .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(p.ink)
                     .padding(.horizontal, 8)
                     .frame(minWidth: 40, minHeight: 44)
                     .contentShape(Rectangle())
@@ -1300,11 +1307,11 @@ struct ScanDeck: View {
 
                 Button { applyAndDismiss() } label: {
                     Text("Apply")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(.black)
                         .padding(.horizontal, compact ? 12 : 16)
                         .frame(height: 36)
-                        .background(Color.marker, in: RoundedRectangle(cornerRadius: 8))
+                        .background(p.coral, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -1313,21 +1320,23 @@ struct ScanDeck: View {
             }
         }
         .padding(.horizontal, compact ? 12 : 20)
-        .frame(height: 60)
+        .frame(height: 58)
+        .background(p.rail)
         .lineLimit(1)
     }
 
     private func clippingButton(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let warns = clippingStats.hasOutputClipping || clippingStats.hasInputDiscard
-        let tint: Color = showingClipping ? Color.marker : (warns ? Color.orange : .white)
+        let tint: Color = showingClipping ? p.coral : (warns ? Color.orange : p.ink)
         let iconName = (showingClipping || warns) ? "exclamationmark.triangle.fill" : "exclamationmark.triangle"
-        let dotColor: Color = clippingStats.output_high_pct >= clippingStats.output_low_pct ? Color.marker : Color.blue
+        let dotColor: Color = clippingStats.output_high_pct >= clippingStats.output_low_pct ? p.coral : Color.blue
         let bgColor: Color = showingClipping
-            ? Color.marker.opacity(0.22)
-            : (warns ? Color.orange.opacity(0.14) : Color.white.opacity(0.08))
+            ? p.coral.opacity(0.22)
+            : (warns ? Color.orange.opacity(0.14) : p.surface)
         let borderColor: Color = showingClipping
-            ? Color.marker
-            : (warns ? Color.orange.opacity(0.6) : Color.rule)
+            ? p.coral
+            : (warns ? Color.orange.opacity(0.6) : p.line)
         let summaryText = String(
             format: "Output low %.1f percent, high %.1f percent. Input discard low %.1f percent, high %.1f percent.",
             clippingStats.output_low_pct, clippingStats.output_high_pct,
@@ -1364,20 +1373,21 @@ struct ScanDeck: View {
     }
 
     private func bypassButton(compact: Bool) -> some View {
-        HStack(spacing: 5) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: 5) {
             Image(systemName: bypassing ? "eye.slash.fill" : "eye")
                 .font(.system(size: 14, weight: .medium))
             if !compact {
                 Text("Bypass").font(.system(size: 13, weight: .medium))
             }
         }
-        .foregroundStyle(bypassing ? Color.marker : .white)
+        .foregroundStyle(bypassing ? p.coral : p.ink)
         .padding(.horizontal, compact ? 9 : 11)
         .frame(height: 36)
-        .background(bypassing ? Color.marker.opacity(0.18) : Color.white.opacity(0.08),
+        .background(bypassing ? p.coral.opacity(0.18) : p.surface,
                     in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(bypassing ? Color.marker : Color.rule, lineWidth: 0.75))
+            .strokeBorder(bypassing ? p.coral : p.line, lineWidth: 0.75))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
@@ -1392,6 +1402,7 @@ struct ScanDeck: View {
     }
 
     private func presetsButton(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let hasActive = activePreset != nil
         let modified = isActivePresetModified
         return Button { showingPresets = true } label: {
@@ -1403,13 +1414,13 @@ struct ScanDeck: View {
                         .font(.system(size: 13, weight: hasActive ? .semibold : .medium))
                 }
             }
-            .foregroundStyle(modified ? Color.orange : (hasActive ? Color.marker : .white))
+            .foregroundStyle(modified ? Color.orange : (hasActive ? p.coral : p.ink))
             .padding(.horizontal, compact ? 9 : 11)
             .frame(height: 36)
-            .background(hasActive ? Color.marker.opacity(0.14) : Color.white.opacity(0.08),
+            .background(hasActive ? p.coral.opacity(0.14) : p.surface,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(modified ? Color.orange.opacity(0.7) : (hasActive ? Color.marker.opacity(0.6) : Color.rule),
+                .strokeBorder(modified ? Color.orange.opacity(0.7) : (hasActive ? p.coral.opacity(0.6) : p.line),
                               lineWidth: 0.75))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -1419,6 +1430,7 @@ struct ScanDeck: View {
     }
 
     private func proofsButton(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let pinned = session.pinnedProof != nil
         return Button { showingProofs = true } label: {
             HStack(spacing: 5) {
@@ -1428,13 +1440,13 @@ struct ScanDeck: View {
                     Text("Proofs").font(.system(size: 13, weight: pinned ? .semibold : .medium))
                 }
             }
-            .foregroundStyle(pinned ? Color.marker : .white)
+            .foregroundStyle(pinned ? p.coral : p.ink)
             .padding(.horizontal, compact ? 9 : 11)
             .frame(height: 36)
-            .background(pinned ? Color.marker.opacity(0.16) : Color.white.opacity(0.08),
+            .background(pinned ? p.coral.opacity(0.16) : p.surface,
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(pinned ? Color.marker.opacity(0.6) : Color.rule, lineWidth: 0.75))
+                .strokeBorder(pinned ? p.coral.opacity(0.6) : p.line, lineWidth: 0.75))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -1451,16 +1463,17 @@ struct ScanDeck: View {
     }
 
     private func compareButton(_ title: String, id: String, mode: Display, compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let selected = display == mode
         return Button { selectDisplay(mode) } label: {
             Text(title)
-                .font(.system(size: compact ? 13 : 14, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.white : .silver)
+                .font(.system(size: compact ? 13 : 13.5, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? p.ink : p.inkSecondary)
                 .padding(.horizontal, compact ? 8 : 11)
                 .frame(height: 44)
                 .contentShape(Rectangle())
                 .overlay(alignment: .bottom) {
-                    if selected { Rectangle().fill(Color.marker).frame(height: 2) }
+                    if selected { NavigationRule() }
                 }
         }
         .accessibilityIdentifier("scan-compare-\(id)")
@@ -1479,6 +1492,7 @@ struct ScanDeck: View {
 
     // Keep comparison, detail crops and the ruler in reach while scrolling the inspector.
     private func canvasStage(width: CGFloat, collapsed: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let stripWidth = max(240, width - 32)
         let compact = width < 730
         let single = !showingOutputs && display != .pinned
@@ -1490,19 +1504,22 @@ struct ScanDeck: View {
                 if single && width >= 630 { zoomAndPinControls(compact: compact) }
             }
             .padding(.horizontal, 10)
+            .background(p.rail)
             if single && width < 630 {
-                zoomAndPinControls(compact: true).padding(.horizontal, 12)
+                zoomAndPinControls(compact: true).padding(.horizontal, 12).background(p.rail)
             }
-            Divider()
+            OpticalHairline()
             canvasSection(tileAspect: tiles.aspect)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .padding(10)
-                .background(showingOutputs ? Color.surround : surround.backgroundColor)
+                .background(showingOutputs ? p.photoWell : (surround == .dark ? p.photoWell : surround.backgroundColor))
             if single && !collapsed && activeTab != .inspect {
-                Divider()
+                OpticalHairline()
                 scaleSection(stripWidth: stripWidth, compact: compact)
                     .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(p.rail)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1793,13 +1810,14 @@ struct ScanDeck: View {
     }
 
     private func zoomAndPinControls(compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         return HStack(spacing: compact ? 4 : 8) {
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { zoom = Zoom() }
             } label: {
                 Text("Fit")
                     .font(.system(size: 14, weight: zoom.factor == 1 && !zoom.showingPixels ? .semibold : .regular))
-                    .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? Color.white : .silver)
+                    .foregroundStyle(zoom.factor == 1 && !zoom.showingPixels ? p.ink : p.inkSecondary)
                     .frame(minWidth: 40, minHeight: 38).contentShape(Rectangle())
             }
             .accessibilityIdentifier("scan-zoom-fit")
@@ -1808,7 +1826,7 @@ struct ScanDeck: View {
             Button { showActualPixels() } label: {
                 Text("1:1")
                     .font(.system(size: 14, weight: zoom.showingPixels ? .semibold : .regular))
-                    .foregroundStyle(zoom.showingPixels ? Color.marker : .silver)
+                    .foregroundStyle(zoom.showingPixels ? p.coral : p.inkSecondary)
                     .frame(minWidth: 40, minHeight: 38).contentShape(Rectangle())
             }
             .accessibilityIdentifier("scan-zoom-1to1")
@@ -1818,10 +1836,10 @@ struct ScanDeck: View {
             if zoom.factor > 1.01 && !compact {
                 Text(String(format: "%.1f×", zoom.factor))
                     .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(p.inkSecondary)
             }
 
-            Divider().frame(height: 20)
+            OpticalHairline(vertical: true).frame(height: 18)
 
             Button { toggleSecondaryPin() } label: {
                 HStack(spacing: 5) {
@@ -1830,13 +1848,13 @@ struct ScanDeck: View {
                     Text(secondaryPoint != nil ? "Clear 2nd" : "Pin 2nd detail")
                         .font(.system(size: 13, weight: .medium))
                 }
-                .foregroundStyle(secondaryPoint != nil ? Color.marker : Color.silver)
+                .foregroundStyle(secondaryPoint != nil ? p.coral : p.inkSecondary)
                 .padding(.horizontal, 10)
                 .frame(height: 34)
-                .background(secondaryPoint != nil ? Color.marker.opacity(0.14) : Color.white.opacity(0.06),
+                .background(secondaryPoint != nil ? p.coral.opacity(0.14) : p.surface,
                             in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(secondaryPoint != nil ? Color.marker.opacity(0.5) : Color.rule, lineWidth: 0.75))
+                    .strokeBorder(secondaryPoint != nil ? p.coral.opacity(0.5) : p.line, lineWidth: 0.75))
             }
             .accessibilityIdentifier("scan-pin-secondary")
             .accessibilityAddTraits(secondaryPoint != nil ? .isSelected : [])
@@ -1847,7 +1865,8 @@ struct ScanDeck: View {
     // MARK: - Tone | Color | Detail | Inspect Tab Bar
 
     private func tabBar(compact: Bool, equalWidth: Bool = false) -> some View {
-        HStack(spacing: compact ? 2 : 3) {
+        let p = OpticalPalette(lightTable: lightTable)
+        return HStack(spacing: compact ? 2 : 3) {
             ForEach(ScanTab.allCases) { tab in
                 let selected = activeTab == tab
                 let hasChanges: Bool = {
@@ -1862,21 +1881,21 @@ struct ScanDeck: View {
                     HStack(spacing: 4) {
                         Text(tab.rawValue)
                             .font(.system(size: compact ? 12 : 13, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? .white : Color.silver)
+                            .foregroundStyle(selected ? p.invInk : p.inkSecondary)
                             .lineLimit(1).minimumScaleFactor(0.82)
                         if hasChanges {
                             Circle()
-                                .fill(Color.marker)
+                                .fill(p.coral)
                                 .frame(width: 5, height: 5)
                         }
                     }
                     .padding(.horizontal, equalWidth ? 6 : (compact ? 8 : 11))
                     .frame(maxWidth: equalWidth ? .infinity : nil)
                     .frame(height: 36)
-                    .background(selected ? Color.white.opacity(0.14) : Color.clear,
+                    .background(selected ? p.invBg : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(selected ? Color.white.opacity(0.28) : Color.clear, lineWidth: 0.75))
+                        .strokeBorder(selected ? p.invBg : Color.clear, lineWidth: 0.75))
                     .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("scan-tab-\(tab.rawValue.lowercased())")
@@ -1884,13 +1903,14 @@ struct ScanDeck: View {
             }
         }
         .padding(3)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.rule.opacity(0.8), lineWidth: 0.6))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(p.line, lineWidth: 0.7))
     }
 
     // MARK: - Fixed tabs with independently scrolling controls
 
     private func inspectorPanel(portrait: Bool, compact: Bool) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let collapsed = portrait && deckCollapsed
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -1899,6 +1919,7 @@ struct ScanDeck: View {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { deckCollapsed.toggle() }
                     } label: {
                         Image(systemName: collapsed ? "chevron.up" : "chevron.down")
+                            .foregroundStyle(p.ink)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("scan-deck-toggle")
@@ -1909,21 +1930,21 @@ struct ScanDeck: View {
             .padding(.horizontal, 12)
             .frame(height: 54)
             if !collapsed {
-                Divider()
+                OpticalHairline()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if !draft.isIdentity {
                             HStack {
                                 if activeTab == .tone && draft.hasToneChanges {
-                                    Button("Reset Tone") { resetToneGroup() }.accessibilityIdentifier("scan-reset-tone")
+                                    Button("Reset Tone") { resetToneGroup() }.foregroundStyle(p.ink).accessibilityIdentifier("scan-reset-tone")
                                 } else if activeTab == .color && draft.hasColorChanges {
-                                    Button("Reset Color") { resetColorGroup() }.accessibilityIdentifier("scan-reset-color")
+                                    Button("Reset Color") { resetColorGroup() }.foregroundStyle(p.ink).accessibilityIdentifier("scan-reset-color")
                                 } else if activeTab == .detail && hasAnyDetailDeviation {
-                                    Button("Reset Detail") { resetDetailGroup() }.accessibilityIdentifier("scan-reset-detail")
+                                    Button("Reset Detail") { resetDetailGroup() }.foregroundStyle(p.ink).accessibilityIdentifier("scan-reset-detail")
                                 }
                                 Spacer()
                                 Button("Reset All") { resetAllScan() }
-                                    .foregroundStyle(Color.marker)
+                                    .foregroundStyle(p.coral)
                                     .accessibilityIdentifier("scan-reset")
                                     .accessibilityLabel("Reset all Finish controls")
                             }
@@ -1932,7 +1953,7 @@ struct ScanDeck: View {
                         }
                         if personalDefaultApplied != nil || activePreset != nil {
                             activeFinishPresetBanner(compact: compact)
-                            Divider()
+                            OpticalHairline()
                         }
                         activeTabBody(compact: compact)
                         if activeTab != .inspect && showScopes && !showingOutputs {
@@ -1944,35 +1965,111 @@ struct ScanDeck: View {
                 .id(activeTab)
             }
         }
-        .background(Color.white.opacity(0.025))
+        .background(p.rail)
     }
 
     private var scopesPanel: some View {
         ScanScopesPanel(scopes: scopesData, finish: liveDraft, selectedKind: $selectedScopeKind)
     }
 
+    private func finishToneReticleHeader(_ p: OpticalPalette) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            OpticalSectionHeader(title: "01 / TONE LOUPE", detail: activeControl.title.uppercased())
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(activeControl.format(liveDraft.value(for: activeControl)))
+                        .font(.system(size: 32, weight: .light).monospacedDigit())
+                        .tracking(-1.2)
+                        .foregroundStyle(p.ink)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text("EV \(String(format: "%+.2f", liveDraft.exposure)) · C \(Int(liveDraft.contrast.rounded()))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(p.inkSecondary)
+                }
+                Spacer(minLength: 4)
+                OpticalReticleView(
+                    mode: .toneLoupe(
+                        ev: liveDraft.exposure,
+                        contrast: liveDraft.contrast,
+                        shadows: liveDraft.shadows,
+                        highlights: liveDraft.highlights
+                    ),
+                    size: 92
+                )
+            }
+        }
+        .padding(12)
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+    }
+
+    private func finishColorReticleHeader(_ p: OpticalPalette) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            OpticalSectionHeader(title: "02 / COLOR HEAD", detail: "WARMTH × TINT")
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(activeControl.format(liveDraft.value(for: activeControl)))
+                        .font(.system(size: 32, weight: .light).monospacedDigit())
+                        .tracking(-1.2)
+                        .foregroundStyle(p.ink)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text("W \(String(format: "%+.0f", liveDraft.warmth)) · T \(String(format: "%+.0f", liveDraft.tint))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(p.inkSecondary)
+                }
+                Spacer(minLength: 4)
+                OpticalReticleView(
+                    mode: .colorHead(
+                        warmth: liveDraft.warmth / 100.0 * 0.6,
+                        tint: liveDraft.tint / 100.0 * 0.45,
+                        value: liveDraft.warmth,
+                        domain: -100...100
+                    ),
+                    size: 92,
+                    onColorDrag: { w, t in
+                        var next = draft
+                        next.set(ScanControl.warmth.clamp(w / 0.6 * 100.0), for: .warmth)
+                        next.set(ScanControl.tint.clamp(t / 0.45 * 100.0), for: .tint)
+                        macroAudition = next
+                    },
+                    onCommit: {
+                        if let pending = macroAudition {
+                            commit(pending, recenter: false, source: .manual(.warmth))
+                        }
+                    }
+                )
+            }
+        }
+        .padding(12)
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.line, lineWidth: 0.75))
+    }
+
     private func activeTabBody(compact: Bool) -> AnyView {
+        let p = OpticalPalette(lightTable: lightTable)
         switch activeTab {
         case .tone:
             return AnyView(VStack(alignment: .leading, spacing: 12) {
+                finishToneReticleHeader(p)
                 AnyView(toneProfileSection(compact: compact))
-                Rectangle().fill(Color.rule).frame(height: 0.5)
+                OpticalHairline()
                 ForEach(ScanControl.tonePrimaryControls) { control in
                     toneSliderRow(control)
                 }
-                Divider()
+                OpticalHairline()
                 AnyView(toneCurveAndClippingSection(compact: compact))
-                Divider()
+                OpticalHairline()
                 AnyView(fadeGlowSection(compact: compact))
-                Rectangle().fill(Color.rule).frame(height: 0.5)
+                OpticalHairline()
                 AnyView(advancedToneSection(compact: compact))
             })
         case .color:
             return AnyView(VStack(alignment: .leading, spacing: 12) {
+                finishColorReticleHeader(p)
                 AnyView(colorTreatmentsSection(compact: compact))
-                Rectangle().fill(Color.rule).frame(height: 0.5)
+                OpticalHairline()
                 AnyView(globalColorSection(compact: compact))
-                Rectangle().fill(Color.rule).frame(height: 0.5)
+                OpticalHairline()
                 AnyView(colorByToneSection(compact: compact))
             })
         case .detail:
@@ -2540,10 +2637,11 @@ struct ScanDeck: View {
     }
 
     private func toneSliderRow(_ control: ScanControl) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let val = liveDraft.value(for: control)
         let changed = abs(draft.value(for: control) - control.resetValue) > 1e-6
         let selectedOnStrip = activeControl == control
-        return VStack(spacing: 3) {
+        return VStack(spacing: 2) {
             HStack(spacing: 6) {
                 Button {
                     audition = nil
@@ -2552,11 +2650,11 @@ struct ScanDeck: View {
                 } label: {
                     HStack(spacing: 5) {
                         if selectedOnStrip {
-                            Circle().fill(Color.marker).frame(width: 5, height: 5)
+                            Circle().fill(p.coral).frame(width: 5, height: 5)
                         }
                         Text(control.title)
                             .font(.system(size: 12.5, weight: selectedOnStrip ? .semibold : .regular))
-                            .foregroundStyle(selectedOnStrip ? .white : Color.silver)
+                            .foregroundStyle(selectedOnStrip ? p.ink : p.inkSecondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -2573,10 +2671,11 @@ struct ScanDeck: View {
                     precisionControl = control
                 } label: {
                     Text(control.format(val))
-                        .font(.system(size: 12, weight: changed ? .semibold : .regular, design: .monospaced))
-                        .foregroundStyle(changed ? Color.marker : Color.silver)
+                        .font(.system(size: 11.5, weight: changed ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(changed ? p.coral : p.inkSecondary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.6))
                 }
                 .accessibilityLabel("Enter numeric \(control.title), currently \(control.format(val))")
 
@@ -2584,26 +2683,32 @@ struct ScanDeck: View {
                     Button { resetControl(control) } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.silver)
+                            .foregroundStyle(p.inkSecondary)
                             .frame(width: 24, height: 24)
                     }
                     .accessibilityLabel("Reset \(control.title)")
                 }
             }
-            Slider(
-                value: Binding(
-                    get: { liveDraft.value(for: control) },
-                    set: { nextVal in
-                        macroAudition = draft.with(nextVal, for: control)
-                    }
-                ),
-                in: control.low...control.high,
+            CalibratedScale(
+                value: val,
+                range: control.low...control.high,
+                defaultValue: control.resetValue,
                 step: control.fineStep,
-                onEditingChanged: { editing in
-                    if editing { activeControl = control }
-                    else if let pending = macroAudition {
+                majorCount: 4,
+                minorPerMajor: 10,
+                height: 32,
+                focused: selectedOnStrip,
+                onPreview: { nextVal in
+                    if activeControl != control { activeControl = control }
+                    macroAudition = draft.with(nextVal, for: control)
+                },
+                onCommit: {
+                    if let pending = macroAudition {
                         commit(pending, recenter: activeControl == control, source: .manual(control))
                     }
+                },
+                onCancel: {
+                    macroAudition = nil
                 }
             )
             .accessibilityIdentifier("scan-slider-\(control.rawValue)")
@@ -3198,11 +3303,12 @@ struct ScanDeck: View {
     }
 
     private func colorSliderRow(_ control: ScanControl) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let val = liveDraft.value(for: control)
         let changed = abs(draft.value(for: control) - control.resetValue) > 1e-6
         let selectedOnStrip = activeControl == control
         let ends = control.axisEndLabels
-        return VStack(spacing: 3) {
+        return VStack(spacing: 2) {
             HStack(spacing: 6) {
                 Button {
                     audition = nil
@@ -3211,11 +3317,11 @@ struct ScanDeck: View {
                 } label: {
                     HStack(spacing: 5) {
                         if selectedOnStrip {
-                            Circle().fill(Color.marker).frame(width: 5, height: 5)
+                            Circle().fill(p.coral).frame(width: 5, height: 5)
                         }
                         Text(control.title)
                             .font(.system(size: 12.5, weight: selectedOnStrip ? .semibold : .regular))
-                            .foregroundStyle(selectedOnStrip ? .white : Color.silver)
+                            .foregroundStyle(selectedOnStrip ? p.ink : p.inkSecondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -3226,10 +3332,11 @@ struct ScanDeck: View {
 
                 Button { activeControl = control; precisionControl = control } label: {
                     Text(control.format(val))
-                        .font(.system(size: 12, weight: changed ? .semibold : .regular, design: .monospaced))
-                        .foregroundStyle(changed ? Color.marker : Color.silver)
+                        .font(.system(size: 11.5, weight: changed ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(changed ? p.coral : p.inkSecondary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.6))
                 }
                 .accessibilityLabel("Enter numeric \(control.title), currently \(control.format(val))")
 
@@ -3237,26 +3344,32 @@ struct ScanDeck: View {
                     Button { resetControl(control) } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.silver)
+                            .foregroundStyle(p.inkSecondary)
                             .frame(width: 24, height: 24)
                     }
                     .accessibilityLabel("Reset \(control.title)")
                 }
             }
-            Slider(
-                value: Binding(
-                    get: { liveDraft.value(for: control) },
-                    set: { nextVal in
-                        macroAudition = draft.with(nextVal, for: control)
-                    }
-                ),
-                in: control.low...control.high,
+            CalibratedScale(
+                value: val,
+                range: control.low...control.high,
+                defaultValue: control.resetValue,
                 step: control.fineStep,
-                onEditingChanged: { editing in
-                    if editing { activeControl = control }
-                    else if let pending = macroAudition {
+                majorCount: 4,
+                minorPerMajor: 10,
+                height: 32,
+                focused: selectedOnStrip,
+                onPreview: { nextVal in
+                    if activeControl != control { activeControl = control }
+                    macroAudition = draft.with(nextVal, for: control)
+                },
+                onCommit: {
+                    if let pending = macroAudition {
                         commit(pending, recenter: activeControl == control, source: .manual(control))
                     }
+                },
+                onCancel: {
+                    macroAudition = nil
                 }
             )
             .accessibilityIdentifier("scan-slider-\(control.rawValue)")
@@ -3269,8 +3382,8 @@ struct ScanDeck: View {
                     Spacer()
                     Text(hiWord)
                 }
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(Color.silver.opacity(0.72))
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(p.inkTertiary)
             }
         }
     }
@@ -3432,11 +3545,12 @@ struct ScanDeck: View {
     }
 
     private func detailSliderRow(_ control: ScanControl, labelOverride: String? = nil) -> some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let val = liveDraft.value(for: control)
         let changed = abs(draft.value(for: control) - control.resetValue) > 1e-6
         let selectedOnStrip = activeControl == control
         let title = labelOverride ?? control.title
-        return VStack(spacing: 3) {
+        return VStack(spacing: 2) {
             HStack(spacing: 6) {
                 Button {
                     audition = nil
@@ -3445,11 +3559,11 @@ struct ScanDeck: View {
                 } label: {
                     HStack(spacing: 5) {
                         if selectedOnStrip {
-                            Circle().fill(Color.marker).frame(width: 5, height: 5)
+                            Circle().fill(p.coral).frame(width: 5, height: 5)
                         }
                         Text(title)
                             .font(.system(size: 12.5, weight: selectedOnStrip ? .semibold : .regular))
-                            .foregroundStyle(selectedOnStrip ? .white : Color.silver)
+                            .foregroundStyle(selectedOnStrip ? p.ink : p.inkSecondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -3460,10 +3574,11 @@ struct ScanDeck: View {
 
                 Button { activeControl = control; precisionControl = control } label: {
                     Text(control.format(val))
-                        .font(.system(size: 12, weight: changed ? .semibold : .regular, design: .monospaced))
-                        .foregroundStyle(changed ? Color.marker : Color.silver)
+                        .font(.system(size: 11.5, weight: changed ? .semibold : .regular, design: .monospaced))
+                        .foregroundStyle(changed ? p.coral : p.inkSecondary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.6))
                 }
                 .accessibilityLabel("Enter numeric \(control.title), currently \(control.format(val))")
 
@@ -3471,26 +3586,32 @@ struct ScanDeck: View {
                     Button { resetControl(control) } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.silver)
+                            .foregroundStyle(p.inkSecondary)
                             .frame(width: 24, height: 24)
                     }
                     .accessibilityLabel("Reset \(control.title)")
                 }
             }
-            Slider(
-                value: Binding(
-                    get: { liveDraft.value(for: control) },
-                    set: { nextVal in
-                        macroAudition = draft.with(nextVal, for: control)
-                    }
-                ),
-                in: control.low...control.high,
+            CalibratedScale(
+                value: val,
+                range: control.low...control.high,
+                defaultValue: control.resetValue,
                 step: control.fineStep,
-                onEditingChanged: { editing in
-                    if editing { activeControl = control }
-                    else if let pending = macroAudition {
+                majorCount: 4,
+                minorPerMajor: 10,
+                height: 32,
+                focused: selectedOnStrip,
+                onPreview: { nextVal in
+                    if activeControl != control { activeControl = control }
+                    macroAudition = draft.with(nextVal, for: control)
+                },
+                onCommit: {
+                    if let pending = macroAudition {
                         commit(pending, recenter: activeControl == control, source: .manual(control))
                     }
+                },
+                onCancel: {
+                    macroAudition = nil
                 }
             )
             .accessibilityIdentifier("scan-slider-\(control.rawValue)")
@@ -3861,6 +3982,7 @@ private struct ScanVisualScale: View {
     let onResetControl: (ScanControl) -> Void
     let onOpenPrecision: (ScanControl) -> Void
 
+    @Environment(\.opticalLightTable) private var lightTable
     @GestureState private var sweeping = false
     @GestureState private var adjustingRuler = false
     @GestureState private var scrubbingRange = false
@@ -3895,6 +4017,7 @@ private struct ScanVisualScale: View {
     }
 
     private var activeControlBar: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let changed = abs(draft.value(for: activeControl) - activeControl.resetValue) > 1e-6
         let isAdvanced = ScanControl.toneAdvancedControls.contains(activeControl)
         let isRange = ScanControl.colorRangeControls.contains(activeControl)
@@ -3904,19 +4027,19 @@ private struct ScanVisualScale: View {
                     if isAdvanced || isRange {
                         Text(isAdvanced ? "ADV" : "RNG")
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(p.invInk)
                             .padding(.horizontal, 4).padding(.vertical, 1.5)
-                            .background(Color.silver, in: RoundedRectangle(cornerRadius: 3))
+                            .background(p.inkSecondary, in: RoundedRectangle(cornerRadius: 3))
                     }
                     Text(activeControl.title)
                         .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(p.ink)
                     Text(activeControl.format(activeValue))
                         .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.marker)
+                        .foregroundStyle(p.coral)
                     Image(systemName: "keyboard")
                         .font(.system(size: 10))
-                        .foregroundStyle(Color.silver.opacity(0.7))
+                        .foregroundStyle(p.inkSecondary)
                 }
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
@@ -3928,8 +4051,8 @@ private struct ScanVisualScale: View {
 
             if let (loWord, hiWord) = activeControl.axisEndLabels, !changed {
                 Text("\(loWord) ↔ \(hiWord)")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Color.silver.opacity(0.8))
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(p.inkSecondary)
             }
 
             if changed {
@@ -3939,7 +4062,7 @@ private struct ScanVisualScale: View {
                             .font(.system(size: 11, weight: .semibold))
                         Text("Reset").font(.system(size: 11.5, weight: .medium))
                     }
-                    .foregroundStyle(Color.silver)
+                    .foregroundStyle(p.inkSecondary)
                     .frame(minHeight: 28)
                     .contentShape(Rectangle())
                 }
@@ -4049,13 +4172,14 @@ private struct ScanVisualScale: View {
         }
 
         return Canvas { ctx, _ in
+            let p = OpticalPalette(lightTable: lightTable)
             let minor = travel / 40
             if hasMoreLeft {
                 for j in 1...2 {
                     let cx = left - CGFloat(j) * minor * 2
                     if cx > 24 {
                         ctx.fill(Path(CGRect(x: cx - 0.5, y: 8, width: 1, height: 5.5)),
-                                 with: .color(.white.opacity(j == 1 ? 0.34 : 0.16)))
+                                 with: .color(p.ink.opacity(j == 1 ? 0.34 : 0.16)))
                     }
                 }
             }
@@ -4064,7 +4188,7 @@ private struct ScanVisualScale: View {
                     let cx = left + travel + CGFloat(j) * minor * 2
                     if cx < stripWidth - 24 {
                         ctx.fill(Path(CGRect(x: cx - 0.5, y: 8, width: 1, height: 5.5)),
-                                 with: .color(.white.opacity(j == 1 ? 0.34 : 0.16)))
+                                 with: .color(p.ink.opacity(j == 1 ? 0.34 : 0.16)))
                     }
                 }
             }
@@ -4074,13 +4198,13 @@ private struct ScanVisualScale: View {
                 let endStop = (i == 0 && !hasMoreLeft) || (i == 40 && !hasMoreRight)
                 let h: CGFloat = major ? 12 : (i.isMultiple(of: 5) ? 8.5 : 5)
                 ctx.fill(Path(CGRect(x: pos - (endStop ? 1 : 0.5), y: 8, width: endStop ? 2 : 1, height: h)),
-                         with: .color(.white.opacity(major ? 0.94 : 0.45)))
+                         with: .color(p.ink.opacity(major ? 0.90 : 0.42)))
                 if major {
                     let stop = stops[i / 10]
                     let selected = abs(stop - activeValue) < activeControl.fineStep * 0.6
                     let text = Text(activeControl.format(stop, compact: true))
                         .font(.system(size: compact ? 10.5 : 11.5, weight: selected ? .semibold : .regular, design: .monospaced))
-                        .foregroundStyle(selected ? Color.white : .silver)
+                        .foregroundStyle(selected ? p.ink : p.inkSecondary)
                     ctx.draw(text, at: CGPoint(x: pos, y: 31))
                 }
             }
@@ -4121,8 +4245,9 @@ private struct ScanVisualScale: View {
         }
 
         return Canvas { ctx, size in
+            let p = OpticalPalette(lightTable: lightTable)
             let midY = size.height * 0.5
-            let endColor = Color.white.opacity(scrubbingRange ? 0.86 : 0.54)
+            let endColor = p.ink.opacity(scrubbingRange ? 0.86 : 0.54)
             let font = Font.system(size: compact ? 9.5 : 10.5, design: .monospaced)
             ctx.draw(Text(leftLabel).font(font).foregroundStyle(endColor),
                      at: CGPoint(x: inset - 6, y: midY), anchor: .trailing)
@@ -4130,7 +4255,7 @@ private struct ScanVisualScale: View {
                      at: CGPoint(x: size.width - inset + 6, y: midY), anchor: .leading)
 
             ctx.fill(Path(CGRect(x: inset, y: midY - 0.5, width: railWidth, height: 1)),
-                     with: .color(.white.opacity(scrubbingRange ? 0.30 : 0.18)))
+                     with: .color(p.ink.opacity(scrubbingRange ? 0.30 : 0.18)))
 
             let steps = Int((span / activeControl.stripStep).rounded())
             if steps > 0 && steps <= 24 {
@@ -4140,18 +4265,18 @@ private struct ScanVisualScale: View {
                     let isReset = abs(v - activeControl.resetValue) < 1e-6
                     let tickH: CGFloat = isReset ? 9 : 4.5
                     ctx.fill(Path(CGRect(x: x - 0.5, y: midY - tickH / 2, width: 1, height: tickH)),
-                             with: .color(.white.opacity(isReset ? 0.55 : 0.22)))
+                             with: .color(p.ink.opacity(isReset ? 0.55 : 0.22)))
                 }
             }
 
             let x0 = pos(stops[0]), x1 = pos(stops[4])
             let rect = CGRect(x: x0, y: midY - 6, width: max(8, x1 - x0), height: 12)
-            ctx.fill(Path(rect), with: .color(.white.opacity(scrubbingRange ? 0.18 : 0.11)))
-            ctx.stroke(Path(rect), with: .color(.white.opacity(scrubbingRange ? 0.80 : 0.50)), lineWidth: 1)
+            ctx.fill(Path(rect), with: .color(p.ink.opacity(scrubbingRange ? 0.18 : 0.11)))
+            ctx.stroke(Path(rect), with: .color(p.ink.opacity(scrubbingRange ? 0.80 : 0.50)), lineWidth: 1)
 
             let mx = pos(activeValue)
             ctx.fill(Path(CGRect(x: mx - 1.5, y: midY - 7, width: 3, height: 14)),
-                     with: .color(.marker))
+                     with: .color(p.coral))
         }
         .frame(height: 28)
         .contentShape(Rectangle())

@@ -6,8 +6,6 @@ struct GroupRequest: Identifiable {
     var rename: FilmRoll?
 }
 
-private var panelSurface: Color { FilmIdentity.panel }
-
 private func orderedStocks() -> [Stock] {
     let stocks = Catalog.shared.stocks
     let nonNeutral = stocks.filter { $0.id != "neutral" }.sorted { a, b in
@@ -35,13 +33,15 @@ private struct RollNameField: View {
     var placeholder = "Roll name"
     var focused: FocusState<Bool>.Binding
     var onSubmit: () -> Void
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         HStack(spacing: 10) {
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Color.silver.opacity(0.6)))
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(p.inkTertiary))
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white)
-                .tint(.marker)
+                .foregroundStyle(p.ink)
+                .tint(p.coral)
                 .focused(focused)
                 .submitLabel(.done)
                 .onSubmit(onSubmit)
@@ -55,7 +55,7 @@ private struct RollNameField: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(Color.silver.opacity(0.75))
+                        .foregroundStyle(p.inkSecondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
@@ -64,10 +64,10 @@ private struct RollNameField: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 46)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+        .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(focused.wrappedValue ? Color.marker : Color.rule, lineWidth: focused.wrappedValue ? 1.5 : 0.75)
+                .strokeBorder(focused.wrappedValue ? p.coral : p.line, lineWidth: focused.wrappedValue ? 1.4 : 0.8)
         )
     }
 }
@@ -75,8 +75,10 @@ private struct RollNameField: View {
 private struct RollStripPreview: View {
     let sessions: [Session]
     var height: CGFloat = 46
+    @Environment(\.opticalLightTable) private var lightTable
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         HStack(spacing: 2) {
             ForEach(sessions.prefix(3)) { s in
                 ContactImage(session: s, fill: true)
@@ -85,7 +87,7 @@ private struct RollStripPreview: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.rule, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.6))
     }
 }
 
@@ -93,6 +95,7 @@ struct RenameRollPanel: View {
     let roll: FilmRoll
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var name = ""
     @FocusState private var focused: Bool
 
@@ -106,8 +109,10 @@ struct RenameRollPanel: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let members = library.members(roll)
         VStack(alignment: .leading, spacing: 16) {
+            OpticalSectionHeader(title: "ROLL METADATA", detail: roll.stockName.uppercased())
             HStack(spacing: 12) {
                 if !members.isEmpty {
                     RollStripPreview(sessions: members, height: 42)
@@ -117,9 +122,10 @@ struct RenameRollPanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Rename roll")
                         .font(.system(size: 18, weight: .semibold)).tracking(-0.3)
+                        .foregroundStyle(p.ink)
                     Text("\(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")  ·  \(roll.stockName)")
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -128,23 +134,24 @@ struct RenameRollPanel: View {
                 RollNameField(text: $name, focused: $focused, onSubmit: commit)
                 if clean.isEmpty {
                     Text("Enter a name for this roll.")
-                        .font(.caption).foregroundStyle(Color.marker)
+                        .font(.caption).foregroundStyle(p.coral)
                 }
             }
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
                     Text("Cancel")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .frame(maxWidth: .infinity).frame(height: 44)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
                 }
                 Button(action: commit) {
                     Text("Save")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(canSave ? .black : Color.silver.opacity(0.6))
+                        .foregroundStyle(canSave ? .black : p.inkTertiary)
                         .frame(maxWidth: .infinity).frame(height: 44)
-                        .background(canSave ? Color.marker : Color.white.opacity(0.08),
+                        .background(canSave ? p.coral : p.elevated,
                                     in: RoundedRectangle(cornerRadius: 8))
                 }
                 .disabled(!canSave)
@@ -152,7 +159,7 @@ struct RenameRollPanel: View {
         }
         .padding(20)
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
+        .foregroundStyle(p.ink)
         .onAppear {
             name = roll.name
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { focused = true }
@@ -166,6 +173,7 @@ struct GroupPanel: View {
     @Environment(Intake.self) private var intake
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.opticalLightTable) private var lightTable
     @State private var selected = Set<String>()
     @State private var name = ""
     @State private var stockID = "negative"
@@ -197,25 +205,26 @@ struct GroupPanel: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         Group {
             if let roll = request.rename {
                 RenameRollPanel(roll: roll)
                     .frame(maxWidth: 440)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else if choosing {
-                addToRollBody
+                addToRollBody(p)
             } else {
-                newRollBody
+                newRollBody(p)
             }
         }
-        .background(panelSurface.ignoresSafeArea())
-        .presentationBackground(panelSurface)
+        .background(p.rail.ignoresSafeArea())
+        .presentationBackground(p.rail)
         .presentationDragIndicator(.visible)
         .presentationDetents(detents)
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .tint(.marker)
-        .preferredColorScheme(.dark)
+        .foregroundStyle(p.ink)
+        .tint(p.coral)
+        .preferredColorScheme(lightTable ? .light : .dark)
         .onAppear {
             name = request.rename?.name ?? library.nextName
             stockID = request.photos.first?.stock.id
@@ -229,25 +238,25 @@ struct GroupPanel: View {
     }
 
     private var detents: Set<PresentationDetent> {
-        if request.rename != nil { return [.height(244)] }
+        if request.rename != nil { return [.height(264)] }
         if choosing { return library.rolls.count <= 3 ? [.medium] : [.medium, .large] }
         if !request.photos.isEmpty || library.singles.isEmpty { return [.medium, .large] }
         return [.large]
     }
 
-    private var addToRollBody: some View {
+    private func addToRollBody(_ p: OpticalPalette) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 StockRule(diverged: false).frame(height: 42)
                 PanelHeading(title: "Add to roll",
                              caption: "\(request.photos.count) \(request.photos.count == 1 ? "photograph" : "photographs") · Keeps film and edits")
                 Button { dismiss() } label: {
-                    Text("Cancel").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.silver)
+                    Text("Cancel").font(.system(size: 16, weight: .medium)).foregroundStyle(p.inkSecondary)
                         .frame(minHeight: 44).padding(.horizontal, 6)
                 }
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
-            Rectangle().fill(Color.rule).frame(height: 0.5)
+            OpticalHairline()
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(library.rolls) { roll in
@@ -263,17 +272,17 @@ struct GroupPanel: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 4))
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(roll.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                    Text(roll.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(p.ink).lineLimit(1)
                                     Text("\(roll.stockName)  ·  \(roll.frames.count) \(roll.frames.count == 1 ? "frame" : "frames")")
-                                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.silver)
+                                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(p.inkSecondary)
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 0)
-                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.silver)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(p.inkSecondary)
                             }
                             .padding(10)
-                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
                             .contentShape(Rectangle())
                         }
                     }
@@ -282,13 +291,13 @@ struct GroupPanel: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { nameFocused = true }
                     } label: {
                         HStack(spacing: 10) {
-                            Image(systemName: "plus").foregroundStyle(Color.marker)
-                            Text("Create a new roll").font(.system(size: 16, weight: .medium))
+                            Image(systemName: "plus").foregroundStyle(p.coral)
+                            Text("Create a new roll").font(.system(size: 16, weight: .medium)).foregroundStyle(p.ink)
                             Spacer()
                         }
                         .padding(.horizontal, 14).frame(height: 52)
-                        .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                        .background(p.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.coral.opacity(0.35), lineWidth: 0.75))
                         .contentShape(Rectangle())
                     }
                 }
@@ -297,7 +306,7 @@ struct GroupPanel: View {
         }
     }
 
-    private var newRollBody: some View {
+    private func newRollBody(_ p: OpticalPalette) -> some View {
         let stocks = orderedStocks()
         let singles = library.singles
         let allSelected = !singles.isEmpty && selected.count == singles.count
@@ -308,6 +317,7 @@ struct GroupPanel: View {
                 if !request.photos.isEmpty && !library.rolls.isEmpty {
                     Button { creating = false } label: {
                         Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(p.ink)
                             .frame(width: 36, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Back to rolls")
                 }
@@ -318,7 +328,7 @@ struct GroupPanel: View {
                                 : "\(request.photos.count) \(request.photos.count == 1 ? "photograph" : "photographs") ready to group.")
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
-            Rectangle().fill(Color.rule).frame(height: 0.5)
+            OpticalHairline()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -334,7 +344,7 @@ struct GroupPanel: View {
                             if let chosen = stocks.first(where: { $0.id == stockID }) {
                                 Text(chosen.underReviewCategory.map { "\($0.title) · Under review" } ?? chosen.family)
                                     .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Color.silver)
+                                    .foregroundStyle(p.inkSecondary)
                             }
                         }
                         ScrollView(.horizontal) {
@@ -344,18 +354,18 @@ struct GroupPanel: View {
                                     Button { stockID = stock.id } label: {
                                         HStack(spacing: 8) {
                                             Capsule()
-                                                .fill(active ? Color.marker : Color.white.opacity(0.22))
+                                                .fill(active ? p.coral : p.lineStrong)
                                                 .frame(width: 2.5, height: 18)
                                             Text(stock.name)
                                                 .font(.system(size: 14, weight: active ? .semibold : .regular))
-                                                .foregroundStyle(active ? .white : Color.silver)
+                                                .foregroundStyle(active ? p.ink : p.inkSecondary)
                                         }
                                         .padding(.horizontal, 12).frame(height: 40)
-                                        .background(active ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
+                                        .background(active ? p.elevated : p.surface,
                                                     in: RoundedRectangle(cornerRadius: 7))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 7)
-                                                .strokeBorder(active ? Color.marker : Color.rule, lineWidth: active ? 1.25 : 0.5)
+                                                .strokeBorder(active ? p.coral : p.line, lineWidth: active ? 1.25 : 0.7)
                                         )
                                         .contentShape(Rectangle())
                                     }
@@ -365,15 +375,15 @@ struct GroupPanel: View {
                         }
                         .scrollIndicators(.hidden)
                         Text("New imports inherit this stock. Existing singles keep their current look.")
-                            .font(.caption).foregroundStyle(Color.silver)
+                            .font(.caption).foregroundStyle(p.inkSecondary)
                     }
 
                     if request.photos.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionCaption("Import into roll")
                             HStack(spacing: 10) {
-                                sourceButton("Photos", symbol: "photo") { startImport(.photos) }
-                                sourceButton("Files", symbol: "folder") { startImport(.files) }
+                                sourceButton("Photos", symbol: "photo", palette: p) { startImport(.photos) }
+                                sourceButton("Files", symbol: "folder", palette: p) { startImport(.files) }
                             }
                         }
 
@@ -383,13 +393,13 @@ struct GroupPanel: View {
                                     SectionCaption("Or choose singles")
                                     Text(selected.isEmpty ? "\(singles.count)" : "\(selected.count) of \(singles.count)")
                                         .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(selected.isEmpty ? Color.silver : Color.marker)
+                                        .foregroundStyle(selected.isEmpty ? p.inkSecondary : p.coral)
                                     Spacer()
                                     Button(allSelected ? "Clear" : "Select all") {
                                         selected = allSelected ? [] : Set(singles.map(\.id))
                                     }
                                     .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(Color.marker)
+                                    .foregroundStyle(p.coral)
                                     .frame(minHeight: 34)
                                 }
                                 LazyVGrid(columns: columns, spacing: 10) {
@@ -399,28 +409,28 @@ struct GroupPanel: View {
                                             if !selected.insert(s.id).inserted { selected.remove(s.id) }
                                         } label: {
                                             VStack(alignment: .leading, spacing: 5) {
-                                                Color.surround
+                                                p.photoWell
                                                     .aspectRatio(1.48, contentMode: .fit)
                                                     .overlay { ContactImage(session: s, fill: true) }
                                                     .clipped()
                                                     .overlay {
                                                         if picked {
                                                             Color.black.opacity(0.18)
-                                                            Rectangle().strokeBorder(Color.marker, lineWidth: 2.5)
+                                                            Rectangle().strokeBorder(p.coral, lineWidth: 2.5)
                                                         } else {
-                                                            Rectangle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                                                            Rectangle().strokeBorder(p.line, lineWidth: 0.6)
                                                         }
                                                     }
                                                     .overlay(alignment: .topTrailing) {
                                                         Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                                                             .font(.system(size: 19, weight: .medium))
-                                                            .foregroundStyle(picked ? Color.marker : .white.opacity(0.85))
+                                                            .foregroundStyle(picked ? p.coral : .white.opacity(0.85))
                                                             .shadow(color: .black.opacity(0.65), radius: 3)
                                                             .padding(7)
                                                     }
                                                 Text(s.frame.name)
                                                     .font(.caption)
-                                                    .foregroundStyle(picked ? .white : Color.silver)
+                                                    .foregroundStyle(picked ? p.ink : p.inkSecondary)
                                                     .lineLimit(1)
                                             }
                                             .contentShape(Rectangle())
@@ -441,7 +451,7 @@ struct GroupPanel: View {
                                         ContactImage(session: s, fill: true)
                                             .frame(width: 96, height: 64)
                                             .clipShape(RoundedRectangle(cornerRadius: 4))
-                                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.rule, lineWidth: 0.5))
+                                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.line, lineWidth: 0.6))
                                     }
                                 }
                             }
@@ -452,28 +462,29 @@ struct GroupPanel: View {
                 .padding(24)
             }
 
-            Rectangle().fill(Color.rule).frame(height: 0.5)
+            OpticalHairline()
             HStack(spacing: 12) {
                 Button { dismiss() } label: {
                     Text("Cancel")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                         .padding(.horizontal, 16).frame(height: 44)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
                 }
                 Spacer()
                 let chosenCount = request.photos.isEmpty ? selected.count : request.photos.count
                 if chosenCount > 0 {
                     Text("\(chosenCount) \(chosenCount == 1 ? "frame" : "frames")")
                         .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                 }
                 Button(action: createRoll) {
                     Text("Create")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(canCreate ? .black : Color.silver.opacity(0.55))
+                        .foregroundStyle(canCreate ? .black : p.inkTertiary)
                         .padding(.horizontal, 26).frame(height: 44)
-                        .background(canCreate ? Color.marker : Color.white.opacity(0.08),
+                        .background(canCreate ? p.coral : p.elevated,
                                     in: RoundedRectangle(cornerRadius: 8))
                 }
                 .disabled(!canCreate)
@@ -482,15 +493,15 @@ struct GroupPanel: View {
         }
     }
 
-    private func sourceButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+    private func sourceButton(_ title: String, symbol: String, palette p: OpticalPalette, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(Color.marker)
-                Text(title).font(.system(size: 15, weight: .medium))
+                Image(systemName: symbol).foregroundStyle(p.coral)
+                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(p.ink)
             }
             .frame(maxWidth: .infinity).frame(height: 46)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.75))
             .contentShape(Rectangle())
         }
     }
@@ -499,6 +510,7 @@ struct GroupPanel: View {
 struct Overrides: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.opticalLightTable) private var lightTable
     let roll: FilmRoll
 
     private var currentRoll: FilmRoll {
@@ -506,6 +518,7 @@ struct Overrides: View {
     }
 
     var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
         let activeRoll = currentRoll
         let list = library.members(activeRoll).filter { !activeRoll.follows($0) }
         VStack(spacing: 0) {
@@ -514,17 +527,17 @@ struct Overrides: View {
                 PanelHeading(title: "Individual stocks",
                              caption: "Roll default: \(activeRoll.stockName)")
                 Button { dismiss() } label: {
-                    Text("Done").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.silver)
+                    Text("Done").font(.system(size: 16, weight: .medium)).foregroundStyle(p.inkSecondary)
                         .frame(minHeight: 44).padding(.horizontal, 6)
                 }
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
-            Rectangle().fill(Color.rule).frame(height: 0.5)
+            OpticalHairline()
             if list.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle").font(.title).foregroundStyle(Color.marker)
+                    Image(systemName: "checkmark.circle").font(.title).foregroundStyle(p.coral)
                     Text("All frames follow \(activeRoll.stockName).")
-                        .foregroundStyle(Color.silver)
+                        .foregroundStyle(p.inkSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(32)
@@ -541,10 +554,10 @@ struct Overrides: View {
                                     .font(.system(size: 15, weight: .semibold))
                                 Spacer()
                             }
-                            .foregroundStyle(Color.marker)
+                            .foregroundStyle(p.coral)
                             .padding(.horizontal, 14).frame(height: 46)
-                            .background(Color.marker.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.marker.opacity(0.35), lineWidth: 0.75))
+                            .background(p.coral.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.coral.opacity(0.35), lineWidth: 0.75))
                             .contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("relink-all")
@@ -562,9 +575,11 @@ struct Overrides: View {
                                             .frame(width: 82, height: 54)
                                             .clipShape(RoundedRectangle(cornerRadius: 4))
                                         VStack(alignment: .leading, spacing: 4) {
-                                            FrameLabel(session: s, number: index, roll: activeRoll)
+                                            Text(index.map { String(format: "%02dA · %@", $0 + 1, s.filmName) } ?? s.filmName)
+                                                .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(p.coral)
                                             Text(s.frame.name)
-                                                .font(.caption).foregroundStyle(Color.silver).lineLimit(1)
+                                                .font(.caption).foregroundStyle(p.inkSecondary).lineLimit(1)
                                         }
                                         Spacer(minLength: 0)
                                     }
@@ -575,16 +590,16 @@ struct Overrides: View {
                                 } label: {
                                     Text("Follow roll")
                                         .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(p.ink)
                                         .padding(.horizontal, 12).frame(height: 36)
-                                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
-                                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule, lineWidth: 0.5))
+                                        .background(p.elevated, in: RoundedRectangle(cornerRadius: 7))
+                                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.line, lineWidth: 0.7))
                                 }
                                 .accessibilityLabel("Follow roll for \(s.frame.name)")
                             }
                             .padding(10)
-                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule, lineWidth: 0.5))
+                            .background(p.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.line, lineWidth: 0.7))
                             .contextMenu {
                                 Button("Use roll stock (\(activeRoll.stockName))") { library.relink([s], to: activeRoll) }
                                 if s.edit.canBeRollStock && s.edit.index != activeRoll.stockIndex {
@@ -599,17 +614,19 @@ struct Overrides: View {
                 }
             }
         }
-        .background(panelSurface.ignoresSafeArea())
-        .presentationBackground(panelSurface)
+        .background(p.rail.ignoresSafeArea())
+        .presentationBackground(p.rail)
         .presentationDragIndicator(.visible)
         .presentationDetents([.medium, .large])
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .tint(.marker)
-        .preferredColorScheme(.dark)
+        .foregroundStyle(p.ink)
+        .tint(p.coral)
+        .preferredColorScheme(lightTable ? .light : .dark)
         .onChange(of: list.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }
+
+// MARK: - 35mm Archival Perforated Roll Filmstrip Tray
 
 struct FrameTray: View {
     @Environment(PhotoLibrary.self) private var library
@@ -619,53 +636,120 @@ struct FrameTray: View {
 
     var body: some View {
         GeometryReader { geo in
-            let margin: CGFloat = geo.size.width < 600 ? 14 : 24
-            let h = max(48, min(132, geo.size.height - 83))
-            VStack(spacing: 0) {
-                HStack {
+            let margin: CGFloat = geo.size.width < 600 ? 12 : 18
+            let h = max(48, min(92, geo.size.height - 54))
+            let sprocketCount = max(14, Int(geo.size.width / 22))
+            VStack(spacing: 4) {
+                HStack(spacing: 10) {
                     Button { library.browse(roll) } label: {
-                        Label(roll.name, systemImage: "square.grid.2x2")
-                            .lineLimit(1).frame(minHeight: 44)
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.grid.2x2").font(.system(size: 11.5))
+                            Text(roll.name.uppercased())
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .tracking(0.9)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color.white.opacity(0.82))
+                        .frame(minHeight: 30)
                     }.accessibilityLabel("Contact sheet")
+
+                    Text("· \(roll.stockName.uppercased())")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.45))
+                        .lineLimit(1)
+
                     Spacer()
+
                     Button(action: close) {
-                        HStack { Text("Back to controls"); Image(systemName: "chevron.down").font(.caption) }
-                            .frame(minHeight: 44)
-                    }.foregroundStyle(Color.marker)
-                }.padding(.horizontal, margin)
-                ScrollViewReader { reader in
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 7) {
-                            ForEach(Array(roll.frames.enumerated()), id: \.element) { i, id in
-                                if let s = library.byID[id] {
-                                    Button {
-                                        close()
-                                        library.open(s)
-                                    } label: {
-                                        VStack(spacing: 5) {
-                                            ContactImage(session: s, fill: true).frame(height: h)
+                        HStack(spacing: 4) {
+                            Text("Back to controls")
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            Image(systemName: "chevron.down").font(.system(size: 9.5))
+                        }
+                        .foregroundStyle(Color.marker)
+                        .frame(minHeight: 30)
+                    }
+                }
+                .padding(.horizontal, margin)
+
+                VStack(spacing: 4) {
+                    sprocketRow(count: sprocketCount)
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 6) {
+                                ForEach(Array(roll.frames.enumerated()), id: \.element) { i, id in
+                                    if let s = library.byID[id] {
+                                        let active = id == session.id
+                                        let picked = library.index.picks.contains(id)
+                                        let override = !roll.follows(s)
+                                        Button {
+                                            close()
+                                            library.open(s)
+                                        } label: {
+                                            ContactImage(session: s, fill: true)
+                                                .frame(width: max(92, h * 1.48), height: h)
+                                                .clipped()
                                                 .overlay {
-                                                    if id == session.id { ProofOutline() }
+                                                    if active { ProofOutline() }
+                                                    else { Rectangle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7) }
                                                 }
-                                            HStack(spacing: 4) {
-                                                FrameLabel(session: s, number: i, roll: roll)
-                                                Spacer(minLength: 0)
-                                                if library.index.picks.contains(id) {
-                                                    Image(systemName: "flag.fill").font(.caption).foregroundStyle(Color.marker)
+                                                .overlay(alignment: .bottomLeading) {
+                                                    HStack(spacing: 4) {
+                                                        Text(String(format: "%02dA", i + 1))
+                                                            .foregroundStyle(Color(red: 1.0, green: 0.812, blue: 0.478))
+                                                        if override {
+                                                            Text(s.filmName)
+                                                                .foregroundStyle(Color.marker)
+                                                                .lineLimit(1)
+                                                        }
+                                                    }
+                                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                                    .padding(.horizontal, 4.5).padding(.vertical, 1.5)
+                                                    .background(Color.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 2.5))
+                                                    .padding(4)
                                                 }
-                                            }
-                                        }.frame(width: max(104, h * 1.5)).contentShape(Rectangle())
+                                                .overlay(alignment: .topTrailing) {
+                                                    if picked {
+                                                        Image(systemName: "flag.fill")
+                                                            .font(.system(size: 9))
+                                                            .foregroundStyle(Color.marker)
+                                                            .shadow(color: .black, radius: 2)
+                                                            .padding(5)
+                                                    }
+                                                }
+                                                .clipShape(RoundedRectangle(cornerRadius: 3))
+                                                .contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel("Frame \(i + 1)")
+                                        .accessibilityAddTraits(active ? .isSelected : [])
+                                        .id(id)
                                     }
-                                    .accessibilityLabel("Frame \(i + 1)")
-                                    .accessibilityAddTraits(id == session.id ? .isSelected : [])
-                                    .id(id)
                                 }
                             }
-                        }.padding(.horizontal, margin)
-                    }.scrollIndicators(.hidden)
+                            .padding(.horizontal, margin)
+                        }
                         .onAppear { reader.scrollTo(session.id, anchor: .center) }
+                    }
+                    sprocketRow(count: sprocketCount)
                 }
+                .padding(.vertical, 4)
+                .background(Color(red: 0.043, green: 0.043, blue: 0.055))
             }
         }
+    }
+
+    private func sprocketRow(count: Int) -> some View {
+        HStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { _ in
+                Spacer(minLength: 4)
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.white.opacity(0.24))
+                    .frame(width: 8, height: 3.5)
+                Spacer(minLength: 4)
+            }
+        }
+        .padding(.horizontal, 8)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

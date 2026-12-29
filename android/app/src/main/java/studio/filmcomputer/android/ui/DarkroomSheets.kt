@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Science
@@ -43,14 +44,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,16 +64,21 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +87,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import studio.filmcomputer.android.AppViewModel
 import studio.filmcomputer.android.core.Control
+import studio.filmcomputer.android.core.CropGeometry
 import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.ExportFormat
 import studio.filmcomputer.android.core.ExportSaveDestination
@@ -94,12 +101,14 @@ import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.NormRect
 import studio.filmcomputer.android.core.PrintPaper
 import studio.filmcomputer.android.core.RAWExposure
+import studio.filmcomputer.android.core.Stock
 import studio.filmcomputer.android.core.StockLabVariation
 import studio.filmcomputer.android.core.VirtualStock
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,6 +124,7 @@ fun StockAndFinishSheet(
     onDismiss: () -> Unit,
     showSettings: Boolean = false,
 ) {
+    val palette = LocalOpticalPalette.current
     val catalog = vm.catalog ?: return
     val stock = catalog.stocks.getOrElse(edit.index) { catalog.stocks.first() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -126,14 +136,14 @@ fun StockAndFinishSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = FcColors.Panel,
-        contentColor = FcColors.Ink,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp)
+                .padding(bottom = 26.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -143,12 +153,13 @@ fun StockAndFinishSheet(
             }
 
             if (tab == 0) {
-                if (roll != null && frame != null) {
+                if (roll != null) {
                     val rollStockIdx = catalog.indexOfStock(roll.stockId)
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        PanelOption("This frame", !applyScopeRoll, Modifier.weight(1f)) { applyScopeRoll = false }
-                        PanelOption("Roll default", applyScopeRoll, Modifier.weight(1f)) { applyScopeRoll = true }
-                    }
+                    OpticalSegmentedBar(
+                        labels = listOf("This frame", "Roll default"),
+                        selectedIndex = if (applyScopeRoll) 1 else 0,
+                        onSelect = { applyScopeRoll = it == 1 },
+                    )
                     if (edit.individualStock && edit.index != rollStockIdx) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -156,16 +167,18 @@ fun StockAndFinishSheet(
                                     onUpdateEdit { it.copy(index = rollStockIdx, individualStock = false, virtual = null, paper = null, frozen = null) }
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Use roll stock", fontSize = 11.sp) }
+                                shape = RoundedCornerShape(6.dp),
+                            ) { Text("Use roll stock", fontSize = 11.sp, color = palette.ink) }
                             OutlinedButton(
                                 onClick = { vm.setRollStock(roll.id, stock.id, applyToAll = false) },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Make roll default", fontSize = 11.sp) }
+                                shape = RoundedCornerShape(6.dp),
+                            ) { Text("Make roll default", fontSize = 11.sp, color = palette.ink) }
                         }
                     }
                 }
 
-                // Stock contact sheet grouped by family (Under Review collapsible)
+                // Archival stock contact sheet grouped by family
                 catalog.groupedStocks().forEach { (groupTitle, entries) ->
                     val isUnderReview = groupTitle == "Under Review"
                     if (isUnderReview) {
@@ -179,10 +192,11 @@ fun StockAndFinishSheet(
                         ) {
                             SectionCaption("$groupTitle (${entries.size})")
                             Text(
-                                if (showUnderReview) "Hide" else "Show",
-                                fontSize = 11.sp,
+                                if (showUnderReview) "HIDE" else "SHOW",
+                                fontSize = 9.5.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = FcColors.Silver,
+                                letterSpacing = 0.9.sp,
+                                color = palette.ink2,
                             )
                         }
                     } else {
@@ -200,11 +214,11 @@ fun StockAndFinishSheet(
                             if (subTitle != null) {
                                 Text(
                                     subTitle,
-                                    fontSize = 9.sp,
+                                    fontSize = 8.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace,
                                     letterSpacing = 1.0.sp,
-                                    color = FcColors.SilverDim,
+                                    color = palette.ink3,
                                     modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
                                 )
                             }
@@ -212,11 +226,18 @@ fun StockAndFinishSheet(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     row.forEach { (idx, s) ->
                                         val selected = edit.index == idx && edit.virtual == null
+                                        val meta = stockRebateMeta(s)
+                                        val shape = RoundedCornerShape(7.dp)
                                         Row(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .background(if (selected) FcColors.PanelElevated else FcColors.Surround)
-                                                .border(0.5.dp, if (selected) FcColors.Marker else FcColors.Rule)
+                                                .clip(shape)
+                                                .background(if (selected) palette.elev else palette.surface)
+                                                .border(
+                                                    width = if (selected) 1.2.dp else 1.dp,
+                                                    color = if (selected) palette.invBg else palette.line,
+                                                    shape = shape,
+                                                )
                                                 .clickable {
                                                     if (applyScopeRoll && roll != null) {
                                                         vm.setRollStock(roll.id, s.id, applyToAll = false)
@@ -235,20 +256,32 @@ fun StockAndFinishSheet(
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(9.dp),
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .width(3.dp)
+                                                    .width(2.5.dp)
                                                     .height(28.dp)
-                                                    .background(
-                                                        if (selected) FcColors.Marker else Color.White.copy(alpha = 0.22f),
-                                                        androidx.compose.foundation.shape.CircleShape,
-                                                    ),
+                                                    .clip(CircleShape)
+                                                    .background(if (selected) meta.edgeColor else palette.lineStrong),
                                             )
                                             Column {
-                                                Text(s.name, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, letterSpacing = (-0.3).sp, color = FcColors.Ink)
-                                                Text(s.family.uppercase(), fontSize = 9.sp, fontFamily = FontFamily.Monospace, letterSpacing = 0.8.sp, color = if (selected) FcColors.Marker else FcColors.SilverDim)
+                                                Text(
+                                                    s.name,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    letterSpacing = (-0.25).sp,
+                                                    color = palette.ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    "${meta.chemistry} · ${meta.illuminant}",
+                                                    fontSize = 8.5.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    letterSpacing = 0.7.sp,
+                                                    color = if (selected) palette.coral else palette.ink2,
+                                                )
                                             }
                                         }
                                     }
@@ -264,11 +297,13 @@ fun StockAndFinishSheet(
                     vm.virtualStocks.forEach { vs ->
                         val parentIdx = catalog.stocks.indexOfFirst { it.parent == vs.parent }.coerceAtLeast(0)
                         val selected = edit.virtual?.fingerprint == vs.fingerprint
+                        val shape = RoundedCornerShape(7.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (selected) FcColors.PanelElevated else FcColors.Surround, RoundedCornerShape(4.dp))
-                                .border(if (selected) 1.dp else 0.5.dp, if (selected) FcColors.Marker else FcColors.Rule, RoundedCornerShape(4.dp))
+                                .clip(shape)
+                                .background(if (selected) palette.elev else palette.surface)
+                                .border(if (selected) 1.2.dp else 1.dp, if (selected) palette.invBg else palette.line, shape)
                                 .clickable {
                                     onUpdateEdit {
                                         it.copy(
@@ -283,21 +318,26 @@ fun StockAndFinishSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(vs.name, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("${vs.parent} · ${vs.changes.size} changes", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                                Text(vs.name, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                                Text("${vs.parent.uppercase()} · ${vs.changes.size} CHANGES", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
                             }
                             IconButton(onClick = { vm.deleteVirtualStock(vs) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, "Delete", tint = FcColors.SilverDim, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, "Delete", tint = palette.ink3, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
 
                 if (onOpenStockLab != null && stock.axes != null) {
-                    OutlinedButton(onClick = onOpenStockLab, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Science, null, modifier = Modifier.size(16.dp), tint = FcColors.Marker)
+                    Button(
+                        onClick = onOpenStockLab,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.invBg, contentColor = palette.invInk),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                    ) {
+                        Icon(Icons.Default.Science, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Open Stock Lab", color = FcColors.Ink)
+                        Text("Open Stock Lab ↗", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             } else {
@@ -315,7 +355,7 @@ fun StockAndFinishSheet(
                     HairlineDivider()
                 }
                 if (stock.id == "neutral") {
-                    Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = FcColors.Silver)
+                    Text("Select a film stock to adjust grain, halation, diffusion, and filters.", color = palette.ink2)
                 } else {
                     val isDefault = edit.finish == Finish() && edit.lens == null && !edit.oneLight &&
                         (frame != null || stock.overridePaper(edit.paper, catalog) == null) && !edit.stockGrain
@@ -326,15 +366,17 @@ fun StockAndFinishSheet(
                             if (!isDefault) {
                                 TextButton(onClick = {
                                     onUpdateEdit {
-                                        it.copy(finish = Finish(), oneLight = false, stockGrain = false,
-                                            paper = if (frame == null) null else it.paper).withLens(null)
+                                        it.copy(
+                                            finish = Finish(), oneLight = false, stockGrain = false,
+                                            paper = if (frame == null) null else it.paper,
+                                        ).withLens(null)
                                     }
-                                }) { Text("Reset", color = FcColors.Marker) }
+                                }) { Text("RESET", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral) }
                             }
                         },
                     )
 
-                    // Animated spectral filter mount (lens barrel + live proof + spring bayonet rings)
+                    // Interactive machined bayonet mount + live optical path
                     SpectralFiltersMount(
                         mounted = edit.lens,
                         proofBitmap = if (frame != null) vm.activePreview else null,
@@ -342,66 +384,67 @@ fun StockAndFinishSheet(
                         onOpenDataSheet = { lf -> onOpenFilterData(lf) },
                     )
 
+                    OpticalPathDiagram(filter = edit.lens)
+
                     HairlineDivider()
 
                     // Lab balance
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SectionCaption("Lab balance")
-                        if (!isRaw) Text("Requires RAW", fontSize = 11.sp, color = FcColors.SilverDim)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        PanelOption("Balanced", !edit.oneLight, Modifier.weight(1f)) {
-                            onUpdateEdit { it.copy(oneLight = false, frozen = null) }
-                        }
-                        PanelOption("One-light", edit.oneLight, Modifier.weight(1f), enabled = isRaw) {
-                            onUpdateEdit { it.copy(oneLight = true, frozen = null) }
-                        }
-                    }
+                    OpticalSectionHeader(
+                        index = "01",
+                        title = "Lab balance",
+                        trailing = if (!isRaw) "REQUIRES RAW" else null,
+                    )
+                    OpticalSegmentedBar(
+                        labels = listOf("Balanced", "One-light"),
+                        selectedIndex = if (edit.oneLight) 1 else 0,
+                        onSelect = { idx ->
+                            if (idx == 0) onUpdateEdit { it.copy(oneLight = false, frozen = null) }
+                            else if (isRaw) onUpdateEdit { it.copy(oneLight = true, frozen = null) }
+                        },
+                    )
 
-                    // Camera still needs an output selector before capture.
+                    // Camera output selector before capture
                     if (stock.paper && frame == null) {
-                        val activePaper = stock.effectivePaper(edit.paper, catalog)
-                        SectionCaption("Output")
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            PrintPaper.entries.chunked(2).forEach { row ->
-                                Row(modifier = Modifier.fillMaxWidth()) {
-                                    row.forEach { p ->
-                                        PanelOption(p.label, activePaper == p.code, Modifier.weight(1f)) {
-                                            onUpdateEdit { it.selectOutput(stock, p) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        val activePaper = PrintPaper.fromCode(stock.effectivePaper(edit.paper, catalog)) ?: PrintPaper.ENDURA
+                        OpticalSectionHeader("02", "Output medium")
+                        OpticalSegmentedBar(
+                            labels = PrintPaper.entries.map { it.badge },
+                            selectedIndex = PrintPaper.entries.indexOf(activePaper).coerceAtLeast(0),
+                            onSelect = { idx -> onUpdateEdit { it.selectOutput(stock, PrintPaper.entries[idx]) } },
+                        )
                     }
 
-                    // Film long edge (gate mm)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SectionCaption("Film long edge")
-                        Text("${edit.finish.gateMm.toInt()} mm", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Marker)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth()) {
+                    // Film gate (mm)
+                    OpticalSectionHeader("02", "Film gate", "${edit.finish.gateMm.toInt()} MM")
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilmOptions.gates.forEach { mm ->
-                            PanelOption(mm.toString(), abs(edit.finish.gateMm - mm) < 0.1, Modifier.weight(1f)) {
-                                onUpdateEdit { it.copy(finish = it.finish.copy(gateMm = mm.toDouble())) }
-                            }
+                            OpticalPill(
+                                text = mm.toString(),
+                                active = abs(edit.finish.gateMm - mm) < 0.1,
+                                onClick = { onUpdateEdit { it.copy(finish = it.finish.copy(gateMm = mm.toDouble())) } },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
 
-                    FinishSlider("Grain", edit.finish.grain) { v ->
+                    FinishCaliperRow("Grain", edit.finish.grain, focused = true) { v ->
                         onUpdateEdit { it.copy(finish = it.finish.copy(grain = v)) }
                     }
-                    FinishSlider("Halation", edit.finish.halation) { v ->
+                    FinishCaliperRow("Halation", edit.finish.halation, focused = false) { v ->
                         onUpdateEdit { it.copy(finish = it.finish.copy(halation = v)) }
                     }
-                    FinishSlider("Diffusion", edit.finish.diffusion) { v ->
+                    FinishCaliperRow("Diffusion", edit.finish.diffusion, focused = false) { v ->
                         onUpdateEdit { it.copy(finish = it.finish.copy(diffusion = v)) }
                     }
 
                     if (stock.slide && edit.virtual == null) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Stock grain · Experimental", fontSize = 13.sp, color = FcColors.Silver)
-                            PanelSwitch(
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Stock grain · Experimental", fontSize = 13.sp, color = palette.ink2)
+                            OpticalMeterSwitch(
                                 checked = edit.stockGrain,
                                 onCheckedChange = { on -> onUpdateEdit { it.copy(stockGrain = on) } },
                             )
@@ -415,12 +458,13 @@ fun StockAndFinishSheet(
 
 @Composable
 fun AutoExposureControl(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val palette = LocalOpticalPalette.current
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("Auto exposure", fontSize = 14.sp, color = FcColors.Ink)
-            Text(if (enabled) "Meter the RAW before film" else "Keep camera exposure", fontSize = 12.sp, color = FcColors.Silver)
+            Text("Auto exposure", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+            Text(if (enabled) "Meter the RAW before film" else "Keep camera exposure", fontSize = 11.5.sp, color = palette.ink2)
         }
-        PanelSwitch(checked = enabled, onCheckedChange = onChange)
+        OpticalMeterSwitch(checked = enabled, onCheckedChange = onChange)
     }
 }
 
@@ -434,6 +478,7 @@ fun RawExposureControls(
     onSelectMode: (RAWExposure) -> Unit,
     onToggleAuto: (Boolean) -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     var showRawDetails by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -441,14 +486,11 @@ fun RawExposureControls(
                 .fillMaxWidth()
                 .alpha(if (edit.autoExposure) 0.5f else 1f),
         ) {
-            RAWExposure.entries.forEach { option ->
-                PanelOption(
-                    title = option.title,
-                    selected = edit.rawExposure == option,
-                    modifier = Modifier.weight(1f),
-                    enabled = !edit.autoExposure,
-                ) { onSelectMode(option) }
-            }
+            OpticalSegmentedBar(
+                labels = RAWExposure.entries.map { it.title },
+                selectedIndex = RAWExposure.entries.indexOf(edit.rawExposure).coerceAtLeast(0),
+                onSelect = { idx -> if (!edit.autoExposure) onSelectMode(RAWExposure.entries[idx]) },
+            )
         }
         AutoExposureControl(edit.autoExposure, onToggleAuto)
         val caption = if (showDetails) {
@@ -460,7 +502,7 @@ fun RawExposureControls(
                 else -> "Uses each DNG’s camera exposure baseline."
             }
         }
-        Text(caption, fontSize = 12.sp, color = FcColors.Silver)
+        Text(caption, fontSize = 11.5.sp, color = palette.ink2)
         if (showDetails) {
             Row(
                 modifier = Modifier
@@ -470,12 +512,12 @@ fun RawExposureControls(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("RAW details", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = FcColors.Ink)
+                Text("RAW details", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
                 Text(
-                    if (showRawDetails) "Hide" else "Show",
-                    fontSize = 11.sp,
+                    if (showRawDetails) "HIDE" else "SHOW",
+                    fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = FcColors.Silver,
+                    color = palette.ink2,
                 )
             }
             if (showRawDetails) {
@@ -486,9 +528,9 @@ fun RawExposureControls(
                         compensation = compensation,
                         toneCurve = hasToneCurve,
                     ),
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = FcColors.Silver,
+                    color = palette.ink2,
                 )
             }
         }
@@ -496,25 +538,32 @@ fun RawExposureControls(
 }
 
 @Composable
-private fun FinishSlider(label: String, value: Double, onChange: (Double) -> Unit) {
+private fun FinishCaliperRow(label: String, value: Double, focused: Boolean, onChange: (Double) -> Unit) {
+    val palette = LocalOpticalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 13.sp, color = FcColors.Ink)
             Text(
-                String.format(Locale.US, "%.2f", value),
-                fontSize = 12.sp,
+                label.uppercase(),
+                fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-                color = if (abs(value - 1.0) > 0.01) FcColors.Marker else FcColors.Silver,
+                letterSpacing = 0.9.sp,
+                color = palette.ink2,
+            )
+            Text(
+                String.format(Locale.US, "%.2f×", value),
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                color = if (abs(value - 1.0) > 0.01) palette.coral else palette.ink,
                 modifier = Modifier.clickable { onChange(1.0) },
             )
         }
-        PrecisionScaleTrack(
+        OpticalCaliperSlider(
             value = value.toFloat(),
             minVal = 0f,
             maxVal = 2f,
             defaultVal = 1f,
-            majorCount = 4,
-            minorPerMajor = 5,
+            focused = focused,
             step = 0.05f,
             onChange = { onChange((it * 20).roundToInt() / 20.0) },
         )
@@ -526,99 +575,209 @@ private fun FinishSlider(label: String, value: Double, onChange: (Double) -> Uni
 fun FilterDataSheetModal(
     initialFilter: LensFilter,
     mounted: LensFilter?,
+    stock: Stock? = null,
+    proofBitmap: Bitmap? = null,
+    showBayonet: Boolean = false,
     onMount: (LensFilter?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selected by remember { mutableStateOf(initialFilter) }
-    var compensated by remember { mutableStateOf(false) }
-    var showDensity by remember { mutableStateOf(false) }
-    var compareAll by remember { mutableStateOf(false) }
-    var probeIdx by remember { mutableIntStateOf(5) } // 450 nm
-
-    fun seriesFor(lf: LensFilter): List<Double> = List(31) { i ->
-        when {
-            showDensity && compensated -> lf.compDensity(i)
-            showDensity -> lf.density10nm[i]
-            compensated -> lf.compTransmittance(i)
-            else -> lf.rawTransmittance(i)
+    val palette = LocalOpticalPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+        sheetState = rememberModalBottomSheetState(true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            FilterDataSheetContent(
+                initialFilter = initialFilter,
+                mounted = mounted,
+                stock = stock,
+                proofBitmap = proofBitmap,
+                showBayonet = showBayonet,
+                onMount = onMount,
+                onDismiss = onDismiss,
+            )
         }
     }
-    val values = seriesFor(selected)
-    val nm = 400 + probeIdx * 10
-    val probeVal = values[probeIdx]
+}
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel, sheetState = rememberModalBottomSheetState(true)) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PanelHeading("${selected.code} · ${selected.label}", "${selected.family} · ${selected.mired} · ${selected.compensation}")
+private fun wavelengthColor(nm: Float): Color = when {
+    nm < 450f -> Color(0xFF7C68FF)
+    nm < 500f -> Color(0xFF5EBDFF)
+    nm < 565f -> Color(0xFF74E7BF)
+    nm < 605f -> Color(0xFFFFCF7A)
+    else -> Color(0xFFFF7852)
+}
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LensFilter.entries.forEach { lf ->
-                    PanelOption(lf.code, lf == selected, Modifier.weight(1f)) { selected = lf }
+private fun wavelengthName(nm: Float): String = when {
+    nm < 450f -> "VIOLET"
+    nm < 500f -> "BLUE"
+    nm < 565f -> "GREEN"
+    nm < 605f -> "AMBER"
+    else -> "RED"
+}
+
+/**
+ * Isometric 3-layer silver-halide emulsion stack with clickable plates and live
+ * descending monochromatic wavelength optical probe beam.
+ */
+@Composable
+private fun EmulsionStackDiagram(
+    activeRecord: String,
+    probeNm: Float,
+    grayEv: Double,
+    onSelectRecord: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val textMeasurer = rememberTextMeasurer()
+    val probeCol = wavelengthColor(probeNm)
+    val shape = RoundedCornerShape(8.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(212.dp)
+            .clip(shape)
+            .background(palette.well)
+            .border(1.dp, if (palette.isLight) palette.lineStrong else Color(0x18FFFFFF), shape)
+            .pointerInput(Unit) {
+                detectTapGestures { pt ->
+                    val fracY = pt.y / size.height.coerceAtLeast(1)
+                    when {
+                        fracY < 0.36f -> onSelectRecord("b")
+                        fracY < 0.56f -> onSelectRecord("g")
+                        fracY < 0.78f -> onSelectRecord("r")
+                        else -> onSelectRecord("interaction")
+                    }
                 }
-            }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.36f
+            val rx = (w * 0.25f).coerceIn(58.dp.toPx(), 110.dp.toPx())
+            val ry = (h * 0.135f).coerceIn(18.dp.toPx(), 32.dp.toPx())
+            val baseY = h * 0.80f
+            val stepY = h * 0.175f
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PanelOption("Raw", !compensated, Modifier.weight(1f)) { compensated = false }
-                PanelOption("Comp", compensated, Modifier.weight(1f)) { compensated = true }
-                PanelOption("%T", !showDensity, Modifier.weight(1f)) { showDensity = false }
-                PanelOption("Density", showDensity, Modifier.weight(1f)) { showDensity = true }
-                PanelOption("All 7", compareAll, Modifier.weight(1f)) { compareAll = !compareAll }
-            }
-
-            val allCurves = if (compareAll) {
-                LensFilter.entries.filter { it != selected }.map(::seriesFor) + listOf(values)
-            } else {
-                listOf(values)
-            }
-            val curveColors = if (compareAll) {
-                List(LensFilter.entries.size - 1) { FcColors.Silver.copy(alpha = 0.32f) } + listOf(FcColors.CurveAmber)
-            } else {
-                listOf(FcColors.CurveAmber)
-            }
-            SpectralCurveCanvas(
-                curves = allCurves,
-                colors = curveColors,
-                minY = if (showDensity) -0.5 else 0.0,
-                maxY = if (showDensity) 2.0 else 160.0,
-                highlightIndex = probeIdx,
-                modifier = Modifier.fillMaxWidth().height(170.dp).border(0.5.dp, FcColors.Rule),
+            data class LayerSpec(
+                val rec: String,
+                val name: String,
+                val sub: String,
+                val y: Float,
+                val fill: Color,
+                val stroke: Color,
             )
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("$nm nm", fontFamily = FontFamily.Monospace, color = FcColors.Marker, fontSize = 13.sp)
-                Text(
-                    if (showDensity) String.format(Locale.US, "D = %.3f", probeVal)
-                    else String.format(Locale.US, "%.1f%% T", probeVal),
-                    fontFamily = FontFamily.Monospace,
-                    color = FcColors.Ink,
-                    fontSize = 13.sp,
+            val layers = listOf(
+                LayerSpec("interaction", "ORANGE MASK BASE", "ESTAR · INTERLAYER", baseY, Color(0x28F29E4C), Color(0x9EF29E4C)),
+                LayerSpec("r", "RED RECORD", "→ CYAN COUPLER", baseY - stepY, Color(0x265EBDFF), Color(0xFF5EBDFF)),
+                LayerSpec("g", "GREEN RECORD", "→ MAGENTA COUPLER", baseY - stepY * 2f, Color(0x26E076D2), Color(0xFFE076D2)),
+                LayerSpec("b", "BLUE RECORD", "→ YELLOW COUPLER", baseY - stepY * 3f, Color(0x28FFCF7A), Color(0xFFFFCF7A)),
+            )
+
+            layers.forEach { layer ->
+                val isAct = layer.rec == activeRecord
+                val diamond = Path().apply {
+                    moveTo(cx, layer.y - ry)
+                    lineTo(cx + rx, layer.y)
+                    lineTo(cx, layer.y + ry)
+                    lineTo(cx - rx, layer.y)
+                    close()
+                }
+                drawPath(diamond, color = if (isAct) layer.fill.copy(alpha = 0.34f) else layer.fill)
+                drawPath(
+                    diamond,
+                    color = if (isAct) Color(0xFFF3F2EE) else layer.stroke,
+                    style = Stroke(width = if (isAct) 1.8.dp.toPx() else 1.1.dp.toPx()),
                 )
+
+                // Crisp architectural right-side leader callout
+                val lx1 = cx + rx + 4.dp.toPx()
+                val lx2 = cx + rx + 22.dp.toPx()
+                drawLine(
+                    color = if (isAct) palette.coral else Color.White.copy(alpha = 0.22f),
+                    start = Offset(lx1, layer.y),
+                    end = Offset(lx2, layer.y),
+                    strokeWidth = if (isAct) 1.4.dp.toPx() else 0.9.dp.toPx(),
+                )
+                drawCircle(
+                    color = if (isAct) palette.coral else layer.stroke,
+                    radius = if (isAct) 3.dp.toPx() else 2.2.dp.toPx(),
+                    center = Offset(lx1, layer.y),
+                )
+
+                val titleLayout = textMeasurer.measure(
+                    text = layer.name,
+                    style = TextStyle(
+                        fontSize = 8.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (isAct) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isAct) Color(0xFFF3F2EE) else Color(0xA6F3F2EE),
+                    ),
+                )
+                val subLayout = textMeasurer.measure(
+                    text = layer.sub,
+                    style = TextStyle(
+                        fontSize = 7.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (isAct) palette.coral else Color(0x66F3F2EE),
+                    ),
+                )
+                drawText(titleLayout, topLeft = Offset(lx2 + 6.dp.toPx(), layer.y - titleLayout.size.height * 0.85f))
+                drawText(subLayout, topLeft = Offset(lx2 + 6.dp.toPx(), layer.y + 1.dp.toPx()))
             }
-            PrecisionScaleTrack(
-                value = probeIdx.toFloat(),
-                minVal = 0f,
-                maxVal = 30f,
-                defaultVal = 5f,
-                majorCount = 6,
-                minorPerMajor = 5,
-                step = 1f,
-                onChange = { probeIdx = it.roundToInt().coerceIn(0, 30) },
+
+            // Monochromatic incident wavelength probe beam descending into active layer
+            val targetY = when (activeRecord) {
+                "b" -> baseY - stepY * 3f
+                "g" -> baseY - stepY * 2f
+                "r" -> baseY - stepY
+                else -> baseY
+            }
+            val beamTop = 22.dp.toPx()
+            drawLine(
+                brush = Brush.verticalGradient(listOf(probeCol, Color.White.copy(alpha = 0.9f)), startY = beamTop, endY = targetY),
+                start = Offset(cx, beamTop),
+                end = Offset(cx, targetY),
+                strokeWidth = 2.dp.toPx(),
             )
+            drawCircle(probeCol, radius = 4.5.dp.toPx(), center = Offset(cx, targetY))
+            drawCircle(Color.White, radius = 8.dp.toPx(), center = Offset(cx, targetY), style = Stroke(1.2.dp.toPx()))
 
-            Text(selected.summary, fontSize = 13.sp, color = FcColors.Ink)
-            Text(selected.curveNote, fontSize = 12.sp, color = FcColors.Silver)
-
-            Button(
-                onClick = { onMount(if (mounted == selected) null else selected); onDismiss() },
-                colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (mounted == selected) "Remove ${selected.code}" else "Mount ${selected.code} on lens", fontWeight = FontWeight.SemiBold)
-            }
+            val probeTag = textMeasurer.measure(
+                text = "λ = ${probeNm.roundToInt()} NM · ${wavelengthName(probeNm)}",
+                style = TextStyle(
+                    fontSize = 8.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = probeCol,
+                ),
+            )
+            drawText(probeTag, topLeft = Offset(cx - probeTag.size.width * 0.5f, 6.dp.toPx()))
         }
+
+        // Bottom transmission readout overlay
+        val transPct = (14.82 * 2.0.pow(-grayEv * 0.45)).coerceIn(0.4, 88.0)
+        Text(
+            text = String.format(Locale.US, "TRANSMITTED %.1f%%", transPct),
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.8.sp,
+            color = Color(0x99F3F2EE),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -631,6 +790,7 @@ fun StockLabSheet(
     onApply: (VirtualStock?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     val catalog = vm.catalog ?: return
     val stock = catalog.stocks.getOrElse(edit.index) { return }
     val axes = stock.axes ?: return
@@ -639,12 +799,13 @@ fun StockLabSheet(
             edit.virtual?.changes?.forEach { (k, v) -> put(k, v) }
         }
     }
-    var record by remember { mutableStateOf("r") } // r, g, b, interaction
+    var record by remember { mutableStateOf("r") } // b, g, r, interaction
     var field by remember { mutableStateOf("contrast") }
+    var probeNm by remember { mutableFloatStateOf(640f) }
     val axisKey = if (record == "interaction") "interaction" else "$record.$field"
     val axis = axes[axisKey]
     var variations by remember { mutableStateOf<List<StockLabVariation>>(emptyList()) }
-    var curveMode by remember { mutableIntStateOf(0) } // 0=Sens, 1=Dye, 2=H&D
+    var curveMode by remember { mutableIntStateOf(2) } // 0=Sens, 1=Dye, 2=H&D
     var showSaveDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(axisKey, changes.toMap()) {
@@ -653,25 +814,99 @@ fun StockLabSheet(
 
     val activeProfile = variations.firstOrNull { abs(it.value - (changes[axisKey] ?: 0.0)) < 1e-4 }?.profile ?: stock.baseline
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel, sheetState = rememberModalBottomSheetState(true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+        sheetState = rememberModalBottomSheetState(true),
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 26.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PanelHeading(
                 "Stock Lab",
-                stock.name,
+                "${stock.name.uppercase()} · VIRTUAL EMULSION BENCH",
                 trailing = {
-                    TextButton(onClick = { changes.clear() }) { Text("Reset", color = FcColors.Marker) }
+                    TextButton(onClick = { changes.clear() }) {
+                        Text("RESET", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
+                    }
                 },
             )
 
-            // Spectral / H&D plot
-            Row(modifier = Modifier.fillMaxWidth()) {
-                PanelOption("Sensitivity", curveMode == 0, Modifier.weight(1f)) { curveMode = 0 }
-                PanelOption("Dyes", curveMode == 1, Modifier.weight(1f)) { curveMode = 1 }
-                PanelOption("H&D Curve", curveMode == 2, Modifier.weight(1f)) { curveMode = 2 }
+            // Interactive 3-Layer Silver-Halide Emulsion Stack + Monochromatic Wavelength Probe
+            EmulsionStackDiagram(
+                activeRecord = record,
+                probeNm = probeNm,
+                grayEv = edit.offset(Control.EXPOSURE),
+                onSelectRecord = { next ->
+                    record = next
+                    probeNm = when (next) {
+                        "b" -> 445f
+                        "g" -> 545f
+                        "r" -> 640f
+                        else -> 585f
+                    }
+                },
+            )
+
+            // Monochromatic Wavelength Probe caliper + spectrum rule
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                OpticalSectionHeader(
+                    index = "01",
+                    title = "Wavelength probe",
+                    trailing = "${probeNm.roundToInt()} NM · ${wavelengthName(probeNm)}",
+                    trailingAccent = true,
+                )
+                OpticalCaliperSlider(
+                    value = probeNm,
+                    minVal = 380f,
+                    maxVal = 780f,
+                    defaultVal = 550f,
+                    focused = true,
+                    step = 5f,
+                    onChange = { nm ->
+                        probeNm = nm
+                        record = when {
+                            nm < 495f -> "b"
+                            nm < 585f -> "g"
+                            else -> "r"
+                        }
+                    },
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                0.00f to Color(0xFF6C4CFF),
+                                0.22f to Color(0xFF3A8DFF),
+                                0.46f to Color(0xFF3CD998),
+                                0.68f to Color(0xFFF0C94D),
+                                0.85f to Color(0xFFF06D42),
+                                1.00f to Color(0xFFC92D35),
+                            ),
+                        ),
+                )
             }
+
+            // Baseline (dashed) vs Draft (solid) sensitometric plot
+            OpticalSectionHeader(
+                index = "02",
+                title = "Baseline vs draft",
+                trailing = "DASHED: BASE · SOLID: DRAFT",
+            )
+            OpticalSegmentedBar(
+                labels = listOf("Sensitivity", "Dyes", "H&D Curve"),
+                selectedIndex = curveMode,
+                onSelect = { curveMode = it },
+            )
             if (activeProfile != null) {
                 val curves = when (curveMode) {
                     0 -> activeProfile.sensitivity
@@ -689,59 +924,81 @@ fun StockLabSheet(
                 SpectralCurveCanvas(
                     curves = curves,
                     baselineCurves = base,
-                    colors = listOf(FcColors.CurveRed, FcColors.CurveGreen, FcColors.CurveBlue),
+                    colors = listOf(palette.curveRed, palette.curveGreen, palette.curveBlue),
                     minY = allVals.minOrNull() ?: 0.0,
                     maxY = (allVals.maxOrNull() ?: 1.0).coerceAtLeast((allVals.minOrNull() ?: 0.0) + 0.1),
-                    modifier = Modifier.fillMaxWidth().height(130.dp).border(0.5.dp, FcColors.Rule),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(126.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .border(1.dp, palette.line, RoundedCornerShape(7.dp)),
                 )
             }
 
-            // Record picker
-            Row(modifier = Modifier.fillMaxWidth()) {
-                listOf("r" to "Red", "g" to "Green", "b" to "Blue", "interaction" to "Interlayer").forEach { (k, lbl) ->
-                    PanelOption(lbl, record == k, Modifier.weight(1f)) { record = k }
-                }
-            }
+            // Active emulsion record & parameter pills
+            OpticalSegmentedBar(
+                labels = listOf("Blue", "Green", "Red", "Interlayer"),
+                selectedIndex = listOf("b", "g", "r", "interaction").indexOf(record).coerceAtLeast(0),
+                onSelect = { idx ->
+                    record = listOf("b", "g", "r", "interaction")[idx]
+                    probeNm = listOf(445f, 545f, 640f, 585f)[idx]
+                },
+            )
 
             if (record != "interaction") {
-                val fields = listOf("peak" to "Peak", "width" to "Width", "shift" to "Shift", "contrast" to "Contrast", "maximum" to "D-max", "dye" to "Dye λ", "spread" to "Spread", "strength" to "Strength")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val fields = listOf(
+                    "peak" to "Peak", "width" to "Width", "shift" to "Shift",
+                    "contrast" to "Contrast", "maximum" to "D-max",
+                    "dye" to "Dye λ", "spread" to "Spread", "strength" to "Strength",
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(fields) { (k, lbl) ->
-                        PanelOption(lbl, field == k, Modifier.width(74.dp)) { field = k }
+                        OpticalPill(lbl, field == k, { field = k })
                     }
                 }
             }
 
-            // 5 variations
+            // 5 live emulsion proof variations
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 variations.forEach { v ->
                     val isSel = abs(v.value - (changes[axisKey] ?: 0.0)) < 1e-4
                     Column(
-                        modifier = Modifier.weight(1f).clickable {
-                            if (abs(v.value) < 1e-6) changes.remove(axisKey) else changes[axisKey] = v.value
-                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                if (abs(v.value) < 1e-6) changes.remove(axisKey) else changes[axisKey] = v.value
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(FcColors.Surround)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.well)
                                 .proofBorder(isSel),
                         ) {
                             v.bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
-                        Text(String.format(Locale.US, "%+.1f", v.value), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = if (isSel) FcColors.Marker else FcColors.SilverDim)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            String.format(Locale.US, "%+.1f", v.value),
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (isSel) palette.coral else palette.ink2,
+                        )
                     }
                 }
             }
 
             if (axis != null) {
                 val cur = changes[axisKey] ?: 0.0
-                PrecisionScaleTrack(
+                OpticalCaliperSlider(
                     value = cur.toFloat(),
                     minVal = axis.lo.toFloat(),
                     maxVal = axis.hi.toFloat(),
                     defaultVal = 0f,
-                    majorCount = 4,
-                    minorPerMajor = 5,
+                    focused = true,
                     step = axis.step.toFloat(),
                     onChange = {
                         val snapped = ((it / axis.step).roundToInt() * axis.step).coerceIn(axis.lo, axis.hi)
@@ -751,19 +1008,22 @@ fun StockLabSheet(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { showSaveDialog = true },
+                OpticalPill(
+                    text = "Save New Stock…",
+                    active = false,
                     enabled = changes.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
-                ) { Text("Save as stock") }
+                    onClick = { showSaveDialog = true },
+                    modifier = Modifier.weight(1f).height(40.dp),
+                )
                 Button(
                     onClick = {
                         if (changes.isEmpty()) onApply(null)
                         else onApply(VirtualStock("${stock.name} Draft", stock.parent, stock.revision, stock.model, catalog.transform, changes.toMap()))
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-                    modifier = Modifier.weight(1f),
-                ) { Text("Apply once", fontWeight = FontWeight.SemiBold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier.weight(1.1f).height(40.dp),
+                ) { Text("Apply Draft ✓", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
@@ -772,8 +1032,8 @@ fun StockLabSheet(
         var name by remember { mutableStateOf("${stock.name} Custom") }
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
-            containerColor = FcColors.Panel,
-            title = { Text("Save virtual stock") },
+            containerColor = palette.rail,
+            title = { Text("Save virtual stock", color = palette.ink) },
             text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
@@ -781,9 +1041,9 @@ fun StockLabSheet(
                     vm.saveVirtualStock(vs)
                     showSaveDialog = false
                     onApply(vs)
-                }) { Text("Save", color = FcColors.Marker) }
+                }) { Text("Save", color = palette.coral) }
             },
-            dismissButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Cancel", color = palette.ink2) } },
         )
     }
 }
@@ -797,70 +1057,78 @@ fun LabTechSheet(
     inspectPoint: Offset,
     onDismiss: () -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     val catalog = vm.catalog ?: return
     val stock = catalog.stocks.getOrElse(edit.index) { return }
     val decision = vm.activeDecision
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel, sheetState = rememberModalBottomSheetState(true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+        sheetState = rememberModalBottomSheetState(true),
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             PanelHeading(
                 "Lab Tech",
-                "${decision.source.replaceFirstChar { it.uppercase() }} · ${decision.status}",
+                "${decision.source.uppercase()} · ${decision.status.uppercase()}",
                 trailing = {
-                    PanelSwitch(
+                    OpticalMeterSwitch(
                         checked = edit.assisted,
                         onCheckedChange = { on -> vm.updateEdit(frame) { it.copy(assisted = on, frozen = null) } },
                     )
                 },
             )
 
-            Text(decision.reason, fontSize = 13.sp, color = FcColors.Silver)
+            Text(decision.reason, fontSize = 12.5.sp, color = palette.ink2, lineHeight = 18.sp)
 
-            SectionCaption("Intent")
-            Row(modifier = Modifier.fillMaxWidth()) {
+            OpticalSectionHeader("01", "Metering intent", edit.intent.title)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 IntentMode.entries.take(3).forEach { m ->
-                    PanelOption(m.title, edit.intent == m, Modifier.weight(1f)) {
-                        vm.updateEdit(frame) { it.copy(intent = m, frozen = null) }
-                    }
+                    OpticalPill(m.title, edit.intent == m, { vm.updateEdit(frame) { it.copy(intent = m, frozen = null) } }, Modifier.weight(1f))
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 IntentMode.entries.drop(3).forEach { m ->
-                    PanelOption(m.title, edit.intent == m, Modifier.weight(1f)) {
-                        vm.updateEdit(frame) { it.copy(intent = m, frozen = null) }
-                    }
+                    OpticalPill(m.title, edit.intent == m, { vm.updateEdit(frame) { it.copy(intent = m, frozen = null) } }, Modifier.weight(1f))
                 }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                OpticalPill(
+                    text = "Spot-meter at brackets",
+                    active = edit.subject != null,
                     onClick = {
                         val size = 0.16
                         val x = (inspectPoint.x - size / 2).coerceIn(0.0, 1.0 - size)
                         val y = (inspectPoint.y - size / 2).coerceIn(0.0, 1.0 - size)
                         vm.updateEdit(frame) { it.copy(subject = listOf(x, y, size, size), frozen = null) }
                     },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Spot-meter at brackets", fontSize = 12.sp) }
+                    modifier = Modifier.weight(1f).height(36.dp),
+                )
                 if (edit.subject != null) {
                     TextButton(onClick = { vm.updateEdit(frame) { it.copy(subject = null, frozen = null) } }) {
-                        Text("Clear", color = FcColors.Marker)
+                        Text("CLEAR", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
                     }
                 }
             }
 
             HairlineDivider()
 
+            OpticalSectionHeader("02", "Stop ledger", "MANUAL / LAB / TOTAL")
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Axis", fontSize = 11.sp, color = FcColors.SilverDim, modifier = Modifier.weight(1.3f))
-                Text("Manual", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim, modifier = Modifier.weight(1f))
-                Text("Lab", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim, modifier = Modifier.weight(1f))
-                Text("Total", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(36.dp))
+                Text("AXIS", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3, modifier = Modifier.weight(1.3f))
+                Text("MANUAL", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3, modifier = Modifier.weight(1f))
+                Text("LAB", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3, modifier = Modifier.weight(1f))
+                Text("TOTAL", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink3, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(34.dp))
             }
             stock.controls.forEach { c ->
                 if (c == Control.EXPOSURE) SectionCaption("Develop")
@@ -870,11 +1138,20 @@ fun LabTechSheet(
                 val m = edit.offset(c)
                 val d = edit.contribution(c, decision)
                 val t = m + d
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stock.controlTitle(c, edit), fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.weight(1.3f))
-                    Text(c.label(m), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver, modifier = Modifier.weight(1f))
-                    Text(c.label(d), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim, modifier = Modifier.weight(1f))
-                    Text(c.label(t), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Marker, modifier = Modifier.weight(1f))
+                val shape = RoundedCornerShape(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.line, shape)
+                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stock.controlTitle(c, edit), fontSize = 11.5.sp, color = palette.ink, modifier = Modifier.weight(1.3f))
+                    Text(c.label(m), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = palette.ink2, modifier = Modifier.weight(1f))
+                    Text(c.label(d), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = palette.ink3, modifier = Modifier.weight(1f))
+                    Text(c.label(t), fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = palette.ink, modifier = Modifier.weight(1f))
                     IconButton(
                         onClick = {
                             vm.updateEdit(frame) {
@@ -882,9 +1159,14 @@ fun LabTechSheet(
                                 else it.copy(pins = it.pins + c, manual = it.manual + (c to t), frozen = null)
                             }
                         },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(32.dp),
                     ) {
-                        Icon(if (pinned) Icons.Default.Lock else Icons.Default.LockOpen, "Lock", tint = if (pinned) FcColors.Marker else FcColors.SilverDim, modifier = Modifier.size(16.dp))
+                        Icon(
+                            if (pinned) Icons.Default.Lock else Icons.Default.LockOpen,
+                            "Lock",
+                            tint = if (pinned) palette.coral else palette.ink3,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                 }
             }
@@ -895,7 +1177,8 @@ fun LabTechSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Unit) {
-    var interval by remember { mutableStateOf(0.5) }
+    val palette = LocalOpticalPalette.current
+    var interval by remember { mutableDoubleStateOf(0.5) }
     var bitmaps by remember { mutableStateOf<List<Pair<Double, Bitmap?>>>(emptyList()) }
     val baseEv = edit.offset(Control.EXPOSURE)
 
@@ -908,28 +1191,41 @@ fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelHeading("Test strips", "Film exposure variations")
-            Row(modifier = Modifier.fillMaxWidth()) {
-                listOf(1.0 / 3.0 to "⅓ EV", 0.5 to "½ EV", 1.0 to "1 EV").forEach { (v, lbl) ->
-                    PanelOption(lbl, abs(interval - v) < 0.01, Modifier.weight(1f)) { interval = v }
-                }
-            }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.rail, contentColor = palette.ink) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PanelHeading("Test strips", "FILM EXPOSURE VARIATIONS")
+            OpticalSegmentedBar(
+                labels = listOf("⅓ EV", "½ EV", "1 EV"),
+                selectedIndex = when {
+                    abs(interval - 1.0 / 3.0) < 0.01 -> 0
+                    abs(interval - 0.5) < 0.01 -> 1
+                    else -> 2
+                },
+                onSelect = { idx -> interval = listOf(1.0 / 3.0, 0.5, 1.0)[idx] },
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                bitmaps.forEach { (ev, bmp) ->
+                bitmaps.forEachIndexed { idx, (ev, bmp) ->
                     Column(
-                        modifier = Modifier.weight(1f).clickable {
-                            vm.updateEdit(frame) { it.copy(manual = it.manual + (Control.EXPOSURE to ev)) }
-                            onDismiss()
-                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                vm.updateEdit(frame) { it.copy(manual = it.manual + (Control.EXPOSURE to ev)) }
+                                onDismiss()
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth().aspectRatio(0.85f).background(FcColors.Surround).border(0.5.dp, FcColors.Rule)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.85f)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(palette.well)
+                                .proofBorder(idx == 1),
+                        ) {
                             bmp?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(Control.EXPOSURE.label(ev, true), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.Ink)
+                        Spacer(Modifier.height(5.dp))
+                        Text(Control.EXPOSURE.label(ev, true), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink)
                     }
                 }
             }
@@ -937,13 +1233,20 @@ fun TestStripsSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
     }
 }
 
+/**
+ * Optical Instrument v3 Crop & Straighten Optical Easel with Horizon Level reticle,
+ * straighten caliper (−15° … +15°), aspect gates, orientation controls, and Gate Telemetry.
+ */
 @Composable
 fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Unit) {
+    val palette = LocalOpticalPalette.current
     var fullBmp by remember { mutableStateOf<Bitmap?>(null) }
     var rawCrop by remember { mutableStateOf<List<Double>?>(null) }
     var box by remember { mutableStateOf(Framing.fromList(edit.crop)) }
+    var geo by remember { mutableStateOf(edit.geometry ?: CropGeometry()) }
     var activePreset by remember { mutableStateOf("Free") }
     var lockedRatio by remember { mutableStateOf<Double?>(null) }
+    var gridMode by remember { mutableIntStateOf(0) } // 0 = Thirds, 1 = Golden, 2 = Center
     val aspect = frame.aspect
 
     LaunchedEffect(frame.id) {
@@ -952,25 +1255,59 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(modifier = Modifier.fillMaxSize().background(FcColors.Surround).padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text("Cancel", color = FcColors.Silver) }
-                Text("Crop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = FcColors.Ink)
-                TextButton(onClick = {
-                    vm.updateEdit(frame) { it.copy(crop = if (box.isFull()) null else box.toList()) }
-                    onDismiss()
-                }) { Text("Apply", color = FcColors.Marker, fontWeight = FontWeight.SemiBold) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.rail),
+        ) {
+            // Architectural top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.rail)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel", color = palette.ink2) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Optical Easel", fontSize = 15.5.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                    Text("CROP & STRAIGHTEN", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.0.sp, color = palette.ink2)
+                }
+                Button(
+                    onClick = {
+                        vm.updateEdit(frame) {
+                            it.copy(
+                                crop = if (box.isFull()) null else box.toList(),
+                                geometry = geo.canonical(),
+                            )
+                        }
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                    shape = RoundedCornerShape(6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                ) { Text("Apply Crop ✓", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             }
             HairlineDivider()
 
-            Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(8.dp), contentAlignment = Alignment.Center) {
+            // Calibrated Darkroom Optical Easel Stage
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(palette.well)
+                    .padding(14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 val bmp = fullBmp
                 if (bmp != null) {
                     Box(
                         modifier = Modifier
                             .aspectRatio(aspect.toFloat())
+                            .clip(RoundedCornerShape(2.dp))
                             .pointerInput(lockedRatio) {
-                                // Active handle: 0..3 = TL/TR/BL/BR corners, 4..7 = L/R/T/B edges, 8 = move interior
                                 var mode = -1
                                 var startBox = box
                                 var accumX = 0f
@@ -1039,7 +1376,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                         } else if (mode in 4..7) {
                                             val r = lockedRatio
                                             when (mode) {
-                                                4 -> { // Left edge
+                                                4 -> {
                                                     val maxW = b.x + b.w
                                                     var nw = (b.w - dx).coerceIn(0.04, maxW)
                                                     var nh = b.h
@@ -1052,7 +1389,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                                     }
                                                     box = NormRect(max(0.0, b.x + b.w - nw), ny, nw, nh)
                                                 }
-                                                5 -> { // Right edge
+                                                5 -> {
                                                     val maxW = 1.0 - b.x
                                                     var nw = (b.w + dx).coerceIn(0.04, maxW)
                                                     var nh = b.h
@@ -1065,7 +1402,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                                     }
                                                     box = NormRect(b.x, ny, nw, nh)
                                                 }
-                                                6 -> { // Top edge
+                                                6 -> {
                                                     val maxH = b.y + b.h
                                                     var nh = (b.h - dy).coerceIn(0.04, maxH)
                                                     var nw = b.w
@@ -1078,7 +1415,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                                     }
                                                     box = NormRect(nx, max(0.0, b.y + b.h - nh), nw, nh)
                                                 }
-                                                else -> { // Bottom edge
+                                                else -> {
                                                     val maxH = 1.0 - b.y
                                                     var nh = (b.h + dy).coerceIn(0.04, maxH)
                                                     var nw = b.w
@@ -1097,7 +1434,19 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                 )
                             },
                     ) {
-                        Image(bmp.asImageBitmap(), null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                        val straightenScale = 1f + (abs(geo.angle).toFloat() * 0.018f)
+                        Image(
+                            bmp.asImageBitmap(),
+                            null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = geo.rotate.toFloat() + geo.angle.toFloat()
+                                    scaleX = (if (geo.flipH) -1f else 1f) * straightenScale
+                                    scaleY = (if (geo.flipV) -1f else 1f) * straightenScale
+                                },
+                        )
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val rx = (box.x * size.width).toFloat()
                             val ry = (box.y * size.height).toFloat()
@@ -1108,66 +1457,146 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                                 addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
                                 addRect(androidx.compose.ui.geometry.Rect(rx, ry, rx + rw, ry + rh))
                             }
-                            drawPath(mask, Color.Black.copy(alpha = 0.65f))
-                            drawRect(Color.White.copy(alpha = 0.88f), Offset(rx, ry), Size(rw, rh), style = Stroke(1.5.dp.toPx()))
-                            for (i in 1..2) {
-                                val lx = rx + rw * (i / 3f)
-                                val ly = ry + rh * (i / 3f)
-                                drawLine(Color.White.copy(0.35f), Offset(lx, ry), Offset(lx, ry + rh), 1f)
-                                drawLine(Color.White.copy(0.35f), Offset(rx, ly), Offset(rx + rw, ly), 1f)
+                            drawPath(mask, Color(0xAD070709))
+                            drawRect(Color(0xE0F3F2EE), Offset(rx, ry), Size(rw, rh), style = Stroke(1.2.dp.toPx()))
+
+                            // Composition guides (Thirds / Golden / Center)
+                            val guideColor = Color.White.copy(alpha = 0.28f)
+                            when (gridMode) {
+                                0 -> for (i in 1..2) {
+                                    val lx = rx + rw * (i / 3f)
+                                    val ly = ry + rh * (i / 3f)
+                                    drawLine(guideColor, Offset(lx, ry), Offset(lx, ry + rh), 1f)
+                                    drawLine(guideColor, Offset(rx, ly), Offset(rx + rw, ly), 1f)
+                                }
+                                1 -> listOf(0.382f, 0.618f).forEach { f ->
+                                    val lx = rx + rw * f
+                                    val ly = ry + rh * f
+                                    drawLine(guideColor, Offset(lx, ry), Offset(lx, ry + rh), 1f)
+                                    drawLine(guideColor, Offset(rx, ly), Offset(rx + rw, ly), 1f)
+                                }
+                                else -> {
+                                    drawLine(guideColor, Offset(rx + rw * 0.5f, ry), Offset(rx + rw * 0.5f, ry + rh), 1f)
+                                    drawLine(guideColor, Offset(rx, ry + rh * 0.5f), Offset(rx + rw, ry + rh * 0.5f), 1f)
+                                }
                             }
-                            // Corner handles
-                            val cr = 5.dp.toPx()
-                            for (pt in listOf(Offset(rx, ry), Offset(rx + rw, ry), Offset(rx, ry + rh), Offset(rx + rw, ry + rh))) {
-                                drawCircle(Color.White, radius = cr, center = pt)
-                                drawCircle(Color.Black.copy(0.45f), radius = cr, center = pt, style = Stroke(1.dp.toPx()))
-                            }
-                            // Side midpoint bars
-                            val barLen = 14.dp.toPx()
-                            val barThick = 2.5.dp.toPx()
-                            drawLine(Color.White, Offset(rx + rw / 2f - barLen / 2f, ry), Offset(rx + rw / 2f + barLen / 2f, ry), barThick)
-                            drawLine(Color.White, Offset(rx + rw / 2f - barLen / 2f, ry + rh), Offset(rx + rw / 2f + barLen / 2f, ry + rh), barThick)
-                            drawLine(Color.White, Offset(rx, ry + rh / 2f - barLen / 2f), Offset(rx, ry + rh / 2f + barLen / 2f), barThick)
-                            drawLine(Color.White, Offset(rx + rw, ry + rh / 2f - barLen / 2f), Offset(rx + rw, ry + rh / 2f + barLen / 2f), barThick)
+
+                            // Architectural L-corner easel handles
+                            val arm = 16.dp.toPx()
+                            val bs = 2.4.dp.toPx()
+                            val hCol = Color.White
+                            drawLine(hCol, Offset(rx, ry), Offset(rx + arm, ry), bs)
+                            drawLine(hCol, Offset(rx, ry), Offset(rx, ry + arm), bs)
+                            drawLine(hCol, Offset(rx + rw, ry), Offset(rx + rw - arm, ry), bs)
+                            drawLine(hCol, Offset(rx + rw, ry), Offset(rx + rw, ry + arm), bs)
+                            drawLine(hCol, Offset(rx, ry + rh), Offset(rx + arm, ry + rh), bs)
+                            drawLine(hCol, Offset(rx, ry + rh), Offset(rx, ry + rh - arm), bs)
+                            drawLine(hCol, Offset(rx + rw, ry + rh), Offset(rx + rw - arm, ry + rh), bs)
+                            drawLine(hCol, Offset(rx + rw, ry + rh), Offset(rx + rw, ry + rh - arm), bs)
                         }
                     }
                 } else {
-                    CircularProgressIndicator(color = FcColors.Marker)
+                    CircularProgressIndicator(color = palette.coral)
                 }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                item {
-                    PanelOption("Free", activePreset == "Free", Modifier.width(64.dp)) {
-                        activePreset = "Free"; lockedRatio = null; box = Framing.FULL
-                    }
-                }
-                if (rawCrop != null) {
-                    item {
-                        PanelOption("As shot", activePreset == "As shot", Modifier.width(74.dp)) {
-                            activePreset = "As shot"
-                            box = Framing.fromList(rawCrop)
-                            lockedRatio = box.w / box.h
+            HairlineDivider()
+
+            // Bottom Optical Easel Controls Panel
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.rail)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 01 / HORIZON STRAIGHTEN + Horizon Level Reticle
+                OpticalSectionHeader("01", "Horizon straighten", "−15° … +15°")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val sign = if (geo.angle > 0.05) "+" else if (geo.angle < -0.05) "−" else ""
+                            Text(
+                                text = "$sign${String.format(Locale.US, "%.1f", abs(geo.angle))}",
+                                fontSize = 36.sp,
+                                fontWeight = FontWeight.Light,
+                                letterSpacing = (-1.4).sp,
+                                lineHeight = 36.sp,
+                                color = palette.ink,
+                            )
+                            Text(
+                                "DEG",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = palette.ink2,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("Thirds", "Golden", "Center").forEachIndexed { idx, lbl ->
+                                OpticalPill(lbl, gridMode == idx, { gridMode = idx })
+                            }
                         }
                     }
+                    OpticalReticle(
+                        mode = ReticleMode.HorizonLevel(angleDeg = geo.angle),
+                        size = 92.dp,
+                    )
                 }
-                items(FilmOptions.cropPresets) { (pw, ph) ->
-                    val lbl = "$pw:$ph"
-                    PanelOption(lbl, activePreset == lbl, Modifier.width(62.dp)) {
-                        activePreset = lbl
-                        val normRatio = (pw.toDouble() / ph.toDouble()) / aspect
-                        lockedRatio = normRatio
-                        box = Framing.fitted(normRatio)
+
+                OpticalCaliperSlider(
+                    value = geo.angle.toFloat(),
+                    minVal = -15f,
+                    maxVal = 15f,
+                    defaultVal = 0f,
+                    focused = true,
+                    step = 0.2f,
+                    onChange = { a -> geo = geo.copy(angle = (a * 5.0).roundToInt() / 5.0) },
+                )
+
+                // 02 / FILM FORMAT GATE presets
+                OpticalSectionHeader("02", "Film format gate", "ASPECT LOCK")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        OpticalPill("Free", activePreset == "Free", {
+                            activePreset = "Free"; lockedRatio = null; box = Framing.FULL
+                        })
+                    }
+                    if (rawCrop != null) {
+                        item {
+                            OpticalPill("As shot", activePreset == "As shot", {
+                                activePreset = "As shot"
+                                box = Framing.fromList(rawCrop)
+                                lockedRatio = box.w / box.h
+                            })
+                        }
+                    }
+                    items(FilmOptions.cropPresets) { (pw, ph) ->
+                        val lbl = "$pw:$ph"
+                        OpticalPill(lbl, activePreset == lbl, {
+                            activePreset = lbl
+                            val normRatio = (pw.toDouble() / ph.toDouble()) / aspect
+                            lockedRatio = normRatio
+                            box = Framing.fitted(normRatio)
+                        })
                     }
                 }
-            }
 
-            val px = Framing.pixels(if (box.isFull()) null else box.toList(), frame.width, frame.height)
-            val isSquare = abs(box.w * aspect - box.h) < 0.001
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("${px.w} × ${px.h} px", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Silver)
-                Row {
-                    IconButton(
+                // 03 / ORIENTATION + GATE TELEMETRY
+                val px = Framing.pixels(if (box.isFull()) null else box.toList(), frame.width, frame.height)
+                val isSquare = abs(box.w * aspect - box.h) < 0.001
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    OpticalPill("↺ 90°", false, { geo = geo.copy(rotate = (geo.rotate + 270) % 360) }, Modifier.weight(1f))
+                    OpticalPill("↻ 90°", false, { geo = geo.copy(rotate = (geo.rotate + 90) % 360) }, Modifier.weight(1f))
+                    OpticalPill("Flip H", geo.flipH, { geo = geo.copy(flipH = !geo.flipH) }, Modifier.weight(1f))
+                    OpticalPill("Flip V", geo.flipV, { geo = geo.copy(flipV = !geo.flipV) }, Modifier.weight(1f))
+                    OpticalPill(
+                        text = "Swap",
+                        active = false,
                         enabled = !isSquare,
                         onClick = {
                             val flipped = box.h / (box.w * aspect)
@@ -1184,9 +1613,26 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
                             lockedRatio = norm
                             box = Framing.fitted(norm)
                         },
-                    ) { Icon(Icons.Default.SwapHoriz, "Swap", tint = if (isSquare) FcColors.SilverDim.copy(0.4f) else FcColors.Ink) }
-                    TextButton(onClick = { box = Framing.FULL; activePreset = "Free"; lockedRatio = null }) {
-                        Text("Reset", color = FcColors.Marker)
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                OpticalLedger(
+                    entries = listOf(
+                        OpticalLedgerEntry("Original", "${frame.width}×${frame.height}"),
+                        OpticalLedgerEntry("Cropped", "${px.w}×${px.h}", emphasized = true),
+                        OpticalLedgerEntry("Ratio", activePreset),
+                    ),
+                )
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        box = Framing.FULL
+                        geo = CropGeometry()
+                        activePreset = "Free"
+                        lockedRatio = null
+                    }) {
+                        Text("RESET EASEL", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.coral)
                     }
                 }
             }
@@ -1197,6 +1643,7 @@ fun CropEditorModal(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () ->
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Unit) {
+    val palette = LocalOpticalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var format by remember { mutableStateOf(ExportFormat.HEIC) }
@@ -1206,82 +1653,92 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
     var sidecar by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     val cropPx = Framing.pixels(edit.crop, frame.width, frame.height)
-    val longEdge = kotlin.math.max(cropPx.w, cropPx.h)
-    val outW = if (outputEdge > 0 && longEdge > outputEdge) kotlin.math.max(1, kotlin.math.round(cropPx.w * outputEdge.toDouble() / longEdge).toInt()) else cropPx.w
-    val outH = if (outputEdge > 0 && longEdge > outputEdge) kotlin.math.max(1, kotlin.math.round(cropPx.h * outputEdge.toDouble() / longEdge).toInt()) else cropPx.h
+    val longEdge = max(cropPx.w, cropPx.h)
+    val outW = if (outputEdge > 0 && longEdge > outputEdge) max(1, kotlin.math.round(cropPx.w * outputEdge.toDouble() / longEdge).toInt()) else cropPx.w
+    val outH = if (outputEdge > 0 && longEdge > outputEdge) max(1, kotlin.math.round(cropPx.h * outputEdge.toDouble() / longEdge).toInt()) else cropPx.h
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = FcColors.Panel) {
-        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelHeading("Export", "$outW × $outH px")
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.rail,
+        contentColor = palette.ink,
+        sheetState = rememberModalBottomSheetState(true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PanelHeading("Export Print Order", "$outW × $outH PX · ${format.label}")
 
+            OpticalSectionHeader("01", "File format", "ARCHIVAL RENDER")
             ExportFormat.entries.forEach { fmt ->
+                val active = format == fmt
+                val shape = RoundedCornerShape(7.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (format == fmt) FcColors.PanelElevated else FcColors.Surround, RoundedCornerShape(4.dp))
-                        .border(if (format == fmt) 1.5.dp else 0.5.dp, if (format == fmt) FcColors.Marker else FcColors.Rule, RoundedCornerShape(4.dp))
+                        .clip(shape)
+                        .background(if (active) palette.elev else palette.surface)
+                        .border(if (active) 1.2.dp else 1.dp, if (active) palette.invBg else palette.line, shape)
                         .clickable { format = fmt }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(fmt.label, fontWeight = FontWeight.Medium, color = FcColors.Ink)
-                    Text(fmt.detail, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = FcColors.SilverDim)
+                    Text(fmt.label, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, color = palette.ink)
+                    Text(fmt.detail, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = if (active) palette.coral else palette.ink2)
                 }
             }
 
-            SectionCaption("Long edge")
+            OpticalSectionHeader("02", "Long edge", if (outputEdge == 0) "NATIVE" else "${outputEdge} PX")
             val edgeOptions = listOf(0 to "Orig", 4096 to "4096", 3000 to "3000", 2048 to "2048", 1600 to "1600", 1080 to "1080")
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 edgeOptions.forEach { (edgeVal, label) ->
-                    PanelOption(label, outputEdge == edgeVal, Modifier.weight(1f)) {
-                        outputEdge = edgeVal
-                    }
+                    OpticalPill(label, outputEdge == edgeVal, { outputEdge = edgeVal }, Modifier.weight(1f))
                 }
             }
 
             if (format == ExportFormat.JPEG || format == ExportFormat.HEIC) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    SectionCaption("${format.label} quality")
-                    Text("$quality%", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = FcColors.Marker)
-                }
-                Slider(
+                OpticalSectionHeader("03", "${format.label} quality", "$quality%")
+                OpticalCaliperSlider(
                     value = quality.toFloat(),
-                    onValueChange = { quality = kotlin.math.round(it).toInt().coerceIn(60, 100) },
-                    valueRange = 60f..100f,
-                    colors = SliderDefaults.colors(thumbColor = FcColors.Marker, activeTrackColor = FcColors.Marker),
+                    minVal = 60f,
+                    maxVal = 100f,
+                    defaultVal = 96f,
+                    focused = true,
+                    step = 1f,
+                    onChange = { quality = it.roundToInt().coerceIn(60, 100) },
                 )
             }
 
-            SectionCaption("Save location")
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ExportSaveDestination.entries.forEach { dest ->
-                    PanelOption(dest.shortLabel, vm.exportDestination == dest, Modifier.weight(1f)) {
-                        vm.setExportDest(dest)
-                    }
-                }
-            }
-            Text(
-                vm.exportDestination.relativePath,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                color = FcColors.SilverDim,
+            OpticalSectionHeader("04", "Destination", vm.exportDestination.shortLabel)
+            OpticalSegmentedBar(
+                labels = ExportSaveDestination.entries.map { it.shortLabel },
+                selectedIndex = ExportSaveDestination.entries.indexOf(vm.exportDestination).coerceAtLeast(0),
+                onSelect = { idx -> vm.setExportDest(ExportSaveDestination.entries[idx]) },
             )
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Preserve EXIF metadata", color = FcColors.Ink, fontSize = 14.sp)
-                PanelSwitch(
-                    checked = preserveMetadata,
-                    onCheckedChange = { preserveMetadata = it },
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.surface)
+                    .border(1.dp, palette.line, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            ) {
+                Text(vm.exportDestination.relativePath, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Include .film.json recipe", color = FcColors.Ink, fontSize = 14.sp)
-                PanelSwitch(
-                    checked = sidecar,
-                    onCheckedChange = { sidecar = it },
-                )
+                Text("Preserve EXIF metadata", color = palette.ink, fontSize = 13.5.sp)
+                OpticalMeterSwitch(checked = preserveMetadata, onCheckedChange = { preserveMetadata = it })
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Include .film.json recipe", color = palette.ink, fontSize = 13.5.sp)
+                OpticalMeterSwitch(checked = sidecar, onCheckedChange = { sidecar = it })
             }
 
             if (vm.catalog?.let { frame.isRaw(it) } == true) {
@@ -1293,21 +1750,24 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                         vm.exportOriginalDng(frame, origDest)
                         onDismiss()
                     },
+                    shape = RoundedCornerShape(7.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Save original uncropped RAW to $origLabel", fontSize = 12.sp, color = FcColors.Silver)
+                    Text("Save original uncropped RAW to $origLabel", fontSize = 12.sp, color = palette.ink2)
                 }
             }
 
             if (busy) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(color = FcColors.Marker, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("Developing full resolution…", color = FcColors.Silver, fontSize = 13.sp)
+                    Text("Developing full resolution…", color = palette.ink2, fontSize = 13.sp)
                 }
             } else {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
+                    OpticalPill(
+                        text = "Share",
+                        active = false,
                         onClick = {
                             busy = true
                             scope.launch {
@@ -1335,8 +1795,8 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                                 busy = false
                             }
                         },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Share") }
+                        modifier = Modifier.weight(1f).height(42.dp),
+                    )
 
                     Button(
                         onClick = {
@@ -1358,9 +1818,10 @@ fun ExportSheet(vm: AppViewModel, frame: Frame, edit: Edit, onDismiss: () -> Uni
                                 busy = false
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = FcColors.Marker, contentColor = Color.Black),
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Save print", fontWeight = FontWeight.SemiBold) }
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier.weight(1.3f).height(42.dp),
+                    ) { Text("Save Print ↗", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }

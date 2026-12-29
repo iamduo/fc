@@ -177,10 +177,10 @@ struct FilterRing: View {
                         lineWidth: bezel * 0.86
                     )
 
-                    // Fine radial micro-knurling on the outer shoulder.
-                    let ticks = max(44, min(96, Int((side * 1.15).rounded())))
+                    // Fine radial micro-knurling on the outer shoulder (96-tooth precision ring).
+                    let ticks = max(54, min(112, Int((side * 1.35).rounded())))
                     let kInner = midR + bezel * 0.02
-                    let kOuter = outerR - 0.8
+                    let kOuter = outerR - 0.75
                     var darkTicks = Path()
                     var lightTicks = Path()
                     for i in 0..<ticks {
@@ -194,65 +194,65 @@ struct FilterRing: View {
                             lightTicks.move(to: p0); lightTicks.addLine(to: p1)
                         }
                     }
-                    ctx.stroke(darkTicks, with: .color(.black.opacity(0.42)), lineWidth: 0.55)
-                    ctx.stroke(lightTicks, with: .color(.white.opacity(0.085)), lineWidth: 0.45)
+                    ctx.stroke(darkTicks, with: .color(.black.opacity(0.48)), lineWidth: 0.58)
+                    ctx.stroke(lightTicks, with: .color(.white.opacity(0.11)), lineWidth: 0.48)
 
-                    // Outer machined chamfer catching top-left light.
+                    // Engraved precision double-bevel inner retaining groove.
                     let outerPath = Path(ellipseIn: CGRect(x: c.x - outerR + 0.35, y: c.y - outerR + 0.35,
                                                            width: (outerR - 0.35) * 2, height: (outerR - 0.35) * 2))
                     ctx.stroke(
                         outerPath,
                         with: .linearGradient(
-                            Gradient(colors: [.white.opacity(0.32), .white.opacity(0.08), .white.opacity(0.03)]),
+                            Gradient(colors: [.white.opacity(0.38), .white.opacity(0.10), .white.opacity(0.03)]),
                             startPoint: CGPoint(x: c.x - outerR, y: c.y - outerR),
                             endPoint: CGPoint(x: c.x + outerR, y: c.y + outerR)
                         ),
-                        lineWidth: 0.65
+                        lineWidth: 0.72
                     )
 
                     // Stepped inner retaining groove.
                     let stepR = innerR + bezel * 0.24
                     ctx.stroke(
                         Path(ellipseIn: CGRect(x: c.x - stepR, y: c.y - stepR, width: stepR * 2, height: stepR * 2)),
-                        with: .color(.black.opacity(0.72)),
-                        lineWidth: 0.75
+                        with: .color(.black.opacity(0.76)),
+                        lineWidth: 0.80
                     )
 
-                    // Subtle glass-edge refraction catch along the inner lip.
-                    let lipR = innerR + 0.35
+                    // Subtle multi-coated optical glass-edge refraction catch along the inner lip.
+                    let lipR = innerR + 0.38
                     ctx.stroke(
                         Path(ellipseIn: CGRect(x: c.x - lipR, y: c.y - lipR, width: lipR * 2, height: lipR * 2)),
-                        with: .color(tint.opacity(seated ? 0.55 : 0.42)),
-                        lineWidth: 0.65
+                        with: .color(tint.opacity(seated ? 0.72 : 0.48)),
+                        lineWidth: seated ? 0.95 : 0.70
                     )
                 }
                 .allowsHitTesting(false)
 
-                // Recessed 12-o'clock engraved alignment tick.
+                // Recessed 12-o'clock engraved alignment tick (glows Optical Coral when seated).
                 Capsule(style: .continuous)
-                    .fill(seated ? indicator : Color.white.opacity(0.68))
-                    .frame(width: max(1.6, side * 0.030), height: max(2.4, bezel * 0.48))
-                    .shadow(color: seated ? indicator.opacity(0.65) : .clear, radius: seated ? 2.5 : 0)
+                    .fill(seated ? indicator : Color.white.opacity(lifting ? 0.92 : 0.72))
+                    .frame(width: max(1.8, side * 0.034), height: max(2.8, bezel * 0.54))
+                    .shadow(color: seated ? indicator.opacity(0.75) : .clear, radius: seated ? 3.2 : 0)
                     .offset(y: -(side / 2 - bezel * 0.48))
             }
             .frame(width: side, height: side)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
-        .shadow(color: .black.opacity(lifting ? 0.52 : 0.58), radius: lifting ? 2.5 : 1.2, y: lifting ? 2 : 1)
-        .shadow(color: .black.opacity(lifting ? 0.50 : 0.30), radius: lifting ? 9 : 4, y: lifting ? 6 : 2.5)
+        .shadow(color: .black.opacity(lifting ? 0.56 : 0.62), radius: lifting ? 3.5 : 1.4, y: lifting ? 2.5 : 1)
+        .shadow(color: .black.opacity(lifting ? 0.55 : 0.34), radius: lifting ? 12 : 5, y: lifting ? 8 : 3)
     }
 
     private func opticalGlass(aperture: CGFloat) -> some View {
         ZStack {
             Circle().fill(tint)
 
-            // Gentle edge-thickness absorption gradient.
+            // Gentle edge-thickness Beer-Lambert absorption gradient.
             Circle().fill(
                 RadialGradient(
                     stops: [
                         .init(color: .clear, location: 0.0),
-                        .init(color: .black.opacity(0.05), location: 0.68),
-                        .init(color: .black.opacity(0.24), location: 1.0)
+                        .init(color: .black.opacity(0.05), location: 0.62),
+                        .init(color: .black.opacity(0.28), location: 1.0)
                     ],
                     center: .center,
                     startRadius: 0,
@@ -260,46 +260,200 @@ struct FilterRing: View {
                 )
             )
 
-            // Subtle directional depth across the glass element.
+            // Subtle directional optical depth across the glass element.
             Circle().fill(
                 LinearGradient(
-                    colors: [.white.opacity(0.10), .clear, .black.opacity(0.14)],
+                    colors: [.white.opacity(0.14), .clear, .black.opacity(0.18)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             )
 
-            // Soft curved meniscus anti-reflective sheen (upper-left).
+            // Subtle multi-layer anti-reflective coating iridescence glint (Zeiss T* / Leica feel).
             Ellipse()
                 .fill(
                     LinearGradient(
                         stops: [
-                            .init(color: .white.opacity(0.36), location: 0.0),
-                            .init(color: .white.opacity(0.09), location: 0.55),
+                            .init(color: Color(red: 0.66, green: 0.84, blue: 1.0).opacity(0.22), location: 0.0),
+                            .init(color: Color(red: 0.72, green: 0.62, blue: 1.0).opacity(0.09), location: 0.45),
                             .init(color: .clear, location: 1.0)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
-                .frame(width: aperture * 0.84, height: aperture * 0.44)
-                .rotationEffect(.degrees(-28))
-                .offset(x: -aperture * 0.14, y: -aperture * 0.24)
+                .frame(width: aperture * 0.90, height: aperture * 0.54)
+                .rotationEffect(.degrees(-24))
+                .offset(x: -aperture * 0.08, y: -aperture * 0.18)
 
-            // Whisper-soft lower-right internal bounce.
+            // Crisp curved meniscus specular sheen (upper-left).
+            Ellipse()
+                .fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.44), location: 0.0),
+                            .init(color: .white.opacity(0.11), location: 0.55),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: aperture * 0.82, height: aperture * 0.40)
+                .rotationEffect(.degrees(-28))
+                .offset(x: -aperture * 0.14, y: -aperture * 0.25)
+
+            // Whisper-soft lower-right internal reflection bounce.
             Circle().fill(
                 RadialGradient(
-                    colors: [.white.opacity(0.16), .clear],
+                    colors: [.white.opacity(0.20), .clear],
                     center: UnitPoint(x: 0.78, y: 0.80),
                     startRadius: 0,
-                    endRadius: aperture * 0.34
+                    endRadius: aperture * 0.36
                 )
             )
 
-            // Faint seated shadow where the glass meets the retaining ring.
-            Circle().strokeBorder(.black.opacity(0.28), lineWidth: 0.9)
+            // Seated inner retaining shadow where the glass meets the anodized lip.
+            Circle().strokeBorder(.black.opacity(0.32), lineWidth: 0.95)
         }
         .clipShape(Circle())
+    }
+}
+
+/// High-fidelity inline Optical Glass Filter Bay for the v3 Optical Instrument rail.
+/// Renders physical knurled multi-coated optical glass rings with 1-click bayonet mount
+/// (triggering the LensReveal glass sweep) plus instant access to the full Bayonet Lab & Datasheet.
+struct OpticalFilterBayInline<Proof: View>: View {
+    @Binding var mounted: LensFilter?
+    var stockID: String? = nil
+    @ViewBuilder let proof: Proof
+    @Environment(\.opticalLightTable) private var lightTable
+    @State private var showingBayonetLab = false
+    @State private var showingDataSheet = false
+
+    private let quickFilters: [LensFilter] = [.warmLight, .warm, .amber, .blue]
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("OPTICAL GLASS FILTERS")
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .tracking(1.0)
+                    .foregroundStyle(p.inkSecondary)
+                Spacer(minLength: 4)
+                Button {
+                    showingBayonetLab = true
+                } label: {
+                    Text("BAYONET LAB ↗")
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .tracking(0.9)
+                        .foregroundStyle(p.ink)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("filter-bayonet-lab")
+                .popover(isPresented: $showingBayonetLab) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("OPTICAL BAYONET MOUNT")
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .tracking(1.1)
+                                .foregroundStyle(FilmIdentity.silver)
+                            Spacer()
+                            Button("Datasheet ↗") {
+                                showingBayonetLab = false
+                                showingDataSheet = true
+                            }
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(FilmIdentity.signal)
+                            .buttonStyle(.plain)
+                        }
+                        SpectralFilters(mounted: $mounted, stockID: stockID) { proof }
+                            .frame(width: 344)
+                    }
+                    .padding(18)
+                    .background(FilmIdentity.panel)
+                    .foregroundStyle(.white)
+                    .preferredColorScheme(.dark)
+                }
+                .sheet(isPresented: $showingDataSheet) {
+                    FilterDataSheet(initial: mounted ?? .warm, mounted: $mounted, stockID: stockID)
+                }
+            }
+
+            HStack(spacing: 6) {
+                bareSlot(p)
+                ForEach(quickFilters, id: \.self) { flt in
+                    filterSlot(flt, palette: p)
+                }
+            }
+        }
+    }
+
+    private func bareSlot(_ p: OpticalPalette) -> some View {
+        let active = mounted == nil
+        return Button {
+            if mounted != nil { mounted = nil }
+        } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 2.8))
+                        .overlay(Circle().inset(by: 3.2).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
+                        .frame(width: 30, height: 30)
+                }
+                Text("Bare")
+                    .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
+                    .foregroundStyle(active ? p.ink : p.inkSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.1 : 0.7)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Bare lens")
+    }
+
+    private func filterSlot(_ flt: LensFilter, palette p: OpticalPalette) -> some View {
+        let active = mounted == flt
+        return Button {
+            mounted = active ? nil : flt
+        } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    FilterRing(lens: flt, seated: false, lifting: active)
+                        .frame(width: 30, height: 30)
+                        .rotationEffect(.degrees(active ? 0 : -22))
+                    if active {
+                        Capsule(style: .continuous)
+                            .fill(p.coral)
+                            .frame(width: 2.2, height: 4.5)
+                            .shadow(color: p.coral.opacity(0.8), radius: 2.5)
+                            .offset(y: -12.8)
+                    }
+                }
+                Text(flt.rawValue)
+                    .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
+                    .foregroundStyle(active ? p.ink : p.inkSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.1 : 0.7)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(flt.rawValue + " " + flt.finish.name)
+        .accessibilityIdentifier("inline-filter-" + flt.rawValue)
     }
 }
 
@@ -526,21 +680,44 @@ struct LensReveal<Frame: Equatable, Picture: View>: View {
         picture(image)
             .overlay {
                 if let previous, !reduceMotion {
-                    picture(previous)
-                        .mask {
-                            TimelineView(.animation) { clock in
-                                let t = min(1, max(0, clock.date.timeIntervalSince(start) / 0.45))
-                                let edge = 1.4 * t * t * (3 - 2 * t) - 0.3
-                                LinearGradient(colors: [.clear, .white],
-                                    startPoint: UnitPoint(x: edge, y: 0.46),
-                                    endPoint: UnitPoint(x: edge + 0.2, y: 0.50))
+                    TimelineView(.animation) { clock in
+                        let t = min(1, max(0, clock.date.timeIntervalSince(start) / 0.48))
+                        let s = t * t * (3 - 2 * t)
+                        let edge = 1.42 * s - 0.28
+                        ZStack {
+                            picture(previous)
+                                .mask {
+                                    LinearGradient(
+                                        colors: [.clear, .white],
+                                        startPoint: UnitPoint(x: edge, y: 0.46),
+                                        endPoint: UnitPoint(x: edge + 0.18, y: 0.50)
+                                    )
+                                }
+                            // Luminous angled optical glass meniscus edge sweeping across the frame.
+                            GeometryReader { geo in
+                                let glassTint = edit.lens?.glass ?? Color.white
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: glassTint.opacity(0.22), location: 0.42),
+                                        .init(color: Color.white.opacity(0.36), location: 0.52),
+                                        .init(color: .clear, location: 1.0)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: max(36, geo.size.width * 0.085), height: geo.size.height * 1.24)
+                                .rotationEffect(.degrees(-4.5))
+                                .position(x: geo.size.width * CGFloat(edge + 0.09), y: geo.size.height * 0.5)
+                                .opacity(sin(t * .pi))
                             }
                         }
-                        .allowsHitTesting(false)
-                        .task(id: start) {
-                            do { try await Task.sleep(for: .milliseconds(460)) } catch { return }
-                            self.previous = nil
-                        }
+                    }
+                    .allowsHitTesting(false)
+                    .task(id: start) {
+                        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                        self.previous = nil
+                    }
                 }
             }
             .onChange(of: source) { _, _ in previous = nil; displayed = nil }

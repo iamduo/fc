@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,6 +44,7 @@ import studio.filmcomputer.android.core.ScanFinish
 import studio.filmcomputer.android.core.ScanMath
 import studio.filmcomputer.android.core.ScanToneProfile
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val toneShape = ScanControl.toneFields.filterNot { it == EXPOSURE }
@@ -79,7 +79,6 @@ internal fun ScanControl.limitsFor(finish: ScanFinish) = when (this) {
 }
 
 private fun ScanFinish.takeFrom(other: ScanFinish, fields: List<ScanControl>): ScanFinish {
-    // Restore linked boundaries together so one old endpoint cannot clamp the new one.
     val start = if (fields == ScanControl.colorFields) {
         copy(shadowEnd = other.shadowEnd, highlightStart = other.highlightStart)
     } else this
@@ -88,22 +87,33 @@ private fun ScanFinish.takeFrom(other: ScanFinish, fields: List<ScanControl>): S
 
 @Composable
 fun ScanInspector(state: ScanState, modifier: Modifier = Modifier) {
+    val palette = LocalOpticalPalette.current
     val tools = state.inspectorTools.getOrPut(state.outputId) { ScanInspectorTools() }
     LaunchedEffect(tools, state.committed) { tools.reconcile(state.committed) }
-    Column(modifier.background(FcColors.Panel)) {
-        Row(Modifier.fillMaxWidth()) {
+    Column(modifier.background(palette.rail)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             ScanTab.entries.forEach { tab ->
                 val label = tab.name.lowercase().replaceFirstChar { it.uppercase() }
-                PanelOption(label, state.tab == tab, Modifier.weight(1f)
-                    .semantics { selected = state.tab == tab }.testTag("scan-tab-" + tab.name.lowercase())) {
+                PanelOption(
+                    label,
+                    state.tab == tab,
+                    Modifier
+                        .weight(1f)
+                        .semantics { selected = state.tab == tab }
+                        .testTag("scan-tab-" + tab.name.lowercase()),
+                    isTab = true,
+                ) {
                     state.tab = tab
                 }
             }
         }
         key(state.tab) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 when (state.tab) {
                     ScanTab.TONE -> ToneInspector(state, tools)
@@ -116,19 +126,21 @@ fun ScanInspector(state: ScanState, modifier: Modifier = Modifier) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         val group = state.tab.name.lowercase()
                         Action("Reset $group") {
-                            state.commit(when (state.tab) {
-                                ScanTab.TONE -> {
-                                    tools.profile = null
-                                    tools.fadeGlow = null
-                                    state.committed.resetTone()
-                                }
-                                ScanTab.COLOR -> {
-                                    tools.treatment = null
-                                    state.committed.resetColor()
-                                }
-                                ScanTab.DETAIL -> state.committed.resetDetail()
-                                ScanTab.INSPECT -> state.committed
-                            })
+                            state.commit(
+                                when (state.tab) {
+                                    ScanTab.TONE -> {
+                                        tools.profile = null
+                                        tools.fadeGlow = null
+                                        state.committed.resetTone()
+                                    }
+                                    ScanTab.COLOR -> {
+                                        tools.treatment = null
+                                        state.committed.resetColor()
+                                    }
+                                    ScanTab.DETAIL -> state.committed.resetDetail()
+                                    ScanTab.INSPECT -> state.committed
+                                },
+                            )
                         }
                         Action("Reset all") {
                             tools.profile = null
@@ -145,35 +157,60 @@ fun ScanInspector(state: ScanState, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Action(title: String, onClick: () -> Unit) {
+    val palette = LocalOpticalPalette.current
     Box(
-        Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp),
+        Modifier
+            .heightIn(min = 40.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(title, fontSize = 13.sp, color = FcColors.Marker) }
+    ) {
+        Text(
+            title.uppercase(),
+            fontSize = 9.5.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.8.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.coral,
+        )
+    }
 }
 
 @Composable
 private fun Note(text: String) {
-    Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = FcColors.Silver, modifier = Modifier.padding(vertical = 6.dp))
+    val palette = LocalOpticalPalette.current
+    Text(text, fontSize = 11.5.sp, lineHeight = 16.sp, color = palette.ink2, modifier = Modifier.padding(vertical = 5.dp))
 }
 
 @Composable
 private fun Options(labels: List<String>, active: Int, columns: Int = labels.size, select: (Int) -> Unit) {
+    val palette = LocalOpticalPalette.current
     labels.indices.chunked(columns).forEach { indices ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             indices.forEach { i ->
                 val selected = i == active
-                val shape = RoundedCornerShape(7.dp)
+                val shape = RoundedCornerShape(6.dp)
                 Box(
-                    Modifier.weight(1f).heightIn(min = 44.dp).padding(vertical = 3.dp)
-                        .clip(shape).background(if (selected) FcColors.Marker.copy(alpha = 0.14f) else FcColors.PanelElevated)
-                        .border(1.dp, if (selected) FcColors.Marker else FcColors.Rule, shape)
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 38.dp)
+                        .padding(vertical = 3.dp)
+                        .clip(shape)
+                        .background(if (selected) palette.invBg else palette.elev)
+                        .border(1.dp, if (selected) palette.invBg else palette.line, shape)
                         .selectable(selected, role = Role.Button) { select(i) }
-                        .padding(horizontal = if (columns > 3) 1.dp else 4.dp, vertical = 6.dp),
+                        .padding(horizontal = if (columns > 3) 2.dp else 5.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(labels[i], color = if (selected) FcColors.Marker else FcColors.Silver,
-                        textAlign = TextAlign.Center, fontSize = if (columns > 3) 11.sp else 12.sp, lineHeight = 15.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(
+                        labels[i],
+                        color = if (selected) palette.invInk else palette.ink2,
+                        textAlign = TextAlign.Center,
+                        fontSize = if (columns > 3) 10.sp else 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    )
                 }
             }
             repeat(columns - indices.size) { Spacer(Modifier.weight(1f)) }
@@ -183,56 +220,117 @@ private fun Options(labels: List<String>, active: Int, columns: Int = labels.siz
 
 @Composable
 private fun Disclosure(title: String, expanded: Boolean, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(role = Role.Button, onClick = onToggle),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 14.sp, color = FcColors.Ink, modifier = Modifier.weight(1f))
-        Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-            if (expanded) "Collapse" else "Expand", tint = FcColors.Silver)
+    val palette = LocalOpticalPalette.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .clickable(role = Role.Button, onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title.uppercase(),
+            fontSize = 9.5.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.0.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.ink2,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            if (expanded) "Collapse" else "Expand",
+            tint = palette.ink2,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
+/**
+ * Optical Instrument v3 41-tick caliper control row for Finish sliders.
+ * Uses Optical Coral needle ONLY when `active == true`; crisp ink on secondary tracks.
+ */
 @Composable
 private fun ScaleRow(
     label: String, display: String, value: Double, low: Double, high: Double,
+    defaultVal: Double = 0.0,
     id: String = label.lowercase(), active: Boolean = false,
     select: (() -> Unit)? = null, numeric: (() -> Unit)? = null,
     change: (Double, Boolean) -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
     var pending by remember(label) { mutableStateOf<Double?>(null) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(0.88f).heightIn(min = 48.dp)
-                .then(if (select == null) Modifier else Modifier.clickable(role = Role.Button, onClick = select)),
-            contentAlignment = Alignment.CenterStart,
+    val shown = (pending ?: value).coerceIn(low, high)
+    val step = ((high - low) / 100.0).toFloat().coerceAtLeast(0.01f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(label, fontSize = 12.sp, lineHeight = 15.sp, color = if (active) FcColors.Marker else FcColors.Ink,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 24.dp)
+                    .then(if (select == null) Modifier else Modifier.clickable(role = Role.Button, onClick = select)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    label.uppercase(),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.85.sp,
+                    color = if (active) palette.ink else palette.ink2,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
+            Box(
+                Modifier
+                    .heightIn(min = 24.dp)
+                    .then(
+                        if (numeric == null) Modifier
+                        else Modifier
+                            .testTag("scan-number-$id")
+                            .clickable(role = Role.Button, onClickLabel = "Enter $label", onClick = numeric),
+                    ),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(
+                    display,
+                    fontSize = 10.sp,
+                    color = if (active) palette.coral else palette.ink,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
         }
-        Slider(
-            value = (pending ?: value).coerceIn(low, high).toFloat(),
-            valueRange = low.toFloat()..high.toFloat(),
-            modifier = Modifier.weight(1.42f).testTag("scan-slider-$id").semantics {
-                contentDescription = label
-                stateDescription = display
+        OpticalCaliperSlider(
+            value = shown.toFloat(),
+            minVal = low.toFloat(),
+            maxVal = high.toFloat(),
+            defaultVal = defaultVal.coerceIn(low, high).toFloat(),
+            focused = active,
+            step = step,
+            onChange = { v ->
+                pending = v.toDouble()
+                change(v.toDouble(), false)
             },
-            onValueChange = {
-                pending = it.toDouble()
-                change(it.toDouble(), false)
-            },
-            onValueChangeFinished = {
-                pending?.let { change(it, true) }
+            onCommit = { v ->
+                change(v.toDouble(), true)
                 pending = null
             },
+            modifier = Modifier
+                .testTag("scan-slider-$id")
+                .semantics {
+                    contentDescription = label
+                    stateDescription = display
+                },
         )
-        Box(
-            Modifier.widthIn(min = 70.dp).heightIn(min = 48.dp)
-                .then(if (numeric == null) Modifier else Modifier.testTag("scan-number-$id")
-                    .clickable(role = Role.Button, onClickLabel = "Enter $label", onClick = numeric)),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            Text(display, fontSize = 12.sp, color = if (active) FcColors.Marker else FcColors.Silver,
-                fontFamily = FontFamily.Monospace)
-        }
     }
 }
 
@@ -243,6 +341,7 @@ private fun Controls(state: ScanState, fields: List<ScanControl>) {
         val limits = control.limitsFor(state.finish)
         ScaleRow(
             control.title, control.format(value), value, limits.start, limits.endInclusive,
+            defaultVal = control.resetValue,
             id = control.id, active = state.active == control,
             select = { state.active = control },
             numeric = {
@@ -273,7 +372,7 @@ private fun <T> Looks(
             state.commit(result)
         } else state.preview(result)
     }
-    Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         SectionCaption(title, Modifier.weight(1f))
         if (blend != null) Action("Restore") {
             state.commit(committed.takeFrom(blend.base, fields))
@@ -285,7 +384,7 @@ private fun <T> Looks(
     }
     if (blend != null) {
         var percent by remember(blend) { mutableIntStateOf((blend.strength * 100).roundToInt()) }
-        ScaleRow("Strength", "$percent%", percent.toDouble(), 0.0, 100.0) { v, done ->
+        ScaleRow("Strength", "$percent%", percent.toDouble(), 0.0, 100.0, defaultVal = 100.0) { v, done ->
             percent = v.roundToInt()
             apply(blend.choice, percent / 100.0, done)
         }
@@ -294,10 +393,62 @@ private fun <T> Looks(
 
 @Composable
 private fun ToneInspector(state: ScanState, tools: ScanInspectorTools) {
+    val palette = LocalOpticalPalette.current
+    // Hero Digital Finish Readout + Live Tone Loupe Reticle
+    OpticalSectionHeader("01", "Digital finish", "−3.0 … +3.0 EV")
+    Spacer(Modifier.height(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val ev = state.finish.exposure
+            val sign = if (ev > 0.005) "+" else if (ev < -0.005) "−" else "+"
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.clickable {
+                    state.active = EXPOSURE
+                    state.numeric = EXPOSURE
+                },
+            ) {
+                Text(
+                    text = "$sign${String.format(Locale.US, "%.2f", abs(ev))}",
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-1.4).sp,
+                    lineHeight = 36.sp,
+                    color = palette.ink,
+                )
+                Text(
+                    "EV",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.ink2,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            Text(
+                text = "${state.active.shortTitle.uppercase()} · ${state.active.format(state.finish.value(state.active))}",
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.7.sp,
+                color = palette.ink2,
+            )
+        }
+        OpticalReticle(
+            mode = ReticleMode.ToneLoupe(finish = state.finish, scopes = state.scopes),
+            size = 94.dp,
+        )
+    }
+
     Controls(state, ScanControl.tonePrimaryControls)
-    HairlineDivider()
-    Looks(state, "Tone profile", ScanToneProfile.entries, { it.title }, toneShape, tools.profile,
-        { tools.profile = it }) { choice, entry, strength -> choice.apply(entry, strength) }
+    HairlineDivider(Modifier.padding(vertical = 6.dp))
+    Looks(
+        state, "Tone profile", ScanToneProfile.entries, { it.title }, toneShape, tools.profile,
+        { tools.profile = it },
+    ) { choice, entry, strength -> choice.apply(entry, strength) }
 
     val fields = linkedTone
     val committed = state.committed
@@ -312,15 +463,15 @@ private fun ToneInspector(state: ScanState, tools: ScanInspectorTools) {
             state.commit(result)
         } else state.preview(result)
     }
-    ScaleRow("Fade", "$fade", fade.toDouble(), -100.0, 100.0) { value, done ->
+    ScaleRow("Fade", "$fade", fade.toDouble(), -100.0, 100.0, defaultVal = 0.0) { value, done ->
         fade = value.roundToInt()
         adjust(done)
     }
-    ScaleRow("Glow", "$glow", glow.toDouble(), -100.0, 100.0) { value, done ->
+    ScaleRow("Glow", "$glow", glow.toDouble(), -100.0, 100.0, defaultVal = 0.0) { value, done ->
         glow = value.roundToInt()
         adjust(done)
     }
-    HairlineDivider()
+    HairlineDivider(Modifier.padding(top = 6.dp))
     Disclosure("Advanced tone", tools.expandedTone) { tools.expandedTone = !tools.expandedTone }
     if (tools.expandedTone) {
         ScopeChart(ScanScopeKind.CURVE, state)
@@ -334,12 +485,15 @@ private fun ToneInspector(state: ScanState, tools: ScanInspectorTools) {
 
 @Composable
 private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
-    Options(listOf(if (state.sampling) "Cancel sample" else "Sample neutral", "Suggested balance"),
+    val palette = LocalOpticalPalette.current
+    Options(
+        listOf(if (state.sampling) "Cancel sample" else "Sample neutral", "Suggested balance"),
         when {
             state.sampling -> 0
             state.suggesting -> 1
             else -> -1
-        }) { i ->
+        },
+    ) { i ->
         state.ensureCanvas()
         state.maskZone = -1
         state.clipping = false
@@ -352,8 +506,10 @@ private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
     if (state.sampling) Note("Touch a gray area in the photograph to sample its color.")
     Controls(state, ScanControl.colorGlobalControls)
     BalanceReadouts(state.finish, WARMTH, TINT)
-    Looks(state, "Color treatment", ScanColorTreatment.entries, { it.title }, ScanControl.colorFields, tools.treatment,
-        { tools.treatment = it }) { choice, entry, strength -> choice.apply(entry, strength) }
+    Looks(
+        state, "Color treatment", ScanColorTreatment.entries, { it.title }, ScanControl.colorFields, tools.treatment,
+        { tools.treatment = it },
+    ) { choice, entry, strength -> choice.apply(entry, strength) }
 
     HairlineDivider(Modifier.padding(top = 10.dp))
     val zone = tools.zone
@@ -383,8 +539,16 @@ private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
     Disclosure("Range boundaries", tools.expandedRange) { tools.expandedRange = !tools.expandedRange }
     if (tools.expandedRange) {
         val finish = state.finish
-        Canvas(Modifier.fillMaxWidth().height(66.dp).background(FcColors.Stage).padding(5.dp)) {
-            val colors = listOf(FcColors.CurveBlue, FcColors.Silver, FcColors.CurveAmber)
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(palette.well)
+                .border(1.dp, palette.line, RoundedCornerShape(7.dp))
+                .padding(6.dp),
+        ) {
+            val colors = listOf(palette.curveBlue, Color(0xFFF3F2EE), palette.curveAmber)
             val lines = List(3) { Path() }
             repeat(97) { step ->
                 val t = step / 96.0
@@ -396,7 +560,7 @@ private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
                 }
             }
             lines.forEachIndexed { i, path ->
-                drawPath(path, colors[i], style = Stroke(if (i == zone.ordinal) 2.3.dp.toPx() else 1.dp.toPx()))
+                drawPath(path, colors[i], style = Stroke(if (i == zone.ordinal) 2.2.dp.toPx() else 1.dp.toPx()))
             }
         }
         Controls(state, ScanControl.colorRangeControls)
@@ -406,22 +570,25 @@ private fun ColorInspector(state: ScanState, tools: ScanInspectorTools) {
 @Composable
 private fun BalanceReadouts(finish: ScanFinish, warmth: ScanControl, tint: ScanControl) {
     val values = ScanMath.linkedColorReadouts(finish.value(warmth), finish.value(tint)).toList()
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf("R/C", "G/M", "B/Y").forEachIndexed { i, label ->
-            Text(label + String.format(Locale.US, " %+.2f", values[i]), color = FcColors.Silver,
-                fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-        }
-    }
+    OpticalLedger(
+        entries = listOf("R/C", "G/M", "B/Y").mapIndexed { i, label ->
+            OpticalLedgerEntry(label, String.format(Locale.US, "%+.2f", values[i]))
+        },
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
 }
 
 @Composable
 private fun ZoomOptions(state: ScanState) {
-    Options(listOf("Fit", "1:1", "Loupe"), when {
-        state.loupe -> 2
-        state.actualPixels && !state.clipping && !state.bypass -> 1
-        state.transform.isZoomed -> -1
-        else -> 0
-    }) { index ->
+    Options(
+        listOf("Fit", "1:1", "Loupe"),
+        when {
+            state.loupe -> 2
+            state.actualPixels && !state.clipping && !state.bypass -> 1
+            state.transform.isZoomed -> -1
+            else -> 0
+        },
+    ) { index ->
         state.ensureCanvas()
         state.transform = StageTransform()
         if (index == 1) state.clipping = false
@@ -465,27 +632,43 @@ private fun Inspection(state: ScanState, tools: ScanInspectorTools) {
     Options(ScanScopeKind.entries.map { it.title }, tools.scope.ordinal) { tools.scope = ScanScopeKind.entries[it] }
     ScopeChart(tools.scope, state)
     SectionCaption("Surround", Modifier.padding(top = 12.dp))
-    val surrounds = listOf(FcColors.Surround, Color(0xFF808080), Color(0xFFDADADA))
-    Options(listOf("Dark", "Mid-gray", "Light"), surrounds.indexOf(state.surround)) {
+    val surrounds = listOf(DarkroomPalette.well, Color(0xFF808080), Color(0xFFDADADA))
+    Options(listOf("Dark", "Mid-gray", "Light"), surrounds.indexOf(state.surround).coerceAtLeast(0)) {
         state.surround = surrounds[it]
     }
 }
 
 @Composable
 private fun ClippingSummary(state: ScanState, channels: Boolean = false) {
+    val palette = LocalOpticalPalette.current
     val values = state.clippingStats
     if (state.previewBitmap == null || values.size < 10) return
     val labels = if (channels) listOf("Input", "Output", "Red", "Green", "Blue") else listOf("Input", "Output")
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val shape = RoundedCornerShape(7.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.line, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         labels.forEachIndexed { i, label ->
             val lo = values[if (i < 2) i * 2 else i + 2]
             val hi = values[if (i < 2) i * 2 + 1 else i + 5]
             Row(Modifier.fillMaxWidth()) {
-                Text(label, color = FcColors.Silver, fontSize = 12.sp, modifier = Modifier.weight(0.8f))
+                Text(label.uppercase(), color = palette.ink2, fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, modifier = Modifier.weight(0.8f))
                 listOf("Lo" to lo, "Hi" to hi).forEach { (end, v) ->
-                    Text(String.format(Locale.US, "%s %.2f%%", end, v), fontSize = 11.sp, textAlign = TextAlign.End,
-                        color = if (v > 0.05f) FcColors.Marker else FcColors.Silver,
-                        fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                    Text(
+                        String.format(Locale.US, "%s %.2f%%", end, v),
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.End,
+                        color = if (v > 0.05f) palette.coral else palette.ink,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -494,6 +677,7 @@ private fun ClippingSummary(state: ScanState, channels: Boolean = false) {
 
 @Composable
 private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
+    val palette = LocalOpticalPalette.current
     val scopes = state.scopes
     val finish = state.finish
     Note(kind.caption)
@@ -501,10 +685,19 @@ private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
         Note("Waiting for a preview…")
         return
     }
-    Canvas(Modifier.fillMaxWidth().height(136.dp).background(FcColors.Stage, RoundedCornerShape(8.dp)).padding(8.dp)) {
+    val shape = RoundedCornerShape(8.dp)
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(136.dp)
+            .clip(shape)
+            .background(palette.well)
+            .border(1.dp, if (palette.isLight) palette.lineStrong else palette.line, shape)
+            .padding(8.dp),
+    ) {
         val w = size.width
         val h = size.height
-        val rule = FcColors.Rule.copy(alpha = 0.14f)
+        val rule = Color.White.copy(alpha = 0.10f)
         if (kind != ScanScopeKind.VECTOR) {
             repeat(5) { step ->
                 val t = step / 4f
@@ -513,8 +706,8 @@ private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
             }
         }
         if (kind == ScanScopeKind.CURVE) {
-            scopes?.let { histogram(it.histInput, FcColors.Silver, false) }
-            drawLine(FcColors.RuleStrong, Offset(0f, h), Offset(w, 0f))
+            scopes?.let { histogram(it.histInput, Color(0xFF8C8C92), false) }
+            drawLine(Color.White.copy(alpha = 0.25f), Offset(0f, h), Offset(w, 0f))
             val path = Path()
             repeat(97) { step ->
                 val x = step / 96.0
@@ -522,29 +715,29 @@ private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
                 val position = Offset(w * x.toFloat(), h * (1f - y.toFloat()))
                 if (step == 0) path.moveTo(position.x, position.y) else path.lineTo(position.x, position.y)
             }
-            drawPath(path, FcColors.Marker, style = Stroke(1.8.dp.toPx()))
+            drawPath(path, palette.coral, style = Stroke(1.8.dp.toPx()))
             return@Canvas
         }
         val s = scopes ?: return@Canvas
         when (kind) {
             ScanScopeKind.HISTOGRAM -> {
-                histogram(s.histR, FcColors.CurveRed)
-                histogram(s.histG, FcColors.CurveGreen)
-                histogram(s.histB, FcColors.CurveBlue)
-                histogram(s.histLuma, FcColors.Ink)
+                histogram(s.histR, DarkroomPalette.curveRed)
+                histogram(s.histG, DarkroomPalette.curveGreen)
+                histogram(s.histB, DarkroomPalette.curveBlue)
+                histogram(s.histLuma, Color(0xFFF3F2EE))
             }
-            ScanScopeKind.WAVEFORM -> density(s.waveLuma, 64, 32, 0f, w, FcColors.Ink)
+            ScanScopeKind.WAVEFORM -> density(s.waveLuma, 64, 32, 0f, w, Color(0xFFF3F2EE))
             ScanScopeKind.PARADE -> {
-                density(s.waveR, 64, 32, 0f, w / 3, FcColors.CurveRed)
-                density(s.waveG, 64, 32, w / 3, w / 3, FcColors.CurveGreen)
-                density(s.waveB, 64, 32, 2 * w / 3, w / 3, FcColors.CurveBlue)
+                density(s.waveR, 64, 32, 0f, w / 3, DarkroomPalette.curveRed)
+                density(s.waveG, 64, 32, w / 3, w / 3, DarkroomPalette.curveGreen)
+                density(s.waveB, 64, 32, 2 * w / 3, w / 3, DarkroomPalette.curveBlue)
             }
             ScanScopeKind.VECTOR -> {
-                drawCircle(FcColors.Rule, h / 2, style = Stroke(1.dp.toPx()))
+                drawCircle(Color.White.copy(alpha = 0.22f), h / 2, style = Stroke(1.dp.toPx()))
                 drawCircle(rule, h / 4, style = Stroke(1.dp.toPx()))
                 drawLine(rule, Offset(center.x, 0f), Offset(center.x, h))
                 drawLine(rule, Offset(center.x - h / 2, center.y), Offset(center.x + h / 2, center.y))
-                density(s.vectorscope, 40, 40, (w - h) / 2, h, FcColors.Marker)
+                density(s.vectorscope, 40, 40, (w - h) / 2, h, palette.coral)
             }
             ScanScopeKind.CURVE -> Unit
         }
@@ -552,9 +745,13 @@ private fun ScopeChart(kind: ScanScopeKind, state: ScanState) {
     if (kind == ScanScopeKind.VECTOR && scopes != null) {
         ScanColorZone.entries.forEachIndexed { i, zone ->
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text(zone.title, color = FcColors.Silver, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text(String.format(Locale.US, "Cb %+.3f  Cr %+.3f", scopes.zoneCasts[i * 2], scopes.zoneCasts[i * 2 + 1]),
-                    color = FcColors.Silver, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(zone.title, color = palette.ink2, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                Text(
+                    String.format(Locale.US, "Cb %+.3f  Cr %+.3f", scopes.zoneCasts[i * 2], scopes.zoneCasts[i * 2 + 1]),
+                    color = palette.ink,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
             }
         }
     }
@@ -571,7 +768,7 @@ private fun DrawScope.histogram(values: FloatArray, color: Color, outline: Boole
     path.lineTo(size.width, size.height)
     path.lineTo(0f, size.height)
     path.close()
-    drawPath(path, color.copy(alpha = 0.14f))
+    drawPath(path, color.copy(alpha = 0.16f))
 }
 
 private fun DrawScope.density(
@@ -581,7 +778,6 @@ private fun DrawScope.density(
     val ch = size.height / rows
     values.forEachIndexed { i, density ->
         if (density > 0.02f) {
-            // The renderer stores row zero at black, while Compose starts at the top.
             val origin = Offset(left + i % columns * cw, size.height - (i / columns + 1) * ch)
             drawRect(color.copy(alpha = density.coerceIn(0f, 1f)), origin, Size(cw + 0.3f, ch + 0.3f))
         }

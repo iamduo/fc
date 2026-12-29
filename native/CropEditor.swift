@@ -223,10 +223,23 @@ struct CropEditor: View {
                 .frame(minHeight: 38)
             }
             let pixels = Framing(value).pixels(size, geometry: canonicalGeometry)
-            Text(summaryLine(pixels: pixels))
-                .font(.caption.monospaced())
-                .foregroundStyle(FilmIdentity.silver)
-                .accessibilityIdentifier("crop-size")
+            HStack(spacing: 14) {
+                OpticalReticleView(mode: .horizon(degrees: geometry.angle), size: 54)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("OPTICAL GATE TELEMETRY")
+                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        .tracking(1.0)
+                        .foregroundStyle(FilmIdentity.silver)
+                    Text(summaryLine(pixels: pixels))
+                        .font(.system(size: 12, weight: .medium, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .accessibilityIdentifier("crop-size")
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(FilmIdentity.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(FilmIdentity.rule, lineWidth: 0.75))
         }
         .padding(22)
         .background(FilmIdentity.surround)
@@ -470,9 +483,8 @@ private struct StraightenDial: View {
                                           width: major ? 1.5 : 1.0, height: tickH)
                         ctx.fill(Path(rect), with: .color(zero ? .white : (major ? .white.opacity(0.65) : FilmIdentity.silver.opacity(0.45))))
                     }
-                    // Center coral index needle
-                    let needle = CGRect(x: midX - 1, y: 2, width: 2, height: size.height - 4)
-                    ctx.fill(Path(needle), with: .color(FilmIdentity.signal))
+                    // Symmetric Optical Coral chevron & hairline index needle
+                    FilmIdentity.drawIndex(in: &ctx, x: midX, top: 2, height: size.height - 4)
                 }
             }
             .frame(width: w, height: h)

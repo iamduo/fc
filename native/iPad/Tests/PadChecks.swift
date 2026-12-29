@@ -414,7 +414,7 @@ import XCTest
         XCTAssertGreaterThan(hlMax, baseMax + 0.25, "15D should boost clipped RAW highlights on reference RAF")
 
         let rawFrame = try await Darkroom.shared.importPhoto(rawURL)
-        defer { try? FileManager.default.removeItem(at: rawFrame.url) }
+        defer { if !rawFrame.example && Session.testing { try? FileManager.default.removeItem(at: rawFrame.folder) } }
 
         var editV5 = Edit(index: csIndex, assisted: false)
         editV5.highlightRecovery = false

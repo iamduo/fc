@@ -18,6 +18,7 @@ targets:
     sources:
       - Sources
       - ../Brand.swift
+      - ../OpticalInstrument.swift
       - ../FilmModel.swift
       - ../ExportMetadata.swift
       - ../ScanModel.swift

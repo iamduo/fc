@@ -164,6 +164,7 @@ struct Picture: View {
             LensReveal(image: image, edit: m.edit, source: m.source?.path ?? "") { frame in
                 Image(nsImage: frame).resizable().interpolation(.high).frame(width: w, height: h)
             }
+                .overlay { OpticalPhotoFiducials().padding(-9) }
                 .overlay {
                     if let aspect = linkAspect, let point = m.scalePoint, !m.picking {
                         LinkedTarget(point: point, image: image.size, aspect: aspect)

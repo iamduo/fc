@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -42,19 +44,31 @@ import studio.filmcomputer.android.core.ScanFinish
 private fun ScanDialog(
     maxWidth: Int, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit,
 ) {
+    val palette = LocalOpticalPalette.current
+    val shape = RoundedCornerShape(12.dp)
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            Modifier.padding(12.dp).widthIn(max = maxWidth.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp), color = FcColors.Panel,
+            Modifier
+                .padding(12.dp)
+                .widthIn(max = maxWidth.dp)
+                .fillMaxWidth()
+                .border(1.dp, palette.lineStrong, shape),
+            shape = shape,
+            color = palette.rail,
+            contentColor = palette.ink,
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
+            )
         }
     }
 }
 
 @Composable
 internal fun ScanNumber(control: ScanControl, state: ScanState) {
+    val palette = LocalOpticalPalette.current
     val original = remember(state, control) { state.committed }
     val limits = control.limitsFor(original)
     val low = limits.start
@@ -84,13 +98,14 @@ internal fun ScanNumber(control: ScanControl, state: ScanState) {
     }
 
     ScanDialog(410, ::dismiss) {
-        PanelHeading(control.title)
+        PanelHeading(control.title, "${control.format(low)} … ${control.format(high)}")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { input = entry(control.clamp(value - control.fineStep)) }, enabled = value > low + 1e-9) {
-                Icon(Icons.Default.Remove, contentDescription = "Decrease " + control.title)
+                Icon(Icons.Default.Remove, contentDescription = "Decrease " + control.title, tint = palette.ink)
             }
             OutlinedTextField(
-                input, onValueChange = { input = it },
+                input,
+                onValueChange = { input = it },
                 modifier = Modifier.weight(1f).testTag("scan-numeric-value"),
                 label = { Text("Value") },
                 suffix = { if (control.unit.isNotEmpty()) Text(control.unit) },
@@ -100,35 +115,50 @@ internal fun ScanNumber(control: ScanControl, state: ScanState) {
                 keyboardActions = KeyboardActions(onDone = { apply() }),
             )
             IconButton(onClick = { input = entry(control.clamp(value + control.fineStep)) }, enabled = value < high - 1e-9) {
-                Icon(Icons.Default.Add, contentDescription = "Increase " + control.title)
+                Icon(Icons.Default.Add, contentDescription = "Increase " + control.title, tint = palette.ink)
             }
         }
         val range = control.format(low) + " to " + control.format(high)
-        Text(if (next == null) "Enter a value from $range" else "$range  ·  " + control.format(value),
-            color = if (next == null) FcColors.Marker else FcColors.Silver, fontSize = 12.sp)
+        Text(
+            if (next == null) "Enter a value from $range" else "$range  ·  " + control.format(value),
+            color = if (next == null) palette.coral else palette.ink2,
+            fontSize = 11.5.sp,
+            fontFamily = FontFamily.Monospace,
+        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // Some decimal keyboards omit a minus key.
             if (low < 0) {
-                TextButton(onClick = {
-                    val text = input.text.removePrefix("+")
-                    val signed = if (text.startsWith("-")) text.drop(1) else "-$text"
-                    input = TextFieldValue(signed, TextRange(if (signed.startsWith("-")) 1 else 0, signed.length))
-                }, contentPadding = PaddingValues(4.dp), modifier = Modifier.widthIn(min = 40.dp)
-                    .semantics { contentDescription = "Change sign" }) {
-                    Text("±", fontSize = 20.sp)
+                TextButton(
+                    onClick = {
+                        val text = input.text.removePrefix("+")
+                        val signed = if (text.startsWith("-")) text.drop(1) else "-$text"
+                        input = TextFieldValue(signed, TextRange(if (signed.startsWith("-")) 1 else 0, signed.length))
+                    },
+                    contentPadding = PaddingValues(4.dp),
+                    modifier = Modifier.widthIn(min = 40.dp).semantics { contentDescription = "Change sign" },
+                ) {
+                    Text("±", fontSize = 19.sp, color = palette.ink)
                 }
             }
-            TextButton(onClick = { input = entry(control.resetValue) }, contentPadding = PaddingValues(4.dp)) { Text("Reset") }
+            TextButton(onClick = { input = entry(control.resetValue) }, contentPadding = PaddingValues(4.dp)) {
+                Text("Reset", color = palette.ink2)
+            }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = ::dismiss) { Text("Cancel") }
-            Button(onClick = ::apply, enabled = next != null, contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.testTag("scan-numeric-apply")) { Text("Apply") }
+            TextButton(onClick = ::dismiss) { Text("Cancel", color = palette.ink2) }
+            Button(
+                onClick = ::apply,
+                enabled = next != null,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.coral, contentColor = Color(0xFF0A0A0C)),
+                shape = RoundedCornerShape(7.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                modifier = Modifier.testTag("scan-numeric-apply"),
+            ) { Text("Apply", fontWeight = FontWeight.SemiBold) }
         }
     }
 }
 
 @Composable
 internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanState) {
+    val palette = LocalOpticalPalette.current
     val choices = state.balance
     val base = state.draft
     val decision = base.frozen ?: state.decision
@@ -138,10 +168,10 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
         state.panel = null
     }
     ScanDialog(720, ::close) {
-        PanelHeading("Color balance") {
-            TextButton(onClick = ::close) { Text("Cancel") }
+        PanelHeading("Color balance", "SPECTRAL NEUTRAL SAMPLE") {
+            TextButton(onClick = ::close) { Text("Cancel", color = palette.ink2) }
         }
-        Text("Tap a preview to keep that balance in your draft.", color = FcColors.Silver, fontSize = 13.sp)
+        Text("Tap a preview to keep that balance in your draft.", color = palette.ink2, fontSize = 12.5.sp)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = if (choices.size == 4 && maxWidth < 480.dp) 2 else choices.size.coerceAtLeast(1)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -154,10 +184,14 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
                                 value = true to image?.bitmap
                             }
                             val bitmap = preview.second
-                            val shape = RoundedCornerShape(9.dp)
+                            val shape = RoundedCornerShape(8.dp)
+                            val active = choice.finish == state.committed
                             Column(
-                                Modifier.weight(1f).clip(shape).background(FcColors.PanelElevated)
-                                    .border(1.dp, if (choice.finish == state.committed) FcColors.Marker else FcColors.Rule, shape)
+                                Modifier
+                                    .weight(1f)
+                                    .clip(shape)
+                                    .background(palette.surface)
+                                    .border(if (active) 1.5.dp else 1.dp, if (active) palette.coral else palette.line, shape)
                                     .clickable(enabled = bitmap != null, role = Role.Button) {
                                         state.commit(choice.finish)
                                         close()
@@ -165,16 +199,26 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
                                     .padding(6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(1f).background(FcColors.Stage),
-                                    contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.well),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     when {
-                                        bitmap != null -> Image(bitmap.asImageBitmap(), contentDescription = null,
-                                            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                                        !preview.first -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                                        else -> Text("Unavailable", fontSize = 11.sp, color = FcColors.Silver)
+                                        bitmap != null -> Image(
+                                            bitmap.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        !preview.first -> CircularProgressIndicator(color = palette.coral, modifier = Modifier.size(20.dp), strokeWidth = 1.8.dp)
+                                        else -> Text("Unavailable", fontSize = 10.sp, color = palette.ink2)
                                     }
                                 }
-                                Text(choice.title, fontSize = 13.sp, modifier = Modifier.padding(vertical = 5.dp))
+                                Text(choice.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = palette.ink, modifier = Modifier.padding(vertical = 5.dp))
                                 BalanceNumbers(choice.finish)
                             }
                         }
@@ -187,8 +231,7 @@ internal fun BalancePicker(engine: DarkroomEngine, frame: Frame, state: ScanStat
 
 @Composable
 private fun BalanceNumbers(finish: ScanFinish) {
-    Text("W " + ScanControl.WARMTH.format(finish.warmth), fontSize = 11.sp,
-        fontFamily = FontFamily.Monospace, color = FcColors.Silver)
-    Text("T " + ScanControl.TINT.format(finish.tint), fontSize = 11.sp,
-        fontFamily = FontFamily.Monospace, color = FcColors.Silver)
+    val palette = LocalOpticalPalette.current
+    Text("W " + ScanControl.WARMTH.format(finish.warmth), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+    Text("T " + ScanControl.TINT.format(finish.tint), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
 }
