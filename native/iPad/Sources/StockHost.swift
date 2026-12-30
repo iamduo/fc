@@ -34,7 +34,7 @@ extension VirtualStock {
 extension Edit {
     var parentStock: Stock { Catalog.shared.stocks[index] }
     var stockName: String { virtual?.name ?? parentStock.name }
-    var material: String { parentStock.paper ? "negative" : (parentStock.instant ? "instant" : parentStock.parent) }
+    var material: String { parentStock.paper ? "negative" : (parentStock.isBW ? "bw" : (parentStock.instant ? "instant" : parentStock.parent)) }
     var stockLabCaption: String { parentStock.slide ? slideViewName : parentStock.stockLabCaption(paper) }
     var assist: Bool { assisted }
     private var useStockGrain: Bool { stockGrain == true && virtual == nil }
@@ -64,6 +64,31 @@ extension Edit {
         if lightbox {
             digest = SHA256.hash(data: Data((digest + Catalog.shared.slideViewModel + "lightbox").utf8))
                 .map { String(format: "%02x", $0) }.joined()
+        }
+        if stock.id != "neutral" {
+            let optTag = Catalog.shared.opticalLabModel ?? ""
+            if chemicalAcutance == true { digest = padSha256(digest + optTag + "chemical-acutance-v1") }
+            if let g = lensGlass { digest = padSha256(digest + optTag + "lens-glass-\(g.rawValue)-v1") }
+            if let d = devProcess { digest = padSha256(digest + optTag + "dev-process-\(d.rawValue)-v1") }
+            if let l = sceneLight { digest = padSha256(digest + optTag + "scene-light-\(l.rawValue)-v1") }
+            if let cs = outputSpace {
+                let dispTag = Catalog.shared.displayOutputModel ?? ""
+                digest = padSha256(digest + dispTag + "output-space-\(cs.rawValue)-v1")
+            }
+            if activeEnlargerBurn != nil {
+                let burnTag = Catalog.shared.enlargerBurnModel ?? ""
+                digest = padSha256(digest + burnTag + "enlarger-burn-v1")
+            }
+            if stock.isBW {
+                let bwTag = Catalog.shared.bwModel ?? ""
+                if let bf = bwFilter { digest = padSha256(digest + bwTag + "bw-filter-\(bf.rawValue)-v1") }
+                if let bg = bwGrade, abs(bg - 2.0) > 1e-6 {
+                    digest = padSha256(digest + bwTag + String(format: "bw-grade-%.2f-v1", bg))
+                }
+                if let bt = bwTone, bt != .neutralFB {
+                    digest = padSha256(digest + bwTag + "bw-tone-\(bt.rawValue)-v1")
+                }
+            }
         }
         return digest
     }

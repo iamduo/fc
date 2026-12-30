@@ -98,12 +98,13 @@ enum Adjustment: String, CaseIterable {
 extension Studio {
     var stageControls: [Adjustment] {
         if editingStage == .output {
+            if edit.material == "bw" { return [.paper] }
             return edit.material == "negative" ? [.paper, .warmth, .tint] : []
         }
         if edit.material == "reversal" {
             return filmCalibrationOpen ? [.warmth, .tint] : [.film]
         }
-        return edit.material == "negative" ? [.film] : [.film, .warmth, .tint]
+        return (edit.material == "negative" || edit.material == "bw") ? [.film] : [.film, .warmth, .tint]
     }
 }
 

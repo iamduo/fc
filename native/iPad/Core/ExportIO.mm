@@ -96,9 +96,10 @@ extern "C" int fc_source_has_metadata(const char *srcPath) {
 }
 
 // format: 0 = JPEG (uint8 RGB), 1 = PNG (uint16 RGB), 2 = TIFF (uint16 RGB)
-extern "C" int fc_write_image_metadata(
+// colorSpace: 0 = sRGB, 1 = Display P3, 2 = Rec.2100 PQ (HDR)
+extern "C" int fc_write_image_metadata_space(
     const char *srcPath, const char *dstPath, int format,
-    const void *rgbPixels, int width, int height, int quality, int preserveMetadata
+    const void *rgbPixels, int width, int height, int quality, int preserveMetadata, int colorSpace
 ) {
     @autoreleasepool {
         if (!dstPath || !rgbPixels || width <= 0 || height <= 0) return 0;
@@ -108,8 +109,13 @@ extern "C" int fc_write_image_metadata(
         else if (format == 2) uti = CFSTR("public.tiff");
         else return 0;
 
-        CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        if (!srgb) return 0;
+        CFStringRef csName = kCGColorSpaceSRGB;
+        if (colorSpace == 1) csName = kCGColorSpaceDisplayP3;
+        else if (colorSpace >= 2 && format != 0) csName = kCGColorSpaceITUR_2100_PQ;
+        else if (colorSpace >= 2 && format == 0) csName = kCGColorSpaceDisplayP3;
+        CGColorSpaceRef cgSpace = CGColorSpaceCreateWithName(csName);
+        if (!cgSpace) cgSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (!cgSpace) return 0;
 
         CGImageRef image = nullptr;
         NSData *pixelData = nil;
@@ -118,7 +124,7 @@ extern "C" int fc_write_image_metadata(
             const uint8_t *src = static_cast<const uint8_t *>(rgbPixels);
             size_t count = size_t(width) * size_t(height);
             NSMutableData *rgba = [NSMutableData dataWithLength:count * 4];
-            if (!rgba) { CGColorSpaceRelease(srgb); return 0; }
+            if (!rgba) { CGColorSpaceRelease(cgSpace); return 0; }
             uint8_t *dst = static_cast<uint8_t *>(rgba.mutableBytes);
             for (size_t i = 0; i < count; ++i) {
                 dst[4 * i + 0] = src[3 * i + 0];
@@ -129,7 +135,7 @@ extern "C" int fc_write_image_metadata(
             pixelData = rgba;
             CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixelData);
             if (provider) {
-                image = CGImageCreate(width, height, 8, 32, size_t(width) * 4, srgb,
+                image = CGImageCreate(width, height, 8, 32, size_t(width) * 4, cgSpace,
                                       (CGBitmapInfo)kCGImageAlphaNoneSkipLast,
                                       provider, nullptr, false, kCGRenderingIntentDefault);
                 CGDataProviderRelease(provider);
@@ -139,7 +145,7 @@ extern "C" int fc_write_image_metadata(
             const uint16_t *src = static_cast<const uint16_t *>(rgbPixels);
             size_t count = size_t(width) * size_t(height);
             NSMutableData *rgba = [NSMutableData dataWithLength:count * 8];
-            if (!rgba) { CGColorSpaceRelease(srgb); return 0; }
+            if (!rgba) { CGColorSpaceRelease(cgSpace); return 0; }
             uint16_t *dst = static_cast<uint16_t *>(rgba.mutableBytes);
             for (size_t i = 0; i < count; ++i) {
                 dst[4 * i + 0] = src[3 * i + 0];
@@ -150,13 +156,13 @@ extern "C" int fc_write_image_metadata(
             pixelData = rgba;
             CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixelData);
             if (provider) {
-                image = CGImageCreate(width, height, 16, 64, size_t(width) * 8, srgb,
+                image = CGImageCreate(width, height, 16, 64, size_t(width) * 8, cgSpace,
                                       kCGBitmapByteOrder16Little | kCGImageAlphaNoneSkipLast,
                                       provider, nullptr, false, kCGRenderingIntentDefault);
                 CGDataProviderRelease(provider);
             }
         }
-        CGColorSpaceRelease(srgb);
+        CGColorSpaceRelease(cgSpace);
         if (!image) return 0;
 
         NSURL *dstURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:dstPath]];
@@ -170,6 +176,11 @@ extern "C" int fc_write_image_metadata(
         NSMutableDictionary *meta = preserveMetadata
             ? sanitizedMetadataForSource(srcPath, width, height, &hasAny)
             : [NSMutableDictionary dictionary];
+        if (colorSpace >= 1 && meta[(__bridge NSString *)kCGImagePropertyExifDictionary]) {
+            NSMutableDictionary *exif = [meta[(__bridge NSString *)kCGImagePropertyExifDictionary] mutableCopy];
+            exif[(__bridge NSString *)kCGImagePropertyExifColorSpace] = @65535; // Uncalibrated / ICC profile authoritative
+            meta[(__bridge NSString *)kCGImagePropertyExifDictionary] = exif;
+        }
         if (format == 0) {
             int q = std::clamp(quality, 60, 100);
             meta[(__bridge NSString *)kCGImageDestinationLossyCompressionQuality] = @(double(q) / 100.0);
@@ -180,4 +191,11 @@ extern "C" int fc_write_image_metadata(
         CGImageRelease(image);
         return ok ? 1 : 0;
     }
+}
+
+extern "C" int fc_write_image_metadata(
+    const char *srcPath, const char *dstPath, int format,
+    const void *rgbPixels, int width, int height, int quality, int preserveMetadata
+) {
+    return fc_write_image_metadata_space(srcPath, dstPath, format, rgbPixels, width, height, quality, preserveMetadata, 0);
 }

@@ -13,6 +13,11 @@ struct PrintParameters {
     unsigned int coarseKeys[4];
     float tpAmp[3], tpPLo[3], tpInvSpan[3];
     float tpShC, tpInC, tpPixRmsC, tpInvPixC, tpSkewMax;
+    int outputSpace;
+    float edrHeadroom;
+    unsigned int fullHeight;
+    int burnActive;
+    float burn[10];
 };
 
 struct OpticalPass {
@@ -28,4 +33,13 @@ struct GrainPass {
 struct ScanParameters {
     int active;
     float taps[25];
+};
+
+struct AcutancePass {
+    float k[3], knee, invKnee;
+};
+
+struct GlassPass {
+    float keep, sb, vg;
+    int useExternalVg, vgW, vgH, originX, originY, fullW, fullH;
 };

@@ -1,6 +1,7 @@
 #import <Metal/Metal.h>
 #import <Foundation/Foundation.h>
 #include "Material.hpp"
+#include "OpticalLabCore.hpp"
 #include "Preview.h"
 #include "../../../filmcomputer/ScanKernel.hpp"
 #include <algorithm>
@@ -26,6 +27,7 @@ struct Kernels {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [device newCommandQueue];
     Pipeline expose, scatter, develop, finish, finishScan, neutral, grainNoise, grainNoiseCoarse, grainFilter;
+    Pipeline copyPacked, glassBlend, chemAcutance;
 
     Kernels() {
         id<MTLLibrary> library = [device newDefaultLibrary];
@@ -62,9 +64,13 @@ struct Kernels {
         grainNoise = build(@"grainNoise");
         grainNoiseCoarse = build(@"grainNoiseCoarse");
         grainFilter = build(@"grainFilter");
+        copyPacked = build(@"copyPackedToFloat4");
+        glassBlend = build(@"mfGlassBlend");
+        chemAcutance = build(@"chemicalAcutance");
     }
     bool ready() const {
-        return queue && expose && scatter && develop && finish && finishScan && neutral && grainNoise && grainNoiseCoarse && grainFilter;
+        return queue && expose && scatter && develop && finish && finishScan && neutral &&
+               grainNoise && grainNoiseCoarse && grainFilter && copyPacked && glassBlend && chemAcutance;
     }
 };
 
@@ -97,9 +103,11 @@ struct TileEngine {
     size_t capacity = 0;
     Buffer input, exposure, density, temp, boxes, grain, grainCoarse, view, filmCurve, paperCurve, exposureTable, lampBuffer;
     Buffer halBuf, halTirTable, halPlateTable;
+    Buffer glassInput, glassSrc4, glassSb, glassVg, extVgBuf, acutInner, acutOuter;
     bool grainShared = false;
     bool grainTwoPop = false;
     Material *stock = nullptr;
+    uint64_t stockOptRev = ~0ULL;
     int filtered = 0;
     double gate = 0, diffusion = 0, halation = 0, optPitch = 0;
     double grainUm = 0, grainCorr = 0, grainPitch = 0, grainScale = 0, areaScale = 0;
@@ -136,6 +144,7 @@ struct TileEngine {
 
     void invalidate() {
         stock = nullptr;
+        stockOptRev = ~0ULL;
         opticalValid = false;
         densityValid = false;
         grainValid = false;
@@ -143,11 +152,14 @@ struct TileEngine {
         exposureTable = nil;
         halTirTable = nil;
         halPlateTable = nil;
+        extVgBuf = nil;
     }
 
     uint64_t tileBytes() const {
         return input.length + exposure.length + density.length + temp.length +
-               boxes.length + grain.length + grainCoarse.length + halBuf.length;
+               boxes.length + grain.length + grainCoarse.length + halBuf.length +
+               glassInput.length + glassSrc4.length + glassSb.length + glassVg.length +
+               acutInner.length + acutOuter.length;
     }
 
     void ensureTile(int width, int height, bool allocateInput) {
@@ -167,6 +179,12 @@ struct TileEngine {
             grain = nil;
             grainCoarse = nil;
             halBuf = nil;
+            glassInput = nil;
+            glassSrc4 = nil;
+            glassSb = nil;
+            glassVg = nil;
+            acutInner = nil;
+            acutOuter = nil;
             grainShared = false;
             grainTwoPop = false;
             invalidatePixels();
@@ -297,11 +315,15 @@ struct TileEngine {
     }
 
     bool renderInto(Material &m, const double *x, uint32_t seed, int filter,
-                    double pitch, uint32_t originX, uint32_t originY, uint32_t fullW,
+                    double pitch, uint32_t originX, uint32_t originY, uint32_t fullW, uint32_t fullH,
                     bool allowCpuGrain, Buffer output, const ScanParameters *scan = nullptr) {
         PrintParameters p{};
-        p.width = w; p.height = h; p.paper = m.paper; p.grid = filter ? 81 : m.grid;
-        p.originX = originX; p.originY = originY; p.fullWidth = fullW;
+        p.width = w; p.height = h; p.paper = m.paper; p.grid = (filter && !m.fine.empty()) ? 81 : m.grid;
+        p.originX = originX; p.originY = originY; p.fullWidth = fullW; p.fullHeight = fullH;
+        p.outputSpace = m.outputSpace;
+        p.edrHeadroom = float((!m.paper && m.outputSpace >= 2) ? m.edrHeadroom : 1.0);
+        p.burnActive = (m.paper && m.burnActive) ? 1 : 0;
+        for (int i = 0; i < 10; i++) p.burn[i] = m.enlargerBurn[i];
         Knobs controls{x[0], x[1], x[2], x[3]};
 
         vector<float> grainTaps, grainTapsCoarse;
@@ -404,7 +426,7 @@ struct TileEngine {
             [e setBytes:&p length:sizeof(p) atIndex:0];
             launch(e, kernels.neutral, input, output);
         } else {
-            bool changed = stock != &m || filtered != filter;
+            bool changed = stock != &m || filtered != filter || stockOptRev != m.optLabRev;
             const auto &o = m.optic;
             if (!exposure || !density || !temp) {
                 exposure = privateBuffer(capacity * 16);
@@ -423,6 +445,11 @@ struct TileEngine {
                     halTirTable = nil;
                     halPlateTable = nil;
                 }
+                if (m.lensGlass > 0 && m.vgW > 0 && m.vgH > 0 && int(m.vgField.size()) >= m.vgW * m.vgH * 3) {
+                    extVgBuf = upload(m.vgField);
+                } else {
+                    extVgBuf = nil;
+                }
                 lampBuffer = nil;
                 opticalValid = false;
                 densityValid = false;
@@ -440,7 +467,7 @@ struct TileEngine {
             copy_n(m.finv, 3, p.film);
             copy_n(m.pinv, 3, p.support);
             for (int c = 0; c < 3; c++)
-                p.shift[c] = float(m.offsets[c] + logTwo * x[0] + (m.paper ? 0 : m.bias(m.correction[c], controls)));
+                p.shift[c] = float(m.offsets[c] + m.edrOffsetDelta + logTwo * x[0] + (m.paper ? 0 : m.bias(m.correction[c], controls)));
             [e setBytes:&p length:sizeof(p) atIndex:0];
 
             // EV and printer adjustments happen after the optical exposure.
@@ -448,8 +475,41 @@ struct TileEngine {
             bool opticalDirty = changed || !opticalValid || optPitch != pitch ||
                                 gate != x[7] || diffusion != x[6] || halation != x[5];
             if (opticalDirty) {
+                Buffer activeIn = input;
+                if (m.lensGlass > 0) {
+                    double vgFrac = 0.0, sbFrac = 0.0;
+                    mfGlassFractions(m.lensGlass, vgFrac, sbFrac);
+                    if (!glassInput) glassInput = privateBuffer(capacity * 12);
+                    if (!glassSrc4) glassSrc4 = privateBuffer(capacity * 16);
+                    if (!glassSb) glassSb = privateBuffer(capacity * 16);
+                    bool useExtVg = (extVgBuf != nil && m.vgW > 0 && m.vgH > 0);
+                    if (!useExtVg && !glassVg) glassVg = privateBuffer(capacity * 16);
+                    launch(e, kernels.copyPacked, input, glassSrc4);
+                    double refW = double(fullW ? fullW : uint32_t(w));
+                    double sbSig = kGlassSbSigmaFrac * refW;
+                    double vgSig = kGlassVgSigmaFrac * refW;
+                    blurFrom(e, glassSrc4, glassSb, {sbSig, sbSig, sbSig}, {1, 1, 1}, 0);
+                    if (!useExtVg) {
+                        blurFrom(e, glassSrc4, glassVg, {vgSig, vgSig, vgSig}, {1, 1, 1}, 0);
+                    }
+                    GlassPass gp{};
+                    gp.keep = float(1.0 - vgFrac - sbFrac);
+                    gp.sb = float(sbFrac);
+                    gp.vg = float(vgFrac);
+                    gp.useExternalVg = useExtVg ? 1 : 0;
+                    gp.vgW = m.vgW; gp.vgH = m.vgH;
+                    gp.originX = int(originX); gp.originY = int(originY);
+                    gp.fullW = int(fullW ? fullW : uint32_t(w));
+                    gp.fullH = int(fullH ? fullH : uint32_t(h));
+                    [e setBuffer:glassSb offset:0 atIndex:3];
+                    [e setBuffer:(useExtVg ? glassSb : glassVg) offset:0 atIndex:4];
+                    [e setBuffer:(useExtVg ? extVgBuf : input) offset:0 atIndex:5];
+                    [e setBytes:&gp length:sizeof(gp) atIndex:6];
+                    launch(e, kernels.glassBlend, input, glassInput);
+                    activeIn = glassInput;
+                }
                 [e setBuffer:exposureTable offset:0 atIndex:3];
-                launch(e, kernels.expose, input, exposure);
+                launch(e, kernels.expose, activeIn, exposure);
                 V scatter{}, tail{}, near{}, far{};
                 for (int c = 0; c < 3; c++) {
                     double breadth = sqrt(x[6]) / pitch;
@@ -459,7 +519,7 @@ struct TileEngine {
                     near[c] = .76 * energy;
                     far[c] = .24 * energy / (1 - .76 * energy);
                 }
-                if (x[6]) {
+                if (x[6] && m.acutanceMode == 0) {
                     blur(e, exposure, scatter, {1, 1, 1});
                     blur(e, exposure, tail, o.fraction);
                 }
@@ -468,14 +528,14 @@ struct TileEngine {
                         double eff = x[5] / m.halSliderRef;
                         if (!halBuf) halBuf = privateBuffer(capacity * 16);
                         [e setBuffer:halTirTable offset:0 atIndex:3];
-                        launch(e, kernels.expose, input, halBuf);
+                        launch(e, kernels.expose, activeIn, halBuf);
                         for (size_t k = 0; k < m.tirWeights.size(); k++) {
                             double s = m.tirSigmas[k] / pitch;
                             double g = eff * m.tirWeights[k];
                             blurFrom(e, halBuf, exposure, {s, s, s}, {g, g, g}, 3);
                         }
                         [e setBuffer:halPlateTable offset:0 atIndex:3];
-                        launch(e, kernels.expose, input, halBuf);
+                        launch(e, kernels.expose, activeIn, halBuf);
                         double sp = m.plateSigma / pitch;
                         blurFrom(e, halBuf, exposure, {sp, sp, sp}, {eff, eff, eff}, 3);
                         OpticalPass norm{};
@@ -496,10 +556,37 @@ struct TileEngine {
             if (shiftChanged) {
                 [e setBuffer:filmCurve offset:0 atIndex:3];
                 launch(e, kernels.develop, exposure, density);
-                double r = o.local / pitch;
-                V inhibition = o.inhibition;
-                for (double &v : inhibition) v *= x[6];
-                blur(e, density, {r, r, r}, inhibition, true);
+                if (x[6] > 0.0) {
+                    if (m.acutanceMode == 1) {
+                        double sIn = kAcutanceInnerUm / max(pitch, 1e-6);
+                        double sOut = kAcutanceOuterUm / max(pitch, 1e-6);
+                        if (!acutOuter) acutOuter = privateBuffer(capacity * 16);
+                        Buffer inSrc = density;
+                        if (sIn > 0.05) {
+                            if (!acutInner) acutInner = privateBuffer(capacity * 16);
+                            blurFrom(e, density, acutInner, {sIn, sIn, sIn}, {1, 1, 1}, 0);
+                            inSrc = acutInner;
+                        }
+                        blurFrom(e, density, acutOuter, {sOut, sOut, sOut}, {1, 1, 1}, 0);
+                        AcutancePass ap{};
+                        const double *kVec = m.paper ? kAcutanceKNeg : kAcutanceKRev;
+                        float knee = float(m.paper ? kAcutanceKneeNeg : kAcutanceKneeRev);
+                        for (int c = 0; c < 3; c++) ap.k[c] = float(kVec[c] * x[6]);
+                        ap.knee = knee;
+                        ap.invKnee = 1.0f / knee;
+                        [e setComputePipelineState:kernels.chemAcutance];
+                        [e setBuffer:density offset:0 atIndex:1];
+                        [e setBuffer:inSrc offset:0 atIndex:2];
+                        [e setBuffer:acutOuter offset:0 atIndex:3];
+                        [e setBytes:&ap length:sizeof(ap) atIndex:4];
+                        [e dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
+                    } else {
+                        double r = o.local / pitch;
+                        V inhibition = o.inhibition;
+                        for (double &v : inhibition) v *= x[6];
+                        blur(e, density, {r, r, r}, inhibition, true);
+                    }
+                }
             }
             if (needGrain && grainDirty && useGpuGrain) {
                 if (!grain || grainShared) {
@@ -559,7 +646,7 @@ struct TileEngine {
         [command waitUntilCompleted];
         if (command.status != MTLCommandBufferStatusCompleted) return false;
         if (!m.neutral) {
-            stock = &m; filtered = filter; gate = x[7]; diffusion = x[6]; halation = x[5]; optPitch = pitch;
+            stock = &m; stockOptRev = m.optLabRev; filtered = filter; gate = x[7]; diffusion = x[6]; halation = x[5]; optPitch = pitch;
             opticalValid = true;
             densityValid = true;
             copy_n(p.shift, 3, densityShift);
@@ -591,7 +678,7 @@ struct Preview {
     Buffer render(Material &m, const double *x, uint32_t seed, int filter, const ScanParameters *scan = nullptr) {
         Buffer output = engine.buffer(size_t(engine.w) * engine.h * 8);
         double pitch = x[7] * 1000.0 / max(engine.h, engine.w);
-        if (!engine.renderInto(m, x, seed, filter, pitch, 0, 0, uint32_t(engine.w), true, output, scan)) {
+        if (!engine.renderInto(m, x, seed, filter, pitch, 0, 0, uint32_t(engine.w), uint32_t(engine.h), true, output, scan)) {
             engine.invalidate();
             return nil;
         }
@@ -634,11 +721,18 @@ struct RegionState {
         const auto &o = m.optic;
         auto supportRadius = [](double sigma) { return max(1, int(ceil(4.0 * sigma + 4.0))); };
         if (x[6] != 0) {
-            double f = sqrt(x[6]) / pitch;
-            double maxScatter = max({o.scatter[0], o.scatter[1], o.scatter[2]});
-            double maxTail = max({o.tail[0], o.tail[1], o.tail[2]});
-            pad += supportRadius(maxScatter * f) + supportRadius(maxTail * f);
-            pad += supportRadius(o.local / pitch);
+            if (m.acutanceMode == 1) {
+                pad += supportRadius(kAcutanceOuterUm / pitch) + supportRadius(kAcutanceInnerUm / pitch);
+            } else {
+                double f = sqrt(x[6]) / pitch;
+                double maxScatter = max({o.scatter[0], o.scatter[1], o.scatter[2]});
+                double maxTail = max({o.tail[0], o.tail[1], o.tail[2]});
+                pad += supportRadius(maxScatter * f) + supportRadius(maxTail * f);
+                pad += supportRadius(o.local / pitch);
+            }
+        }
+        if (m.lensGlass > 0) {
+            pad += supportRadius(kGlassSbSigmaFrac * double(fullW));
         }
         if (x[5] != 0) {
             if (m.hasSpectralHalation) {
@@ -789,7 +883,7 @@ struct RegionState {
                 }
 
                 bool rendered = engine->renderInto(m, x, seed, m.filtered.empty() ? 0 : filter,
-                                                   pitch, uint32_t(left), uint32_t(top), uint32_t(fullW),
+                                                   pitch, uint32_t(left), uint32_t(top), uint32_t(fullW), uint32_t(fullH),
                                                    false, tileOutput, scan);
                 if (pad_zoom_is_cancelled(cancelToken)) return 2;
                 if (!rendered) return 0;
@@ -1035,7 +1129,8 @@ extern "C" int pad_cpu_render_subregion_scan(const float *rgb, const PadZoomRaw 
                 if (pad_zoom_is_cancelled(cancelToken)) return 2;
 
                 encoded.resize(pixels * 4);
-                pad_encode(tileOut.data(), int(pixels), encoded.data());
+                const int outSpace = static_cast<const pad::Material *>(stock)->outputSpace;
+                pad_encode_space(tileOut.data(), int(pixels), outSpace, encoded.data());
                 const uint16_t *src = encoded.data();
                 if (!downsample) {
                     const int ox = sx0 - left, oy = sy0 - top;

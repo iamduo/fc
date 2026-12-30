@@ -4,9 +4,33 @@ using namespace metal;
 
 static float3 triplet(constant float *p) { return float3(p[0], p[1], p[2]); }
 
-static ushort4 display(float3 value, constant PrintParameters &p) {
-    float3 rgb = value.x * triplet(p.matrix) + value.y * triplet(p.matrix+3) + value.z * triplet(p.matrix+6);
-    float y = saturate(dot(rgb, float3(0.2126390059f, 0.7151686788f, 0.0721923154f)));
+static ushort4 encodeDisplay(float3 rgb, int outputSpace, float edrHeadroom) {
+    if (outputSpace >= 2) {
+        float y = max(dot(rgb, float3(0.2289745641f, 0.6917385218f, 0.0792869141f)), 0.0f);
+        float low = min3(rgb.x, rgb.y, rgb.z);
+        if (low < 0.0f) {
+            float sc = y / max(y - low, 1e-12f);
+            rgb = y + (rgb - y) * sc;
+        }
+        rgb = clamp(rgb, float3(0.0f), float3(edrHeadroom));
+        float3 r2020 = max(float3(
+            0.7538330344f * rgb.x + 0.1985973690f * rgb.y + 0.0475695965f * rgb.z,
+            0.0457438490f * rgb.x + 0.9417772199f * rgb.y + 0.0124789312f * rgb.z,
+            -0.0012103404f * rgb.x + 0.0176017173f * rgb.y + 0.9836086231f * rgb.z
+        ), float3(0.0f));
+        float3 n = saturate(r2020 * (203.0f / 10000.0f));
+        const float m1 = 2610.0f / 16384.0f;
+        const float m2 = 2523.0f / 4096.0f * 128.0f;
+        const float c1 = 3424.0f / 4096.0f;
+        const float c2 = 2413.0f / 4096.0f * 32.0f;
+        const float c3 = 2392.0f / 4096.0f * 32.0f;
+        float3 lm = pow(n, float3(m1));
+        float3 pq = saturate(pow((c1 + c2 * lm) / (1.0f + c3 * lm), float3(m2)));
+        return ushort4(ushort3(rint(pq * 65535.0f)), 65535);
+    }
+    float3 lw = outputSpace == 1 ? float3(0.2289745641f, 0.6917385218f, 0.0792869141f)
+                                 : float3(0.2126390059f, 0.7151686788f, 0.0721923154f);
+    float y = saturate(dot(rgb, lw));
     float edge = max((max3(rgb.x, rgb.y, rgb.z)-y) / max(1-y, 1e-12f),
                      (y-min3(rgb.x, rgb.y, rgb.z)) / max(y, 1e-12f));
     if (edge > 0.85f) {
@@ -16,6 +40,11 @@ static ushort4 display(float3 value, constant PrintParameters &p) {
     rgb = saturate(rgb);
     float3 code = select(1.055f*pow(rgb, float3(1.0f/2.4f))-0.055f, 12.92f*rgb, rgb <= 0.0031308f);
     return ushort4(ushort3(rint(code*65535.0f)), 65535);
+}
+
+static ushort4 display(float3 value, constant PrintParameters &p) {
+    float3 rgb = value.x * triplet(p.matrix) + value.y * triplet(p.matrix+3) + value.z * triplet(p.matrix+6);
+    return encodeDisplay(rgb, p.outputSpace, p.edrHeadroom);
 }
 
 kernel void neutralPrint(constant PrintParameters &p [[buffer(0)]],
@@ -269,6 +298,36 @@ static float3 applyGrainDensity(float3 d, float3 inv, float3 zf, float3 zc, cons
     return d + p.grain * zf * sqrt(4.0f * v * (1.0f - v));
 }
 
+static float evalEnlargerBurnEV(uint2 xy, constant PrintParameters &p) {
+    if (!p.burnActive) return 0.0f;
+    float fw = float(p.fullWidth ? p.fullWidth : uint(p.width));
+    float fh = float(p.fullHeight ? p.fullHeight : uint(p.height));
+    float u = (float(p.originX + xy.x) + 0.5f) / fw;
+    float v = (float(p.originY + xy.y) + 0.5f) / fh;
+    float total = 0.0f;
+    float gradEV = p.burn[0];
+    if (fabs(gradEV) > 1.0e-6f) {
+        float ang = p.burn[3] * (3.14159265358979323846f / 180.0f);
+        float t = (v - 0.5f) * cos(ang) - (u - 0.5f) * sin(ang) + 0.5f;
+        float f = max(p.burn[2], 1.0e-4f);
+        float y0 = p.burn[1] - 0.5f * f;
+        float s = saturate((t - y0) / f);
+        total += gradEV * (0.5f * (1.0f + cos(3.14159265358979323846f * s)));
+    }
+    float radEV = p.burn[4];
+    if (fabs(radEV) > 1.0e-6f) {
+        float dx = u - p.burn[5], dy = v - p.burn[6];
+        float r = sqrt(dx * dx + dy * dy);
+        float f = max(p.burn[8], 1.0e-4f);
+        float r0 = p.burn[7] - 0.5f * f;
+        float s = saturate((r - r0) / f);
+        float mr = 0.5f * (1.0f + cos(3.14159265358979323846f * s));
+        if (p.burn[9] > 0.5f) mr = 1.0f - mr;
+        total += radEV * mr;
+    }
+    return total;
+}
+
 kernel void finishPrint(constant PrintParameters &p [[buffer(0)]],
                         device const float4 *density [[buffer(1)]], device ushort4 *out [[buffer(2)]],
                         device const float4 *noise [[buffer(3)]],
@@ -284,7 +343,10 @@ kernel void finishPrint(constant PrintParameters &p [[buffer(0)]],
         d = applyGrainDensity(d, inv, noise[i].xyz, noiseCoarse[i].xyz, p);
     }
     float3 a = d*inv;
-    if (p.paper) a = develop(tri(light,33,a)+p.paperEV,paper)*triplet(p.support);
+    if (p.paper) {
+        float localEV = p.paperEV + 0.3010299956639812f * evalEnlargerBurnEV(xy, p);
+        a = develop(tri(light,33,a)+localEV,paper)*triplet(p.support);
+    }
     out[i] = display(exp2(tri(view,p.grid,a)),p);
 }
 
@@ -421,19 +483,12 @@ static ushort4 displayScan(float3 value, constant PrintParameters &p, constant S
         s = scanBalance(s, wSh * shW + wMid * midW + wHi * hiW, wSh * shT + wMid * midT + wHi * hiT);
     }
     if (saturation != 100.0f) {
-        float y = dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f));
+        float3 lw = p.outputSpace >= 1 ? float3(0.2289745641f, 0.6917385218f, 0.0792869141f)
+                                       : float3(0.2126390059f, 0.7151686788f, 0.0721923154f);
+        float y = dot(s, lw);
         s = y + (s - y) * (saturation * 0.01f);
     }
-    float l = saturate(dot(s, float3(0.2126390059f, 0.7151686788f, 0.0721923154f)));
-    float edge = max((max3(s.x, s.y, s.z) - l) / max(1.0f - l, 1.0e-12f),
-                     (l - min3(s.x, s.y, s.z)) / max(l, 1.0e-12f));
-    if (edge > 0.85f) {
-        float over = edge - 0.85f;
-        s = l + (s - l) * ((0.85f + 0.15f * over / (0.15f + over)) / edge);
-    }
-    s = saturate(s);
-    float3 code = select(1.055f * pow(s, float3(1.0f / 2.4f)) - 0.055f, 12.92f * s, s <= 0.0031308f);
-    return ushort4(ushort3(rint(code * 65535.0f)), 65535);
+    return encodeDisplay(s, p.outputSpace, p.edrHeadroom);
 }
 
 kernel void finishPrintScan(constant PrintParameters &p [[buffer(0)]],
@@ -452,6 +507,67 @@ kernel void finishPrintScan(constant PrintParameters &p [[buffer(0)]],
         d = applyGrainDensity(d, inv, noise[i].xyz, noiseCoarse[i].xyz, p);
     }
     float3 a = d * inv;
-    if (p.paper) a = develop(tri(light, 33, a) + p.paperEV, paper) * triplet(p.support);
+    if (p.paper) {
+        float localEV = p.paperEV + 0.3010299956639812f * evalEnlargerBurnEV(xy, p);
+        a = develop(tri(light, 33, a) + localEV, paper) * triplet(p.support);
+    }
     out[i] = displayScan(exp2(tri(view, p.grid, a)), p, sp);
+}
+
+kernel void copyPackedToFloat4(constant PrintParameters &p [[buffer(0)]],
+                               device const packed_float3 *src [[buffer(1)]],
+                               device float4 *out [[buffer(2)]],
+                               uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    uint i = xy.y * p.width + xy.x;
+    out[i] = float4(max(float3(src[i]), 0.0f), 0.0f);
+}
+
+kernel void mfGlassBlend(constant PrintParameters &p [[buffer(0)]],
+                         device const packed_float3 *src [[buffer(1)]],
+                         device packed_float3 *out [[buffer(2)]],
+                         device const float4 *sbBuf [[buffer(3)]],
+                         device const float4 *vgBuf [[buffer(4)]],
+                         device const packed_float3 *extVg [[buffer(5)]],
+                         constant GlassPass &g [[buffer(6)]],
+                         uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    uint i = xy.y * p.width + xy.x;
+    float3 base = max(float3(src[i]), 0.0f);
+    float3 sb = sbBuf[i].xyz;
+    float3 vg;
+    if (g.useExternalVg) {
+        float sx = float(g.vgW) / float(max(g.fullW, 1));
+        float sy = float(g.vgH) / float(max(g.fullH, 1));
+        float fx = (float(g.originX + int(xy.x)) + 0.5f) * sx - 0.5f;
+        float fy = (float(g.originY + int(xy.y)) + 0.5f) * sy - 0.5f;
+        int x0 = clamp(int(floor(fx)), 0, g.vgW - 1);
+        int y0 = clamp(int(floor(fy)), 0, g.vgH - 1);
+        int x1 = min(x0 + 1, g.vgW - 1);
+        int y1 = min(y0 + 1, g.vgH - 1);
+        float wx = saturate(fx - float(x0));
+        float wy = saturate(fy - float(y0));
+        float3 v00 = float3(extVg[y0 * g.vgW + x0]);
+        float3 v10 = float3(extVg[y0 * g.vgW + x1]);
+        float3 v01 = float3(extVg[y1 * g.vgW + x0]);
+        float3 v11 = float3(extVg[y1 * g.vgW + x1]);
+        vg = mix(mix(v00, v10, wx), mix(v01, v11, wx), wy);
+    } else {
+        vg = vgBuf[i].xyz;
+    }
+    out[i] = packed_float3(g.keep * base + g.sb * sb + g.vg * vg);
+}
+
+kernel void chemicalAcutance(constant PrintParameters &p [[buffer(0)]],
+                             device float4 *density [[buffer(1)]],
+                             device const float4 *innerBuf [[buffer(2)]],
+                             device const float4 *outerBuf [[buffer(3)]],
+                             constant AcutancePass &a [[buffer(4)]],
+                             uint2 xy [[thread_position_in_grid]]) {
+    if (int(xy.x) >= p.width || int(xy.y) >= p.height) return;
+    uint i = xy.y * p.width + xy.x;
+    float3 d = density[i].xyz;
+    float3 shift = innerBuf[i].xyz - outerBuf[i].xyz;
+    float3 k = float3(a.k[0], a.k[1], a.k[2]);
+    density[i] = float4(d + k * a.knee * tanh(shift * a.invKnee), 0.0f);
 }

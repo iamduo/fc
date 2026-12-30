@@ -229,7 +229,7 @@ struct BatchUndoOperation: Codable, Identifiable, Equatable {
 /// Shared evaluation engine for Copy/Paste, Sync Selected, Relative Adjust, and Match Reference Finish.
 enum ScanBatchEngine {
     static let protectedIntents: Set<String> = ["preserve", "silhouette"]
-    static let negativeOutputs: Set<String> = ["endura", "crystal_archive", "kodak_2383", "lab_scan_m"]
+    static let negativeOutputs: Set<String> = ["endura", "crystal_archive", "kodak_2383", "lab_scan_m", "drum_scan"]
 
     static func evaluate(
         action: ScanBatchActionKind,

@@ -32,6 +32,8 @@ struct MeterKey: Hashable {
     let highlightRecovery: Bool
     let bayerChromaClean: Bool
     let asymmetricDir: Bool
+    let devProcess: DevProcessMode?
+    let sceneLight: SceneLightPrior?
     let autoExposure: Bool
     let rawExposure: RAWExposure?
     let cameraCurve: [Double]?
@@ -52,6 +54,8 @@ struct MeterKey: Hashable {
         highlightRecovery = frame.raw && edit.useHighlightRecovery
         bayerChromaClean = frame.raw && edit.useBayerChromaClean
         asymmetricDir = edit.useAsymmetricDir
+        devProcess = edit.activeDevProcess
+        sceneLight = edit.activeSceneLight
         autoExposure = frame.raw && edit.autoExposure == true
         rawExposure = frame.raw && !autoExposure ? edit.rawExposure : nil
         cameraCurve = edit.cameraExposure(frame).curve
@@ -318,7 +322,8 @@ private final class Film {
     let profile: StockProfile?
     init(_ stock: Stock, draft: VirtualStock? = nil, baseFilm: Film? = nil, oneLight: Bool = false,
          sceneWB: [Double]? = nil, paper: String? = nil, variantID: String? = nil,
-         asymDir: Bool = false, twoPopGrain: Bool = false) throws {
+         asymDir: Bool = false, twoPopGrain: Bool = false,
+         acutanceMode: Int32 = 0, lensGlass: Int32 = 0, devProcess: Int32 = 0, sceneLight: Int32 = 0) throws {
         if let variantID {
             guard stock.slide, draft == nil,
                   let version = stock.variants?.first(where: { $0.id == variantID }) else {
@@ -340,9 +345,14 @@ private final class Film {
             guard draft.valid(for: stock), let base = stock.baseline else { throw Failure("Incompatible Stock Lab profile.") }
             var data = [Double](repeating: 0, count: 777)
             let parent = try baseFilm ?? Film(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode,
-                                              asymDir: asymDir, twoPopGrain: twoPopGrain)
+                                              asymDir: asymDir, twoPopGrain: twoPopGrain,
+                                              acutanceMode: acutanceMode, lensGlass: lensGlass,
+                                              devProcess: devProcess, sceneLight: sceneLight)
             guard let ptr = pad_draft_from(parent.pointer, url.path, draft.controls, &data) else {
                 throw Failure("Could not develop the stock variation.")
+            }
+            if acutanceMode != 0 || lensGlass != 0 || devProcess != 0 || sceneLight != 0 {
+                _ = pad_stock_set_optical_lab(ptr, url.path, acutanceMode, lensGlass, devProcess, sceneLight)
             }
             pointer = ptr
             func rows(_ start: Int, _ count: Int) -> [[Double]] {
@@ -360,10 +370,22 @@ private final class Film {
             let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) }
                 ?? pad_stock_timed_paper_fidelity(url.path, pcode, wb, useAsym, useTwoPop)
             guard let p = loaded else { throw Failure("Could not load \(stock.name).") }
+            if acutanceMode != 0 || lensGlass != 0 || devProcess != 0 || sceneLight != 0 {
+                guard pad_stock_set_optical_lab(p, url.path, acutanceMode, lensGlass, devProcess, sceneLight) == 1 else {
+                    pad_close(p)
+                    throw Failure("Could not configure Optical Lab for \(stock.name).")
+                }
+            }
             pointer = p
         } else {
             guard let p = pad_stock_paper_fidelity(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0,
                                                    useAsym, useTwoPop) else { throw Failure("Could not load \(stock.name).") }
+            if acutanceMode != 0 || lensGlass != 0 || devProcess != 0 || sceneLight != 0 {
+                guard pad_stock_set_optical_lab(p, url.path, acutanceMode, lensGlass, devProcess, sceneLight) == 1 else {
+                    pad_close(p)
+                    throw Failure("Could not configure Optical Lab for \(stock.name).")
+                }
+            }
             pointer = p
         }
     }
@@ -411,7 +433,7 @@ private final class MetalPreview {
 
     deinit { pad_gpu_close(pointer) }
 
-    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32, scan: ScanFinish? = nil) -> CGImage? {
+    func image(_ film: Film, controls: [Double], seed: UInt32, filter: Int32, scan: ScanFinish? = nil, outputSpace: Int32 = 0) -> CGImage? {
         var bytes: UnsafePointer<UInt16>?
         let surface: UnsafeMutableRawPointer?
         if let scan, !scan.isIdentity {
@@ -428,7 +450,8 @@ private final class MetalPreview {
             return nil
         }
         return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
-                       bytesPerRow: w * 8, space: Raster.srgb, bitmapInfo: .init(rawValue: Raster.info),
+                       bytesPerRow: w * 8, space: OutputColorSpace.cgColorSpace(for: outputSpace),
+                       bitmapInfo: .init(rawValue: Raster.info),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }
@@ -474,10 +497,11 @@ private func transformCGImage16(_ image: CGImage, tileOriginX: Int, tileOriginY:
                                    Int32(regionX), Int32(regionY), Int32(regionW), Int32(regionH), dstPtr)
         }
     }
+    let outSpace = image.colorSpace ?? Raster.srgb
     guard let provider = CGDataProvider(dataInfo: nil, data: outBytes, size: outLen,
                                         releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }),
           let outImg = CGImage(width: regionW, height: regionH, bitsPerComponent: 16, bitsPerPixel: 64,
-                               bytesPerRow: regionW * 8, space: Raster.srgb, bitmapInfo: .init(rawValue: Raster.info),
+                               bytesPerRow: regionW * 8, space: outSpace, bitmapInfo: .init(rawValue: Raster.info),
                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     else {
         free(outBytes)
@@ -506,16 +530,29 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
     // Each serial render queue owns its films. Always set the final projection,
     // including on a cache hit after switching back to Lab Scan. Metering uses
     // the unchanged spectral observer and never reads this display matrix.
-    if stock.slide, let pointer = process.pointer {
-        if edit.lightbox {
+    if let pointer = process.pointer {
+        if stock.slide && edit.lightbox {
             guard let matrix = stock.lightbox?.matrix, matrix.count == 9 else { throw Failure("Missing lightbox calibration.") }
-            pad_slide_view(pointer, matrix)
+            _ = pad_stock_set_output_space(pointer, edit.outputSpaceInt, matrix)
         } else {
-            pad_slide_view(pointer, nil)
+            _ = pad_stock_set_output_space(pointer, edit.outputSpaceInt, nil)
+        }
+        if let burn = edit.activeEnlargerBurn {
+            let b10 = burn.params10
+            _ = pad_stock_set_enlarger_burn(pointer, b10)
+        } else {
+            _ = pad_stock_set_enlarger_burn(pointer, nil)
+        }
+        if stock.isBW {
+            _ = pad_stock_set_bw_paper(pointer, edit.effectiveBWGrade, edit.bwToneInt)
         }
     }
     let finish = edit.finish
-    let values = Control.allCases.map { $0 == .paper && !stock.paper ? 0 : edit.total($0, stock) }
+    let values = Control.allCases.map { c -> Double in
+        if c == .paper && !stock.hasPaper { return 0 }
+        if (c == .warmth || c == .tint) && stock.isBW { return 0 }
+        return edit.total(c, stock)
+    }
     var grain = finish.grain
     if let pointer = process.pointer, edit.areaScale(stock) > 0, grain > 0, sourceEdge > max(width, height) {
         let gain = pad_preview_gain(pointer, finish.gate_mm, Int32(sourceEdge), Int32(max(width, height)))
@@ -523,7 +560,9 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
     }
     let controls = values + [grain, finish.halation, finish.diffusion, finish.gate_mm, edit.areaScale(stock)]
     var filter: Int32 = 0
-    if stock.id != "neutral", let lens = edit.lens {
+    if stock.isBW, let bf = edit.activeBWFilter {
+        filter = bf.filterSlot
+    } else if stock.id != "neutral", let lens = edit.lens {
         guard let index = Catalog.shared.lenses.firstIndex(of: lens) else { throw Failure("Missing lens filter.") }
         filter = Int32(index + 1)
     }
@@ -532,7 +571,7 @@ private func renderControls(stock: Stock, process: Film, edit: Edit, width: Int,
 
 // Transfer the 16-bit surface directly to Core Graphics, including when a
 // large native print would otherwise need a second full-sized RGB buffer.
-private func renderSurface(_ w: Int, _ h: Int, paint: (UnsafeMutablePointer<UInt16>) -> Int32) throws -> CGImage? {
+private func renderSurface(_ w: Int, _ h: Int, outputSpace: Int32 = 0, paint: (UnsafeMutablePointer<UInt16>) -> Int32) throws -> CGImage? {
     let size = w * h * 8
     guard let bytes = malloc(size) else { throw RawMemoryFailure(message: "Insufficient memory for the print.") }
     var owned = true
@@ -545,7 +584,8 @@ private func renderSurface(_ w: Int, _ h: Int, paint: (UnsafeMutablePointer<UInt
         releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else { return nil }
     owned = false
     return CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: w * 8,
-                   space: Raster.srgb, bitmapInfo: .init(rawValue: Raster.info), provider: provider,
+                   space: OutputColorSpace.cgColorSpace(for: outputSpace),
+                   bitmapInfo: .init(rawValue: Raster.info), provider: provider,
                    decode: nil, shouldInterpolate: true, intent: .defaultIntent)
 }
 
@@ -571,7 +611,8 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
         guard let image else { throw Failure("Could not develop this film version.") }
         return try framed(image, edit)
     }
-    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter, scan: activeScan) {
+    if let image = metal?.image(process, controls: controls, seed: edit.finish.seed, filter: filter,
+                                scan: activeScan, outputSpace: edit.outputSpaceInt) {
         try Task.checkCancellation()
         return try framed(image, edit)
     }
@@ -590,7 +631,7 @@ private func render(_ rgb: Raster, stock: Stock, process: Film, edit: Edit, reus
         throw Failure("The print could not be developed.")
     }
     try Task.checkCancellation()
-    let image = try result.image()
+    let image = try result.image(outputSpace: edit.outputSpaceInt)
     try Task.checkCancellation()
     return try framed(image, edit)
 }
@@ -649,7 +690,11 @@ private actor NativePrinter {
         material = nil
         let film = try Film(stock, draft: edit.virtual, oneLight: edit.oneLight == true, sceneWB: wb,
                             paper: edit.paper, variantID: edit.independentVariant,
-                            asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
+                            asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain,
+                            acutanceMode: edit.useChemicalAcutance ? 1 : 0,
+                            lensGlass: edit.activeLensGlass?.rawInt ?? 0,
+                            devProcess: edit.activeDevProcess?.rawInt ?? 0,
+                            sceneLight: edit.activeSceneLight?.rawInt ?? 0)
         let tok = nextToken()
         material = (model, tok, film)
         return (tok, film)
@@ -798,7 +843,7 @@ private actor NativePrinter {
                                                         width: frame.width, height: frame.height)
             let activeScan = key.edit.activeScan
             let maybeTile: CGImage? = try withExtendedLifetime((rgb, film)) {
-                try renderSurface(dstW, dstH) { pixels in
+                try renderSurface(dstW, dstH, outputSpace: key.edit.outputSpaceInt) { pixels in
                     if let variant = film.variant {
                         if let activeScan {
                             let params = activeScan.params28()
@@ -900,7 +945,7 @@ actor Darkroom {
     static let shared = Darkroom()
     static let nativeTileEdge = 2880
     private let previewEdge: Int32 = 1440
-    private var variation: (VirtualStock, Bool, String, String, Bool, Bool, Film)?
+    private var variation: (VirtualStock, Bool, String, String, Bool, Bool, String, Film)?
     private var independent: (String, Film)?
     private var films: [String: Film] = [:]
     private var workingCache: [WorkingKey: WorkingEntry] = [:]
@@ -979,7 +1024,8 @@ actor Darkroom {
     }
 
     private func film(_ stock: Stock, _ draft: VirtualStock? = nil, oneLight: Bool = false, sceneWB: [Double]? = nil,
-                      paper: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false) throws -> Film {
+                      paper: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false,
+                      acutanceMode: Int32 = 0, lensGlass: Int32 = 0, devProcess: Int32 = 0, sceneLight: Int32 = 0) throws -> Film {
         let ol = oneLight && stock.hasOneLightEnlarger
         let wb: [Double]? = (!oneLight && stock.usesLabTiming) ? sceneWB.flatMap { $0.count == 3 ? $0 : nil } : nil
         let wbKey = wb.map { String(format: "%.6f,%.6f,%.6f", $0[0], $0[1], $0[2]) } ?? ""
@@ -988,19 +1034,26 @@ actor Darkroom {
         let ad = asymDir && stock.supportsNegativeFidelity
         let tp = twoPopGrain && stock.supportsNegativeFidelity
         let fidTag = (ad || tp) ? "#f:\(ad ? 1 : 0)\(tp ? 1 : 0)" : ""
+        let am: Int32 = stock.id != "neutral" ? acutanceMode : 0
+        let lg: Int32 = stock.id != "neutral" ? lensGlass : 0
+        let dp: Int32 = stock.id != "neutral" ? devProcess : 0
+        let sl: Int32 = stock.id != "neutral" ? sceneLight : 0
+        let optTag = (am != 0 || lg != 0 || dp != 0 || sl != 0) ? "#o:\(am),\(lg),\(dp),\(sl)" : ""
         if let draft {
-            if let (last, lastOL, lastWB, lastP, lastAD, lastTP, film) = variation,
-               last == draft, lastOL == ol, lastWB == wbKey, lastP == pKey, lastAD == ad, lastTP == tp { return film }
+            if let (last, lastOL, lastWB, lastP, lastAD, lastTP, lastOpt, film) = variation,
+               last == draft, lastOL == ol, lastWB == wbKey, lastP == pKey, lastAD == ad, lastTP == tp, lastOpt == optTag { return film }
             // Drop any GPU bindings before a material address can be reused.
             metal = nil
             if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
-            let parent = try film(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let parent = try film(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                                  acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             let result = try Film(stock, draft: draft, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode,
-                                  asymDir: ad, twoPopGrain: tp)
-            variation = (draft, ol, wbKey, pKey, ad, tp, result)
+                                  asymDir: ad, twoPopGrain: tp,
+                                  acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
+            variation = (draft, ol, wbKey, pKey, ad, tp, optTag, result)
             return result
         }
-        let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag
+        let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag + optTag
         let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
         if let result = films[key] { return result }
         if wb != nil {
@@ -1011,13 +1064,16 @@ actor Darkroom {
                 if let lp = labPreview { labPreview = (lp.0, lp.1, nil) }
                 for k in timedKeys { films.removeValue(forKey: k) }
             }
-            let parent = try film(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let parent = try film(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                                  acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             let result = try Film(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode,
-                                  asymDir: ad, twoPopGrain: tp)
+                                  asymDir: ad, twoPopGrain: tp,
+                                  acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             films[key] = result
             return result
         }
-        let result = try Film(stock, oneLight: ol, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
+        let result = try Film(stock, oneLight: ol, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                              acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
         films[key] = result
         return result
     }
@@ -1032,7 +1088,11 @@ actor Darkroom {
             return result
         }
         return try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: sceneWB, paper: edit.paper,
-                        asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
+                        asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain,
+                        acutanceMode: edit.useChemicalAcutance ? 1 : 0,
+                        lensGlass: edit.activeLensGlass?.rawInt ?? 0,
+                        devProcess: edit.activeDevProcess?.rawInt ?? 0,
+                        sceneLight: edit.activeSceneLight?.rawInt ?? 0)
     }
     @discardableResult
     private func cache(_ frame: Frame, _ original: Raster, key: WorkingKey,
@@ -1162,7 +1222,9 @@ actor Darkroom {
         // Lab Tech meters the same parent emulsion for every version.
         // Apply the resolved offsets when the selected coating is printed.
         let stock = try film(def, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, def, rgb),
-                             paper: edit.paper, asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
+                             paper: edit.paper, asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain,
+                             devProcess: edit.activeDevProcess?.rawInt ?? 0,
+                             sceneLight: edit.activeSceneLight?.rawInt ?? 0)
         if item.faces == nil && edit.subject == nil {
             let detected = rgb.faces()
             item.faces = detected
@@ -1241,7 +1303,11 @@ actor Darkroom {
             labPreview = (wkey, rgb, gpu)
         }
         let material = try film(stock, edit.virtual, oneLight: edit.oneLight == true, sceneWB: timingWB(frame, edit, stock, item.raster),
-                                paper: edit.paper, asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain)
+                                paper: edit.paper, asymDir: edit.useAsymmetricDir, twoPopGrain: edit.useTwoPopGrain,
+                                acutanceMode: edit.useChemicalAcutance ? 1 : 0,
+                                lensGlass: edit.activeLensGlass?.rawInt ?? 0,
+                                devProcess: edit.activeDevProcess?.rawInt ?? 0,
+                                sceneLight: edit.activeSceneLight?.rawInt ?? 0)
         guard let profile = material.profile else { throw Failure("Missing layer data.") }
         let result = try render(rgb, stock: stock, process: material, edit: edit, metal: gpu, sourceEdge: max(frame.width,frame.height))
         return (result, profile)

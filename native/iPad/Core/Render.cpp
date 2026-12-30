@@ -1,5 +1,7 @@
 #include "Material.hpp"
 #include "Framing.hpp"
+#include "OpticalLabCore.hpp"
+#include "../../../filmcomputer/ScanKernel.hpp"
 // Compile the released CPU kernel directly. Only the host-side coordination
 // from fast.py lives here. No changes to the Mac renderer or its fingerprint.
 #include "../../../filmcomputer/fast_kernel.cpp"
@@ -42,7 +44,86 @@ extern "C" void *pad_stock(const char *path) {
 }
 extern "C" void pad_slide_view(void *stock, const float *lightbox) {
     auto &m = *static_cast<pad::Material *>(stock);
-    if (m.slide) std::copy_n(lightbox ? lightbox : m.slideScan, 9, m.matrix);
+    if (m.outputSpace != 0) {
+        m.setOutputSpace(m.outputSpace, lightbox);
+    } else if (m.slide) {
+        m.hasCustomLightboxMat = (lightbox != nullptr);
+        if (lightbox) std::copy_n(lightbox, 9, m.customLightboxMat);
+        std::copy_n(lightbox ? lightbox : m.slideScan, 9, m.matrix);
+    }
+}
+extern "C" int pad_stock_set_output_space(void *stock, int outputSpace, const float *lightboxMat) {
+    try {
+        if (!stock) return 0;
+        return static_cast<pad::Material *>(stock)->setOutputSpace(outputSpace, lightboxMat) ? 1 : 0;
+    } catch (...) { return 0; }
+}
+extern "C" void pad_encode_space(const float *linear, int pixels, int outputSpace, uint16_t *rgba) {
+    if (outputSpace <= 1) {
+        // Both sRGB and Apple Display P3 share the exact sRGB transfer curve
+        parallel(pixels, 16384, [&](int lo, int hi) {
+            const float *in = linear + size_t(lo) * 3;
+            uint16_t *out = rgba + size_t(lo) * 4;
+            for (int i = lo; i < hi; i++, in += 3, out += 4) {
+                for (int c = 0; c < 3; c++) {
+                    float v = std::clamp(in[c], 0.f, 1.f);
+                    float code = v <= .0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.f / 2.4f) - .055f;
+                    out[c] = uint16_t(std::lrintf(code * 65535.f));
+                }
+                out[3] = 65535;
+            }
+        });
+        return;
+    }
+    // Rec.2100 ST 2084 PQ from linear Display P3 (1.0 = 203 nits SDR white)
+    static constexpr double m1 = 2610.0 / 16384.0;
+    static constexpr double m2 = 2523.0 / 4096.0 * 128.0;
+    static constexpr double c1 = 3424.0 / 4096.0;
+    static constexpr double c2 = 2413.0 / 4096.0 * 32.0;
+    static constexpr double c3 = 2392.0 / 4096.0 * 32.0;
+    static constexpr double r2020[3][3] = {
+        {0.753833034358478, 0.198597369010988, 0.047569596532401},
+        {0.045743848980320, 0.941777219852823, 0.012478931200021},
+        {-0.001210340352810, 0.017601717343753, 0.983608623064616},
+    };
+    parallel(pixels, 4096, [&](int lo, int hi) {
+        for (int i = lo; i < hi; i++) {
+            double r = linear[3 * i + 0], g = linear[3 * i + 1], b = linear[3 * i + 2];
+            for (int c = 0; c < 3; c++) {
+                double v = std::max(0.0, r2020[c][0] * r + r2020[c][1] * g + r2020[c][2] * b);
+                double y = std::clamp(v * (203.0 / 10000.0), 0.0, 1.0);
+                double lm = std::pow(y, m1);
+                double pq = std::pow((c1 + c2 * lm) / (1.0 + c3 * lm), m2);
+                rgba[4 * i + c] = uint16_t(std::lrint(std::clamp(pq, 0.0, 1.0) * 65535.0));
+            }
+            rgba[4 * i + 3] = 65535;
+        }
+    });
+}
+extern "C" int pad_stock_set_optical_lab(void *stock, const char *fcpPath,
+                                         int acutanceMode, int lensGlass,
+                                         int devProcess, int sceneLight) {
+    try {
+        if (!stock) return 0;
+        return static_cast<pad::Material *>(stock)->applyOpticalLab(
+            fcpPath, acutanceMode, lensGlass, devProcess, sceneLight) ? 1 : 0;
+    } catch (...) { return 0; }
+}
+extern "C" void pad_stock_set_vg_field(void *stock, const float *rgb, int w, int h) {
+    if (!stock) return;
+    static_cast<pad::Material *>(stock)->setVgField(rgb, w, h);
+}
+extern "C" int pad_stock_set_enlarger_burn(void *stock, const float *params10) {
+    try {
+        if (!stock) return 0;
+        return static_cast<pad::Material *>(stock)->setEnlargerBurn(params10) ? 1 : 0;
+    } catch (...) { return 0; }
+}
+extern "C" int pad_stock_set_bw_paper(void *stock, double paperGrade, int bwTone) {
+    try {
+        if (!stock) return 0;
+        return static_cast<pad::Material *>(stock)->setBWPaper(paperGrade, bwTone) ? 1 : 0;
+    } catch (...) { return 0; }
 }
 extern "C" void pad_close(void *p) { delete static_cast<pad::Material*>(p); }
 
@@ -169,23 +250,37 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
     const Optics &o=m.optic;
     double pitch=gate*1000/max(h,w);
     auto field=reinterpret_cast<float*>(out);
-    fc_expose(n,in,out,36,m.exposure(filter).data());
+    vector<float> plane,temp,taps,glassBuf;
+    auto makeKernel=[&](double sigma,int &r) {
+        r=1;
+        if (sigma<.65) taps={float(1-sigma*sigma),float(.5*sigma*sigma)};
+        else if (sigma<=6) { gaussian(sigma,taps); r=int(taps.size())-1; }
+        else {
+            double v=3*sigma*sigma+1;
+            int low=int((sqrt(v)-1)/2)*2+1;
+            int count=int(lrint(4*(v-low*low)/(4*low+4)));
+            taps.resize(4);
+            for (int i=0;i<4;i++) taps[i]=low/2+(i<count);
+            r=-1;
+        }
+    };
+    auto blurInto=[&](float *srcRgb,float *dstPlane,float *tmpPlane,int c,double sigma) {
+        if (sigma<=.001) {
+            for (int i=0;i<n;i++) dstPlane[i]=srcRgb[3*i+c];
+            return;
+        }
+        int r=1;
+        makeKernel(sigma,r);
+        fc_mix(srcRgb,dstPlane,tmpPlane,h,w,c,r,taps.data(),0.f,0);
+    };
+    const Pixel *activeIn = in;
+    if (m.lensGlass > 0) {
+        applyMFGlassCPU(m, reinterpret_cast<const float*>(in), glassBuf, w, h, 0, 0, w, h, plane, temp, blurInto);
+        activeIn = reinterpret_cast<const Pixel*>(glassBuf.data());
+    }
+    fc_expose(n,activeIn,out,36,m.exposure(filter).data());
     {
-        vector<float> plane,temp,taps;
         if (diffusion || halation) { plane.resize(n); temp.resize(n); }
-        auto makeKernel=[&](double sigma,int &r) {
-            r=1;
-            if (sigma<.65) taps={float(1-sigma*sigma),float(.5*sigma*sigma)};
-            else if (sigma<=6) { gaussian(sigma,taps); r=int(taps.size())-1; }
-            else {
-                double v=3*sigma*sigma+1;
-                int low=int((sqrt(v)-1)/2)*2+1;
-                int count=int(lrint(4*(v-low*low)/(4*low+4)));
-                taps.resize(4);
-                for (int i=0;i<4;i++) taps[i]=low/2+(i<count);
-                r=-1;
-            }
-        };
         auto mix=[&](int c,double sigma,double amount,bool inhibit=false) {
             if (!amount || (!inhibit && sigma<=.001)) return;
             int r=1;
@@ -194,15 +289,17 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
         };
         float shift[3];
         for (int c=0;c<3;c++) {
-            double breadth=sqrt(diffusion)/pitch;
-            mix(c,o.scatter[c]*breadth,1.);
-            mix(c,o.tail[c]*breadth,o.fraction[c]);
+            if (m.acutanceMode == 0) {
+                double breadth=sqrt(diffusion)/pitch;
+                mix(c,o.scatter[c]*breadth,1.);
+                mix(c,o.tail[c]*breadth,o.fraction[c]);
+            }
             if (!m.hasSpectralHalation) {
                 double energy=o.energy[c]*halation;
                 mix(c,o.back/pitch,.76*energy);
                 mix(c,o.back*2.6/pitch,.24*energy/(1-.76*energy));
             }
-            shift[c]=m.offsets[c]+logTwo*x[0]+(m.paper?0:m.bias(m.correction[c],x));
+            shift[c]=m.offsets[c]+m.edrOffsetDelta+logTwo*x[0]+(m.paper?0:m.bias(m.correction[c],x));
         }
         if (m.hasSpectralHalation && halation>0) {
             double eff=halation/m.halSliderRef;
@@ -225,9 +322,9 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
                     });
                 }
             };
-            fc_expose(n,in,hbuf.data(),36,m.halTir.at(filter).data());
+            fc_expose(n,activeIn,hbuf.data(),36,m.halTir.at(filter).data());
             for (size_t k=0;k<m.tirWeights.size();k++) accum(m.tirSigmas[k],eff*m.tirWeights[k]);
-            fc_expose(n,in,hbuf.data(),36,m.halPlate.at(filter).data());
+            fc_expose(n,activeIn,hbuf.data(),36,m.halPlate.at(filter).data());
             accum(m.plateSigma,eff);
             float invD[3];
             for (int c=0;c<3;c++) invD[c]=float(1.0/(1.0+eff*m.halRatios[c]));
@@ -244,7 +341,13 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
         } else {
             fc_develop(n,out,shift,m.strength,m.filmCurve.data());
         }
-        for (int c=0;c<3;c++) mix(c,o.local/pitch,o.inhibition[c]*diffusion,true);
+        if (diffusion > 0.0) {
+            if (m.acutanceMode == 1) {
+                applyChemicalAcutanceCPU(m, field, plane, temp, h, w, pitch, diffusion, blurInto);
+            } else {
+                for (int c=0;c<3;c++) mix(c,o.local/pitch,o.inhibition[c]*diffusion,true);
+            }
+        }
     }
     if (grain) {
         if (m.useTwoPopGrain && scale > 0.0) {
@@ -276,8 +379,81 @@ static void render(Material &m,const Pixel *in,Pixel *out,int w,int h,Knobs x,
             fc_grain(field,h,w,keys.data(),int(taps.size())-1,taps.data(),gain,o.correlation,m.finv);
         }
     }
-    fc_finish(n,out,m.finv,m.paper?33:0,printerLUT(m,x),logTwo*x[1],m.paperCurve.data(),
-              m.pinv,filter?81:m.grid,(filter&&!m.fine.empty()?m.fine:m.display).data(),m.matrix);
+    const bool useFine = (filter && !m.fine.empty());
+    if (m.outputSpace == 0 && !(m.paper && m.burnActive)) {
+        fc_finish(n,out,m.finv,m.paper?33:0,printerLUT(m,x),logTwo*x[1],m.paperCurve.data(),
+                  m.pinv,useFine?81:m.grid,(useFine?m.fine:m.display).data(),m.matrix);
+    } else {
+        const fcscan::Quad *qlamp = m.paper ? reinterpret_cast<const fcscan::Quad *>(printerLUT(m, x)) : nullptr;
+        const auto &viewVec = useFine ? m.fine : m.display;
+        const fcscan::Quad *qview = reinterpret_cast<const fcscan::Quad *>(viewVec.data());
+        const int viewN = useFine ? 81 : m.grid;
+        const float paperEV = float(logTwo * x[1]);
+        const bool isP3 = (m.outputSpace >= 1);
+        const bool isEdr = (m.outputSpace >= 2);
+        const float maxVal = isEdr ? float(!m.paper ? m.edrHeadroom : 1.0) : 1.0f;
+        const bool useBurn = (m.paper && m.burnActive);
+        parallel(n, 4096, [&](int lo, int hi) {
+            if (!useBurn) {
+                fcscan::finish_pregamut_range(size_t(lo), size_t(hi), field, m.finv, m.paper ? 33 : 0, qlamp,
+                                              paperEV, m.paperCurve.data(), m.pinv, viewN, qview, m.matrix);
+            } else {
+                for (int i = lo; i < hi; i++) {
+                    float *px = field + 3 * i;
+                    float a = px[0] * m.finv[0];
+                    float b = px[1] * m.finv[1];
+                    float c = px[2] * m.finv[2];
+                    int pxX = i % w, pxY = i / w;
+                    float localEV = paperEV + float(logTwo) * evalEnlargerBurnEV(pxX, pxY, 0, 0, w, h, m.burnActive, m.enlargerBurn);
+                    fcscan::Quad e = fcscan::tri_lut(qlamp, 33, a, b, c);
+                    a = fcscan::curve_lut(e[0] + localEV, 0, m.paperCurve.data()) * m.pinv[0];
+                    b = fcscan::curve_lut(e[1] + localEV, 1, m.paperCurve.data()) * m.pinv[1];
+                    c = fcscan::curve_lut(e[2] + localEV, 2, m.paperCurve.data()) * m.pinv[2];
+                    fcscan::Quad logxyz = fcscan::tri_lut(qview, viewN, a, b, c);
+                    float xv = exp2f(logxyz[0]), yv = exp2f(logxyz[1]), zv = exp2f(logxyz[2]);
+                    px[0] = xv * m.matrix[0] + yv * m.matrix[3] + zv * m.matrix[6];
+                    px[1] = xv * m.matrix[1] + yv * m.matrix[4] + zv * m.matrix[7];
+                    px[2] = xv * m.matrix[2] + yv * m.matrix[5] + zv * m.matrix[8];
+                }
+            }
+            for (int i = lo; i < hi; i++) {
+                float &r = field[3 * i + 0], &g = field[3 * i + 1], &b = field[3 * i + 2];
+                if (!isP3) {
+                    fcscan::gamut_rgb(r, g, b);
+                    continue;
+                }
+                float y = 0.22897456407f * r + 0.69173852184f * g + 0.07928691409f * b;
+                if (isEdr) {
+                    y = max(y, 0.0f);
+                    float low = min(r, min(g, b));
+                    if (low < 0.0f) {
+                        float sc = y / max(y - low, 1e-12f);
+                        r = y + (r - y) * sc;
+                        g = y + (g - y) * sc;
+                        b = y + (b - y) * sc;
+                    }
+                    r = clamp(r, 0.0f, maxVal);
+                    g = clamp(g, 0.0f, maxVal);
+                    b = clamp(b, 0.0f, maxVal);
+                } else {
+                    y = clamp(y, 0.0f, 1.0f);
+                    float mx = max(r, max(g, b));
+                    float mn = min(r, min(g, b));
+                    float edge = max((mx - y) / max(1.0f - y, 1e-12f), (y - mn) / max(y, 1e-12f));
+                    if (edge > 0.85f) {
+                        float ov = edge - 0.85f;
+                        float sc = (0.85f + 0.15f * ov / (0.15f + ov)) / edge;
+                        r = y + (r - y) * sc;
+                        g = y + (g - y) * sc;
+                        b = y + (b - y) * sc;
+                    }
+                    r = clamp(r, 0.0f, 1.0f);
+                    g = clamp(g, 0.0f, 1.0f);
+                    b = clamp(b, 0.0f, 1.0f);
+                }
+            }
+        });
+    }
 }
 } // namespace pad
 

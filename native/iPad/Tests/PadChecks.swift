@@ -931,7 +931,7 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 39)
+        XCTAssertEqual(frame.stocks.count, 42)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
@@ -942,14 +942,15 @@ import XCTest
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 39)
+        XCTAssertEqual(results.count, 42)
     }
 
     func testUnderReviewStocks() async throws {
         let frame = try await fixture()
         let review = frame.stocks.filter(\.isUnderReview)
         XCTAssertEqual(review.count, 26)
-        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview }.count, 13)
+        XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview && !$0.isBW }.count, 13)
+        XCTAssertEqual(frame.stocks.filter(\.isBW).count, 3)
         let subgroups = Stock.underReviewSubgroups(in: frame.stocks)
         XCTAssertEqual(subgroups.map(\.0), [.colorNegative, .cinema, .reversal])
         XCTAssertEqual(subgroups.map(\.1.count), [12, 7, 7])
@@ -3302,10 +3303,10 @@ import XCTest
             frame: frame, edit: compareEdit, decision: fixedDecision,
             compareMode: .saved, draftScan: finish2383
         )
-        XCTAssertEqual(sameTiles.map(\.appliedScan), [finish2383, finish2383, finish2383, finish2383])
-        XCTAssertEqual(savedTiles.map(\.appliedScan), [finishEndura, finishCA, finish2383, nil])
-        XCTAssertEqual(savedTiles.map(\.hasSavedFinish), [true, true, true, false])
-        XCTAssertEqual(savedTiles.map(\.isActive), [false, false, true, false])
+        XCTAssertEqual(sameTiles.map(\.appliedScan), [finish2383, finish2383, finish2383, finish2383, finish2383])
+        XCTAssertEqual(savedTiles.map(\.appliedScan), [finishEndura, finishCA, finish2383, nil, nil])
+        XCTAssertEqual(savedTiles.map(\.hasSavedFinish), [true, true, true, false, false])
+        XCTAssertEqual(savedTiles.map(\.isActive), [false, false, true, false, false])
         XCTAssertGreaterThan(meanAbsDiff(sameTiles[0].image, savedTiles[0].image), 150.0, "Endura must differ between Same and Saved modes")
         XCTAssertEqual(maxChannelDiff(sameTiles[2].image, savedTiles[2].image), 0, "Active Kodak 2383 must match between Same and Saved modes")
 
@@ -5849,5 +5850,95 @@ import XCTest
         let sSrc = try XCTUnwrap(CGImageSourceCreateWithURL(stripped[0] as CFURL, nil))
         let sProps = (CGImageSourceCopyPropertiesAtIndex(sSrc, 0, nil) as? [CFString: Any]) ?? [:]
         XCTAssertNil((sProps[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFMake])
+    }
+
+    func testOpticalLabDisplayOutputDrumScanAndBWSheet() async throws {
+        let frame = try await fixture()
+        let cpu = Darkroom(backend: .cpu)
+        let gpu = Darkroom(backend: .metal)
+
+        // 1. Optical Lab controls (MF2A Acutance, MF2B Glass, MF4A/T2.2 Push/Pull, T1.1 Scene Light) + 4x5 Drum Scan + Enlarger Dodge & Burn
+        let negIdx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "negative" })
+        var baseNeg = Edit(index: negIdx, assisted: false)
+        let baseImg = try await cpu.develop(frame, baseNeg)
+
+        var labEdit = baseNeg
+        labEdit.chemicalAcutance = true
+        labEdit.lensGlass = .vintage
+        labEdit.devProcess = .push1
+        labEdit.sceneLight = .warmLed
+        labEdit.paper = "drum_scan"
+        labEdit.enlargerBurn = EnlargerBurn(grad_ev: 0.75, grad_y: 0.5, grad_feather: 0.25, grad_angle: 0,
+                                            rad_ev: -0.40, rad_x: 0.5, rad_y: 0.5, rad_radius: 0.3,
+                                            rad_feather: 0.2, rad_invert: false)
+        let labCpu = try await cpu.develop(frame, labEdit)
+        let labGpu = try await gpu.develop(frame, labEdit)
+        XCTAssertGreaterThan(meanAbsDiff(baseImg, labCpu), 50.0, "Optical lab + drum scan + burn must change rendering")
+        XCTAssertLessThan(meanAbsDiff(labCpu, labGpu), 4.0, "CPU and Metal must agree with Optical Lab + Drum Scan + Burn")
+
+        let labDec = try await cpu.resolve(frame, labEdit)
+        let labRecipe = Recipe(frame, edit: labEdit, decision: labDec)
+        let labDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(labRecipe))
+        let labReplayed = try labDecoded.replay(on: frame)
+        XCTAssertEqual(labReplayed.chemicalAcutance, true)
+        XCTAssertEqual(labReplayed.lensGlass, .vintage)
+        XCTAssertEqual(labReplayed.devProcess, .push1)
+        XCTAssertEqual(labReplayed.sceneLight, .warmLed)
+        XCTAssertEqual(labReplayed.paper, "drum_scan")
+        XCTAssertEqual(labReplayed.enlargerBurn, labEdit.enlargerBurn)
+
+        // 2. Display P3 & Optical EDR (Rec.2100 PQ) rendering + export + JPEG fallback
+        let slideIdx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "ektachrome100" })
+        var edrEdit = Edit(index: slideIdx, assisted: false)
+        edrEdit.slideView = "lightbox"
+        edrEdit.outputSpace = .edr25
+        let edrCpu = try await cpu.develop(frame, edrEdit)
+        let edrGpu = try await gpu.develop(frame, edrEdit)
+        XCTAssertEqual(edrCpu.colorSpace?.name, CGColorSpace.itur_2100_PQ)
+        XCTAssertEqual(edrGpu.colorSpace?.name, CGColorSpace.itur_2100_PQ)
+        XCTAssertLessThan(meanAbsDiff(edrCpu, edrGpu), 4.0, "CPU and Metal must agree in Optical EDR 2.5x")
+
+        let pngEDR = try await cpu.export(frame, edrEdit, format: .png, sidecar: true)
+        defer { try? FileManager.default.removeItem(at: pngEDR[0].deletingLastPathComponent()) }
+        let pngSrc = try XCTUnwrap(CGImageSourceCreateWithURL(pngEDR[0] as CFURL, nil))
+        let pngCG = try XCTUnwrap(CGImageSourceCreateImageAtIndex(pngSrc, 0, nil))
+        XCTAssertEqual(pngCG.colorSpace?.name, CGColorSpace.itur_2100_PQ)
+        let edrReplayed = try await cpu.readRecipe(pngEDR[1], for: frame)
+        XCTAssertEqual(edrReplayed.outputSpace, OutputColorSpace.edr25)
+
+        // JPEG export of EDR falls back safely to Display P3 (never broken 8-bit PQ)
+        let jpgEDR = try await cpu.export(frame, edrEdit, format: .jpeg, sidecar: false)
+        defer { try? FileManager.default.removeItem(at: jpgEDR[0].deletingLastPathComponent()) }
+        let jpgSrc = try XCTUnwrap(CGImageSourceCreateWithURL(jpgEDR[0] as CFURL, nil))
+        let jpgCG = try XCTUnwrap(CGImageSourceCreateImageAtIndex(jpgSrc, 0, nil))
+        XCTAssertEqual(jpgCG.colorSpace?.name, CGColorSpace.displayP3)
+
+        // 3. 81-Band Spectral B&W Sheet Film + Wratten Filters + Multigrade Baryta Fiber Paper
+        for bwID in ["acros100", "trix400", "delta100"] {
+            let idx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == bwID })
+            XCTAssertTrue(frame.stocks[idx].isBW)
+            XCTAssertTrue(frame.stocks[idx].hasPaper)
+            XCTAssertFalse(frame.stocks[idx].paper)
+            var bwEdit = Edit(index: idx, assisted: false)
+            bwEdit.bwFilter = .w25
+            bwEdit.bwGrade = 3.5
+            bwEdit.bwTone = .seleniumFB
+            bwEdit.enlargerBurn = EnlargerBurn(grad_ev: 0.6, grad_y: 0.45, grad_feather: 0.25, grad_angle: 0,
+                                               rad_ev: 0, rad_x: 0.5, rad_y: 0.5, rad_radius: 0.3,
+                                               rad_feather: 0.2, rad_invert: false)
+            let bwCpu = try await cpu.develop(frame, bwEdit)
+            let bwGpu = try await gpu.develop(frame, bwEdit)
+            XCTAssertLessThan(meanAbsDiff(bwCpu, bwGpu), 4.0, "CPU and Metal must agree for B&W \(bwID)")
+
+            let bwDec = try await cpu.resolve(frame, bwEdit)
+            let bwRecipe = Recipe(frame, edit: bwEdit, decision: bwDec)
+            let bwDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(bwRecipe))
+            let bwReplayed = try bwDecoded.replay(on: frame)
+            XCTAssertEqual(bwReplayed.index, idx)
+            XCTAssertEqual(bwReplayed.bwFilter, .w25)
+            XCTAssertEqual(bwReplayed.bwGrade ?? 2.0, 3.5, accuracy: 1e-4)
+            XCTAssertEqual(bwReplayed.bwTone, .seleniumFB)
+            XCTAssertEqual(bwReplayed.enlargerBurn, bwEdit.enlargerBurn)
+        }
     }
 }

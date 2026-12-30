@@ -47,6 +47,8 @@ struct MacStock: Decodable {
 
     var parent: String { id == "ektachrome100" ? "reversal" : id }
     var paper: Bool { family == "Negative" }
+    var isBW: Bool { family == "B&W" }
+    var hasPaper: Bool { paper || isBW }
     var slide: Bool { family == "Reversal" }
     var instant: Bool { family == "Instant" }
     var isCustom: Bool { grainModel == nil && id != "neutral" }
@@ -80,6 +82,10 @@ struct MacCatalog: Decodable {
     let fidelityFastModel: String?
     let partialHighlightModel: String?
     let bayerChromaCleanModel: String?
+    let opticalLabModel: String?
+    let displayOutputModel: String?
+    let enlargerBurnModel: String?
+    let bwModel: String?
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -406,10 +412,10 @@ private final class MacRaster {
         return out
     }
 
-    func encodeRGBA16() -> Data {
+    func encodeRGBA16(outputSpace: Int32 = 0) -> Data {
         var out = Data(count: count * 8)
         out.withUnsafeMutableBytes { buf in
-            pad_encode(data, Int32(count), buf.bindMemory(to: UInt16.self).baseAddress!)
+            pad_encode_space(data, Int32(count), outputSpace, buf.bindMemory(to: UInt16.self).baseAddress!)
         }
         return out
     }
@@ -433,7 +439,8 @@ private final class MacFilm {
 
     init(_ stock: MacStock, draft: VirtualStock? = nil, baseFilm: MacFilm? = nil,
          oneLight: Bool = false, sceneWB: [Double]? = nil, paper: String? = nil,
-         variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false) throws {
+         variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false,
+         acutanceMode: Int32 = 0, lensGlass: Int32 = 0, devProcess: Int32 = 0, sceneLight: Int32 = 0) throws {
         if let variantID {
             guard stock.slide, draft == nil,
                   let ver = stock.variants?.first(where: { $0.id == variantID }) else {
@@ -459,9 +466,14 @@ private final class MacFilm {
             }
             var data = [Double](repeating: 0, count: 777)
             let parent = try baseFilm ?? MacFilm(stock, oneLight: oneLight, sceneWB: sceneWB, paper: pcode,
-                                                 asymDir: asymDir, twoPopGrain: twoPopGrain)
+                                                 asymDir: asymDir, twoPopGrain: twoPopGrain,
+                                                 acutanceMode: acutanceMode, lensGlass: lensGlass,
+                                                 devProcess: devProcess, sceneLight: sceneLight)
             guard let ptr = pad_draft_from(parent.pointer, url.path, draft.macControls, &data) else {
                 throw Problem("Could not develop the stock variation.")
+            }
+            if acutanceMode != 0 || lensGlass != 0 || devProcess != 0 || sceneLight != 0 {
+                _ = pad_stock_set_optical_lab(ptr, url.path, acutanceMode, lensGlass, devProcess, sceneLight)
             }
             pointer = ptr
             func rows(_ start: Int, _ count: Int) -> [[Double]] {
@@ -484,11 +496,23 @@ private final class MacFilm {
             let loaded = baseFilm.flatMap { pad_stock_timed_from($0.pointer, wb) }
                 ?? pad_stock_timed_paper_fidelity(url.path, pcode, wb, useAsym, useTwoPop)
             guard let p = loaded else { throw Problem("Could not load \(stock.name).") }
+            if acutanceMode != 0 || lensGlass != 0 || devProcess != 0 || sceneLight != 0 {
+                guard pad_stock_set_optical_lab(p, url.path, acutanceMode, lensGlass, devProcess, sceneLight) == 1 else {
+                    pad_close(p)
+                    throw Problem("Could not configure Optical Lab for \(stock.name).")
+                }
+            }
             pointer = p
         } else {
             guard let p = pad_stock_paper_fidelity(url.path, pcode, (oneLight && stock.hasOneLightEnlarger) ? 1 : 0,
                                                    useAsym, useTwoPop) else {
                 throw Problem("Could not load \(stock.name).")
+            }
+            if acutanceMode != 0 || lensGlass != 0 || devProcess != 0 || sceneLight != 0 {
+                guard pad_stock_set_optical_lab(p, url.path, acutanceMode, lensGlass, devProcess, sceneLight) == 1 else {
+                    pad_close(p)
+                    throw Problem("Could not configure Optical Lab for \(stock.name).")
+                }
             }
             pointer = p
         }
@@ -535,12 +559,14 @@ private struct MacRGBA16 {
     var w: Int
     var h: Int
     var data: Data
+    var outputSpace: Int32 = 0
 
     func cgImage(interpolate: Bool = true) throws -> CGImage {
+        let cs = OutputColorSpace.cgColorSpace(for: outputSpace)
         guard w > 0, h > 0, data.count == w * h * 8,
               let provider = CGDataProvider(data: data as CFData),
               let img = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
-                                bytesPerRow: w * 8, space: MacRaster.srgb,
+                                bytesPerRow: w * 8, space: cs,
                                 bitmapInfo: CGBitmapInfo(rawValue: MacRaster.bitmapInfo),
                                 provider: provider, decode: nil, shouldInterpolate: interpolate,
                                 intent: .relativeColorimetric) else {
@@ -586,7 +612,7 @@ private struct MacRGBA16 {
                     }
                 }
             }
-            return MacRGBA16(w: rw, h: rh, data: out)
+            return MacRGBA16(w: rw, h: rh, data: out, outputSpace: outputSpace)
         }
         guard let crop else { return self }
         let rect = Framing(crop).pixels(CGSize(width: w, height: h))
@@ -608,7 +634,7 @@ private struct MacRGBA16 {
                 }
             }
         }
-        return MacRGBA16(w: cw, h: ch, data: out)
+        return MacRGBA16(w: cw, h: ch, data: out, outputSpace: outputSpace)
     }
 
     func resized(maxEdge: Int) -> MacRGBA16 {
@@ -616,14 +642,15 @@ private struct MacRGBA16 {
         let ratio = Double(maxEdge) / Double(max(w, h))
         let dw = max(1, Int((Double(w) * ratio).rounded(.toNearestOrEven)))
         let dh = max(1, Int((Double(h) * ratio).rounded(.toNearestOrEven)))
+        let cs = OutputColorSpace.cgColorSpace(for: outputSpace)
         guard let img = try? cgImage(),
               let ctx = CGContext(data: nil, width: dw, height: dh, bitsPerComponent: 16,
-                                  bytesPerRow: dw * 8, space: MacRaster.srgb,
+                                  bytesPerRow: dw * 8, space: cs,
                                   bitmapInfo: MacRaster.bitmapInfo),
               let ptr = ctx.data else { return self }
         ctx.interpolationQuality = .high
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: dw, height: dh))
-        return MacRGBA16(w: dw, h: dh, data: Data(bytes: ptr, count: dw * dh * 8))
+        return MacRGBA16(w: dw, h: dh, data: Data(bytes: ptr, count: dw * dh * 8), outputSpace: outputSpace)
     }
 
     func exposureWarnings() -> [String: Double] {
@@ -805,6 +832,10 @@ private struct MacSettings: Equatable {
     var slide_stock: String = "ektachrome100"
     var negative_stock: String = "portra400"
     var instant_stock: String = "fp100c"
+    var bw_stock: String = "acros100"
+    var bw_filter: BWContrastFilter? = nil
+    var bw_grade: Double? = nil
+    var bw_tone: BWPaperTone? = nil
     var filter_81c: Bool = false
     var virtual: VirtualStock? = nil
     var stock_grain: Bool = false
@@ -824,13 +855,33 @@ private struct MacSettings: Equatable {
     var asymmetric_dir: Bool = false
     var two_pop_grain: Bool = false
     var bayer_chroma_clean: Bool = false
+    var chemical_acutance: Bool = false
+    var lens_glass: LensGlassMode? = nil
+    var dev_process: DevProcessMode? = nil
+    var scene_light: SceneLightPrior? = nil
+    var output_space: OutputColorSpace? = nil
+    var enlarger_burn: EnlargerBurn? = nil
     var scan: ScanFinish? = nil
+
+    var acutanceModeInt: Int32 { (material != "neutral" && chemical_acutance) ? 1 : 0 }
+    var lensGlassInt: Int32 { material != "neutral" ? (lens_glass?.rawInt ?? 0) : 0 }
+    var devProcessInt: Int32 { material != "neutral" ? (dev_process?.rawInt ?? 0) : 0 }
+    var sceneLightInt: Int32 { material != "neutral" ? (scene_light?.rawInt ?? 0) : 0 }
+    var outputSpaceInt: Int32 { material != "neutral" ? (output_space?.rawInt ?? 0) : 0 }
+    var effectiveBWGrade: Double { bw_grade ?? 2.0 }
+    var bwToneInt: Int32 { material == "bw" ? (bw_tone?.rawInt ?? 0) : 0 }
+    var activeEnlargerBurn: EnlargerBurn? {
+        guard (material == "negative" || material == "bw"), let b = enlarger_burn, b.isActive else { return nil }
+        return b
+    }
+    var useOpticalLab: Bool { acutanceModeInt != 0 || lensGlassInt != 0 || devProcessInt != 0 || sceneLightInt != 0 }
 
     var stockID: String {
         switch material {
         case "reversal": return slide_stock
         case "negative": return negative_stock == "portra400" ? "negative" : negative_stock
         case "instant": return instant_stock
+        case "bw": return bw_stock
         default: return material
         }
     }
@@ -886,7 +937,7 @@ private struct MacSettings: Equatable {
 
     var activeManual: MacControls {
         var m = manual
-        if material != "negative" { m.print_ev = 0 }
+        if material != "negative" && material != "bw" { m.print_ev = 0 }
         return m
     }
 
@@ -945,6 +996,31 @@ private struct MacSettings: Equatable {
         if lightbox {
             digest = sha256Hex(digest + cat.slideViewModel + "lightbox")
         }
+        if useOpticalLab {
+            let optTag = cat.opticalLabModel ?? ""
+            if acutanceModeInt != 0 { digest = sha256Hex(digest + optTag + "chemical-acutance-v1") }
+            if let g = lens_glass { digest = sha256Hex(digest + optTag + "lens-glass-\(g.rawValue)-v1") }
+            if let d = dev_process { digest = sha256Hex(digest + optTag + "dev-process-\(d.rawValue)-v1") }
+            if let l = scene_light { digest = sha256Hex(digest + optTag + "scene-light-\(l.rawValue)-v1") }
+        }
+        if let cs = output_space, material != "neutral" {
+            let dispTag = cat.displayOutputModel ?? ""
+            digest = sha256Hex(digest + dispTag + "output-space-\(cs.rawValue)-v1")
+        }
+        if activeEnlargerBurn != nil {
+            let burnTag = cat.enlargerBurnModel ?? ""
+            digest = sha256Hex(digest + burnTag + "enlarger-burn-v1")
+        }
+        if material == "bw" {
+            let bwTag = cat.bwModel ?? ""
+            if let bf = bw_filter { digest = sha256Hex(digest + bwTag + "bw-filter-\(bf.rawValue)-v1") }
+            if let bg = bw_grade, abs(bg - 2.0) > 1e-6 {
+                digest = sha256Hex(digest + bwTag + String(format: "bw-grade-%.2f-v1", bg))
+            }
+            if let bt = bw_tone, bt != .neutralFB {
+                digest = sha256Hex(digest + bwTag + "bw-tone-\(bt.rawValue)-v1")
+            }
+        }
         return digest
     }
 
@@ -998,6 +1074,20 @@ private struct MacSettings: Equatable {
         if useAsymmetricDir { out["asymmetric_dir"] = true }
         if useTwoPopGrain { out["two_pop_grain"] = true }
         if useBayerChromaClean { out["bayer_chroma_clean"] = true }
+        if material != "neutral" {
+            if chemical_acutance { out["chemical_acutance"] = true }
+            if let g = lens_glass { out["lens_glass"] = g.rawValue }
+            if let d = dev_process { out["dev_process"] = d.rawValue }
+            if let l = scene_light { out["scene_light"] = l.rawValue }
+            if let cs = output_space { out["output_space"] = cs.rawValue }
+            if let b = activeEnlargerBurn { out["enlarger_burn"] = b.canonicalDict() }
+            if material == "bw" {
+                if bw_stock != "acros100" { out["bw_stock"] = bw_stock }
+                if let bf = bw_filter { out["bw_filter"] = bf.rawValue }
+                if let bg = bw_grade, abs(bg - 2.0) > 1e-6 { out["bw_grade"] = (bg * 100).rounded() / 100 }
+                if let bt = bw_tone, bt != .neutralFB { out["bw_tone"] = bt.rawValue }
+            }
+        }
         if lightbox { out["slide_view"] = "lightbox" }
         if let lens_filter { out["lens_filter"] = lens_filter.rawValue }
         if one_light { out["one_light"] = true }
@@ -1026,7 +1116,7 @@ private struct MacSettings: Equatable {
         }
         var s = MacSettings()
         if let m = merged["material"] as? String { s.material = m }
-        guard ["neutral", "negative", "reversal", "instant", "original"].contains(s.material) else {
+        guard ["neutral", "negative", "reversal", "instant", "original", "bw"].contains(s.material) else {
             throw Problem("Unknown film material.")
         }
         if let a = merged["assist"] as? Bool { s.assist = a }
@@ -1037,10 +1127,12 @@ private struct MacSettings: Equatable {
         if let sl = merged["slide_stock"] as? String { s.slide_stock = sl }
         if let ng = merged["negative_stock"] as? String { s.negative_stock = ng }
         if let ins = merged["instant_stock"] as? String { s.instant_stock = ins }
+        if let bw = merged["bw_stock"] as? String { s.bw_stock = bw }
         guard let stock = MacCatalog.shared.stock(id: s.stockID),
               stock.paper == (s.material == "negative"),
               stock.slide == (s.material == "reversal"),
-              stock.instant == (s.material == "instant") else {
+              stock.instant == (s.material == "instant"),
+              stock.isBW == (s.material == "bw") else {
             throw Problem("Invalid film stock selection.")
         }
         if let f81 = merged["filter_81c"] as? Bool { s.filter_81c = f81 }
@@ -1111,6 +1203,44 @@ private struct MacSettings: Equatable {
             s.bayer_chroma_clean = bc && defaultFid
         } else {
             s.bayer_chroma_clean = defaultFid
+        }
+        if let ca = merged["chemical_acutance"] as? Bool { s.chemical_acutance = ca && s.material != "neutral" }
+        if let gs = merged["lens_glass"] as? String, !gs.isEmpty, gs != "off" {
+            guard let g = LensGlassMode(rawValue: gs) else { throw Problem("Unknown lens glass mode.") }
+            s.lens_glass = s.material != "neutral" ? g : nil
+        }
+        if let ds = merged["dev_process"] as? String, !ds.isEmpty, ds != "normal" {
+            guard let d = DevProcessMode(rawValue: ds) else { throw Problem("Unknown development process.") }
+            s.dev_process = s.material != "neutral" ? d : nil
+        }
+        if let ls = merged["scene_light"] as? String, !ls.isEmpty, ls != "daylight" {
+            guard let l = SceneLightPrior(rawValue: ls) else { throw Problem("Unknown scene light prior.") }
+            s.scene_light = s.material != "neutral" ? l : nil
+        }
+        if let cs = merged["output_space"] as? String, !cs.isEmpty, cs != "srgb" {
+            guard let space = OutputColorSpace(rawValue: cs) else { throw Problem("Unknown output color space.") }
+            s.output_space = s.material != "neutral" ? space : nil
+        }
+        if let burnObj = merged["enlarger_burn"] as? Object {
+            let data = try JSONSerialization.data(withJSONObject: burnObj)
+            let b = try JSONDecoder().decode(EnlargerBurn.self, from: data)
+            guard EnlargerBurn.valid(b) else { throw Problem("Enlarger dodge/burn values are out of range.") }
+            s.enlarger_burn = ((s.material == "negative" || s.material == "bw") && b.isActive) ? b : nil
+        }
+        if s.material == "bw" {
+            if let bfs = merged["bw_filter"] as? String, !bfs.isEmpty, bfs != "bare" {
+                guard let bf = BWContrastFilter(rawValue: bfs) else { throw Problem("Unknown B&W Wratten filter.") }
+                s.bw_filter = bf
+            }
+            if let bg = jsonNumber(merged["bw_grade"]) {
+                guard (0.0...5.0).contains(bg) else { throw Problem("B&W paper grade must be between 0.0 and 5.0.") }
+                let rounded = (bg * 100).rounded() / 100
+                s.bw_grade = abs(rounded - 2.0) > 1e-6 ? rounded : nil
+            }
+            if let bts = merged["bw_tone"] as? String, !bts.isEmpty, bts != "neutral_fb" {
+                guard let bt = BWPaperTone(rawValue: bts) else { throw Problem("Unknown B&W fiber paper tone.") }
+                s.bw_tone = bt
+            }
         }
         s.manual = try MacControls.parse(merged["manual"])
         let limits = [6.0, 4.0, 2.0, 2.0]
@@ -1287,7 +1417,7 @@ private struct MacRecipe {
         if !cfg.assist && suggested != MacControls() {
             throw Problem("A manual recipe cannot contain automated adjustments.")
         }
-        if cfg.material != "negative" && suggested.print_ev != 0 {
+        if cfg.material != "negative" && cfg.material != "bw" && suggested.print_ev != 0 {
             throw Problem("Positive media have no paper.")
         }
         for (v, m) in zip(suggested.vector, [1.01, 0.5, 0.13, 0.10]) {
@@ -1370,6 +1500,8 @@ private struct MeterCacheKey: Hashable {
     let sceneWB: [Double]?
     let paper: String?
     let asymmetricDir: Bool
+    let devProcess: Int32
+    let sceneLight: Int32
 }
 
 private final class OpenedMacPhoto {
@@ -1494,7 +1626,8 @@ final class NativeMacEngine: @unchecked Sendable {
 
     private func obtainFilm(_ stock: MacStock, virtual: VirtualStock? = nil, oneLight: Bool = false,
                             sceneWB: [Double]? = nil, paper: String? = nil,
-                            variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false) throws -> (UInt64, MacFilm) {
+                            variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false,
+                            acutanceMode: Int32 = 0, lensGlass: Int32 = 0, devProcess: Int32 = 0, sceneLight: Int32 = 0) throws -> (UInt64, MacFilm) {
         if let variantID {
             let key = "\(stock.id)@variant:\(variantID)"
             if let (lastKey, f) = independentFilm, lastKey == key { return (0, f) }
@@ -1511,18 +1644,25 @@ final class NativeMacEngine: @unchecked Sendable {
         let ad = asymDir && stock.supportsNegativeFidelity
         let tp = twoPopGrain && stock.supportsNegativeFidelity
         let fidTag = (ad || tp) ? "#f:\(ad ? 1 : 0)\(tp ? 1 : 0)" : ""
+        let am: Int32 = stock.id != "neutral" ? acutanceMode : 0
+        let lg: Int32 = stock.id != "neutral" ? lensGlass : 0
+        let dp: Int32 = stock.id != "neutral" ? devProcess : 0
+        let sl: Int32 = stock.id != "neutral" ? sceneLight : 0
+        let optTag = (am != 0 || lg != 0 || dp != 0 || sl != 0) ? "#o:\(am),\(lg),\(dp),\(sl)" : ""
         if let virtual {
-            let vKey = "\(stock.id)#\(virtual.fingerprint)#\(ol)#\(wbKey)#\(pKey)\(fidTag)"
+            let vKey = "\(stock.id)#\(virtual.fingerprint)#\(ol)#\(wbKey)#\(pKey)\(fidTag)\(optTag)"
             if let (lastKey, tok, f) = variationFilm, lastKey == vKey { return (tok, f) }
             dropAllMetalPreviews()
-            let (_, parent) = try obtainFilm(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let (_, parent) = try obtainFilm(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                                             acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             let f = try MacFilm(stock, draft: virtual, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode,
-                                asymDir: ad, twoPopGrain: tp)
+                                asymDir: ad, twoPopGrain: tp,
+                                acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             let tok = nextToken()
             variationFilm = (vKey, tok, f)
             return (tok, f)
         }
-        let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag
+        let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag + optTag
         let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
         if let hit = films[key] { return hit }
         if films.count >= 24 {
@@ -1531,10 +1671,13 @@ final class NativeMacEngine: @unchecked Sendable {
         }
         let f: MacFilm
         if wb != nil {
-            let (_, parent) = try obtainFilm(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
-            f = try MacFilm(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            let (_, parent) = try obtainFilm(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                                             acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
+            f = try MacFilm(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                            acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
         } else {
-            f = try MacFilm(stock, oneLight: ol, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp)
+            f = try MacFilm(stock, oneLight: ol, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp,
+                            acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
         }
         let tok = nextToken()
         films[key] = (tok, f)
@@ -1710,7 +1853,9 @@ final class NativeMacEngine: @unchecked Sendable {
             oneLight: cfg.one_light,
             sceneWB: wb,
             paper: cfg.activePaper,
-            asymmetricDir: cfg.useAsymmetricDir
+            asymmetricDir: cfg.useAsymmetricDir,
+            devProcess: cfg.devProcessInt,
+            sceneLight: cfg.sceneLightInt
         )
         if let (dec, sceneDict) = meterCache[mKey] {
             return MacRecipe(
@@ -1726,7 +1871,9 @@ final class NativeMacEngine: @unchecked Sendable {
             )
         }
         let (_, film) = try obtainFilm(stock, oneLight: cfg.one_light, sceneWB: wb, paper: cfg.activePaper,
-                                       asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain)
+                                       asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain,
+                                       acutanceMode: cfg.acutanceModeInt, lensGlass: cfg.lensGlassInt,
+                                       devProcess: cfg.devProcessInt, sceneLight: cfg.sceneLightInt)
         if photo.faces == nil && cfg.subject == nil {
             photo.faces = photo.working.faces()
         }
@@ -1794,14 +1941,27 @@ final class NativeMacEngine: @unchecked Sendable {
                                 nativeMaxEdge: Int) throws -> ([Double], Int32) {
         let cfg = recipe.settings
         let stock = cfg.stock
-        if stock.slide, let ptr = film.pointer {
-            if cfg.lightbox {
+        if let ptr = film.pointer {
+            var lbMat: [Float]? = nil
+            if stock.slide && cfg.lightbox {
                 guard let mat = stock.lightbox?.matrix, mat.count == 9 else {
                     throw Problem("Missing lightbox calibration.")
                 }
-                pad_slide_view(ptr, mat)
+                lbMat = mat
+            }
+            if let lbMat {
+                _ = pad_stock_set_output_space(ptr, cfg.outputSpaceInt, lbMat)
             } else {
-                pad_slide_view(ptr, nil)
+                _ = pad_stock_set_output_space(ptr, cfg.outputSpaceInt, nil)
+            }
+            if let burn = cfg.activeEnlargerBurn {
+                let b10 = burn.params10
+                _ = pad_stock_set_enlarger_burn(ptr, b10)
+            } else {
+                _ = pad_stock_set_enlarger_burn(ptr, nil)
+            }
+            if stock.isBW {
+                _ = pad_stock_set_bw_paper(ptr, cfg.effectiveBWGrade, cfg.bwToneInt)
             }
         }
         let fin = cfg.finish
@@ -1814,9 +1974,9 @@ final class NativeMacEngine: @unchecked Sendable {
         }
         let controls = [
             totals.film_ev,
-            stock.paper ? totals.print_ev : 0.0,
-            totals.warmth,
-            totals.tint,
+            stock.hasPaper ? totals.print_ev : 0.0,
+            stock.isBW ? 0.0 : totals.warmth,
+            stock.isBW ? 0.0 : totals.tint,
             grain,
             fin.halation,
             fin.diffusion,
@@ -1824,7 +1984,9 @@ final class NativeMacEngine: @unchecked Sendable {
             areaScale,
         ]
         var filter: Int32 = 0
-        if stock.id != "neutral", let lens = cfg.activeFilter {
+        if stock.isBW, let bf = cfg.bw_filter {
+            filter = bf.filterSlot
+        } else if stock.id != "neutral", let lens = cfg.activeFilter {
             guard let idx = MacCatalog.shared.lenses.firstIndex(of: lens) else {
                 throw Problem("Missing lens filter.")
             }
@@ -1845,7 +2007,11 @@ final class NativeMacEngine: @unchecked Sendable {
             paper: cfg.activePaper,
             variantID: cfg.independentVariant,
             asymDir: cfg.useAsymmetricDir,
-            twoPopGrain: cfg.useTwoPopGrain
+            twoPopGrain: cfg.useTwoPopGrain,
+            acutanceMode: cfg.acutanceModeInt,
+            lensGlass: cfg.lensGlassInt,
+            devProcess: cfg.devProcessInt,
+            sceneLight: cfg.sceneLightInt
         )
         let nativeMax = max(photo.working.nativeWidth, photo.working.nativeHeight)
         let (controls, filter) = try renderControls(
@@ -1879,7 +2045,7 @@ final class NativeMacEngine: @unchecked Sendable {
                   let gpu = photo.metalPreview(edge: edgeKey, raster: raster),
                   let bytes = gpu.renderRGBA16(film, controls: controls, seed: cfg.finish.seed, filter: filter, scan: activeScan) {
             backends.insert("metal")
-            surface = MacRGBA16(w: raster.w, h: raster.h, data: bytes)
+            surface = MacRGBA16(w: raster.w, h: raster.h, data: bytes, outputSpace: cfg.outputSpaceInt)
         } else {
             let out = MacRaster(raster.w, raster.h)
             let ok: Int32
@@ -1894,7 +2060,9 @@ final class NativeMacEngine: @unchecked Sendable {
             guard ok == 1 else { throw Problem("The print could not be developed.") }
             backends.insert("cpu")
             let finalLinear = uncropped ? out : out.cropped(crop: cfg.crop, geometry: cfg.geometry)
-            return MacRGBA16(w: finalLinear.w, h: finalLinear.h, data: finalLinear.encodeRGBA16())
+            return MacRGBA16(w: finalLinear.w, h: finalLinear.h,
+                             data: finalLinear.encodeRGBA16(outputSpace: cfg.outputSpaceInt),
+                             outputSpace: cfg.outputSpaceInt)
         }
         if !uncropped {
             surface = surface.cropped(crop: cfg.crop, geometry: cfg.geometry)
@@ -1922,7 +2090,11 @@ final class NativeMacEngine: @unchecked Sendable {
             paper: cfg.activePaper,
             variantID: cfg.independentVariant,
             asymDir: cfg.useAsymmetricDir,
-            twoPopGrain: cfg.useTwoPopGrain
+            twoPopGrain: cfg.useTwoPopGrain,
+            acutanceMode: cfg.acutanceModeInt,
+            lensGlass: cfg.lensGlassInt,
+            devProcess: cfg.devProcessInt,
+            sceneLight: cfg.sceneLightInt
         )
         let (controls, filter) = try renderControls(
             recipe: recipe, film: film, width: native.w, height: native.h,
@@ -1961,7 +2133,7 @@ final class NativeMacEngine: @unchecked Sendable {
             }
             if status == 1 {
                 backends.insert("metal")
-                return MacRGBA16(w: dstW, h: dstH, data: out)
+                return MacRGBA16(w: dstW, h: dstH, data: out, outputSpace: cfg.outputSpaceInt)
             }
         }
         let full = try renderRaster(native, recipe: recipe, photo: photo, edgeKey: nil,
@@ -2017,7 +2189,11 @@ final class NativeMacEngine: @unchecked Sendable {
             paper: cfg.activePaper,
             variantID: cfg.independentVariant,
             asymDir: cfg.useAsymmetricDir,
-            twoPopGrain: cfg.useTwoPopGrain
+            twoPopGrain: cfg.useTwoPopGrain,
+            acutanceMode: cfg.acutanceModeInt,
+            lensGlass: cfg.lensGlassInt,
+            devProcess: cfg.devProcessInt,
+            sceneLight: cfg.sceneLightInt
         )
         let (controls, filter) = try renderControls(
             recipe: recipe, film: film, width: native.w, height: native.h,
@@ -2101,14 +2277,15 @@ final class NativeMacEngine: @unchecked Sendable {
                     }
                 }
             }
-            return (MacRGBA16(w: cw, h: ch, data: transformed), region)
+            return (MacRGBA16(w: cw, h: ch, data: transformed, outputSpace: cfg.outputSpaceInt), region)
         }
-        return (MacRGBA16(w: cw, h: ch, data: rawTile), region)
+        return (MacRGBA16(w: cw, h: ch, data: rawTile, outputSpace: cfg.outputSpaceInt), region)
     }
 
     private func obtainPregamut(_ photo: OpenedMacPhoto, recipe: MacRecipe, edge: Int, uncropped: Bool) throws -> MacRaster {
         let cfg = recipe.settings
-        let key = "\(edge)#\(recipe.model)#\(recipe.final.vector)#\(cfg.finish.grain)#\(cfg.finish.halation)#\(cfg.finish.diffusion)#\(cfg.finish.gate_mm)#\(cfg.finish.seed)#\(uncropped)#\(cfg.crop ?? [])#\(cfg.geometry?.rotate ?? 0)#\(cfg.geometry?.angle ?? 0)#\(cfg.geometry?.flip_h ?? false)#\(cfg.geometry?.flip_v ?? false)"
+        let burnTag = cfg.activeEnlargerBurn?.params10.map { String(format: "%.4f", $0) }.joined(separator: ",") ?? ""
+        let key = "\(edge)#\(recipe.model)#\(recipe.final.vector)#\(cfg.finish.grain)#\(cfg.finish.halation)#\(cfg.finish.diffusion)#\(cfg.finish.gate_mm)#\(cfg.finish.seed)#\(uncropped)#\(cfg.crop ?? [])#\(cfg.geometry?.rotate ?? 0)#\(cfg.geometry?.angle ?? 0)#\(cfg.geometry?.flip_h ?? false)#\(cfg.geometry?.flip_v ?? false)#\(burnTag)"
         if let cached = photo.scanPregamut, cached.0 == key { return cached.1 }
         let disp = photo.displayRaster(edge: edge)
         let stock = cfg.stock
@@ -2120,7 +2297,11 @@ final class NativeMacEngine: @unchecked Sendable {
             paper: cfg.activePaper,
             variantID: cfg.independentVariant,
             asymDir: cfg.useAsymmetricDir,
-            twoPopGrain: cfg.useTwoPopGrain
+            twoPopGrain: cfg.useTwoPopGrain,
+            acutanceMode: cfg.acutanceModeInt,
+            lensGlass: cfg.lensGlassInt,
+            devProcess: cfg.devProcessInt,
+            sceneLight: cfg.sceneLightInt
         )
         let (controls, filter) = try renderControls(
             recipe: recipe, film: film, width: disp.w, height: disp.h,
@@ -2327,9 +2508,13 @@ final class NativeMacEngine: @unchecked Sendable {
             throw Problem("SOURCE_IDENTITY_CHANGED: Original changed since editing.")
         }
 
-        let native = try ensureNative(photo, settings: recipe.settings, anchor: recipe.anchor)
+        var exportRecipe = recipe
+        if formatType == .jpeg && exportRecipe.settings.output_space?.isHDR == true {
+            exportRecipe.settings.output_space = .displayP3
+        }
+        let native = try ensureNative(photo, settings: exportRecipe.settings, anchor: exportRecipe.anchor)
         var backends = Set<String>()
-        let surface = try renderRaster(native, recipe: recipe, photo: photo, edgeKey: nil,
+        let surface = try renderRaster(native, recipe: exportRecipe, photo: photo, edgeKey: nil,
                                        uncropped: false, backends: &backends)
         var cg = try surface.cgImage()
         if outputEdge > 0 && max(cg.width, cg.height) > outputEdge {
@@ -2343,6 +2528,14 @@ final class NativeMacEngine: @unchecked Sendable {
 
         let stagedImage = stagingDir.appendingPathComponent(dest.lastPathComponent)
         let stagedSidecar = stagingDir.appendingPathComponent(sideURL.lastPathComponent)
+        let isWide = recipe.settings.outputSpaceInt > 0
+        let exportSpaceName: String = {
+            if let cs = recipe.settings.output_space, recipe.settings.material != "neutral" {
+                if cs.isHDR && formatType == .jpeg { return "Display P3" }
+                return cs.exportSpaceName
+            }
+            return "sRGB"
+        }()
         try autoreleasepool {
             guard let dst = CGImageDestinationCreateWithURL(stagedImage as CFURL, formatType.identifier as CFString, 1, nil) else {
                 throw Problem("Could not create export file.")
@@ -2353,7 +2546,8 @@ final class NativeMacEngine: @unchecked Sendable {
                 outputHeight: outH,
                 isJPEG: formatType == .jpeg,
                 jpegQuality: jpegQuality,
-                preserveMetadata: preserveMetadata
+                preserveMetadata: preserveMetadata,
+                colorSpaceTag: isWide ? 65535 : 1
             )
             CGImageDestinationAddImage(dst, cg, props as CFDictionary)
             guard CGImageDestinationFinalize(dst) else {
@@ -2364,7 +2558,7 @@ final class NativeMacEngine: @unchecked Sendable {
         var exportMeta: Object = [
             "width": outW,
             "height": outH,
-            "space": "sRGB",
+            "space": exportSpaceName,
             "sha256": exportedSHA,
             "edge": 0,
             "accelerated": accelerated,
@@ -2733,6 +2927,9 @@ final class NativeMacEngine: @unchecked Sendable {
             if useSurface {
                 reply["surface_sizes"] = surfaces.map { [$0.w, $0.h] }
                 reply["surface_srgb"] = true
+                if let sp = surfaces.first?.outputSpace, sp > 0 {
+                    reply["surface_color_space"] = Int(sp)
+                }
                 outputFrames = surfaces.map(\.data)
             } else {
                 outputFrames = try surfaces.map { try $0.pngData() }
@@ -3028,7 +3225,7 @@ final class NativeMacEngine: @unchecked Sendable {
                 "film_ev": (3.0, 0.5), "print_ev": (2.0, 0.5),
                 "warmth": (0.6, 0.1), "tint": (0.45, 0.05),
             ]
-            guard let (bound, step) = scales[axis], !(axis == "print_ev" && cfg.material != "negative") else {
+            guard let (bound, step) = scales[axis], !(axis == "print_ev" && cfg.material != "negative" && cfg.material != "bw") else {
                 throw Problem("Select an available scale control.")
             }
             let base = cfg.manual[axis]
@@ -3074,7 +3271,7 @@ final class NativeMacEngine: @unchecked Sendable {
             guard (-3.0...3.0).contains(base) else {
                 throw Problem("Return film exposure to ±3 EV before bracketing.")
             }
-            let spanMap: [String: Double] = ["negative": 2.0, "reversal": 1.0, "original": 1.5, "instant": 1.5, "neutral": 2.0]
+            let spanMap: [String: Double] = ["negative": 2.0, "bw": 2.0, "reversal": 1.0, "original": 1.5, "instant": 1.5, "neutral": 2.0]
             var span = spanMap[cfg.material] ?? 2.0
             if !photo.isRaw { span = min(span, 0.5) }
             let srcKind = recipe.decision.source

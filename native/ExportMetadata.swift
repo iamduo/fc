@@ -74,7 +74,8 @@ enum ExportMetadata {
         outputHeight: Int,
         isJPEG: Bool,
         jpegQuality: Int = 96,
-        preserveMetadata: Bool = true
+        preserveMetadata: Bool = true,
+        colorSpaceTag: Int = 1
     ) -> [CFString: Any] {
         var out: [CFString: Any] = [:]
         if isJPEG {
@@ -97,7 +98,7 @@ enum ExportMetadata {
             if !exif.isEmpty {
                 exif[kCGImagePropertyExifPixelXDimension] = outputWidth
                 exif[kCGImagePropertyExifPixelYDimension] = outputHeight
-                exif[kCGImagePropertyExifColorSpace] = 1 // sRGB
+                exif[kCGImagePropertyExifColorSpace] = colorSpaceTag // 1 = sRGB, 65535 = Uncalibrated (P3 / Rec.2100 PQ)
                 out[kCGImagePropertyExifDictionary] = exif
                 copiedAny = true
             }
@@ -148,11 +149,11 @@ enum ExportMetadata {
         let scale = Double(edge) / Double(longEdge)
         let dstW = max(1, Int((Double(w) * scale).rounded()))
         let dstH = max(1, Int((Double(h) * scale).rounded()))
-        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let cs = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let info = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
         guard let ctx = CGContext(data: nil, width: dstW, height: dstH,
                                   bitsPerComponent: 16, bytesPerRow: dstW * 8,
-                                  space: srgb, bitmapInfo: info) else { return image }
+                                  space: cs, bitmapInfo: info) else { return image }
         ctx.interpolationQuality = .high
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: dstW, height: dstH))
         return ctx.makeImage() ?? image

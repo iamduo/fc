@@ -173,7 +173,13 @@ struct Picture: View {
             let fit = min(geo.size.width / image.size.width, geo.size.height / image.size.height)
             let w = fit * image.size.width, h = fit * image.size.height
             LensReveal(image: image, edit: m.edit, source: m.source?.path ?? "") { frame in
-                Image(nsImage: frame).resizable().interpolation(.high).frame(width: w, height: h)
+                if #available(macOS 14.0, *) {
+                    Image(nsImage: frame).resizable().interpolation(.high)
+                        .allowedDynamicRange(m.edit.output_space?.isHDR == true ? .high : .standard)
+                        .frame(width: w, height: h)
+                } else {
+                    Image(nsImage: frame).resizable().interpolation(.high).frame(width: w, height: h)
+                }
             }
                 .overlay { OpticalPhotoFiducials().padding(-9) }
                 .overlay {

@@ -175,7 +175,16 @@ def alt_codes(stock: str) -> tuple[str, ...]:
 
 
 def uses_scanner(stock: str, code: str | None = None) -> bool:
-    return papers.is_scanner(effective_paper(stock, code))
+    eff = effective_paper(stock, code)
+    return papers.is_scanner(eff) or eff == 'drum_scan'
+
+
+def is_drum_scan(code: str | None) -> bool:
+    return code == 'drum_scan'
+
+
+def valid_paper_code(code: str | None) -> bool:
+    return code in papers.CODES or code == 'drum_scan'
 
 
 def scan_spec(stock: str, code: str = 'lab_scan_m') -> papers.ScanSpec:
@@ -187,6 +196,9 @@ def scan_spec(stock: str, code: str = 'lab_scan_m') -> papers.ScanSpec:
 def paper_finish(d, p, controls, bias, stock: str, code: str | None):
     if is_archive_slide(stock):
         return material._finish(d, p, controls, bias)
+    if code == 'drum_scan':
+        from . import drum_scan
+        return drum_scan.finish(d, p, controls, bias, stock, asym_dir=False)
     if is_review(stock):
         return review.finish(d, p, controls, bias, stock, code)
     return papers.finish(d, p, controls, bias, stock, code)
@@ -195,6 +207,9 @@ def paper_finish(d, p, controls, bias, stock: str, code: str | None):
 def paper_process(stock: str, code: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.process(stock)
+    if code == 'drum_scan':
+        from . import drum_scan
+        return drum_scan.process(stock)
     if is_review(stock):
         return review.paper_process(stock, code)
     return papers.process(stock, code)
@@ -210,6 +225,9 @@ def paper_prepared(stock: str, view_grid: int = 81, code: str | None = None):
 
 def paper_model(base: str, stock: str, code: str | None = None) -> str:
     pcode = override_paper(stock, code)
+    if pcode == 'drum_scan':
+        from . import drum_scan
+        return drum_scan.model(base, pcode)
     if pcode:
         import hashlib
         return hashlib.sha256((base + papers.fingerprint(pcode) + pcode).encode()).hexdigest()
@@ -240,6 +258,9 @@ def needs_daylight_gate(stock: str, one_light: bool, is_raw: bool) -> bool:
 def balance_process(stock: str, one_light: bool = False, scene_wb=None, paper: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.process(stock)
+    if paper == 'drum_scan':
+        from . import drum_scan
+        return drum_scan.process(stock, one_light=one_light, scene_wb=scene_wb, asym_dir=False)
     if is_review(stock):
         return review.balance_process(stock, one_light=one_light, scene_wb=scene_wb, paper=paper)
     return balance.process(stock, one_light=one_light, scene_wb=scene_wb, paper=paper)
@@ -268,6 +289,19 @@ def balance_forward(rgb, stock: str, controls=Controls(), *, spectrum: int = 0, 
                     one_light: bool = False, scene_wb=None, paper: str | None = None):
     if is_archive_slide(stock):
         return slide_stocks.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c)
+    if paper == 'drum_scan':
+        from . import drum_scan
+        x = material._inputs(rgb, stock, controls, spectrum)
+        a = x.reshape(-1, 3)
+        bias = np.array([controls.warmth, controls.tint])
+        p = drum_scan.process(stock, one_light=one_light, scene_wb=scene_wb, asym_dir=False)
+        tbl = table(stock, spectrum, filter_81c)
+        out = np.empty(a.shape, dtype=np.float64 if x.dtype == np.float64 else np.float32)
+        for start in range(0, len(a), material._TILE):
+            v = a[start:start + material._TILE]
+            exposed = sp.expose(np.maximum(np.asarray(v, float), 0.0), tbl)
+            out[start:start + len(v)] = drum_scan.finish(material._density(exposed, p, controls, bias), p, controls, bias, stock)
+        return out.reshape(x.shape)
     if is_review(stock):
         return review.forward(rgb, stock, controls, spectrum=spectrum, filter_81c=filter_81c,
                               one_light=one_light, scene_wb=scene_wb, paper=paper)

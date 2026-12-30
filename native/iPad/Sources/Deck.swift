@@ -281,7 +281,7 @@ struct OpticalInstrumentRail: View {
             case .paper:
                 switch session.edit.scanOutputID {
                 case "kodak_2383": return "Printer"
-                case "lab_scan_m": return "Scan"
+                case "lab_scan_m", "drum_scan": return "Scan"
                 default: return "Print EV"
                 }
             case .warmth: return "Warmth"
@@ -429,6 +429,7 @@ struct OpticalInstrumentRail: View {
             .crystalArchive: "CA II",
             .kodak2383: "2383",
             .labScanM: "Scan M",
+            .drumScan: "Drum",
         ]
         return VStack(spacing: 7) {
             HStack(spacing: 8) {
@@ -1394,6 +1395,7 @@ struct StockList: View {
                 ("Reversal", stocks.indices.filter { stocks[$0].slide && !stocks[$0].isUnderReview }),
                 ("Instant", stocks.indices.filter { stocks[$0].instant && !stocks[$0].isUnderReview }),
                 ("Original", stocks.indices.filter { stocks[$0].id == "original" }),
+                ("B&W Sheet · Lab", stocks.indices.filter { stocks[$0].isBW }),
                 ("Under Review", stocks.indices.filter { stocks[$0].isUnderReview }),
             ].filter { !$0.1.isEmpty }
             ScrollView {

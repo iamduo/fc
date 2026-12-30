@@ -300,11 +300,15 @@ def _export_io_library():
         C.c_char_p, C.c_char_p, C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int
     ]
     lib.fc_write_image_metadata.restype = C.c_int
+    lib.fc_write_image_metadata_space.argtypes = [
+        C.c_char_p, C.c_char_p, C.c_int, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int
+    ]
+    lib.fc_write_image_metadata_space.restype = C.c_int
     return lib
 
 
-def write_image(path, rgb, *, source_path=None, quality=96, preserve_metadata=True):
-    """Quantize only after the single display transform. Inputs are linear sRGB."""
+def write_image(path, rgb, *, source_path=None, quality=96, preserve_metadata=True, color_space='srgb'):
+    """Quantize only after the single display transform. Inputs are linear sRGB, Display P3, or EDR P3."""
     path=Path(path)
     suffix=path.suffix.lower()
     if suffix not in ('.png','.tif','.tiff','.jpg','.jpeg'):
@@ -314,24 +318,34 @@ def write_image(path, rgb, *, source_path=None, quality=96, preserve_metadata=Tr
     jpg=suffix in ('.jpg','.jpeg')
     png=suffix=='.png'
     h,w=rgb.shape[:2]
+    cs = 'srgb' if not color_space else str(color_space)
+    is_pq = cs in ('edr_2_5', 'edr_4_0') and not jpg
+    is_p3 = cs == 'display_p3' or (cs in ('edr_2_5', 'edr_4_0') and jpg)
+    space_code = 2 if is_pq else (1 if is_p3 else 0)
+
+    def encode_chunk(chunk):
+        if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
+        if is_pq:
+            from . import display_output
+            return display_output.encode_pq_st2084(chunk)
+        return encode_srgb(chunk)
 
     def quantized(rows, levels):
-        chunk=rgb[rows]
-        if not np.isfinite(chunk).all():raise ValueError('Output contains non-finite pixels')
-        return np.rint(encode_srgb(chunk)*levels).astype('uint16' if levels>255 else 'uint8')
+        return np.rint(encode_chunk(rgb[rows])*levels).astype('uint16' if levels>255 else 'uint8')
 
-    if source_path is not None and preserve_metadata:
+    if (source_path is not None and preserve_metadata) or space_code != 0:
         io_lib = _export_io_library()
-        if io_lib is not None and io_lib.fc_source_has_metadata(os.fsencode(source_path)):
+        if io_lib is not None and (space_code != 0 or io_lib.fc_source_has_metadata(os.fsencode(source_path))):
             fmt = 0 if jpg else (1 if png else 2)
             levels = 255 if jpg else 65535
             raster = np.empty((h, w, 3), dtype='u1' if jpg else 'u2')
             for start in range(0, h, 128):
                 sl = slice(start, start + 128)
                 raster[sl] = quantized(sl, levels)
-            ok = io_lib.fc_write_image_metadata(
-                os.fsencode(source_path), os.fsencode(path), fmt,
-                raster.ctypes.data, w, h, quality, 1
+            src_bytes = os.fsencode(source_path) if (source_path is not None and preserve_metadata) else None
+            ok = io_lib.fc_write_image_metadata_space(
+                src_bytes, os.fsencode(path), fmt,
+                raster.ctypes.data, w, h, quality, 1 if preserve_metadata else 0, space_code
             )
             if not ok:
                 raise OSError(f'Cannot create {path.name}')

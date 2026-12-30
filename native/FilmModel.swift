@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import CoreGraphics
 import ImageIO
 
 enum UnderReviewCategory: String, CaseIterable, Identifiable {
@@ -210,6 +211,253 @@ struct StockVersions {
 enum LensFilter: String, Codable, CaseIterable {
     case warmLight = "81A", warmMed = "81B", warm = "81C", amber = "85B"
     case coolLight = "82A", cool = "82B", blue = "80A"
+}
+
+enum LensGlassMode: String, Codable, CaseIterable, Identifiable {
+    case subtle = "subtle"
+    case vintage = "vintage"
+    var id: String { rawValue }
+    var rawInt: Int32 { self == .subtle ? 1 : 2 }
+    var title: String { self == .subtle ? "Subtle" : "Vintage" }
+}
+
+enum DevProcessMode: String, Codable, CaseIterable, Identifiable {
+    case pull1 = "pull_1"
+    case push1 = "push_1"
+    case push2 = "push_2"
+    var id: String { rawValue }
+    var rawInt: Int32 {
+        switch self {
+        case .pull1: return -1
+        case .push1: return 1
+        case .push2: return 2
+        }
+    }
+    var title: String {
+        switch self {
+        case .pull1: return "N−1"
+        case .push1: return "+1"
+        case .push2: return "+2"
+        }
+    }
+}
+
+enum SceneLightPrior: String, Codable, CaseIterable, Identifiable {
+    case tungsten = "tungsten"
+    case fluorescent = "fluorescent"
+    case warmLed = "warm_led"
+    case sodium = "sodium"
+    var id: String { rawValue }
+    var rawInt: Int32 {
+        switch self {
+        case .tungsten: return 1
+        case .fluorescent: return 2
+        case .warmLed: return 3
+        case .sodium: return 4
+        }
+    }
+    var title: String {
+        switch self {
+        case .tungsten: return "3200K"
+        case .fluorescent: return "FL11"
+        case .warmLed: return "LED"
+        case .sodium: return "HP1"
+        }
+    }
+}
+
+enum OutputColorSpace: String, Codable, CaseIterable, Identifiable {
+    case displayP3 = "display_p3"
+    case edr25 = "edr_2_5"
+    case edr40 = "edr_4_0"
+
+    var id: String { rawValue }
+    var rawInt: Int32 {
+        switch self {
+        case .displayP3: return 1
+        case .edr25: return 2
+        case .edr40: return 3
+        }
+    }
+    var isHDR: Bool { self == .edr25 || self == .edr40 }
+    var title: String {
+        switch self {
+        case .displayP3: return "P3"
+        case .edr25: return "EDR 2.5×"
+        case .edr40: return "EDR 4×"
+        }
+    }
+    var exportSpaceName: String {
+        switch self {
+        case .displayP3: return "Display P3"
+        case .edr25, .edr40: return "Rec.2100 PQ"
+        }
+    }
+    var cgColorSpace: CGColorSpace {
+        switch self {
+        case .displayP3:
+            return CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        case .edr25, .edr40:
+            return CGColorSpace(name: CGColorSpace.itur_2100_PQ)
+                ?? CGColorSpace(name: CGColorSpace.displayP3)
+                ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        }
+    }
+    static func cgColorSpace(for rawInt: Int32) -> CGColorSpace {
+        switch rawInt {
+        case 1: return OutputColorSpace.displayP3.cgColorSpace
+        case 2: return OutputColorSpace.edr25.cgColorSpace
+        case 3: return OutputColorSpace.edr40.cgColorSpace
+        default: return CGColorSpace(name: CGColorSpace.sRGB)!
+        }
+    }
+}
+
+struct EnlargerBurn: Codable, Equatable, Hashable {
+    var grad_ev: Double = 0.0
+    var grad_y: Double = 0.35
+    var grad_feather: Double = 0.25
+    var grad_angle: Double = 0.0
+    var rad_ev: Double = 0.0
+    var rad_x: Double = 0.5
+    var rad_y: Double = 0.5
+    var rad_radius: Double = 0.30
+    var rad_feather: Double = 0.25
+    var rad_invert: Bool = false
+
+    static let off = EnlargerBurn()
+
+    var isActive: Bool {
+        abs(grad_ev) > 1e-6 || abs(rad_ev) > 1e-6
+    }
+
+    var params10: [Float] {
+        [
+            Float(grad_ev), Float(grad_y), Float(grad_feather), Float(grad_angle),
+            Float(rad_ev), Float(rad_x), Float(rad_y), Float(rad_radius), Float(rad_feather),
+            rad_invert ? 1.0 : 0.0,
+        ]
+    }
+
+    func canonicalDict() -> [String: Any] {
+        var d: [String: Any] = [:]
+        if abs(grad_ev) > 1e-6 {
+            d["grad_ev"] = (grad_ev * 10000).rounded() / 10000
+            d["grad_y"] = (grad_y * 10000).rounded() / 10000
+            d["grad_feather"] = (grad_feather * 10000).rounded() / 10000
+            if abs(grad_angle) > 1e-4 {
+                d["grad_angle"] = (grad_angle * 100).rounded() / 100
+            }
+        }
+        if abs(rad_ev) > 1e-6 {
+            d["rad_ev"] = (rad_ev * 10000).rounded() / 10000
+            d["rad_x"] = (rad_x * 10000).rounded() / 10000
+            d["rad_y"] = (rad_y * 10000).rounded() / 10000
+            d["rad_radius"] = (rad_radius * 10000).rounded() / 10000
+            d["rad_feather"] = (rad_feather * 10000).rounded() / 10000
+            if rad_invert { d["rad_invert"] = true }
+        }
+        return d
+    }
+
+    static func valid(_ b: EnlargerBurn) -> Bool {
+        let vals = [b.grad_ev, b.grad_y, b.grad_feather, b.grad_angle,
+                    b.rad_ev, b.rad_x, b.rad_y, b.rad_radius, b.rad_feather]
+        guard vals.allSatisfy(\.isFinite) else { return false }
+        return (-2.0...2.0).contains(b.grad_ev)
+            && (0.0...1.0).contains(b.grad_y)
+            && (0.05...0.80).contains(b.grad_feather)
+            && (-180.0...180.0).contains(b.grad_angle)
+            && (-2.0...2.0).contains(b.rad_ev)
+            && (0.0...1.0).contains(b.rad_x)
+            && (0.0...1.0).contains(b.rad_y)
+            && (0.05...1.0).contains(b.rad_radius)
+            && (0.05...0.80).contains(b.rad_feather)
+    }
+
+    init(grad_ev: Double = 0.0, grad_y: Double = 0.35, grad_feather: Double = 0.25, grad_angle: Double = 0.0,
+         rad_ev: Double = 0.0, rad_x: Double = 0.5, rad_y: Double = 0.5, rad_radius: Double = 0.30,
+         rad_feather: Double = 0.25, rad_invert: Bool = false) {
+        self.grad_ev = grad_ev; self.grad_y = grad_y; self.grad_feather = grad_feather; self.grad_angle = grad_angle
+        self.rad_ev = rad_ev; self.rad_x = rad_x; self.rad_y = rad_y; self.rad_radius = rad_radius
+        self.rad_feather = rad_feather; self.rad_invert = rad_invert
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        grad_ev = try c.decodeIfPresent(Double.self, forKey: .grad_ev) ?? 0.0
+        grad_y = try c.decodeIfPresent(Double.self, forKey: .grad_y) ?? 0.35
+        grad_feather = try c.decodeIfPresent(Double.self, forKey: .grad_feather) ?? 0.25
+        grad_angle = try c.decodeIfPresent(Double.self, forKey: .grad_angle) ?? 0.0
+        rad_ev = try c.decodeIfPresent(Double.self, forKey: .rad_ev) ?? 0.0
+        rad_x = try c.decodeIfPresent(Double.self, forKey: .rad_x) ?? 0.5
+        rad_y = try c.decodeIfPresent(Double.self, forKey: .rad_y) ?? 0.5
+        rad_radius = try c.decodeIfPresent(Double.self, forKey: .rad_radius) ?? 0.30
+        rad_feather = try c.decodeIfPresent(Double.self, forKey: .rad_feather) ?? 0.25
+        rad_invert = try c.decodeIfPresent(Bool.self, forKey: .rad_invert) ?? false
+    }
+}
+
+enum BWContrastFilter: String, Codable, CaseIterable, Identifiable {
+    case w8 = "W8"
+    case w21 = "W21"
+    case w25 = "W25"
+    case w11 = "W11"
+
+    var id: String { rawValue }
+    var filterSlot: Int32 {
+        switch self {
+        case .w8: return 8
+        case .w21: return 9
+        case .w25: return 10
+        case .w11: return 11
+        }
+    }
+    var title: String {
+        switch self {
+        case .w8: return "#8 Yellow"
+        case .w21: return "#21 Orange"
+        case .w25: return "#25 Red"
+        case .w11: return "#11 Green"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .w8: return "#8 Y"
+        case .w21: return "#21 O"
+        case .w25: return "#25 R"
+        case .w11: return "#11 G"
+        }
+    }
+}
+
+enum BWPaperTone: String, Codable, CaseIterable, Identifiable {
+    case neutralFB = "neutral_fb"
+    case warmtoneFB = "warmtone_fb"
+    case seleniumFB = "selenium_fb"
+
+    var id: String { rawValue }
+    var rawInt: Int32 {
+        switch self {
+        case .neutralFB: return 0
+        case .warmtoneFB: return 1
+        case .seleniumFB: return 2
+        }
+    }
+    var title: String {
+        switch self {
+        case .neutralFB: return "Neutral FB"
+        case .warmtoneFB: return "Warmtone FB"
+        case .seleniumFB: return "Selenium FB"
+        }
+    }
+    var shortTitle: String {
+        switch self {
+        case .neutralFB: return "Neutral"
+        case .warmtoneFB: return "Warmtone"
+        case .seleniumFB: return "Selenium"
+        }
+    }
 }
 
 enum FilmOptions {

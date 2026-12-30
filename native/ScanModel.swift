@@ -577,7 +577,7 @@ enum EditingStage: String, CaseIterable {
 
     static func outputExposureTitle(_ outputID: String) -> String {
         switch NegativeOutputCode(rawValue: outputID) {
-        case .labScanM: return "Scan Balance"
+        case .labScanM, .drumScan: return "Scan Balance"
         case .kodak2383: return "Printer Exposure"
         default: return "Print Exposure"
         }
@@ -585,7 +585,7 @@ enum EditingStage: String, CaseIterable {
 
     static func outputExposureHelp(_ outputID: String) -> String {
         switch NegativeOutputCode(rawValue: outputID) {
-        case .labScanM: return "Adjust the negative before conversion. Higher values darken the positive."
+        case .labScanM, .drumScan: return "Adjust the negative before conversion. Higher values darken the positive."
         case .kodak2383: return "More printer light makes the projection print darker."
         default: return "More light on the paper makes the print darker."
         }
@@ -594,13 +594,13 @@ enum EditingStage: String, CaseIterable {
 
 enum ScanSupport {
     static func supported(material: String, slideView: String) -> Bool {
-        if material == "negative" { return true }
+        if material == "negative" || material == "bw" { return true }
         if material == "reversal" { return slideView == "lab_scan" }
         return false
     }
 
     static func canOpenScanWorkspace(material: String) -> Bool {
-        material == "reversal" || material == "negative"
+        material == "reversal" || material == "negative" || material == "bw"
     }
 
     static func disabledReason(material: String) -> String {
@@ -622,6 +622,7 @@ enum NegativeOutputCode: String, CaseIterable, Identifiable {
     case crystalArchive = "crystal_archive"
     case kodak2383 = "kodak_2383"
     case labScanM = "lab_scan_m"
+    case drumScan = "drum_scan"
 
     var id: String { rawValue }
 
@@ -631,6 +632,7 @@ enum NegativeOutputCode: String, CaseIterable, Identifiable {
         case .crystalArchive: return "Crystal Archive"
         case .kodak2383: return "Kodak 2383"
         case .labScanM: return "Lab Scan M"
+        case .drumScan: return "4×5 Drum Scan"
         }
     }
 }

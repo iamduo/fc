@@ -77,10 +77,20 @@ struct Recipe: Codable {
         let stock_variant: String?
         let negative_stock: String?
         let instant_stock: String?
+        let bw_stock: String?
+        let bw_filter: BWContrastFilter?
+        let bw_grade: Double?
+        let bw_tone: BWPaperTone?
         let filter_81c: Bool
         let lens_filter: LensFilter?
         let area_grain, stock_grain, wide_tiff, one_light, auto_exposure, highlight_recovery: Bool?
         let asymmetric_dir, two_pop_grain, bayer_chroma_clean: Bool?
+        let chemical_acutance: Bool?
+        let lens_glass: LensGlassMode?
+        let dev_process: DevProcessMode?
+        let scene_light: SceneLightPrior?
+        let output_space: OutputColorSpace?
+        let enlarger_burn: EnlargerBurn?
         let raw_exposure: RAWExposure?
         let raw_profile_version: Int?
         let paper: String?
@@ -117,7 +127,7 @@ struct Recipe: Codable {
         scene_wb = sceneWB
         let axes = Control.allCases
         let manual = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, edit.offset($0)) })
-        settings = Settings(material: stock.paper ? "negative" : (stock.slide ? "reversal" : (stock.instant ? "instant" : stock.id)), assist: edit.assisted,
+        settings = Settings(material: stock.paper ? "negative" : (stock.isBW ? "bw" : (stock.slide ? "reversal" : (stock.instant ? "instant" : stock.id))), assist: edit.assisted,
                             intent: edit.intent, crop: edit.crop, subject: edit.subject, geometry: edit.geometry?.canonical, manual: manual,
                             locks: axes.filter(edit.pins.contains).map(\.id), finish: edit.finish,
                             slide_stock: stock.slide ? stock.id : "ektachrome100",
@@ -125,6 +135,10 @@ struct Recipe: Codable {
                             stock_variant: edit.stockVariant,
                             negative_stock: stock.paper && stock.id != "negative" ? stock.id : nil,
                             instant_stock: stock.instant && stock.id != "fp100c" ? stock.id : nil,
+                            bw_stock: stock.isBW && stock.id != "acros100" ? stock.id : nil,
+                            bw_filter: edit.activeBWFilter,
+                            bw_grade: (stock.isBW && abs(edit.effectiveBWGrade - 2.0) > 1e-4) ? (edit.effectiveBWGrade * 100).rounded() / 100 : nil,
+                            bw_tone: edit.activeBWTone,
                             filter_81c: edit.filter, lens_filter: edit.lens_filter,
                             area_grain: edit.areaGrain, stock_grain: edit.stockGrain, wide_tiff: edit.wideTIFF ?? false,
                             one_light: edit.oneLight == true ? true : nil, auto_exposure: frame.raw && edit.autoExposure == true,
@@ -132,12 +146,18 @@ struct Recipe: Codable {
                             asymmetric_dir: edit.useAsymmetricDir ? true : nil,
                             two_pop_grain: edit.useTwoPopGrain ? true : nil,
                             bayer_chroma_clean: edit.useBayerChromaClean ? true : nil,
+                            chemical_acutance: edit.useChemicalAcutance ? true : nil,
+                            lens_glass: edit.activeLensGlass,
+                            dev_process: edit.activeDevProcess,
+                            scene_light: edit.activeSceneLight,
+                            output_space: edit.activeOutputSpace,
+                            enlarger_burn: edit.activeEnlargerBurn,
                             raw_exposure: frame.raw ? edit.rawExposure ?? .camera : nil,
                             raw_profile_version: frame.raw ? edit.rawProfileVersion ?? 1 : nil,
                             paper: stock.overridePaper(edit.paper), virtual: edit.virtual)
         suggested = Dictionary(uniqueKeysWithValues: axes.map { ($0.id, decision.delta[$0.id] ?? 0) })
         resolved = Dictionary(uniqueKeysWithValues: axes.map { control in
-            let value = !stock.paper && control == .paper ? 0 : edit.offset(control)
+            let value = !stock.hasPaper && control == .paper ? 0 : edit.offset(control)
             return (control.id, value + (decision.delta[control.id] ?? 0))
         })
         evidence = Evidence(decision: .init(reason: decision.reason, status: decision.status,
@@ -165,6 +185,7 @@ struct Recipe: Codable {
         if s.material == "reversal" { id = s.slide_stock }
         else if s.material == "negative", let neg = s.negative_stock, neg != "portra400" { id = neg }
         else if s.material == "instant" { id = s.instant_stock ?? "fp100c" }
+        else if s.material == "bw" { id = s.bw_stock ?? "acros100" }
         else { id = s.material }
         guard (schema == "filmcomputer.photo.1" || schema == ScanFinish.schemaV2),
               input_version == Catalog.shared.inputVersion,
@@ -174,8 +195,10 @@ struct Recipe: Codable {
               frame.stocks[index].paper == (s.material == "negative"),
               frame.stocks[index].slide == (s.material == "reversal"),
               frame.stocks[index].instant == (s.material == "instant"),
+              frame.stocks[index].isBW == (s.material == "bw"),
               s.negative_stock == nil || s.negative_stock == "portra400" || frame.stocks.contains(where: { $0.paper && $0.id == s.negative_stock }),
               s.instant_stock == nil || frame.stocks.contains(where: { $0.instant && $0.id == s.instant_stock }),
+              s.bw_stock == nil || frame.stocks.contains(where: { $0.isBW && $0.id == s.bw_stock }),
               s.virtual?.valid(for: frame.stocks[index]) != false
         else { throw Failure("The source meter or film revision differs from this recipe.") }
         if schema == "filmcomputer.photo.1" && scan != nil {
@@ -205,6 +228,8 @@ struct Recipe: Codable {
         if let paper = s.paper, Catalog.shared.paperModels[paper] == nil {
             throw Failure("Unknown print paper.")
         }
+        if let bg = s.bw_grade, !(0.0...5.0).contains(bg) { throw invalid }
+        if let burn = s.enlarger_burn, !EnlargerBurn.valid(burn) { throw invalid }
         var edit = Edit(crop: s.crop, geometry: s.geometry?.canonical, intent: s.intent, subject: s.subject, finish: f, filter: s.filter_81c, lens_filter: s.lens_filter,
                         areaGrain: s.area_grain ?? (s.stock_grain == true && s.virtual == nil),
                         wideTIFF: s.wide_tiff ?? false, oneLight: s.one_light == true ? true : nil,
@@ -217,6 +242,15 @@ struct Recipe: Codable {
                         asymmetricDir: s.asymmetric_dir == true,
                         twoPopGrain: s.two_pop_grain == true,
                         bayerChromaClean: s.bayer_chroma_clean == true,
+                        chemicalAcutance: s.chemical_acutance == true ? true : nil,
+                        lensGlass: s.lens_glass,
+                        devProcess: s.dev_process,
+                        sceneLight: s.scene_light,
+                        outputSpace: s.output_space,
+                        enlargerBurn: (frame.stocks[index].hasPaper && s.enlarger_burn?.isActive == true) ? s.enlarger_burn : nil,
+                        bwFilter: frame.stocks[index].isBW ? s.bw_filter : nil,
+                        bwGrade: (frame.stocks[index].isBW && s.bw_grade != nil && abs((s.bw_grade ?? 2.0) - 2.0) > 1e-4) ? s.bw_grade : nil,
+                        bwTone: (frame.stocks[index].isBW && s.bw_tone != .neutralFB) ? s.bw_tone : nil,
                         virtual: s.virtual,
                         index: index, assisted: s.assist)
         // The curve replaces gain entirely. Only a scalar profile or meter
@@ -328,7 +362,11 @@ extension Darkroom {
             let url = folder.appendingPathComponent("\(title) - \(film)")
                 .appendingPathExtension(format.type.preferredFilenameExtension ?? format.rawValue.lowercased())
             do {
-                let rawImage = try await develop(frame, edit, resolution: .native)
+                var renderEdit = edit
+                if format == .jpeg && renderEdit.outputSpace?.isHDR == true {
+                    renderEdit.outputSpace = .displayP3
+                }
+                let rawImage = try await develop(frame, renderEdit, resolution: .native)
                 let image = ExportMetadata.resizeCGImage(rawImage, maxEdge: options.clampedEdge)
                 try autoreleasepool {
                     guard let dst = CGImageDestinationCreateWithURL(url as CFURL, format.type.identifier as CFString, 1, nil)
@@ -339,7 +377,8 @@ extension Darkroom {
                         outputHeight: image.height,
                         isJPEG: format == .jpeg,
                         jpegQuality: options.clampedQuality,
-                        preserveMetadata: options.preserveMetadata
+                        preserveMetadata: options.preserveMetadata,
+                        colorSpaceTag: edit.outputSpaceInt > 0 ? 65535 : 1
                     )
                     CGImageDestinationAddImage(dst, image, destProps as CFDictionary)
                     guard CGImageDestinationFinalize(dst) else { throw Failure("Could not save the print. Check available space.") }

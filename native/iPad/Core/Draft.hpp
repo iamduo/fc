@@ -32,7 +32,8 @@ static void customize(Material &m,const char *path,const double *changes,double 
     size_t slash=pstr.find_last_of("/\\");
     string sharedPath=(slash==string::npos?string("shared.fcp"):pstr.substr(0,slash+1)+"shared.fcp");
     Reader shared(sharedPath.c_str());
-    if (shared.integer()!=0x46435331) throw runtime_error("Shared material schema");
+    int sharedMagic=shared.integer();
+    if (sharedMagic!=0x46435331 && sharedMagic!=0x46435332) throw runtime_error("Shared material schema");
     vector<Band> mesh;
     shared.read(mesh,tableSize); shared.read(white);
     int filterCount=shared.integer();

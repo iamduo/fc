@@ -1,4 +1,5 @@
 #include "Material.hpp"
+#include "OpticalLabCore.hpp"
 #include "Scene.hpp"
 #include "../../../filmcomputer/ScanKernel.hpp"
 
@@ -72,14 +73,51 @@ fcscan::ScanParams unpackScan(const float *params28) {
     return p;
 }
 
-void applyScanBuffer(float *rgb, int w, int h, const fcscan::ScanParams &p, bool applyGamut) {
+void gamutP3Pixel(float &r, float &g, float &b, int outputSpace, float maxVal) {
+    float y = 0.22897456f * r + 0.69173852f * g + 0.07928691f * b;
+    if (outputSpace >= 2) {
+        y = std::clamp(y, 0.0f, maxVal);
+        float low = std::min(r, std::min(g, b));
+        if (low < 0.0f) {
+            float sc = y / std::max(y - low, 1e-12f);
+            r = y + (r - y) * sc;
+            g = y + (g - y) * sc;
+            b = y + (b - y) * sc;
+        }
+        r = std::clamp(r, 0.0f, maxVal);
+        g = std::clamp(g, 0.0f, maxVal);
+        b = std::clamp(b, 0.0f, maxVal);
+    } else {
+        y = std::clamp(y, 0.0f, 1.0f);
+        float mx = std::max(r, std::max(g, b));
+        float mn = std::min(r, std::min(g, b));
+        float edge = std::max((mx - y) / std::max(1.0f - y, 1e-12f), (y - mn) / std::max(y, 1e-12f));
+        if (edge > 0.85f) {
+            float ov = edge - 0.85f;
+            float sc = (0.85f + 0.15f * ov / (0.15f + ov)) / edge;
+            r = y + (r - y) * sc;
+            g = y + (g - y) * sc;
+            b = y + (b - y) * sc;
+        }
+        r = std::clamp(r, 0.0f, 1.0f);
+        g = std::clamp(g, 0.0f, 1.0f);
+        b = std::clamp(b, 0.0f, 1.0f);
+    }
+}
+
+void applyScanBuffer(float *rgb, int w, int h, const fcscan::ScanParams &p, bool applyGamut,
+                     int outputSpace = 0, float edrHeadroom = 1.0f) {
     const size_t n = size_t(w) * size_t(h);
     const bool detail = fcscan::has_detail(p);
-    const bool pixelGamut = applyGamut && !detail;
+    const bool srgbGamut = applyGamut && outputSpace == 0;
+    const bool pixelGamut = srgbGamut && !detail;
     scanParallel(n, 4096, [=](size_t lo, size_t hi) {
         for (size_t i = lo; i < hi; ++i) {
             float *px = rgb + 3 * i;
             fcscan::apply_pixel(px[0], px[1], px[2], p, pixelGamut);
+            if (applyGamut && !detail && outputSpace >= 1) {
+                gamutP3Pixel(px[0], px[1], px[2], outputSpace, edrHeadroom);
+            }
         }
     });
     if (detail) {
@@ -88,7 +126,11 @@ void applyScanBuffer(float *rgb, int w, int h, const fcscan::ScanParams &p, bool
             scanParallel(n, 4096, [=](size_t lo, size_t hi) {
                 for (size_t i = lo; i < hi; ++i) {
                     float *px = rgb + 3 * i;
-                    fcscan::gamut_rgb(px[0], px[1], px[2]);
+                    if (outputSpace >= 1) {
+                        gamutP3Pixel(px[0], px[1], px[2], outputSpace, edrHeadroom);
+                    } else {
+                        fcscan::gamut_rgb(px[0], px[1], px[2]);
+                    }
                 }
             });
         }
@@ -110,20 +152,28 @@ int computeOpticalMargin(const Material &m, int fullW, int fullH, const double *
     const double halation = controls[5];
     const double diffusion = controls[6];
     const double gate = controls[7];
-    if (halation == 0.0 && diffusion == 0.0) return 0;
+    if (halation == 0.0 && diffusion == 0.0 && m.lensGlass == 0) return 0;
     const double pitch = gate * 1000.0 / double(std::max(fullW, fullH));
     const Optics &o = m.optic;
     int rScatter = 0, rTail = 0, rLocal = 0;
     if (diffusion != 0.0) {
-        const double breadth = std::sqrt(diffusion) / pitch;
-        const double maxScatter = std::max({o.scatter[0], o.scatter[1], o.scatter[2]});
-        const double maxTail = std::max({o.tail[0], o.tail[1], o.tail[2]});
-        rScatter = opticalKernelRadius(maxScatter * breadth);
-        rTail = opticalKernelRadius(maxTail * breadth);
-        const bool hasInhib = (o.inhibition[0] != 0.0 || o.inhibition[1] != 0.0 || o.inhibition[2] != 0.0);
-        if (hasInhib) rLocal = std::max(1, opticalKernelRadius(o.local / pitch));
+        if (m.acutanceMode == 1) {
+            rLocal = std::max(1, opticalKernelRadius(kAcutanceOuterUm / pitch)) +
+                     opticalKernelRadius(kAcutanceInnerUm / pitch);
+        } else {
+            const double breadth = std::sqrt(diffusion) / pitch;
+            const double maxScatter = std::max({o.scatter[0], o.scatter[1], o.scatter[2]});
+            const double maxTail = std::max({o.tail[0], o.tail[1], o.tail[2]});
+            rScatter = opticalKernelRadius(maxScatter * breadth);
+            rTail = opticalKernelRadius(maxTail * breadth);
+            const bool hasInhib = (o.inhibition[0] != 0.0 || o.inhibition[1] != 0.0 || o.inhibition[2] != 0.0);
+            if (hasInhib) rLocal = std::max(1, opticalKernelRadius(o.local / pitch));
+        }
     }
     int exposePad = rScatter + rTail;
+    if (m.lensGlass > 0) {
+        exposePad += opticalKernelRadius(kGlassSbSigmaFrac * double(fullW));
+    }
     if (halation > 0.0) {
         if (m.hasSpectralHalation) {
             int rHal = opticalKernelRadius(m.plateSigma / pitch);
@@ -255,9 +305,34 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
     const double pitch = gate * 1000.0 / max(fh, fw);
 
     // Spectral halation reads the original source after exposure; protect against in-place aliasing.
-    vector<float> srcCopy;
+    vector<float> srcCopy, plane, temp, taps;
+    auto makeKernel = [&](double sigma, int &r) {
+        r = 1;
+        if (sigma < .65) taps = {float(1 - sigma * sigma), float(.5 * sigma * sigma)};
+        else if (sigma <= 6) { gaussian(sigma, taps); r = int(taps.size()) - 1; }
+        else {
+            double v = 3 * sigma * sigma + 1;
+            int low = int((sqrt(v) - 1) / 2) * 2 + 1;
+            int count = int(lrint(4 * (v - low * low) / (4 * low + 4)));
+            taps.resize(4);
+            for (int i = 0; i < 4; i++) taps[i] = low / 2 + (i < count);
+            r = -1;
+        }
+    };
+    auto blurInto = [&](float *srcRgb, float *dstPlane, float *tmpPlane, int c, double sigma) {
+        if (sigma <= .001) {
+            for (int i = 0; i < n; i++) dstPlane[i] = srcRgb[3 * i + c];
+            return;
+        }
+        int r = 1;
+        makeKernel(sigma, r);
+        fc_mix(srcRgb, dstPlane, tmpPlane, h, w, c, r, taps.data(), 0.f, 0);
+    };
     const float *srcPtr = inRgb;
-    if (inRgb == outRgb && m.hasSpectralHalation && halation > 0) {
+    if (m.lensGlass > 0) {
+        applyMFGlassCPU(m, inRgb, srcCopy, w, h, originX, originY, fw, fh, plane, temp, blurInto);
+        srcPtr = srcCopy.data();
+    } else if (inRgb == outRgb && m.hasSpectralHalation && halation > 0) {
         srcCopy.assign(inRgb, inRgb + size_t(n) * 3);
         srcPtr = srcCopy.data();
     }
@@ -266,24 +341,10 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
     auto *outPx = reinterpret_cast<Pixel *>(outRgb);
     fc_expose(n, inPx, outPx, 36, m.exposure(filter).data());
     {
-        vector<float> plane, temp, taps;
         if (diffusion || halation) {
             plane.resize(n);
             temp.resize(n);
         }
-        auto makeKernel = [&](double sigma, int &r) {
-            r = 1;
-            if (sigma < .65) taps = {float(1 - sigma * sigma), float(.5 * sigma * sigma)};
-            else if (sigma <= 6) { gaussian(sigma, taps); r = int(taps.size()) - 1; }
-            else {
-                double v = 3 * sigma * sigma + 1;
-                int low = int((sqrt(v) - 1) / 2) * 2 + 1;
-                int count = int(lrint(4 * (v - low * low) / (4 * low + 4)));
-                taps.resize(4);
-                for (int i = 0; i < 4; i++) taps[i] = low / 2 + (i < count);
-                r = -1;
-            }
-        };
         auto mix = [&](int c, double sigma, double amount, bool inhibit = false) {
             if (!amount || (!inhibit && sigma <= .001)) return;
             int r = 1;
@@ -292,15 +353,17 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
         };
         float shift[3];
         for (int c = 0; c < 3; c++) {
-            double breadth = sqrt(diffusion) / pitch;
-            mix(c, o.scatter[c] * breadth, 1.);
-            mix(c, o.tail[c] * breadth, o.fraction[c]);
+            if (m.acutanceMode == 0) {
+                double breadth = sqrt(diffusion) / pitch;
+                mix(c, o.scatter[c] * breadth, 1.);
+                mix(c, o.tail[c] * breadth, o.fraction[c]);
+            }
             if (!m.hasSpectralHalation) {
                 double energy = o.energy[c] * halation;
                 mix(c, o.back / pitch, .76 * energy);
                 mix(c, o.back * 2.6 / pitch, .24 * energy / (1 - .76 * energy));
             }
-            shift[c] = float(m.offsets[c] + logTwo * x[0] + (m.paper ? 0 : m.bias(m.correction[c], x)));
+            shift[c] = float(m.offsets[c] + m.edrOffsetDelta + logTwo * x[0] + (m.paper ? 0 : m.bias(m.correction[c], x)));
         }
         if (m.hasSpectralHalation && halation > 0) {
             double eff = halation / m.halSliderRef;
@@ -341,7 +404,13 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
         } else {
             fc_develop(n, outPx, shift, float(m.strength), m.filmCurve.data());
         }
-        for (int c = 0; c < 3; c++) mix(c, o.local / pitch, o.inhibition[c] * diffusion, true);
+        if (diffusion > 0.0) {
+            if (m.acutanceMode == 1) {
+                applyChemicalAcutanceCPU(m, outRgb, plane, temp, h, w, pitch, diffusion, blurInto);
+            } else {
+                for (int c = 0; c < 3; c++) mix(c, o.local / pitch, o.inhibition[c] * diffusion, true);
+            }
+        }
     }
     if (grain) {
         if (m.useTwoPopGrain && scale > 0.0) {
@@ -377,13 +446,38 @@ void renderPregamut(Material &m, const float *inRgb, float *outRgb, int w, int h
     }
 
     const fcscan::Quad *qlamp = m.paper ? reinterpret_cast<const fcscan::Quad *>(printerLUT(m, x)) : nullptr;
-    const auto &viewVec = (filter && !m.fine.empty()) ? m.fine : m.display;
+    const bool useFine = (filter && !m.fine.empty());
+    const auto &viewVec = useFine ? m.fine : m.display;
     const fcscan::Quad *qview = reinterpret_cast<const fcscan::Quad *>(viewVec.data());
-    const int viewN = filter ? 81 : m.grid;
+    const int viewN = useFine ? 81 : m.grid;
     const float paperEV = float(logTwo * x[1]);
+    const bool useBurn = (m.paper && m.burnActive);
     scanParallel(size_t(n), 4096, [&](size_t lo, size_t hi) {
-        fcscan::finish_pregamut_range(lo, hi, outRgb, m.finv, m.paper ? 33 : 0, qlamp,
-                                      paperEV, m.paperCurve.data(), m.pinv, viewN, qview, m.matrix);
+        if (!useBurn) {
+            fcscan::finish_pregamut_range(lo, hi, outRgb, m.finv, m.paper ? 33 : 0, qlamp,
+                                          paperEV, m.paperCurve.data(), m.pinv, viewN, qview, m.matrix);
+        } else {
+            for (size_t i = lo; i < hi; ++i) {
+                float *px = outRgb + 3 * i;
+                float a = px[0] * m.finv[0];
+                float b = px[1] * m.finv[1];
+                float c = px[2] * m.finv[2];
+                int pxX = int(i % size_t(w));
+                int pxY = int(i / size_t(w));
+                float localEV = paperEV + float(logTwo) * evalEnlargerBurnEV(pxX, pxY, originX, originY, fw, fh, m.burnActive, m.enlargerBurn);
+                fcscan::Quad e = fcscan::tri_lut(qlamp, 33, a, b, c);
+                a = fcscan::curve_lut(e[0] + localEV, 0, m.paperCurve.data()) * m.pinv[0];
+                b = fcscan::curve_lut(e[1] + localEV, 1, m.paperCurve.data()) * m.pinv[1];
+                c = fcscan::curve_lut(e[2] + localEV, 2, m.paperCurve.data()) * m.pinv[2];
+                fcscan::Quad logxyz = fcscan::tri_lut(qview, viewN, a, b, c);
+                float xv = std::exp2(logxyz[0]);
+                float yv = std::exp2(logxyz[1]);
+                float zv = std::exp2(logxyz[2]);
+                px[0] = xv * m.matrix[0] + yv * m.matrix[3] + zv * m.matrix[6];
+                px[1] = xv * m.matrix[1] + yv * m.matrix[4] + zv * m.matrix[7];
+                px[2] = xv * m.matrix[2] + yv * m.matrix[5] + zv * m.matrix[8];
+            }
+        }
     });
 }
 
@@ -393,7 +487,8 @@ void renderScan(Material &m, const float *inRgb, float *outRgb, int w, int h, Kn
                 int originX = 0, int originY = 0, int fullW = 0, int fullH = 0) {
     renderPregamut(m, inRgb, outRgb, w, h, x, grain, halation, diffusion, gate, seed, filter, scale,
                    originX, originY, fullW, fullH);
-    applyScanBuffer(outRgb, w, h, sp, true);
+    const float maxVal = (!m.paper && m.outputSpace >= 2) ? float(m.edrHeadroom) : 1.0f;
+    applyScanBuffer(outRgb, w, h, sp, true, m.outputSpace, maxVal);
 }
 
 } // namespace

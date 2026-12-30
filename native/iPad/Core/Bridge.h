@@ -10,6 +10,31 @@ void *pad_stock_paper(const char *file, const char *paper, int oneLight);
 void *pad_stock_paper_fidelity(const char *file, const char *paper, int oneLight, int asymDir, int twoPopGrain);
 // Per-render XYZ projection. NULL restores the original Lab Scan matrix.
 void pad_slide_view(void *stock, const float *lightbox);
+// Opt-in Display P3 Wide-Gamut and Optical EDR Lightbox output space.
+// outputSpace: 0 = sRGB SDR [0,1], 1 = Display P3 SDR [0,1],
+//              2 = Optical EDR 2.5x (Rec.2100 PQ 16-bit), 3 = Optical EDR 4.0x (Rec.2100 PQ 16-bit).
+// lightboxMat: optional 9-float slide lightbox XYZ->sRGB matrix (NULL for Lab Scan / non-slides).
+int pad_stock_set_output_space(void *stock, int outputSpace, const float *lightboxMat);
+void pad_encode_space(const float *linear, int pixels, int outputSpace, uint16_t *rgba);
+// Opt-in Optical Lab configuration attached to a serial stock instance.
+// All fields default to 0 (legacy/normal/daylight -> bit-identical to prior builds).
+// acutanceMode: 0 = legacy coupled diffusion, 1 = MF2A decoupled density-space tanh acutance
+// lensGlass:    0 = off, 1 = subtle (1.2% VG + 2.2% SB), 2 = vintage (2.5% VG + 4.5% SB)
+// devProcess:  -1 = Zone N-1 pull (0.78x, +1 EV), 0 = normal, 1 = +1 push, 2 = +2 push
+// sceneLight:   0 = daylight (D55), 1 = tungsten (3200K), 2 = fluorescent (FL11),
+//               3 = warm LED (LED-B3), 4 = sodium (HP1)
+int pad_stock_set_optical_lab(void *stock, const char *fcpPath,
+                              int acutanceMode, int lensGlass,
+                              int devProcess, int sceneLight);
+// Optional full-frame linear veiling-glare field for seamless 1:1 subregion renders
+// when lensGlass > 0. Pass NULL to clear.
+void pad_stock_set_vg_field(void *stock, const float *rgb, int w, int h);
+// Opt-in Enlarger-Space Optical Dodge & Burn (10 floats: grad_ev, grad_y, grad_feather,
+// grad_angle, rad_ev, rad_x, rad_y, rad_radius, rad_feather, rad_invert). Pass NULL to clear.
+int pad_stock_set_enlarger_burn(void *stock, const float *params10);
+// Opt-in B&W Silver-Gelatin Multigrade Baryta Fiber paper configuration (B&W stocks only).
+// paperGrade: 0.0..5.0 (default 2.0), bwTone: 0 = neutral_fb, 1 = warmtone_fb, 2 = selenium_fb.
+int pad_stock_set_bw_paper(void *stock, double paperGrade, int bwTone);
 void *pad_stock_timed(const char *file, const double *sceneWB);
 void *pad_stock_timed_paper(const char *file, const char *paper, const double *sceneWB);
 void *pad_stock_timed_paper_fidelity(const char *file, const char *paper, const double *sceneWB, int asymDir, int twoPopGrain);

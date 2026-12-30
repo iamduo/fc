@@ -39,6 +39,12 @@ struct Edit: Codable, Equatable {
     var negativeStock: String { negative_stock ?? "portra400" }
     var instant_stock: String?
     var instantStock: String { instant_stock ?? "fp100c" }
+    var bw_stock: String?
+    var bwStock: String { bw_stock ?? "acros100" }
+    var bw_filter: BWContrastFilter? = nil
+    var bw_grade: Double? = nil
+    var bw_tone: BWPaperTone? = nil
+    var effectiveBWGrade: Double { bw_grade ?? 2.0 }
     var filter_81c = false
     var lens_filter: LensFilter?
     var lens: LensFilter? {
@@ -60,6 +66,12 @@ struct Edit: Codable, Equatable {
     var asymmetric_dir: Bool? = nil
     var two_pop_grain: Bool? = nil
     var bayer_chroma_clean: Bool? = nil
+    var chemical_acutance: Bool? = nil
+    var lens_glass: LensGlassMode? = nil
+    var dev_process: DevProcessMode? = nil
+    var scene_light: SceneLightPrior? = nil
+    var output_space: OutputColorSpace? = nil
+    var enlarger_burn: EnlargerBurn? = nil
     var wide_tiff: Bool? = true
     // Edits made before this switch always metered the RAW on import.
     var auto_exposure: Bool? = false
@@ -149,6 +161,7 @@ struct Edit: Codable, Equatable {
         case "crystal_archive": return "CA II"
         case "kodak_2383": return "2383"
         case "lab_scan_m": return "Scan M"
+        case "drum_scan": return "Drum"
         default: return nil
         }
     }
@@ -159,10 +172,14 @@ struct Edit: Codable, Equatable {
             case "crystal_archive": return "Crystal Archive II paper"
             case "kodak_2383": return "Kodak 2383 print"
             case "lab_scan_m": return "ISO 5-3 Status M scan"
+            case "drum_scan": return "4×5 PMT Drum Scan"
             default: return "Portra Endura paper"
             }
         case "reversal": return effectiveSlideView == "lightbox" ? "D50 Lightbox" : "Lab Scan"
         case "instant": return "Instant peel-apart print"
+        case "bw":
+            let toneTitle = (bw_tone ?? .neutralFB).title
+            return String(format: "%@ · G%.1f", toneTitle, effectiveBWGrade)
         case "original": return "Direct positive"
         default: return "sRGB baseline"
         }
@@ -174,9 +191,11 @@ struct Edit: Codable, Equatable {
             case "crystal_archive": return "Crystal Archive print"
             case "kodak_2383": return "Kodak 2383 print"
             case "lab_scan_m": return "Lab Scan M"
+            case "drum_scan": return "4×5 Drum Scan"
             default: return "Endura print"
             }
         case "instant": return "Instant print"
+        case "bw": return outputCaption
         case "reversal": return outputCaption
         default: return "D50 lightbox"
         }
@@ -191,6 +210,8 @@ struct Edit: Codable, Equatable {
             return negativeStocks.first { $0.0 == negativeStock }?.1 ?? "Portra 400"
         case "instant":
             return instantStocks.first { $0.0 == instantStock }?.1 ?? "FP-100C"
+        case "bw":
+            return bwStocks.first { $0.0 == bwStock }?.1 ?? "Acros 100 II"
         case "original": return "Original 01"
         default: return "Neutral"
         }
@@ -268,6 +289,40 @@ struct Edit: Codable, Equatable {
             settings.removeValue(forKey: "two_pop_grain")
             settings.removeValue(forKey: "bayer_chroma_clean")
         }
+        if material != "neutral" {
+            if chemical_acutance == true { settings["chemical_acutance"] = true } else { settings.removeValue(forKey: "chemical_acutance") }
+            if let g = lens_glass { settings["lens_glass"] = g.rawValue } else { settings.removeValue(forKey: "lens_glass") }
+            if let d = dev_process { settings["dev_process"] = d.rawValue } else { settings.removeValue(forKey: "dev_process") }
+            if let l = scene_light { settings["scene_light"] = l.rawValue } else { settings.removeValue(forKey: "scene_light") }
+            if let cs = output_space { settings["output_space"] = cs.rawValue } else { settings.removeValue(forKey: "output_space") }
+            if (material == "negative" || material == "bw"), let b = enlarger_burn, b.isActive {
+                settings["enlarger_burn"] = b.canonicalDict()
+            } else {
+                settings.removeValue(forKey: "enlarger_burn")
+            }
+            if material == "bw" {
+                if bwStock != "acros100" { settings["bw_stock"] = bwStock } else { settings.removeValue(forKey: "bw_stock") }
+                if let bf = bw_filter { settings["bw_filter"] = bf.rawValue } else { settings.removeValue(forKey: "bw_filter") }
+                if let bg = bw_grade, abs(bg - 2.0) > 1e-4 { settings["bw_grade"] = (bg * 100).rounded() / 100 } else { settings.removeValue(forKey: "bw_grade") }
+                if let bt = bw_tone, bt != .neutralFB { settings["bw_tone"] = bt.rawValue } else { settings.removeValue(forKey: "bw_tone") }
+            } else {
+                settings.removeValue(forKey: "bw_stock")
+                settings.removeValue(forKey: "bw_filter")
+                settings.removeValue(forKey: "bw_grade")
+                settings.removeValue(forKey: "bw_tone")
+            }
+        } else {
+            settings.removeValue(forKey: "chemical_acutance")
+            settings.removeValue(forKey: "lens_glass")
+            settings.removeValue(forKey: "dev_process")
+            settings.removeValue(forKey: "scene_light")
+            settings.removeValue(forKey: "output_space")
+            settings.removeValue(forKey: "enlarger_burn")
+            settings.removeValue(forKey: "bw_stock")
+            settings.removeValue(forKey: "bw_filter")
+            settings.removeValue(forKey: "bw_grade")
+            settings.removeValue(forKey: "bw_tone")
+        }
         settings.removeValue(forKey: "finish_scale")
         settings.removeValue(forKey: "inactiveAssist")
         settings.removeValue(forKey: "scans")
@@ -286,11 +341,11 @@ struct Edit: Codable, Equatable {
     }
 }
 
-func surface(_ data:Data,_ dimensions:[Int],interpolate:Bool=true,srgb:Bool=false) -> CGImage? {
+func surface(_ data:Data,_ dimensions:[Int],interpolate:Bool=true,srgb:Bool=false,outputSpace:Int32=0) -> CGImage? {
     guard dimensions.count==2,dimensions[0]>0, dimensions[1]>0,
           dimensions[0]<=4096,dimensions[1]<=4096,data.count==dimensions[0]*dimensions[1]*8,
           let provider=CGDataProvider(data:data as CFData),
-          let space=CGColorSpace(name:srgb ? CGColorSpace.sRGB : CGColorSpace.linearSRGB) else {return nil}
+          let space=(outputSpace > 0 ? OutputColorSpace.cgColorSpace(for: outputSpace) : CGColorSpace(name:srgb ? CGColorSpace.sRGB : CGColorSpace.linearSRGB)) else {return nil}
     let format=CGBitmapInfo.byteOrder16Little.union(CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue))
     return CGImage(width:dimensions[0],height:dimensions[1],bitsPerComponent:16,bitsPerPixel:64,
                    bytesPerRow:8*dimensions[0],space:space,bitmapInfo:format,provider:provider,decode:nil,
@@ -348,8 +403,9 @@ let negativeStocks = [
     ("exr_100t","EXR 100T 5248"),("eastman_5247","Eastman 5247 II")
 ]
 let instantStocks = [("fp100c","FP-100C")]
+let bwStocks = [("acros100","Acros 100 II"),("trix400","Tri-X 400"),("delta100","Delta 100")]
 let outputOptions = [("endura","Endura"),("crystal_archive","Crystal Archive"),
-                     ("kodak_2383","Kodak 2383"),("lab_scan_m","Lab Scan M")]
+                     ("kodak_2383","Kodak 2383"),("lab_scan_m","Lab Scan M"),("drum_scan","4×5 Drum Scan")]
 let slideStocks = [("ektachrome100","Kodak Ektachrome 100"),("provia100f","Fujifilm Provia 100F"),
                    ("velvia100","Fujifilm Velvia 100"),("kodachrome64","Kodak Kodachrome 64"),
                    ("velvia50","Fujifilm Velvia 50"),
@@ -452,8 +508,9 @@ struct ProofItem: Identifiable {
 func proofImages(_ frames: [Data], reply: Object, interpolate: Bool = true) throws -> [NSImage] {
     let sizes = reply["surface_sizes"] as? [[Int]] ?? []
     let isSRGB = reply["surface_srgb"] as? Bool == true
+    let outSpace = Int32((reply["surface_color_space"] as? NSNumber)?.intValue ?? 0)
     return try frames.enumerated().map { i, data in
-        if i < sizes.count, let pixels = surface(data, sizes[i], interpolate: interpolate, srgb: isSRGB) {
+        if i < sizes.count, let pixels = surface(data, sizes[i], interpolate: interpolate, srgb: isSRGB, outputSpace: outSpace) {
             return NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
         }
         guard let image = NSImage(data: data) else { throw Problem("Could not display the developed photo.") }
@@ -1456,6 +1513,7 @@ struct Inspection {
             if id != edit.stockID || edit.virtual != nil { candidate.setStock(id) }
             var row: Object = ["material": candidate.material, "slide_stock": candidate.slide_stock,
                                "negative_stock": candidate.negativeStock, "instant_stock": candidate.instantStock,
+                               "bw_stock": candidate.bwStock,
                                "area_grain": candidate.area_grain ?? (candidate.stock_grain == true),
                                "stock_grain": candidate.stock_grain == true, "assist": candidate.assist,
                                "slide_view": candidate.material == "reversal" ? candidate.effectiveSlideView : "lab_scan"]

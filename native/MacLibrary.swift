@@ -21,6 +21,7 @@ extension Edit {
         if material == "reversal" { return slide_stock }
         if material == "negative", negativeStock != "portra400" { return negativeStock }
         if material == "instant" { return instantStock }
+        if material == "bw" { return bwStock }
         return material
     }
     var activeVariant: StockVariant? {
@@ -99,6 +100,9 @@ extension Edit {
         } else if instantStocks.contains(where: { $0.0 == id }) || id == "instant" {
             material = "instant"
             instant_stock = (id == "fp100c" || id == "instant") ? nil : id
+        } else if bwStocks.contains(where: { $0.0 == id }) || id == "bw" {
+            material = "bw"
+            bw_stock = (id == "acros100" || id == "bw") ? nil : id
         } else {
             material = id
         }
@@ -158,6 +162,7 @@ let stockGroups: [(String, [(String, String)])] = [
     ("Original", [
         ("original", "Original 01"),
     ]),
+    ("B&W Sheet · Lab", bwStocks),
     ("Under Review", underReviewSubgroups.flatMap(\.1)),
     ("Baseline", [
         ("neutral", "Neutral"),

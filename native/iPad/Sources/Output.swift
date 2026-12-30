@@ -126,7 +126,7 @@ struct FinishPanel: View {
                 VStack(spacing: 2) {
                     effect("Grain", \.grain, palette: p)
                     if session.edit.supportsHalation { effect("Halation", \.halation, palette: p) }
-                    effect("Diffusion", \.diffusion, palette: p)
+                    effect(session.edit.useChemicalAcutance ? "Acutance" : "Diffusion", \.diffusion, palette: p)
                 }
                 if session.stock.slide && session.edit.virtual == nil && session.edit.stockVariant == nil && session.edit.versions.supportsStockGrain {
                     HStack {
@@ -136,8 +136,305 @@ struct FinishPanel: View {
                             set: { on in session.update { $0.stockGrain = on ? true : nil } }))
                     }
                 }
+                if session.edit.stockVariant == nil {
+                    OpticalHairline()
+                    VStack(alignment: .leading, spacing: 12) {
+                        OpticalSectionHeader(title: "LAB / OPTICS & CHEMISTRY",
+                                             detail: session.edit.useOpticalLab ? "ACTIVE" : "OPTIONAL")
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Chemical acutance").foregroundStyle(p.ink)
+                                Text("Decoupled 4–36 µm developer edge, zero optical blur")
+                                    .font(.caption).foregroundStyle(p.inkSecondary)
+                            }
+                            Spacer()
+                            PanelSwitch(label: "Chemical acutance", enabled: .init(
+                                get: { session.edit.chemicalAcutance == true },
+                                set: { on in session.update { $0.chemicalAcutance = on ? true : nil } }
+                            ))
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Development").foregroundStyle(p.ink)
+                                Spacer()
+                                Text(session.edit.devProcess?.title ?? "Normal")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(session.edit.devProcess != nil ? p.signal : p.inkSecondary)
+                            }
+                            HStack(spacing: 0) {
+                                let devChoices: [(String, DevProcessMode?)] = [
+                                    ("N−1", .pull1), ("Normal", nil), ("+1", .push1), ("+2", .push2)
+                                ]
+                                ForEach(devChoices, id: \.0) { label, mode in
+                                    let selected = session.edit.devProcess == mode
+                                    Button { session.update { $0.devProcess = mode } } label: {
+                                        Text(label)
+                                            .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                            .frame(maxWidth: .infinity).frame(height: 44)
+                                            .contentShape(Rectangle())
+                                            .overlay(alignment: .bottom) {
+                                                Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                            }
+                                    }
+                                    .accessibilityLabel("Development \(label)")
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Scene light prior").foregroundStyle(p.ink)
+                                Spacer()
+                                Text(session.edit.sceneLight?.title ?? "D55")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(session.edit.sceneLight != nil ? p.signal : p.inkSecondary)
+                            }
+                            HStack(spacing: 0) {
+                                let lightChoices: [(String, SceneLightPrior?)] = [
+                                    ("D55", nil), ("3200K", .tungsten), ("FL11", .fluorescent), ("LED", .warmLed), ("HP1", .sodium)
+                                ]
+                                ForEach(lightChoices, id: \.0) { label, mode in
+                                    let selected = session.edit.sceneLight == mode
+                                    Button { session.update { $0.sceneLight = mode } } label: {
+                                        Text(label)
+                                            .font(.system(size: 13, weight: selected ? .semibold : .regular, design: .monospaced))
+                                            .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                            .frame(maxWidth: .infinity).frame(height: 44)
+                                            .contentShape(Rectangle())
+                                            .overlay(alignment: .bottom) {
+                                                Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                            }
+                                    }
+                                    .accessibilityLabel("Scene light \(label)")
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Classic MF glass").foregroundStyle(p.ink)
+                                Spacer()
+                                Text(session.edit.lensGlass?.title ?? "Off")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(session.edit.lensGlass != nil ? p.signal : p.inkSecondary)
+                            }
+                            HStack(spacing: 0) {
+                                let glassChoices: [(String, LensGlassMode?)] = [
+                                    ("Off", nil), ("Subtle", .subtle), ("Vintage", .vintage)
+                                ]
+                                ForEach(glassChoices, id: \.0) { label, mode in
+                                    let selected = session.edit.lensGlass == mode
+                                    Button { session.update { $0.lensGlass = mode } } label: {
+                                        Text(label)
+                                            .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                            .frame(maxWidth: .infinity).frame(height: 44)
+                                            .contentShape(Rectangle())
+                                            .overlay(alignment: .bottom) {
+                                                Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                            }
+                                    }
+                                    .accessibilityLabel("Classic MF glass \(label)")
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                }
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Color space").foregroundStyle(p.ink)
+                                Spacer()
+                                Text(session.edit.outputSpace?.title ?? "sRGB")
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(session.edit.outputSpace != nil ? p.signal : p.inkSecondary)
+                            }
+                            HStack(spacing: 0) {
+                                let spaceChoices: [(String, OutputColorSpace?)] = session.stock.paper
+                                    ? [("sRGB", nil), ("P3", .displayP3)]
+                                    : [("sRGB", nil), ("P3", .displayP3), ("EDR 2.5×", .edr25), ("EDR 4×", .edr40)]
+                                ForEach(spaceChoices, id: \.0) { label, mode in
+                                    let selected = session.edit.outputSpace == mode
+                                    Button { session.update { $0.outputSpace = mode } } label: {
+                                        Text(label)
+                                            .font(.system(size: 13, weight: selected ? .semibold : .regular, design: .monospaced))
+                                            .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                            .frame(maxWidth: .infinity).frame(height: 44)
+                                            .contentShape(Rectangle())
+                                            .overlay(alignment: .bottom) {
+                                                Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                            }
+                                    }
+                                    .accessibilityLabel("Color space \(label)")
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                }
+                            }
+                        }
+                        if session.stock.isBW {
+                            OpticalHairline()
+                            OpticalSectionHeader(title: "B&W SHEET · WRATTEN & FIBER",
+                                                 detail: String(format: "G%.1f", session.edit.effectiveBWGrade))
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("Wratten filter").foregroundStyle(p.ink)
+                                    Spacer()
+                                    Text(session.edit.bwFilter?.title ?? "Bare Lens")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundStyle(session.edit.bwFilter != nil ? p.signal : p.inkSecondary)
+                                }
+                                HStack(spacing: 0) {
+                                    let fltChoices: [(String, BWContrastFilter?)] = [
+                                        ("Bare", nil), ("#8 Y", .w8), ("#21 O", .w21), ("#25 R", .w25), ("#11 G", .w11)
+                                    ]
+                                    ForEach(fltChoices, id: \.0) { label, mode in
+                                        let selected = session.edit.bwFilter == mode
+                                        Button { session.update { $0.bwFilter = mode } } label: {
+                                            Text(label)
+                                                .font(.system(size: 13, weight: selected ? .semibold : .regular, design: .monospaced))
+                                                .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                                .frame(maxWidth: .infinity).frame(height: 44)
+                                                .contentShape(Rectangle())
+                                                .overlay(alignment: .bottom) {
+                                                    Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                                }
+                                        }
+                                        .accessibilityLabel("Wratten filter \(label)")
+                                        .accessibilityAddTraits(selected ? .isSelected : [])
+                                    }
+                                }
+                            }
+                            VStack(spacing: -5) {
+                                let g = session.edit.effectiveBWGrade
+                                HStack {
+                                    Text("Paper grade").foregroundStyle(p.ink)
+                                    Spacer()
+                                    Text(String(format: "G%.1f", g))
+                                        .font(.system(.subheadline, design: .monospaced))
+                                        .foregroundStyle(abs(g - 2.0) > 0.05 ? p.signal : p.inkSecondary)
+                                }
+                                CalibratedScale(
+                                    value: g,
+                                    range: 0...5,
+                                    defaultValue: 2.0,
+                                    step: 0.1,
+                                    majorCount: 5,
+                                    minorPerMajor: 5,
+                                    height: 40,
+                                    focused: abs(g - 2.0) > 0.05,
+                                    onPreview: { next in
+                                        let r = (next * 10).rounded() / 10
+                                        session.update { $0.bwGrade = abs(r - 2.0) < 0.01 ? nil : r }
+                                    },
+                                    onCommit: {},
+                                    onCancel: {}
+                                )
+                                .accessibilityLabel("Multigrade paper grade")
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("Baryta fiber tone").foregroundStyle(p.ink)
+                                    Spacer()
+                                    Text((session.edit.bwTone ?? .neutralFB).title)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundStyle(session.edit.activeBWTone != nil ? p.signal : p.inkSecondary)
+                                }
+                                HStack(spacing: 0) {
+                                    ForEach(BWPaperTone.allCases) { tone in
+                                        let selected = (session.edit.bwTone ?? .neutralFB) == tone
+                                        Button {
+                                            session.update { $0.bwTone = tone == .neutralFB ? nil : tone }
+                                        } label: {
+                                            Text(tone.shortTitle)
+                                                .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                                                .foregroundStyle(selected ? p.ink : p.inkSecondary)
+                                                .frame(maxWidth: .infinity).frame(height: 44)
+                                                .contentShape(Rectangle())
+                                                .overlay(alignment: .bottom) {
+                                                    Rectangle().fill(selected ? p.signal : p.line).frame(height: selected ? 2 : 0.5)
+                                                }
+                                        }
+                                        .accessibilityLabel("Fiber tone \(tone.title)")
+                                        .accessibilityAddTraits(selected ? .isSelected : [])
+                                    }
+                                }
+                            }
+                        }
+                        if session.stock.hasPaper {
+                            OpticalHairline()
+                            HStack {
+                                OpticalSectionHeader(title: "ENLARGER DODGE & BURN",
+                                                     detail: session.edit.activeEnlargerBurn != nil ? "ACTIVE" : "OPTIONAL")
+                                if session.edit.activeEnlargerBurn != nil {
+                                    Button("Reset") {
+                                        session.update { $0.enlargerBurn = nil }
+                                    }
+                                    .frame(minHeight: 36).font(.subheadline).foregroundStyle(p.signal)
+                                }
+                            }
+                            burnSlider("Sky / Edge burn", path: \.grad_ev, range: -2...2, defaultValue: 0, step: 0.05, unit: " EV", palette: p)
+                            if abs((session.edit.enlargerBurn ?? .off).grad_ev) > 1e-4 {
+                                burnSlider("Horizon", path: \.grad_y, range: 0.05...0.95, defaultValue: 0.35, step: 0.01, unit: "", palette: p)
+                                burnSlider("Feather", path: \.grad_feather, range: 0.05...0.80, defaultValue: 0.25, step: 0.01, unit: "", palette: p)
+                            }
+                            burnSlider("Radial dodge/burn", path: \.rad_ev, range: -2...2, defaultValue: 0, step: 0.05, unit: " EV", palette: p)
+                            if abs((session.edit.enlargerBurn ?? .off).rad_ev) > 1e-4 {
+                                burnSlider("Radius", path: \.rad_radius, range: 0.08...0.90, defaultValue: 0.30, step: 0.01, unit: "", palette: p)
+                                HStack(spacing: 0) {
+                                    let inv = (session.edit.enlargerBurn ?? .off).rad_invert
+                                    PanelOption(title: "Center", selected: !inv) {
+                                        session.update {
+                                            var b = $0.enlargerBurn ?? .off; b.rad_invert = false
+                                            $0.enlargerBurn = b.isActive ? b : nil
+                                        }
+                                    }
+                                    PanelOption(title: "Edge burn", selected: inv) {
+                                        session.update {
+                                            var b = $0.enlargerBurn ?? .off; b.rad_invert = true
+                                            $0.enlargerBurn = b.isActive ? b : nil
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }.font(.system(size: 16, weight: .medium)).padding(20)
+    }
+
+    private func burnSlider(_ title: String, path: WritableKeyPath<EnlargerBurn, Double>,
+                            range: ClosedRange<Double>, defaultValue: Double, step: Double,
+                            unit: String, palette p: OpticalPalette) -> some View {
+        let cur = (session.edit.enlargerBurn ?? .off)[keyPath: path]
+        let changed = abs(cur - defaultValue) > 0.001
+        return VStack(spacing: -5) {
+            HStack {
+                Text(title).foregroundStyle(p.ink)
+                Spacer()
+                Text(unit.isEmpty ? String(format: "%.0f%%", cur * 100) : String(format: "%+.2f%@", cur, unit))
+                    .font(.system(.subheadline, design: .monospaced))
+                    .foregroundStyle(changed ? p.signal : p.inkSecondary)
+            }
+            CalibratedScale(
+                value: cur,
+                range: range,
+                defaultValue: defaultValue,
+                step: step,
+                majorCount: 4,
+                minorPerMajor: 5,
+                height: 40,
+                focused: changed,
+                onPreview: { next in
+                    session.update {
+                        var b = $0.enlargerBurn ?? .off
+                        b[keyPath: path] = next
+                        $0.enlargerBurn = b.isActive ? b : nil
+                    }
+                },
+                onCommit: {},
+                onCancel: {}
+            )
+            .accessibilityLabel(title)
+        }
     }
 
     private func effect(_ title: String, _ path: WritableKeyPath<Finish, Double>, palette p: OpticalPalette) -> some View {
@@ -204,7 +501,14 @@ struct ExportPanel: View {
         ToolPanel(width: 400) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    OpticalSectionHeader(title: "PRINT ORDER", detail: "\(format == .jpeg ? 8 : 16)-BIT SRGB")
+                    let spaceLabel: String = {
+                        if let cs = session.edit.activeOutputSpace {
+                            if cs.isHDR && format == .jpeg { return "Display P3" }
+                            return cs.exportSpaceName
+                        }
+                        return "sRGB"
+                    }()
+                    OpticalSectionHeader(title: "PRINT ORDER", detail: "\(format == .jpeg ? 8 : 16)-BIT \(spaceLabel.uppercased())")
                     PanelHeading(title: "Export print", caption: session.frame.name)
                     HStack(spacing: 14) {
                         PrintThumbnail(print: session.printView(), width: 106, height: 74)
@@ -213,7 +517,7 @@ struct ExportPanel: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(session.filmName).font(.body.weight(.medium)).foregroundStyle(p.ink)
                             Text("\(Int(exportDimensions.width)) × \(Int(exportDimensions.height)) px").monospacedDigit().foregroundStyle(p.ink)
-                            Text("\(format == .jpeg ? 8 : 16)-bit sRGB").foregroundStyle(p.inkSecondary)
+                            Text("\(format == .jpeg ? 8 : 16)-bit \(spaceLabel)").foregroundStyle(p.inkSecondary)
                         }.font(.subheadline)
                     }
                     if let meta = ExportMetadata.summary(for: session.frame.url) {

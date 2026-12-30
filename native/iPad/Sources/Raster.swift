@@ -228,20 +228,21 @@ final class Raster {
         return boxes.sorted { weight($0) > weight($1) }.flatMap { $0 }
     }
 
-    func image() throws -> CGImage {
+    func image(outputSpace: Int32 = 0) throws -> CGImage {
         // Give Core Graphics ownership of the 16-bit surface directly.
         // A second Data copy would cost another 816 MB at 102 MP.
         let length = count * 8
         guard let bytes = malloc(length) else { throw Failure("Insufficient memory for this print.") }
-        pad_encode(data, Int32(count), bytes.assumingMemoryBound(to: UInt16.self))
+        pad_encode_space(data, Int32(count), outputSpace, bytes.assumingMemoryBound(to: UInt16.self))
         guard let provider = CGDataProvider(dataInfo: nil, data: bytes, size: length,
                                             releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) })
         else {
             free(bytes)
             throw Failure("Could not create the print surface.")
         }
+        let colorSpace = OutputColorSpace.cgColorSpace(for: outputSpace)
         guard let image = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 64,
-                                  bytesPerRow: w * 8, space: Self.srgb, bitmapInfo: .init(rawValue: Self.info),
+                                  bytesPerRow: w * 8, space: colorSpace, bitmapInfo: .init(rawValue: Self.info),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else { throw Failure("Could not prepare the print.") }
         return image

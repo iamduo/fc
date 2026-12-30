@@ -18,6 +18,8 @@ enum ScanOutputLabels {
         case "crystal_archive": return "Crystal Archive"
         case "kodak_2383": return "Kodak 2383"
         case "lab_scan_m": return "Lab Scan M"
+        case "drum_scan": return "4×5 Drum Scan"
+        case "bw": return "Baryta Fiber"
         case "instant": return "Instant print"
         default: return outputID.replacingOccurrences(of: "_", with: " ").capitalized
         }

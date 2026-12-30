@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import os
 import numpy as np
-from . import balance, bayer_chroma_clean, camera_exposure, catalog, framing, material, filters, negative_fidelity, papers, partial_highlight, slide_view
+from . import balance, bayer_chroma_clean, bw_stocks, camera_exposure, catalog, display_output, drum_scan, enlarger_burn, framing, material, filters, negative_fidelity, optical_lab, papers, partial_highlight, slide_view
 from .types import MATERIALS, FAMILIES, NEGATIVES, SLIDES, INSTANTS, INTENTS, FIELDS, Controls
 from .photo import load, resize, write_image, INPUT_VERSION, Photo, sha256
 from .scene import analyze
@@ -96,7 +96,17 @@ class Settings:
     asymmetric_dir: bool | None=None
     two_pop_grain: bool | None=None
     bayer_chroma_clean: bool | None=None
+    chemical_acutance: bool=False
+    lens_glass: str | None=None
+    dev_process: str | None=None
+    scene_light: str | None=None
+    output_space: str | None=None
+    enlarger_burn: enlarger_burn.EnlargerBurn | None=None
     scan: scan_mod.ScanFinish | None=None
+    bw_stock: str='acros100'
+    bw_filter: str | None=None
+    bw_grade: float | None=None
+    bw_tone: str | None=None
 
     @property
     def active_scan(self):
@@ -158,6 +168,17 @@ class Settings:
                 and self.area_grain and not self.use_stock_grain
                 and bayer_chroma_clean.supports_stock(self.stock))
 
+    @property
+    def use_optical_lab(self):
+        return (self.stock != 'neutral' and optical_lab.is_active(
+            chemical_acutance=self.chemical_acutance,
+            lens_glass=self.lens_glass,
+            dev_process=self.dev_process,
+            scene_light=self.scene_light,
+        )) or display_output.normalize_space(self.output_space) is not None or (
+            self.material in ('negative', 'bw') and self.enlarger_burn is not None and self.enlarger_burn.is_active
+        ) or self.material == 'bw'
+
     def renderer_for(self, scene_wb=None):
         return self._output_model(self.base_renderer, scene_wb)
 
@@ -168,7 +189,22 @@ class Settings:
         base = filters.model(base, self.extra_filter)
         base = catalog.balance_model(base, self.stock, one_light=self.one_light, scene_wb=scene_wb)
         base = catalog.paper_model(base, self.stock, self.active_paper)
-        return slide_view.model(base, self.slide_view) if self.lightbox else base
+        if self.lightbox:
+            base = slide_view.model(base, self.slide_view)
+        if self.use_optical_lab:
+            base = optical_lab.model(
+                base,
+                chemical_acutance=self.chemical_acutance,
+                lens_glass=self.lens_glass,
+                dev_process=self.dev_process,
+                scene_light=self.scene_light,
+            )
+            base = display_output.model(base, self.output_space)
+            if self.material in ('negative', 'bw'):
+                base = enlarger_burn.model(base, self.enlarger_burn)
+            if self.material == 'bw':
+                base = bw_stocks.model(base, bw_filter=self.bw_filter, bw_grade=self.bw_grade, bw_tone=self.bw_tone)
+        return base
 
     @property
     def use_area_grain(self):
@@ -203,6 +239,8 @@ class Settings:
 
     @property
     def base_implementation(self):
+        if self.material == 'bw':
+            return bw_stocks.fingerprint(self.stock, accelerated=True)
         if self.stock_variant:
             from . import variants
             return variants.accelerated_hash(self.stock_variant)
@@ -228,6 +266,8 @@ class Settings:
 
     @property
     def base_renderer(self):
+        if self.material == 'bw':
+            return bw_stocks.fingerprint(self.stock, accelerated=False)
         if self.stock_variant:
             from . import variants
             return variants.resolve(self.stock_variant)[1]
@@ -269,7 +309,7 @@ class Settings:
             # Lens and grain variants retain distinct exact renderer hashes.
             return stock_revision(self.stock, catalog.slide_view_fingerprint(self.stock))
         timed = not self.one_light and catalog.uses_lab_timing(self.stock) and scene_wb is not None
-        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed or self.active_paper) else model)
+        return stock_revision(self.stock, self.base_renderer if (self.extra_filter or self.use_one_light or timed or self.active_paper or self.use_optical_lab) else model)
 
     @property
     def stock(self):
@@ -279,6 +319,8 @@ class Settings:
             return NEGATIVES[self.negative_stock]
         if self.material=='instant':
             return INSTANTS[self.instant_stock]
+        if self.material=='bw':
+            return self.bw_stock
         return self.material
 
     @property
@@ -286,11 +328,11 @@ class Settings:
         return self.material=='reversal' and (self.filter_81c or self.lens_filter is not None)
 
     def __post_init__(self):
-        _check(self.material in FAMILIES and self.intent in INTENTS,'Unknown film or intent')
-        _check(self.slide_stock in SLIDES and self.negative_stock in NEGATIVES and self.instant_stock in INSTANTS and type(self.filter_81c) is bool,'Invalid stock or filter')
+        _check(self.material in (*FAMILIES, 'bw') and self.intent in INTENTS,'Unknown film or intent')
+        _check(self.slide_stock in SLIDES and self.negative_stock in NEGATIVES and self.instant_stock in INSTANTS and self.bw_stock in bw_stocks.BW_CODES and type(self.filter_81c) is bool,'Invalid stock or filter')
         _check(self.lens_filter is None or (not self.filter_81c and self.lens_filter in filters.CODES[1:]),
                'Unknown or conflicting lens filter')
-        _check(self.paper is None or self.paper in papers.CODES, 'Unknown print paper')
+        _check(self.paper is None or catalog.valid_paper_code(self.paper), 'Unknown print paper')
         _check(self.slide_view in slide_view.VIEWS, 'Unknown slide view')
         if self.stock_variant is not None:
             from . import variants
@@ -309,6 +351,16 @@ class Settings:
         camera_exposure.validate_version(self.raw_profile_version)
         _check(type(self.area_grain) is bool,'Area grain must be on or off')
         _check(type(self.stock_grain) is bool,'Stock grain must be on or off')
+        _check(type(self.chemical_acutance) is bool,'Chemical acutance must be on or off')
+        object.__setattr__(self, 'lens_glass', optical_lab.normalize_glass(self.lens_glass))
+        object.__setattr__(self, 'dev_process', optical_lab.normalize_dev(self.dev_process))
+        object.__setattr__(self, 'scene_light', optical_lab.normalize_light(self.scene_light))
+        object.__setattr__(self, 'output_space', display_output.normalize_space(self.output_space))
+        object.__setattr__(self, 'bw_filter', bw_stocks.normalize_filter(self.bw_filter) if self.material == 'bw' else None)
+        object.__setattr__(self, 'bw_grade', bw_stocks.normalize_grade(self.bw_grade) if self.material == 'bw' else None)
+        object.__setattr__(self, 'bw_tone', bw_stocks.normalize_tone(self.bw_tone) if self.material == 'bw' else None)
+        parsed_burn = enlarger_burn.EnlargerBurn.parse(self.enlarger_burn)
+        object.__setattr__(self, 'enlarger_burn', parsed_burn if self.material in ('negative', 'bw') else None)
         default_fidelity = self.area_grain and not self.use_stock_grain and self.stock_variant is None
         for attr, mod in (
             ('highlight_recovery', partial_highlight),
@@ -349,13 +401,15 @@ class Settings:
             src['scan']=scan_mod.ScanFinish.parse_flat(src['scan'])
         if 'geometry' in src:
             src['geometry']=framing.CropGeometry.parse(src['geometry'])
+        if 'enlarger_burn' in src:
+            src['enlarger_burn']=enlarger_burn.EnlargerBurn.parse(src['enlarger_burn'])
         for k in ('subject','locks','crop'):
             if src.get(k) is not None:src[k]=tuple(src[k])
         return cls(**src)
 
     @property
     def active_manual(self):
-        return self.manual if self.material=='negative' else replace(self.manual,print_ev=0.)
+        return self.manual if self.material in ('negative', 'bw') else replace(self.manual,print_ev=0.)
 
 @dataclass(frozen=True)
 class Recipe:
@@ -394,12 +448,25 @@ class Recipe:
         if not self.settings.use_asymmetric_dir:settings.pop('asymmetric_dir')
         if not self.settings.use_two_pop_grain:settings.pop('two_pop_grain')
         if not self.settings.use_bayer_chroma_clean:settings.pop('bayer_chroma_clean')
+        if not self.settings.chemical_acutance:settings.pop('chemical_acutance')
+        if self.settings.lens_glass is None:settings.pop('lens_glass')
+        if self.settings.dev_process is None:settings.pop('dev_process')
+        if self.settings.scene_light is None:settings.pop('scene_light')
+        if self.settings.output_space is None:settings.pop('output_space')
+        if self.settings.enlarger_burn is None or not self.settings.enlarger_burn.is_active:
+            settings.pop('enlarger_burn', None)
+        else:
+            settings['enlarger_burn'] = self.settings.enlarger_burn.canonical_dict()
         if not self.settings.lightbox:settings.pop('slide_view')
         if self.settings.lens_filter is None:settings.pop('lens_filter')
         if not self.settings.one_light:settings.pop('one_light')
         if self.settings.paper is None or self.settings.active_paper is None:settings.pop('paper')
         if self.settings.negative_stock=='portra400':settings.pop('negative_stock')
         if self.settings.instant_stock=='fp100c':settings.pop('instant_stock')
+        if self.settings.material != 'bw' or self.settings.bw_stock == 'acros100': settings.pop('bw_stock', None)
+        if self.settings.bw_filter is None: settings.pop('bw_filter', None)
+        if self.settings.bw_grade is None: settings.pop('bw_grade', None)
+        if self.settings.bw_tone is None: settings.pop('bw_tone', None)
         if self.settings.crop is None:settings.pop('crop')
         if self.settings.geometry is None:settings.pop('geometry')
         if not self.settings.stock_grain:settings.pop('stock_grain')
@@ -449,7 +516,7 @@ class Recipe:
         suggestion=Controls(**d['suggested'])
         _check(not any(suggestion.as_dict()[k] for k in cfg.locks),'The recipe changes a locked control')
         _check(cfg.assist or suggestion==Controls(),'A manual recipe cannot contain automated adjustments')
-        _check(cfg.material=='negative' or suggestion.print_ev==0,'Positive media have no paper')
+        _check(cfg.material in ('negative', 'bw') or suggestion.print_ev==0,'Positive media have no paper')
         _check(all(abs(x)<=m for x,m in zip(suggestion.vector(),(1.01,.5,.13,.10))),'Unsafe recommendation')
         r=cls(d['source_sha256'],d['renderer_sha256'],anchor,cfg,suggestion,freeze(d['evidence']),scene_wb)
         _check(d['resolved']==r.final.as_dict(),'Inconsistent recipe')
@@ -479,6 +546,9 @@ class Recipe:
             return variants.render(rgb,self)
         timed = self.scene_wb is not None and not self.settings.one_light and catalog.uses_lab_timing(self.settings.stock)
         custom = self.settings.extra_filter or self.settings.use_one_light or timed or self.settings.active_paper or self.settings.lightbox
+        if self.settings.use_optical_lab or drum_scan.is_drum_scan(self.settings.active_paper):
+            from .detail import native_crop
+            return native_crop(replace(photo,rgb=rgb),self,0,0,rgb.shape[1],rgb.shape[0])
         if self.settings.virtual or custom or self.settings.use_asymmetric_dir or self.settings.use_two_pop_grain:
             if accelerated and not self.settings.virtual:
                 from . import preview
@@ -610,9 +680,14 @@ def export(recipe, photo, path, *, edge=0, output_edge=0, jpeg_quality=96, prese
     with tempfile.TemporaryDirectory(dir=dest.parent) as d:
         staged=Path(d)/dest.name
         metadata=Path(d)/side.name
-        write_image(staged,out,source_path=photo.path,quality=jpeg_quality,preserve_metadata=preserve_metadata)
+        out_cs = recipe.settings.output_space or 'srgb'
+        write_image(staged,out,source_path=photo.path,quality=jpeg_quality,preserve_metadata=preserve_metadata,color_space=out_cs)
         data=recipe.as_dict()
-        export_meta=dict(width=out.shape[1],height=out.shape[0],space='sRGB',
+        space_name = 'sRGB'
+        if out_cs == 'display_p3': space_name = 'Display P3'
+        elif out_cs in ('edr_2_5', 'edr_4_0'):
+            space_name = 'Display P3' if dest.suffix.lower() in ('.jpg','.jpeg') else 'Rec.2100 PQ'
+        export_meta=dict(width=out.shape[1],height=out.shape[0],space=space_name,
                          sha256=sha256(staged),edge=edge,accelerated=accelerated,
                          implementation_sha256=implementation)
         if output_edge>0:

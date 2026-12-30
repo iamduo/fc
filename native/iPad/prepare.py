@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from filmcomputer import balance, bayer_chroma_clean, catalog, filters, grain_sampling, grain_v2, halation, negative_fidelity, papers, partial_highlight, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
+from filmcomputer import balance, bayer_chroma_clean, bw_stocks, catalog, display_output, drum_scan, enlarger_burn, filters, grain_sampling, grain_v2, halation, negative_fidelity, optical_lab, papers, partial_highlight, scan, slide_view, stock_lab, fast, material, optics, photo, spectra, stocks
 from filmcomputer.types import MATERIALS, SLIDES
 from filmcomputer.versions import stock_revision
 from filmcomputer import variants
@@ -57,12 +57,16 @@ STOCKS = {
     "e100vs": ("Ektachrome E100VS", "Reversal"),
     "kodachrome25": ("Kodachrome 25", "Reversal"),
     "kodachrome200": ("Kodachrome 200", "Reversal"),
+    # Opt-in 81-Band Spectral B&W Sheet Film (appended strictly at end so prior indices never shift)
+    "acros100": ("Acros 100 II", "B&W"),
+    "trix400": ("Tri-X 400", "B&W"),
+    "delta100": ("Delta 100", "B&W"),
 }
 
 
 def pack_shared(path):
-    # Global spectral reconstruction mesh, CIE D65 white and lens filter curves
-    # shared by every stock during Stock Lab draft rebuilds (0x46435331).
+    # Global spectral reconstruction mesh, CIE D65 white, lens filter curves,
+    # and opt-in Scene Light Prior illuminant meshes (0x46435332).
     with path.open("wb") as f:
         def write(*arrays, dtype="<f8"):
             for a in arrays:
@@ -71,11 +75,17 @@ def pack_shared(path):
         i, j, _, basis = spectra.reconstruction(0)
         mesh = np.zeros((38, 38, 81))
         mesh[i, j] = basis
-        write(0x46435331, dtype="<i4")
+        write(0x46435332, dtype="<i4")
         write(mesh, spectra._cie()[1])
         write(len(filters.CODES), dtype="<i4")
         for code in filters.CODES:
             write(filters.transmission(code))
+        # Append opt-in T1.1 scene light illuminant reconstruction meshes (float32) + SPDs (float64)
+        write(len(optical_lab.SCENE_LIGHTS), dtype="<i4")
+        for light_code in optical_lab.SCENE_LIGHTS:
+            lmesh, lspd = optical_lab.illuminant_mesh(light_code)
+            write(lspd, dtype="<f8")
+            write(lmesh, dtype="<f4")
 
 
 def pack(path, key):
@@ -93,13 +103,48 @@ def pack(path, key):
             write(data.curves[0].x, [c.c for c in data.curves], data.dye)
 
         slide = key in SLIDES.values()
-        paper_flag = catalog.is_negative(key)
-        uses_scan0 = catalog.uses_scanner(key, None)
-        grid = 81 if (key not in MATERIALS or uses_scan0) else 49
+        is_bw = bw_stocks.is_bw_stock(key)
+        paper_flag = catalog.is_negative(key) or is_bw
+        uses_scan0 = False if is_bw else catalog.uses_scanner(key, None)
+        grid = 33 if is_bw else (81 if (key not in MATERIALS or uses_scan0) else 49)
         write(0x4643500B, paper_flag, slide, grid, key == "neutral", dtype="<i4")
         write(material._NEUTRAL_BIAS, spectra.REC_TO_SCREEN,
               spectra.SRGB_TO_XYZ[1], spectra.RGB_TO_XYZ[1])
         if key == "neutral":
+            return
+        if is_bw:
+            p0 = bw_stocks.process(key)
+            table = fast._quad(bw_stocks.exposure_table(key, None))
+            matrix = fast._f(np.linalg.inv(spectra.SRGB_TO_XYZ).T)
+            write(p0.offsets, p0.strength, p0.correction, p0.view)
+            layer(p0.film)
+            # Single baryta fiber output with is_scan == 3 (Multigrade B&W Silver-Gelatin Fiber)
+            write(1, dtype="<i4")
+            code_bytes = b"baryta_fb"
+            write(len(code_bytes), dtype="<i4")
+            f.write(code_bytes)
+            write(grid, dtype="<i4")
+            write(p0.correction, p0.view)
+            layer(p0.paper)
+            write(p0.lamp, p0.filters)
+            write(0, dtype="<i4")  # has_ol = 0
+            write(3, dtype="<i4")  # is_scan = 3 (B&W Baryta Fiber Paper)
+            write(bw_stocks._centered_polymax_tables())  # (4, 65) float64 Polymax G1..G4 curves
+            write([bw_stocks.wratten_transmission(c) for c in bw_stocks.WRATTEN_CODES])  # (4, 81) float64 Wratten W8/W21/W25/W11
+            for spectrum in range(3):
+                write(bw_stocks.exposure_table(key, None))
+            o = bw_stocks.optic(key)
+            write(o.scatter_um, o.tail_um, o.tail_fraction, o.inhibition, o.return_fraction,
+                  o.return_um, o.inhibition_um, o.grain_um, o.concentration_rms, o.correlation)
+            write(table, matrix, dtype="<f4")
+            write(spectra.SRGB_TO_XYZ)
+            all_bw_filters = (*filters.CODES, *bw_stocks.WRATTEN_CODES)
+            write(len(all_bw_filters), dtype="<i4")
+            for fcode in all_bw_filters:
+                write(fast._quad(bw_stocks.exposure_table(key, fcode)), dtype="<f4")
+            write(0, dtype="<i4")  # has_sh = 0
+            write(0, dtype="<i4")  # has_fid = 0
+            write(p0.film.sensitivity.T, p0.film.base, spectra._cie()[1])
             return
         p0 = catalog.process(key)
         table = fast._quad(catalog.table(key, 0))
@@ -108,11 +153,12 @@ def pack(path, key):
         write(p0.offsets, p0.strength, p0.correction, p0.view)
         layer(p0.film)
         if paper_flag:
-            outputs = [catalog.default_paper(key), *catalog.alt_codes(key)]
+            outputs = [catalog.default_paper(key), *catalog.alt_codes(key), drum_scan.CODE]
             write(len(outputs), dtype="<i4")
             for idx, pcode in enumerate(outputs):
                 override = None if idx == 0 else pcode
                 p = p0 if idx == 0 else catalog.paper_process(key, pcode)
+                is_drum = drum_scan.is_drum_scan(pcode)
                 uses_scan = catalog.uses_scanner(key, override)
                 out_grid = 81 if (key not in MATERIALS or uses_scan) else 49
                 code_bytes = pcode.encode("ascii")
@@ -125,7 +171,8 @@ def pack(path, key):
                 has_ol = int(catalog.has_one_light_enlarger(key))
                 write(has_ol, dtype="<i4")
                 if has_ol:
-                    ol = catalog.balance_process(key, one_light=True, paper=override)
+                    ol = (drum_scan.process(key, one_light=True, asym_dir=False) if is_drum
+                          else catalog.balance_process(key, one_light=True, paper=override))
                     source = stocks._planck(3200.)
                     basis = np.stack([spectra.gauss(656, 47), spectra.gauss(547, 43), spectra.gauss(445, 42)], axis=1)
                     basis /= basis.sum(axis=1, keepdims=True)
@@ -137,9 +184,10 @@ def pack(path, key):
                             return material._transmit(p.paper.develop(x[None, :]), p.paper.dye, p.view)[0]
                         grey = material._solve(lambda x: see(x) - material._MID)
                     write(ol.lamp, ol.filters, light_base, basis, grey, balance.LAB_TIMING, material._BIAS)
-                    p_asym = negative_fidelity.process_asym(key, one_light=False, paper=override)
+                    p_asym = (drum_scan.process(key, one_light=False, asym_dir=True) if is_drum
+                              else negative_fidelity.process_asym(key, one_light=False, paper=override))
                     write(p_asym.lamp, p_asym.filters)
-                is_scan = int(uses_scan)
+                is_scan = 2 if is_drum else int(uses_scan)
                 write(is_scan, dtype="<i4")
                 if is_scan:
                     spec = catalog.scan_spec(key, "lab_scan_m")
@@ -198,6 +246,19 @@ def main():
         stocks_out, examples = [], []
         for code, (name, family) in STOCKS.items():
             key = SLIDES.get(code, code)
+            if bw_stocks.is_bw_stock(key):
+                model = bw_stocks.fingerprint(key, accelerated=False)
+                fast_id = bw_stocks.fingerprint(key, accelerated=True)
+                stocks_list_entry = dict(
+                    id=code, name=name, family=family, model=model,
+                    fast=fast_id, revision=stock_revision(key, model),
+                    areaModel=model, areaFast=fast_id, areaRevision=stock_revision(key, model),
+                    grainScale=1.0,
+                )
+                stocks_out.append(stocks_list_entry)
+                pack(folder / (code + ".fcp"), key)
+                print(name, stocks_out[-1]["revision"], flush=True)
+                continue
             model = catalog.fingerprint(key)
             fast_id = catalog.fingerprint(key, accelerated=True)
             stocks_list_entry = dict(id=code, name=name, family=family, model=model,
@@ -273,6 +334,7 @@ def main():
                                  defaultAutoExposure=False))
         compatible = [k for k,v in stock_lab.LAB_REPLAY.items() if v == stock_lab.implementation()]
         paper_models = {pcode: papers.fingerprint(pcode) for pcode in papers.CODES}
+        paper_models[drum_scan.CODE] = drum_scan.fingerprint()
         cat = dict(cameraProfiles=PROFILES, cameraCurves=CAMERA_CURVES,
                    lenses=filters.CODES, lensModel=filters.fingerprint(), slideViewModel=slide_view.implementation(),
                    scan_implementation=scan.implementation(),
@@ -280,6 +342,10 @@ def main():
                    fidelityFastModel=negative_fidelity.fingerprint(accelerated=True),
                    partialHighlightModel=partial_highlight.fingerprint(),
                    bayerChromaCleanModel=bayer_chroma_clean.fingerprint(),
+                   opticalLabModel=optical_lab.implementation(),
+                   displayOutputModel=display_output.implementation(),
+                   enlargerBurnModel=enlarger_burn.implementation(),
+                   bwModel=bw_stocks.implementation(),
                    balanceModel=balance.fingerprint(), paperModels=paper_models, compatible=compatible, transform=stock_lab.implementation(), stocks=stocks_out, examples=examples, raw=sorted(photo.RAWS),
                    inputVersion=photo.INPUT_VERSION)
         (folder / "catalog.json").write_text(json.dumps(cat, indent=2))

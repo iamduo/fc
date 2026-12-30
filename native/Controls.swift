@@ -63,7 +63,7 @@ struct FilmControl: View {
             return (diverged ? "This frame only" : "Following roll") + review + lens + gate + output
         }
         if m.edit.material == "neutral" { return "sRGB" + gate }
-        let family = ["negative": "Negative", "reversal": "Reversal", "instant": "Instant", "original": "Positive"][m.edit.material] ?? ""
+        let family = ["negative": "Negative", "reversal": "Reversal", "instant": "Instant", "bw": "B&W Sheet", "original": "Positive"][m.edit.material] ?? ""
         return "\(family)  /  \(Int(m.edit.finish.gate_mm)) mm" + review + lens + gate + output
     }
     private var isFilmDefault: Bool {
@@ -359,7 +359,11 @@ struct FilmControl: View {
                 if m.edit.supportsHalation {
                     MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
                 }
-                MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
+                MeterSlider(label: m.edit.chemical_acutance == true ? "Acutance" : "Diffusion",
+                            value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
+                if m.edit.stock_variant == nil {
+                    OpticalLabControlsView(m: m)
+                }
             }
             OpticalHairline()
             if !m.myStocks.isEmpty {
@@ -734,7 +738,11 @@ struct FilmControlPopover: View {
                 if m.edit.supportsHalation {
                     MeterSlider(label: "Halation", value: effect(\.halation), range: 0...2, editing: m.groupDrag)
                 }
-                MeterSlider(label: "Diffusion", value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
+                MeterSlider(label: m.edit.chemical_acutance == true ? "Acutance" : "Diffusion",
+                            value: effect(\.diffusion), range: 0...2, editing: m.groupDrag)
+                if m.edit.stock_variant == nil {
+                    OpticalLabControlsView(m: m)
+                }
             }
             OpticalHairline()
             if !m.myStocks.isEmpty {
@@ -1377,5 +1385,242 @@ struct Parameter: View {
         .help(selected
               ? (axis == .film && m.isRaw ? "Click to enter a value, set RAW exposure, or toggle Auto" : "Click to enter a precise value, zero, or lock total")
               : "Select \(axis.title(for: m.edit).lowercased()) scale")
+    }
+}
+
+private struct OpticalLabControlsView: View {
+    @ObservedObject var m: Studio
+    @Environment(\.opticalLightTable) private var lightTable
+
+    private var active: Bool {
+        m.edit.chemical_acutance == true || m.edit.lens_glass != nil ||
+        m.edit.dev_process != nil || m.edit.scene_light != nil ||
+        m.edit.output_space != nil || m.edit.enlarger_burn?.isActive == true ||
+        m.edit.bw_filter != nil || m.edit.bw_tone != nil ||
+        (m.edit.bw_grade != nil && abs((m.edit.bw_grade ?? 2.0) - 2.0) > 0.01)
+    }
+
+    private func burnBinding(_ path: WritableKeyPath<EnlargerBurn, Double>) -> Binding<Double> {
+        Binding(
+            get: { (m.edit.enlarger_burn ?? .off)[keyPath: path] },
+            set: { next in
+                var b = m.edit.enlarger_burn ?? .off
+                b[keyPath: path] = next
+                m.edit.enlarger_burn = b.isActive ? b : nil
+                m.changed(slow: true)
+            }
+        )
+    }
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(alignment: .leading, spacing: 9) {
+            OpticalHairline()
+            OpticalSectionHeader(title: "LAB / OPTICS & CHEMISTRY", detail: active ? "ACTIVE" : "OPTIONAL")
+            HStack {
+                Text("Chemical acutance").font(.system(size: 12)).foregroundStyle(p.ink)
+                Spacer()
+                OpticalMeterSwitch(isOn: m.edit.chemical_acutance == true) {
+                    m.edit.chemical_acutance = (m.edit.chemical_acutance == true) ? nil : true
+                    m.changed()
+                }
+            }
+            .help("Decoupled 4–36 µm density-space developer-exhaustion micro-contrast with zero pre-development optical blur.")
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Development").font(.system(size: 12)).foregroundStyle(p.ink)
+                    Spacer()
+                    Text(m.edit.dev_process?.title ?? "Normal")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(m.edit.dev_process != nil ? p.signal : p.inkSecondary)
+                }
+                Picker("Development", selection: Binding<String>(
+                    get: { m.edit.dev_process?.rawValue ?? "normal" },
+                    set: { next in
+                        m.edit.dev_process = next == "normal" ? nil : DevProcessMode(rawValue: next)
+                        m.changed(slow: true)
+                    }
+                )) {
+                    Text("N−1").tag(DevProcessMode.pull1.rawValue)
+                    Text("Normal").tag("normal")
+                    Text("+1").tag(DevProcessMode.push1.rawValue)
+                    Text("+2").tag(DevProcessMode.push2.rawValue)
+                }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                    .help("Zone System N−1 pull (+1.6 stops latitude) or +1/+2 push chemistry.")
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Scene light prior").font(.system(size: 12)).foregroundStyle(p.ink)
+                    Spacer()
+                    Text(m.edit.scene_light?.title ?? "D55")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(m.edit.scene_light != nil ? p.signal : p.inkSecondary)
+                }
+                Picker("Scene light prior", selection: Binding<String>(
+                    get: { m.edit.scene_light?.rawValue ?? "daylight" },
+                    set: { next in
+                        m.edit.scene_light = next == "daylight" ? nil : SceneLightPrior(rawValue: next)
+                        m.changed(slow: true)
+                    }
+                )) {
+                    Text("D55").tag("daylight")
+                    Text("3200K").tag(SceneLightPrior.tungsten.rawValue)
+                    Text("FL11").tag(SceneLightPrior.fluorescent.rawValue)
+                    Text("LED").tag(SceneLightPrior.warmLed.rawValue)
+                    Text("HP1").tag(SceneLightPrior.sodium.rawValue)
+                }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                    .help("Condition 81-band spectral reconstruction on artificial illuminants (optional).")
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Classic MF glass").font(.system(size: 12)).foregroundStyle(p.ink)
+                    Spacer()
+                    Text(m.edit.lens_glass?.title ?? "Off")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(m.edit.lens_glass != nil ? p.signal : p.inkSecondary)
+                }
+                Picker("Classic MF glass", selection: Binding<String>(
+                    get: { m.edit.lens_glass?.rawValue ?? "off" },
+                    set: { next in
+                        m.edit.lens_glass = next == "off" ? nil : LensGlassMode(rawValue: next)
+                        m.changed()
+                    }
+                )) {
+                    Text("Off").tag("off")
+                    Text("Subtle").tag(LensGlassMode.subtle.rawValue)
+                    Text("Vintage").tag(LensGlassMode.vintage.rawValue)
+                }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                    .help("Pre-emulsion linear veiling glare and spherical highlight bloom (optional lens character).")
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Color space").font(.system(size: 12)).foregroundStyle(p.ink)
+                    Spacer()
+                    Text(m.edit.output_space?.title ?? "sRGB")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(m.edit.output_space != nil ? p.signal : p.inkSecondary)
+                }
+                Picker("Color space", selection: Binding<String>(
+                    get: { m.edit.output_space?.rawValue ?? "srgb" },
+                    set: { next in
+                        m.edit.output_space = next == "srgb" ? nil : OutputColorSpace(rawValue: next)
+                        m.changed()
+                    }
+                )) {
+                    Text("sRGB").tag("srgb")
+                    Text("P3").tag(OutputColorSpace.displayP3.rawValue)
+                    if m.edit.material != "negative" {
+                        Text("EDR 2.5×").tag(OutputColorSpace.edr25.rawValue)
+                        Text("EDR 4×").tag(OutputColorSpace.edr40.rawValue)
+                    }
+                }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                    .help("Wide-gamut Display P3 output, or Rec.2100 PQ Optical EDR Lightbox for slides on Apple XDR displays.")
+            }
+
+            if m.edit.material == "bw" {
+                OpticalHairline()
+                OpticalSectionHeader(title: "B&W SHEET · WRATTEN & FIBER",
+                                     detail: String(format: "G%.1f", m.edit.effectiveBWGrade))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Wratten filter").font(.system(size: 12)).foregroundStyle(p.ink)
+                        Spacer()
+                        Text(m.edit.bw_filter?.title ?? "Bare Lens")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(m.edit.bw_filter != nil ? p.signal : p.inkSecondary)
+                    }
+                    Picker("Wratten filter", selection: Binding<String>(
+                        get: { m.edit.bw_filter?.rawValue ?? "bare" },
+                        set: { next in
+                            m.edit.bw_filter = next == "bare" ? nil : BWContrastFilter(rawValue: next)
+                            m.changed()
+                        }
+                    )) {
+                        Text("Bare").tag("bare")
+                        ForEach(BWContrastFilter.allCases) { flt in
+                            Text(flt.shortTitle).tag(flt.rawValue)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                        .help("Physical 81-band Kodak Wratten contrast filters with exact D55 neutral filter-factor compensation.")
+                }
+                MeterSlider(
+                    label: String(format: "Paper grade (G%.1f)", m.edit.effectiveBWGrade),
+                    value: Binding<Double>(
+                        get: { m.edit.effectiveBWGrade },
+                        set: { next in
+                            let r = (next * 10).rounded() / 10
+                            m.edit.bw_grade = abs(r - 2.0) < 0.01 ? nil : r
+                            m.changed(slow: true)
+                        }
+                    ),
+                    range: 0...5,
+                    editing: m.groupDrag
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Baryta fiber tone").font(.system(size: 12)).foregroundStyle(p.ink)
+                        Spacer()
+                        Text((m.edit.bw_tone ?? .neutralFB).title)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(m.edit.bw_tone != nil ? p.signal : p.inkSecondary)
+                    }
+                    Picker("Baryta fiber tone", selection: Binding<String>(
+                        get: { (m.edit.bw_tone ?? .neutralFB).rawValue },
+                        set: { next in
+                            let t = BWPaperTone(rawValue: next) ?? .neutralFB
+                            m.edit.bw_tone = t == .neutralFB ? nil : t
+                            m.changed()
+                        }
+                    )) {
+                        ForEach(BWPaperTone.allCases) { tone in
+                            Text(tone.shortTitle).tag(tone.rawValue)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                        .help("81-band Beer–Lambert baryta paper reflectance: Neutral, Warmtone, or Warmtone Selenium Ag₂Se split-tone.")
+                }
+            }
+
+            if m.edit.material == "negative" || m.edit.material == "bw" {
+                OpticalHairline()
+                HStack {
+                    OpticalSectionHeader(title: "ENLARGER DODGE & BURN",
+                                         detail: m.edit.enlarger_burn?.isActive == true ? "ACTIVE" : "OPTIONAL")
+                    if m.edit.enlarger_burn?.isActive == true {
+                        Button("Reset") {
+                            m.edit.enlarger_burn = nil
+                            m.changed()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(p.signal)
+                    }
+                }
+                MeterSlider(label: "Sky / Edge burn", value: burnBinding(\.grad_ev), range: -2...2, editing: m.groupDrag)
+                if abs((m.edit.enlarger_burn ?? .off).grad_ev) > 1e-4 {
+                    MeterSlider(label: "Horizon", value: burnBinding(\.grad_y), range: 0.05...0.95, editing: m.groupDrag)
+                    MeterSlider(label: "Feather", value: burnBinding(\.grad_feather), range: 0.05...0.80, editing: m.groupDrag)
+                }
+                MeterSlider(label: "Radial dodge/burn", value: burnBinding(\.rad_ev), range: -2...2, editing: m.groupDrag)
+                if abs((m.edit.enlarger_burn ?? .off).rad_ev) > 1e-4 {
+                    MeterSlider(label: "Radius", value: burnBinding(\.rad_radius), range: 0.08...0.90, editing: m.groupDrag)
+                    Picker("Radial mode", selection: Binding<Bool>(
+                        get: { (m.edit.enlarger_burn ?? .off).rad_invert },
+                        set: { inv in
+                            var b = m.edit.enlarger_burn ?? .off
+                            b.rad_invert = inv
+                            m.edit.enlarger_burn = b.isActive ? b : nil
+                            m.changed()
+                        }
+                    )) {
+                        Text("Center").tag(false)
+                        Text("Edge burn").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(height: 24)
+                }
+            }
+        }
     }
 }

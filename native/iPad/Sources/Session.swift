@@ -114,13 +114,18 @@ struct Stock: Decodable, Identifiable {
         }
     }
     var paper: Bool { family == "Negative" }
+    var isBW: Bool { family == "B&W" }
+    var hasPaper: Bool { paper || isBW }
     var slide: Bool { family == "Reversal" }
     var instant: Bool { family == "Instant" }
     var hasOneLightEnlarger: Bool { tungsten == true || id == "cinestill800t" }
     var usesLabTiming: Bool { tungsten == true || id == "cinestill800t" }
     var supportsNegativeFidelity: Bool { paper && (fidelityModel != nil || highlightModel != nil) }
     var supportsHighlightRecovery: Bool { supportsNegativeFidelity }
-    var controls: [Control] { Control.allCases.filter { $0 != .paper || paper } }
+    var controls: [Control] {
+        if isBW { return [.exposure, .paper] }
+        return Control.allCases.filter { $0 != .paper || paper }
+    }
     var lab: [String: Double] { decision?.delta ?? [:] }
     var reason: String { decision?.reason ?? "Reading the photograph…" }
 
@@ -139,10 +144,11 @@ struct Stock: Decodable, Identifiable {
             case "crystal_archive": return "Crystal Archive print"
             case "kodak_2383": return "Kodak 2383 print"
             case "lab_scan_m": return "Lab Scan M"
+            case "drum_scan": return "4×5 Drum Scan"
             default: return "Endura print"
             }
         }
-        return instant ? "Instant print" : "D50 lightbox"
+        return isBW ? "Baryta fiber print" : (instant ? "Instant print" : "D50 lightbox")
     }
 }
 
@@ -161,6 +167,10 @@ struct Catalog: Decodable {
     let fidelityFastModel: String?
     let partialHighlightModel: String?
     let bayerChromaCleanModel: String?
+    let opticalLabModel: String?
+    let displayOutputModel: String?
+    let enlargerBurnModel: String?
+    let bwModel: String?
     let balanceModel: String
     let paperModels: [String: String]
     let inputVersion, transform: String
@@ -292,6 +302,15 @@ struct Edit: Codable, Hashable {
     var asymmetricDir: Bool? = true
     var twoPopGrain: Bool? = true
     var bayerChromaClean: Bool? = true
+    var chemicalAcutance: Bool? = nil
+    var lensGlass: LensGlassMode? = nil
+    var devProcess: DevProcessMode? = nil
+    var sceneLight: SceneLightPrior? = nil
+    var outputSpace: OutputColorSpace? = nil
+    var enlargerBurn: EnlargerBurn? = nil
+    var bwFilter: BWContrastFilter? = nil
+    var bwGrade: Double? = nil
+    var bwTone: BWPaperTone? = nil
     var virtual: VirtualStock?
     var frozen: Decision?
     var index = 0
@@ -319,6 +338,28 @@ struct Edit: Codable, Hashable {
     var useAsymmetricDir: Bool { fidelityEligible && asymmetricDir == true }
     var useTwoPopGrain: Bool { fidelityEligible && twoPopGrain == true }
     var useBayerChromaClean: Bool { fidelityEligible && bayerChromaClean == true }
+    var useChemicalAcutance: Bool { parentStock.id != "neutral" && chemicalAcutance == true }
+    var activeLensGlass: LensGlassMode? { parentStock.id != "neutral" ? lensGlass : nil }
+    var activeDevProcess: DevProcessMode? { parentStock.id != "neutral" ? devProcess : nil }
+    var activeSceneLight: SceneLightPrior? { parentStock.id != "neutral" ? sceneLight : nil }
+    var activeOutputSpace: OutputColorSpace? { parentStock.id != "neutral" ? outputSpace : nil }
+    var activeEnlargerBurn: EnlargerBurn? {
+        guard parentStock.hasPaper, let b = enlargerBurn, b.isActive else { return nil }
+        return b
+    }
+    var activeBWFilter: BWContrastFilter? { parentStock.isBW ? bwFilter : nil }
+    var effectiveBWGrade: Double { bwGrade ?? 2.0 }
+    var activeBWTone: BWPaperTone? {
+        guard parentStock.isBW, let t = bwTone, t != .neutralFB else { return nil }
+        return t
+    }
+    var bwToneInt: Int32 { parentStock.isBW ? (bwTone?.rawInt ?? 0) : 0 }
+    var outputSpaceInt: Int32 { activeOutputSpace?.rawInt ?? 0 }
+    var useOpticalLab: Bool {
+        useChemicalAcutance || activeLensGlass != nil || activeDevProcess != nil || activeSceneLight != nil
+        || activeOutputSpace != nil || activeEnlargerBurn != nil
+        || activeBWFilter != nil || activeBWTone != nil || (parentStock.isBW && abs(effectiveBWGrade - 2.0) > 0.01)
+    }
     var useFullFidelity: Bool { useAsymmetricDir && useTwoPopGrain && useHighlightRecovery && useBayerChromaClean }
     var useAnyFidelity: Bool { useAsymmetricDir || useTwoPopGrain || useHighlightRecovery || useBayerChromaClean }
     var negativeFidelityState: Bool? {
@@ -380,6 +421,7 @@ struct Edit: Codable, Hashable {
 
     var scanMaterial: String {
         if parentStock.paper { return "negative" }
+        if parentStock.isBW { return "bw" }
         if parentStock.slide { return "reversal" }
         if parentStock.instant { return "instant" }
         return parentStock.id
@@ -401,6 +443,7 @@ struct Edit: Codable, Hashable {
     var outputCaption: String {
         if parentStock.slide { return slideViewName }
         if parentStock.paper { return ScanOutputLabels.title(for: scanOutputID) }
+        if parentStock.isBW { return String(format: "%@ · G%.1f", (bwTone ?? .neutralFB).title, effectiveBWGrade) }
         if parentStock.instant { return "Instant print" }
         return parentStock.name
     }
@@ -544,6 +587,7 @@ extension Edit {
         case rawExposure, rawProfileVersion, replayAnchor, paper, slideView
         case otherFamilyAssist, stockGrain, stockVariant, highlightRecovery
         case asymmetricDir, twoPopGrain, bayerChromaClean, virtual, frozen
+        case chemicalAcutance, lensGlass, devProcess, sceneLight
         case index, individualStock, assisted, manual, pins
         case scan, scans
     }
@@ -574,6 +618,10 @@ extension Edit {
         asymmetricDir = try c.decodeIfPresent(Bool.self, forKey: .asymmetricDir)
         twoPopGrain = try c.decodeIfPresent(Bool.self, forKey: .twoPopGrain)
         bayerChromaClean = try c.decodeIfPresent(Bool.self, forKey: .bayerChromaClean)
+        chemicalAcutance = try c.decodeIfPresent(Bool.self, forKey: .chemicalAcutance)
+        lensGlass = try c.decodeIfPresent(LensGlassMode.self, forKey: .lensGlass)
+        devProcess = try c.decodeIfPresent(DevProcessMode.self, forKey: .devProcess)
+        sceneLight = try c.decodeIfPresent(SceneLightPrior.self, forKey: .sceneLight)
         virtual = try c.decodeIfPresent(VirtualStock.self, forKey: .virtual)
         frozen = try c.decodeIfPresent(Decision.self, forKey: .frozen)
         index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
@@ -611,6 +659,10 @@ extension Edit {
         try c.encodeIfPresent(asymmetricDir, forKey: .asymmetricDir)
         try c.encodeIfPresent(twoPopGrain, forKey: .twoPopGrain)
         try c.encodeIfPresent(bayerChromaClean, forKey: .bayerChromaClean)
+        try c.encodeIfPresent(chemicalAcutance == true ? true : nil, forKey: .chemicalAcutance)
+        try c.encodeIfPresent(lensGlass, forKey: .lensGlass)
+        try c.encodeIfPresent(devProcess, forKey: .devProcess)
+        try c.encodeIfPresent(sceneLight, forKey: .sceneLight)
         try c.encodeIfPresent(virtual, forKey: .virtual)
         try c.encodeIfPresent(frozen, forKey: .frozen)
         try c.encode(index, forKey: .index)
@@ -661,10 +713,11 @@ extension Edit {
     }
     var stageControls: [Control] {
         if editingStage == .output {
+            if stock.isBW { return [.paper] }
             return stock.paper ? [.paper, .warmth, .tint] : []
         }
         if stock.slide { return calibratingFilm ? [.warmth, .tint] : [.exposure] }
-        return stock.paper ? [.exposure] : stock.controls
+        return stock.hasPaper ? [.exposure] : stock.controls
     }
     func title(for control: Control) -> String {
         if control == .exposure && stock.id == "neutral" { return "Exposure" }

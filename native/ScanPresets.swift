@@ -44,7 +44,7 @@ enum ScanFieldGroup: String, CaseIterable, Identifiable, Codable {
     static let allFieldSet: Set<String> = Set(allFields)
 
     static let validOutputs: [String] = [
-        "lab_scan", "endura", "crystal_archive", "kodak_2383", "lab_scan_m",
+        "lab_scan", "endura", "crystal_archive", "kodak_2383", "lab_scan_m", "drum_scan", "bw",
     ]
 
     static let forbiddenSourceKeys: Set<String> = [

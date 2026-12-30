@@ -785,7 +785,15 @@ private struct OpticalInstrumentRail: View {
             HStack(spacing: 0) {
                 ForEach(NegativeOutputCode.allCases) { code in
                     let active = m.edit.scanOutputID == code.rawValue
-                    let short = code == .crystalArchive ? "CA II" : (code == .kodak2383 ? "2383" : (code == .labScanM ? "Scan M" : "Endura"))
+                    let short: String = {
+                        switch code {
+                        case .crystalArchive: return "CA II"
+                        case .kodak2383: return "2383"
+                        case .labScanM: return "Scan M"
+                        case .drumScan: return "Drum"
+                        default: return "Endura"
+                        }
+                    }()
                     Button { m.selectPrintOutput(code.rawValue) } label: {
                         Text(short.uppercased())
                             .font(.system(size: 9, weight: active ? .semibold : .medium, design: .monospaced))

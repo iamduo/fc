@@ -76,7 +76,8 @@ struct PrintView: View {
         return size.width / size.height
     }
     private func surface(_ rendered: RenderedSurface) -> some View {
-        Canvas { context, size in
+        let isHDR = edit.activeOutputSpace?.isHDR == true
+        return Canvas(colorMode: isHDR ? .extendedLinear : .nonLinear) { context, size in
             let full: CGRect
             if let dest = destRect {
                 full = dest
@@ -92,7 +93,9 @@ struct PrintView: View {
                                         width: rect.width * full.width,
                                         height: rect.height * full.height))
             }
-        }.clipped()
+        }
+        .allowedDynamicRange(isHDR ? .high : .standard)
+        .clipped()
     }
 
     var key: PrintKey { PrintKey(frame, edit, resolution) }
