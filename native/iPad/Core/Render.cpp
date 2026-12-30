@@ -8,6 +8,7 @@
 #include "../../../filmcomputer/negative_fidelity_kernel.cpp"
 
 #include <memory>
+#include <mutex>
 #include <numeric>
 #include "Draft.hpp"
 
@@ -464,6 +465,22 @@ extern "C" double pad_preview_gain(void *ptr,double gate,int source,int display)
     const auto &m=*static_cast<pad::Material*>(ptr);
     const double sigma=m.optic.grain, pi=acos(-1.);
     if (sigma<=0) return 1;
+    struct GainKey {
+        double sigma, gate;
+        int source, display;
+        bool operator==(const GainKey &o) const {
+            return sigma == o.sigma && gate == o.gate && source == o.source && display == o.display;
+        }
+    };
+    static std::mutex cacheMtx;
+    static std::vector<std::pair<GainKey, double>> cache;
+    const GainKey key{sigma, gate, source, display};
+    {
+        std::lock_guard<std::mutex> g(cacheMtx);
+        for (const auto &entry : cache) {
+            if (entry.first == key) return entry.second;
+        }
+    }
     const double t=gate*1000/source/(2*sigma), ratio=double(source)/display;
     auto rms=[&](double x) { return sqrt(pi)/x*erf(x)+expm1(-x*x)/(x*x); };
     auto sinc=[&](double x) { return x==0 ? 1. : sin(pi*x)/(pi*x); };
@@ -486,7 +503,13 @@ extern "C" double pad_preview_gain(void *ptr,double gate,int source,int display)
         }
         for (double x:response) energy+=x*x/(sum*sum);
     }
-    return energy/phases/rms(t*ratio);
+    const double result = energy/phases/rms(t*ratio);
+    {
+        std::lock_guard<std::mutex> g(cacheMtx);
+        if (cache.size() >= 64) cache.erase(cache.begin());
+        cache.push_back({key, result});
+    }
+    return result;
 }
 
 extern "C" int pad_render(void *ptr,const float *rgb,int w,int h,const double *x,

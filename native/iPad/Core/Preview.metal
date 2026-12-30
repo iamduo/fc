@@ -82,6 +82,115 @@ static int reflectEdge(int i, int length) {
     return j < length ? j : 2*length-1-j;
 }
 
+// Compensated float-float (48-bit significand) accumulation prevents drift
+// across high-contrast HDR edges in O(1) sliding-window box blurs.
+static inline void twoSumAdd3(thread float3 &hi, thread float3 &lo, float3 v) {
+    float3 s = hi + v;
+    float3 bb = s - hi;
+    float3 err = (hi - (s - bb)) + (v - bb);
+    float3 nlo = lo + err;
+    float3 r = s + nlo;
+    lo = nlo - (r - s);
+    hi = r;
+}
+
+static inline void twoSumAdd1(thread float &hi, thread float &lo, float v) {
+    float s = hi + v;
+    float bb = s - hi;
+    float err = (hi - (s - bb)) + (v - bb);
+    float nlo = lo + err;
+    float r = s + nlo;
+    lo = nlo - (r - s);
+    hi = r;
+}
+
+// O(1)-per-pixel chunked sliding-window box blur for wide halation and
+// scatter kernels (radius >= 8). Matches CPU double-precision box() to <= 1 LSB.
+kernel void boxBlurLine(constant PrintParameters &p [[buffer(0)]],
+                        device const float4 *src [[buffer(1)]],
+                        device float4 *out [[buffer(2)]],
+                        constant OpticalPass &k [[buffer(3)]],
+                        uint2 gid [[thread_position_in_grid]]) {
+    const int length = k.horizontal ? p.width : p.height;
+    const int lines = k.horizontal ? p.height : p.width;
+    const int line = k.horizontal ? int(gid.y) : int(gid.x);
+    const int chunk = k.horizontal ? int(gid.x) : int(gid.y);
+    const int start = chunk * k.chunkLen;
+    if (line >= lines || start >= length) return;
+    const int end = min(length, start + k.chunkLen);
+    const int stride = k.horizontal ? 1 : p.width;
+    const int base = k.horizontal ? line * p.width : line;
+    const int r = k.radius;
+    const float inv = 1.0f / float(2 * r + 1);
+    const bool interior = (start >= r) && (end + r <= length);
+
+    if (k.box == 2) {
+        const int c = k.channel;
+        const float a = k.amount[c];
+        float hi = 0.0f, lo = 0.0f;
+        if (interior) {
+            for (int j = -r; j <= r; j++) {
+                twoSumAdd1(hi, lo, src[base + (start + j) * stride][c]);
+            }
+        } else {
+            for (int j = -r; j <= r; j++) {
+                twoSumAdd1(hi, lo, src[base + reflectEdge(start + j, length) * stride][c]);
+            }
+        }
+        for (int x = start; x < end; x++) {
+            if (x > start) {
+                float addV = interior ? src[base + (x + r) * stride][c]
+                                      : src[base + reflectEdge(x + r, length) * stride][c];
+                float subV = interior ? src[base + (x - r - 1) * stride][c]
+                                      : src[base + reflectEdge(x - r - 1, length) * stride][c];
+                twoSumAdd1(hi, lo, addV);
+                twoSumAdd1(hi, lo, -subV);
+            }
+            float val = (hi + lo) * inv;
+            int outIdx = base + x * stride;
+            float4 dst = out[outIdx];
+            if (k.blend) {
+                float old = dst[c];
+                val = k.blend == 2 ? old + a * 0.08f * tanh((old - val) / 0.08f)
+                    : (k.blend == 3 ? old + val * a : old * (1.0f - a) + val * a);
+            }
+            dst[c] = val;
+            out[outIdx] = dst;
+        }
+        return;
+    }
+
+    const float3 a = triplet(k.amount);
+    float3 hi = float3(0.0f), lo = float3(0.0f);
+    if (interior) {
+        for (int j = -r; j <= r; j++) {
+            twoSumAdd3(hi, lo, src[base + (start + j) * stride].xyz);
+        }
+    } else {
+        for (int j = -r; j <= r; j++) {
+            twoSumAdd3(hi, lo, src[base + reflectEdge(start + j, length) * stride].xyz);
+        }
+    }
+    for (int x = start; x < end; x++) {
+        if (x > start) {
+            float3 addV = interior ? src[base + (x + r) * stride].xyz
+                                   : src[base + reflectEdge(x + r, length) * stride].xyz;
+            float3 subV = interior ? src[base + (x - r - 1) * stride].xyz
+                                   : src[base + reflectEdge(x - r - 1, length) * stride].xyz;
+            twoSumAdd3(hi, lo, addV);
+            twoSumAdd3(hi, lo, -subV);
+        }
+        float3 val = (hi + lo) * inv;
+        int outIdx = base + x * stride;
+        if (k.blend) {
+            float3 old = out[outIdx].xyz;
+            val = k.blend == 2 ? old + a * 0.08f * tanh((old - val) / 0.08f)
+                : (k.blend == 3 ? old + val * a : old * (1.0f - a) + val * a);
+        }
+        out[outIdx] = float4(val, 0.0f);
+    }
+}
+
 // All three emulsion layers in one separable pass. The final direction
 // mixes the result back into the original plane, once per output pixel.
 kernel void scatterLight(constant PrintParameters &p [[buffer(0)]],

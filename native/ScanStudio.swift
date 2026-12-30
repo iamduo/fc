@@ -319,8 +319,11 @@ final class ScanSession: ObservableObject {
         activeControl.stops(around: activeCenter, in: draft)
     }
 
+    @Published private(set) var isDragging = false
+
     func setValue(_ value: Double, for control: ScanControl? = nil, grouped: Bool = false) {
         let c = control ?? activeControl
+        if grouped && !isDragging { isDragging = true }
         let next = draft.with(value, for: c)
         guard next != draft else { return }
         if !grouped || !dragRecorded {
@@ -337,6 +340,7 @@ final class ScanSession: ObservableObject {
 
     func endDrag() {
         dragRecorded = false
+        if isDragging { isDragging = false }
         windowCenters[activeControl] = activeControl.alignCenter(
             windowCenters[activeControl] ?? activeControl.resetValue,
             for: draft.value(for: activeControl)
@@ -688,14 +692,18 @@ final class ScanSession: ObservableObject {
         let finish: ScanFinish
     }
     private var loadedStrip: StripKey?
+    var canonicalStripFinish: ScanFinish {
+        draft.with(activeControl.resetValue, for: activeControl)
+    }
     private var stripKey: StripKey {
-        StripKey(output: draftOutputCode, control: activeControl, stops: activeStops, finish: draft)
+        StripKey(output: draftOutputCode, control: activeControl, stops: activeStops, finish: canonicalStripFinish)
     }
     var stripReady: Bool { loadedStrip == stripKey && stripItems.count == 5 }
 
     func refreshStrip(studio: Studio) {
-        stripTask?.cancel()
         let key = stripKey
+        if loadedStrip == key && stripItems.count == 5 { return }
+        stripTask?.cancel()
         if loadedStrip?.control != key.control || loadedStrip?.output != key.output {
             stripItems = []
             hoveredStop = nil
@@ -964,8 +972,8 @@ struct ScanStudio: View {
         .preferredColorScheme(lightTable ? .light : .dark)
         .environment(\.opticalLightTable, lightTable)
         .ignoresSafeArea()
-        .onChange(of: StripRequest(axis: s.activeControl, stops: s.activeStops, finish: s.draft,
-                                   visible: showsStrip)) { old, next in
+        .onChange(of: StripRequest(axis: s.activeControl, stops: s.activeStops, finish: s.canonicalStripFinish,
+                                   visible: showsStrip && !s.isDragging)) { old, next in
             if old.axis != next.axis || old.stops != next.stops || !next.visible { s.hoveredStop = nil }
             if next.visible { s.refreshStrip(studio: m) }
         }

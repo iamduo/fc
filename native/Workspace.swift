@@ -733,8 +733,9 @@ private struct OpticalInstrumentRail: View {
         .onChange(of: m.stageControls, initial: true) { _, _ in
             scale.select(scale.key(m).axis, on: m)
         }
-        .task(id: m.hasImage ? scale.key(m) : nil) {
-            guard m.hasImage else { scale.clear(); return }
+        .task(id: (m.hasImage && !m.isDragging) ? scale.key(m) : nil) {
+            if !m.hasImage { scale.clear(); return }
+            guard !m.isDragging else { return }
             await scale.refresh(m, request: scale.key(m))
         }
         .background {
@@ -759,10 +760,12 @@ private struct OpticalInstrumentRail: View {
                     domain: domain
                 ),
                 size: size,
+                onBegin: { m.groupDrag(true) },
                 onColorDrag: { w, t in
                     Adjustment.warmth.set(w, on: m)
                     Adjustment.tint.set(t, on: m)
-                }
+                },
+                onCommit: { m.groupDrag(false) }
             )
         } else {
             OpticalReticleView(
@@ -772,10 +775,12 @@ private struct OpticalInstrumentRail: View {
                     slide: m.edit.material == "reversal"
                 ),
                 size: size,
+                onBegin: { m.groupDrag(true) },
                 onValueDelta: { delta in
                     let span = domain.upperBound - domain.lowerBound
                     axis.set(axis.read(m.edit) + delta * span * 0.45, on: m)
-                }
+                },
+                onCommit: { m.groupDrag(false) }
             )
         }
     }

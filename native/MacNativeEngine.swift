@@ -1511,17 +1511,17 @@ private final class OpenedMacPhoto {
     let isRaw: Bool
     let cameraCurveActive: Bool
     let working: MacRaster
-    var native: MacRaster?
-    var nativeToken: UInt64 = 0
-    var faces: [Double]?
-    var scenes: [[Double]?: MacSceneHandle] = [:]
-    var scaled: [Int: MacRaster] = [:]
-    var scaledOrder: [Int] = []
-    var metal: [Int: MacMetalPreview] = [:]
-    var scanPregamut: (String, MacRaster)?
+    private let lock = NSLock()
+    private var native: MacRaster?
+    private var nativeToken: UInt64 = 0
+    private var faces: [Double]?
+    private var scenes: [[Double]?: MacSceneHandle] = [:]
+    private var scaled: [Int: MacRaster] = [:]
+    private var scaledOrder: [Int] = []
+    private var scanPregamut: (String, MacRaster)?
 
     init(key: PhotoCacheKey, url: URL, digest: String, isRaw: Bool,
-         cameraCurveActive: Bool, working: MacRaster, native: MacRaster? = nil) {
+         cameraCurveActive: Bool, working: MacRaster, native: MacRaster? = nil, nativeToken: UInt64 = 0) {
         self.key = key
         self.url = url
         self.digest = digest
@@ -1529,6 +1529,87 @@ private final class OpenedMacPhoto {
         self.cameraCurveActive = cameraCurveActive
         self.working = working
         self.native = native
+        self.nativeToken = nativeToken
+    }
+
+    func getNative() -> (MacRaster, UInt64)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let native else { return nil }
+        return (native, nativeToken)
+    }
+
+    func setNative(_ raster: MacRaster?, token: UInt64) {
+        lock.lock()
+        native = raster
+        nativeToken = raster != nil ? token : 0
+        lock.unlock()
+    }
+
+    func nativeTokenIfMatching(_ raster: MacRaster) -> UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return native === raster ? nativeToken : 0
+    }
+
+    func dropNativeIfNotWorking() {
+        lock.lock()
+        if let nat = native, nat !== working {
+            native = nil
+            nativeToken = 0
+        }
+        lock.unlock()
+    }
+
+    func nativeNonWorkingBytes() -> UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let nat = native, nat !== working else { return nil }
+        return UInt64(nat.count) * 12
+    }
+
+    func getFaces() -> [Double]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return faces
+    }
+
+    func setFaces(_ value: [Double]) {
+        lock.lock()
+        faces = value
+        lock.unlock()
+    }
+
+    func getScene(for subject: [Double]?) -> MacSceneHandle? {
+        lock.lock()
+        defer { lock.unlock() }
+        return scenes[subject]
+    }
+
+    func setScene(_ handle: MacSceneHandle, for subject: [Double]?) {
+        lock.lock()
+        if scenes.count >= 6 { scenes.removeAll() }
+        scenes[subject] = handle
+        lock.unlock()
+    }
+
+    func getScanPregamut(key: String) -> MacRaster? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let cached = scanPregamut, cached.0 == key else { return nil }
+        return cached.1
+    }
+
+    func setScanPregamut(key: String, raster: MacRaster) {
+        lock.lock()
+        scanPregamut = (key, raster)
+        lock.unlock()
+    }
+
+    func clearScanPregamut() {
+        lock.lock()
+        scanPregamut = nil
+        lock.unlock()
     }
 
     func summary() -> Object {
@@ -1557,83 +1638,181 @@ private final class OpenedMacPhoto {
 
     func displayRaster(edge: Int) -> MacRaster {
         if edge >= max(working.w, working.h) { return working }
+        lock.lock()
+        if let hit = scaled[edge] {
+            if scaledOrder.last != edge {
+                scaledOrder.removeAll { $0 == edge }
+                scaledOrder.append(edge)
+            }
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let computed = working.scaled(edge)
+        lock.lock()
+        defer { lock.unlock() }
         if let hit = scaled[edge] { return hit }
-        let r = working.scaled(edge)
-        scaled[edge] = r
+        scaled[edge] = computed
         scaledOrder.removeAll { $0 == edge }
         scaledOrder.append(edge)
         while scaledOrder.count > 4 {
             let old = scaledOrder.removeFirst()
             scaled.removeValue(forKey: old)
-            metal.removeValue(forKey: old)
         }
-        return r
+        return computed
+    }
+}
+
+enum MacEngineLane: Int {
+    case interactive
+    case refinement
+    case auxiliary
+}
+
+private struct MetalPreviewKey: Hashable {
+    let photoKey: PhotoCacheKey
+    let edge: Int
+    let width: Int
+    let height: Int
+}
+
+private final class MacLaneResources {
+    let lock = NSLock()
+    let filmCapacity: Int
+    let metalCapacity: Int
+    var films: [String: (UInt64, MacFilm)] = [:]
+    var filmOrder: [String] = []
+    var variationFilm: (String, UInt64, MacFilm)?
+    var independentFilm: (String, MacFilm)?
+    var metal: [MetalPreviewKey: MacMetalPreview] = [:]
+    var metalOrder: [MetalPreviewKey] = []
+
+    init(filmCapacity: Int, metalCapacity: Int) {
+        self.filmCapacity = filmCapacity
+        self.metalCapacity = metalCapacity
     }
 
-    func metalPreview(edge: Int, raster: MacRaster) -> MacMetalPreview? {
-        if let hit = metal[edge], hit.w == raster.w && hit.h == raster.h { return hit }
+    func dropMetalPreviews() {
+        metal.removeAll()
+        metalOrder.removeAll()
+    }
+
+    func metalPreview(photoKey: PhotoCacheKey, edge: Int, raster: MacRaster) -> MacMetalPreview? {
+        let key = MetalPreviewKey(photoKey: photoKey, edge: edge, width: raster.w, height: raster.h)
+        if let hit = metal[key] {
+            if metalOrder.last != key {
+                metalOrder.removeAll { $0 == key }
+                metalOrder.append(key)
+            }
+            return hit
+        }
         guard let created = MacMetalPreview(raster) else { return nil }
-        metal[edge] = created
+        metal[key] = created
+        metalOrder.append(key)
+        while metalOrder.count > metalCapacity {
+            let old = metalOrder.removeFirst()
+            metal.removeValue(forKey: old)
+        }
         return created
     }
 }
 
 final class NativeMacEngine: @unchecked Sendable {
-    private let lock = NSLock()
+    // Lock ordering (strict): interactiveLane < refinementLane < auxiliaryLane < decodeLock < stateLock < photo.lock.
+    private let stateLock = NSLock()
+    private let decodeLock = NSLock()
+    private let interactiveLane = MacLaneResources(filmCapacity: 16, metalCapacity: 6)
+    private let refinementLane = MacLaneResources(filmCapacity: 8, metalCapacity: 2)
+    private let auxiliaryLane = MacLaneResources(filmCapacity: 64, metalCapacity: 6)
     private var photos: [PhotoCacheKey: OpenedMacPhoto] = [:]
     private var photoOrder: [PhotoCacheKey] = []
     private var currentKey: PhotoCacheKey?
     private var lastRecipe: MacRecipe?
-    private var films: [String: (UInt64, MacFilm)] = [:]
-    private var variationFilm: (String, UInt64, MacFilm)?
-    private var independentFilm: (String, MacFilm)?
     private var meterCache: [MeterCacheKey: (MacDecision, Object)] = [:]
     private var tokenCounter: UInt64 = 1
     private let nativeBudget: UInt64 = min(UInt64(1536) << 20, ProcessInfo.processInfo.physicalMemory / 16)
 
+    static func lane(for request: Object) -> MacEngineLane {
+        let mode = (request["mode"] as? String) ?? "current"
+        switch mode {
+        case "export", "proof", "detail":
+            return .refinement
+        case "current", "unassisted":
+            if request["settled"] as? Bool == true { return .refinement }
+            if let role = request["scan_role"] as? String, role == "pinned" || role == "baseline" {
+                return .auxiliary
+            }
+            return .interactive
+        case "scale", "scan_scale", "films", "lab", "scan_outputs",
+             "scan_sample_neutral", "scan_suggest_balance", "lighting_groups":
+            return .auxiliary
+        default:
+            return .interactive
+        }
+    }
+
+    private func resources(for lane: MacEngineLane) -> MacLaneResources {
+        switch lane {
+        case .interactive: return interactiveLane
+        case .refinement: return refinementLane
+        case .auxiliary: return auxiliaryLane
+        }
+    }
+
+    private func checkCancelled(_ cancelToken: UInt64, _ isCancelled: (() -> Bool)?) throws {
+        if isCancelled?() == true || (cancelToken != 0 && pad_zoom_is_cancelled(cancelToken) != 0) {
+            throw CancellationError()
+        }
+    }
+
     private func nextToken() -> UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         tokenCounter &+= 1
         if tokenCounter == 0 { tokenCounter = 1 }
         return tokenCounter
     }
 
-    private func dropAllMetalPreviews() {
-        for photo in photos.values { photo.metal.removeAll() }
-    }
+    private func trimNatives(keeping keepKey: PhotoCacheKey? = nil, trimGPU: Bool = false) {
+        let snapshot: [(PhotoCacheKey, OpenedMacPhoto)]
+        let shouldTrimGPU: Bool
+        stateLock.lock()
+        snapshot = photoOrder.reversed().compactMap { key in
+            photos[key].map { (key, $0) }
+        }
+        shouldTrimGPU = trimGPU && (keepKey == nil || currentKey != keepKey)
+        stateLock.unlock()
 
-    private func trimNatives(keeping keepKey: PhotoCacheKey? = nil) {
         var total: UInt64 = 0
-        for key in photoOrder.reversed() {
-            guard let item = photos[key] else { continue }
+        for (key, item) in snapshot {
             if let keepKey, key != keepKey {
-                if item.native !== item.working { item.native = nil; item.nativeToken = 0 }
+                item.dropNativeIfNotWorking()
                 continue
             }
-            if let nat = item.native, nat !== item.working {
-                let bytes = UInt64(nat.count) * 12
+            if let bytes = item.nativeNonWorkingBytes() {
                 if total + bytes > nativeBudget {
-                    item.native = nil
-                    item.nativeToken = 0
+                    item.dropNativeIfNotWorking()
                 } else {
                     total += bytes
                 }
             }
         }
-        if keepKey == nil || currentKey != keepKey {
+        if shouldTrimGPU {
             pad_gpu_trim()
         }
     }
 
-    private func obtainFilm(_ stock: MacStock, virtual: VirtualStock? = nil, oneLight: Bool = false,
+    private func obtainFilm(_ stock: MacStock, in lane: MacLaneResources,
+                            virtual: VirtualStock? = nil, oneLight: Bool = false,
                             sceneWB: [Double]? = nil, paper: String? = nil,
                             variantID: String? = nil, asymDir: Bool = false, twoPopGrain: Bool = false,
                             acutanceMode: Int32 = 0, lensGlass: Int32 = 0, devProcess: Int32 = 0, sceneLight: Int32 = 0) throws -> (UInt64, MacFilm) {
         if let variantID {
             let key = "\(stock.id)@variant:\(variantID)"
-            if let (lastKey, f) = independentFilm, lastKey == key { return (0, f) }
-            independentFilm = nil
+            if let (lastKey, f) = lane.independentFilm, lastKey == key { return (0, f) }
+            lane.independentFilm = nil
             let f = try MacFilm(stock, variantID: variantID)
-            independentFilm = (key, f)
+            lane.independentFilm = (key, f)
             return (0, f)
         }
         let ol = oneLight && stock.hasOneLightEnlarger
@@ -1651,27 +1830,34 @@ final class NativeMacEngine: @unchecked Sendable {
         let optTag = (am != 0 || lg != 0 || dp != 0 || sl != 0) ? "#o:\(am),\(lg),\(dp),\(sl)" : ""
         if let virtual {
             let vKey = "\(stock.id)#\(virtual.fingerprint)#\(ol)#\(wbKey)#\(pKey)\(fidTag)\(optTag)"
-            if let (lastKey, tok, f) = variationFilm, lastKey == vKey { return (tok, f) }
-            dropAllMetalPreviews()
-            let (_, parent) = try obtainFilm(stock, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp,
+            if let (lastKey, tok, f) = lane.variationFilm, lastKey == vKey { return (tok, f) }
+            lane.dropMetalPreviews()
+            let (_, parent) = try obtainFilm(stock, in: lane, oneLight: ol, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp,
                                              acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             let f = try MacFilm(stock, draft: virtual, baseFilm: parent, oneLight: ol, sceneWB: wb, paper: pcode,
                                 asymDir: ad, twoPopGrain: tp,
                                 acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             let tok = nextToken()
-            variationFilm = (vKey, tok, f)
+            lane.variationFilm = (vKey, tok, f)
             return (tok, f)
         }
         let baseKey = (pcode.map { "\(stock.id)@p:\($0)" } ?? stock.id) + fidTag + optTag
         let key = ol ? baseKey + "#ol" : (wb != nil ? baseKey + "#t:" + wbKey : baseKey)
-        if let hit = films[key] { return hit }
-        if films.count >= 24 {
-            dropAllMetalPreviews()
-            films.removeAll()
+        if let hit = lane.films[key] {
+            if lane.filmOrder.last != key {
+                lane.filmOrder.removeAll { $0 == key }
+                lane.filmOrder.append(key)
+            }
+            return hit
+        }
+        if lane.films.count >= lane.filmCapacity {
+            lane.dropMetalPreviews()
+            lane.films.removeAll()
+            lane.filmOrder.removeAll()
         }
         let f: MacFilm
         if wb != nil {
-            let (_, parent) = try obtainFilm(stock, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp,
+            let (_, parent) = try obtainFilm(stock, in: lane, oneLight: false, sceneWB: nil, paper: pcode, asymDir: ad, twoPopGrain: tp,
                                              acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
             f = try MacFilm(stock, baseFilm: parent, oneLight: false, sceneWB: wb, paper: pcode, asymDir: ad, twoPopGrain: tp,
                             acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
@@ -1680,12 +1866,15 @@ final class NativeMacEngine: @unchecked Sendable {
                             acutanceMode: am, lensGlass: lg, devProcess: dp, sceneLight: sl)
         }
         let tok = nextToken()
-        films[key] = (tok, f)
+        lane.films[key] = (tok, f)
+        lane.filmOrder.append(key)
         return (tok, f)
     }
 
     private func openPhoto(path: String, settings: MacSettings, daylightGate: Bool,
-                           anchorOverride: Double? = nil) throws -> OpenedMacPhoto {
+                           anchorOverride: Double? = nil, updateCurrent: Bool = true,
+                           cancelToken: UInt64 = 0, isCancelled: (() -> Bool)? = nil) throws -> OpenedMacPhoto {
+        try checkCancelled(cancelToken, isCancelled)
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
         var st = stat()
         guard stat(url.path, &st) == 0 else {
@@ -1714,19 +1903,43 @@ final class NativeMacEngine: @unchecked Sendable {
             rawProfileVersion: isRaw ? settings.raw_profile_version : nil,
             highlightVariant: hlVariant
         )
+        // Fast path: cache hit never contends on decodeLock.
+        stateLock.lock()
         if let hit = photos[key] {
             if photoOrder.last != key {
                 photoOrder.removeAll { $0 == key }
                 photoOrder.append(key)
             }
-            if currentKey != key {
+            if updateCurrent && currentKey != key {
                 currentKey = key
                 lastRecipe = nil
             }
+            stateLock.unlock()
             return hit
         }
-        if isRaw && fsize > (30 << 20) { trimNatives(keeping: nil) }
+        stateLock.unlock()
+
+        decodeLock.lock()
+        defer { decodeLock.unlock() }
+        try checkCancelled(cancelToken, isCancelled)
+        stateLock.lock()
+        if let hit = photos[key] {
+            if photoOrder.last != key {
+                photoOrder.removeAll { $0 == key }
+                photoOrder.append(key)
+            }
+            if updateCurrent && currentKey != key {
+                currentKey = key
+                lastRecipe = nil
+            }
+            stateLock.unlock()
+            return hit
+        }
+        stateLock.unlock()
+
+        if isRaw && fsize > (30 << 20) { trimNatives(keeping: nil, trimGPU: false) }
         let digest = try sha256File(url)
+        try checkCancelled(cancelToken, isCancelled)
         let camProfile = (isRaw && !autoFlag && settings.raw_exposure == .camera)
             ? MacCameraExposure.profile(url, version: settings.raw_profile_version)
             : MacCameraExposure()
@@ -1750,6 +1963,7 @@ final class NativeMacEngine: @unchecked Sendable {
         )
         let working = decoded.scaled(1440)
         let native: MacRaster? = decoded.isNative ? decoded : nil
+        let natTok: UInt64 = native != nil ? nextToken() : 0
         let entry = OpenedMacPhoto(
             key: key,
             url: url,
@@ -1757,29 +1971,43 @@ final class NativeMacEngine: @unchecked Sendable {
             isRaw: isRaw,
             cameraCurveActive: camProfile.curve != nil,
             working: working,
-            native: native
+            native: native,
+            nativeToken: natTok
         )
-        if native != nil { entry.nativeToken = nextToken() }
+        stateLock.lock()
         photos[key] = entry
+        photoOrder.removeAll { $0 == key }
         photoOrder.append(key)
-        while photoOrder.count > 8 {
-            let old = photoOrder.removeFirst()
-            photos.removeValue(forKey: old)
+        if updateCurrent {
+            currentKey = key
+            lastRecipe = nil
         }
-        trimNatives(keeping: key)
-        currentKey = key
-        lastRecipe = nil
+        let protectedKey = currentKey
+        while photoOrder.count > 8 {
+            if let idx = photoOrder.firstIndex(where: { $0 != protectedKey && $0 != key }) {
+                let old = photoOrder.remove(at: idx)
+                photos.removeValue(forKey: old)
+            } else {
+                break
+            }
+        }
+        stateLock.unlock()
+        if updateCurrent {
+            trimNatives(keeping: key, trimGPU: false)
+        }
         return entry
     }
 
-    private func ensureNative(_ photo: OpenedMacPhoto, settings: MacSettings, anchor: Double) throws -> MacRaster {
-        if let nat = photo.native { return nat }
+    private func ensureNative(_ photo: OpenedMacPhoto, settings: MacSettings, anchor: Double,
+                              cancelToken: UInt64 = 0, isCancelled: (() -> Bool)? = nil) throws -> MacRaster {
+        if let (nat, _) = photo.getNative() { return nat }
         if photo.working.isNative {
-            photo.native = photo.working
-            photo.nativeToken = nextToken()
+            let tok = nextToken()
+            photo.setNative(photo.working, token: tok)
             return photo.working
         }
-        trimNatives(keeping: photo.key)
+        try checkCancelled(cancelToken, isCancelled)
+        trimNatives(keeping: photo.key, trimGPU: true)
         let camProfile = (photo.isRaw && !photo.key.autoExposure && settings.raw_exposure == .camera)
             ? MacCameraExposure.profile(photo.url, version: settings.raw_profile_version)
             : MacCameraExposure()
@@ -1797,13 +2025,14 @@ final class NativeMacEngine: @unchecked Sendable {
         )
         let bytes = UInt64(full.count) * 12
         if bytes <= nativeBudget {
-            photo.native = full
-            photo.nativeToken = nextToken()
+            photo.setNative(full, token: nextToken())
         }
+        try checkCancelled(cancelToken, isCancelled)
         return full
     }
 
-    private func resolve(_ photo: OpenedMacPhoto, settings inputSettings: MacSettings) throws -> MacRecipe {
+    private func resolve(_ photo: OpenedMacPhoto, settings inputSettings: MacSettings,
+                         in lane: MacLaneResources) throws -> MacRecipe {
         var cfg = inputSettings
         if photo.isRaw {
             cfg.auto_exposure = photo.key.autoExposure
@@ -1857,7 +2086,10 @@ final class NativeMacEngine: @unchecked Sendable {
             devProcess: cfg.devProcessInt,
             sceneLight: cfg.sceneLightInt
         )
-        if let (dec, sceneDict) = meterCache[mKey] {
+        stateLock.lock()
+        let cachedMeter = meterCache[mKey]
+        stateLock.unlock()
+        if let (dec, sceneDict) = cachedMeter {
             return MacRecipe(
                 source: photo.digest,
                 model: model,
@@ -1870,22 +2102,24 @@ final class NativeMacEngine: @unchecked Sendable {
                 sceneWB: wb
             )
         }
-        let (_, film) = try obtainFilm(stock, oneLight: cfg.one_light, sceneWB: wb, paper: cfg.activePaper,
+        let (_, film) = try obtainFilm(stock, in: lane, oneLight: cfg.one_light, sceneWB: wb, paper: cfg.activePaper,
                                        asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain,
                                        acutanceMode: cfg.acutanceModeInt, lensGlass: cfg.lensGlassInt,
                                        devProcess: cfg.devProcessInt, sceneLight: cfg.sceneLightInt)
-        if photo.faces == nil && cfg.subject == nil {
-            photo.faces = photo.working.faces()
+        var detectedFaces = photo.getFaces()
+        if detectedFaces == nil && cfg.subject == nil {
+            let computed = photo.working.faces()
+            photo.setFaces(computed)
+            detectedFaces = computed
         }
         let sceneHandle: MacSceneHandle
-        if let hit = photo.scenes[cfg.subject] {
+        if let hit = photo.getScene(for: cfg.subject) {
             sceneHandle = hit
         } else {
-            let boxes = cfg.subject.map { $0 + [1.0] } ?? (photo.faces ?? [])
+            let boxes = cfg.subject.map { $0 + [1.0] } ?? (detectedFaces ?? [])
             let count: Int32 = cfg.subject == nil ? Int32(boxes.count / 5) : -1
             let built = try MacSceneHandle(photo.working, boxes: boxes, count: count)
-            if photo.scenes.count >= 6 { photo.scenes.removeAll() }
-            photo.scenes[cfg.subject] = built
+            photo.setScene(built, for: cfg.subject)
             sceneHandle = built
         }
         var out = [Double](repeating: 0, count: 11)
@@ -1911,7 +2145,7 @@ final class NativeMacEngine: @unchecked Sendable {
         dec.minSubjectL = out[9]
         dec.subjectEV = out[10]
         var faceRects: [[Double]] = []
-        if let rawFaces = photo.faces {
+        if let rawFaces = detectedFaces {
             var i = 0
             while i + 4 < rawFaces.count {
                 faceRects.append(Array(rawFaces[i..<(i + 4)]))
@@ -1922,8 +2156,10 @@ final class NativeMacEngine: @unchecked Sendable {
             "subject_source": dec.source,
             "faces": faceRects,
         ]
+        stateLock.lock()
         if meterCache.count >= 64 { meterCache.removeAll() }
         meterCache[mKey] = (dec, sceneDict)
+        stateLock.unlock()
         return MacRecipe(
             source: photo.digest,
             model: model,
@@ -1996,11 +2232,15 @@ final class NativeMacEngine: @unchecked Sendable {
     }
 
     private func renderRaster(_ raster: MacRaster, recipe: MacRecipe, photo: OpenedMacPhoto,
-                              edgeKey: Int?, uncropped: Bool, backends: inout Set<String>) throws -> MacRGBA16 {
+                              in lane: MacLaneResources, edgeKey: Int?, uncropped: Bool,
+                              cancelToken: UInt64 = 0, isCancelled: (() -> Bool)? = nil,
+                              backends: inout Set<String>) throws -> MacRGBA16 {
+        try checkCancelled(cancelToken, isCancelled)
         let cfg = recipe.settings
         let stock = cfg.stock
         let (_, film) = try obtainFilm(
             stock,
+            in: lane,
             virtual: cfg.virtual,
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
@@ -2028,21 +2268,22 @@ final class NativeMacEngine: @unchecked Sendable {
                     return pad_variant_render_scan(
                         variant, raster.data, nil, Int32(raster.w), Int32(raster.h),
                         0, 0, Int32(raster.w), Int32(raster.h), Int32(raster.w), Int32(raster.h),
-                        controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, params, 0, dst
+                        controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, params, cancelToken, dst
                     )
                 }
                 return pad_variant_render(
                     variant, raster.data, nil, Int32(raster.w), Int32(raster.h),
                     0, 0, Int32(raster.w), Int32(raster.h), Int32(raster.w), Int32(raster.h),
-                    controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, 0, dst
+                    controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, cancelToken, dst
                 )
             }
+            if ok == 2 { throw CancellationError() }
             guard ok == 1 else { throw Problem("Could not develop this film version.") }
             backends.insert("cpu")
             surface = MacRGBA16(w: raster.w, h: raster.h, data: data)
         } else if let edgeKey,
                   activeScan?.hasDetail != true,
-                  let gpu = photo.metalPreview(edge: edgeKey, raster: raster),
+                  let gpu = lane.metalPreview(photoKey: photo.key, edge: edgeKey, raster: raster),
                   let bytes = gpu.renderRGBA16(film, controls: controls, seed: cfg.finish.seed, filter: filter, scan: activeScan) {
             backends.insert("metal")
             surface = MacRGBA16(w: raster.w, h: raster.h, data: bytes, outputSpace: cfg.outputSpaceInt)
@@ -2070,20 +2311,98 @@ final class NativeMacEngine: @unchecked Sendable {
         return surface
     }
 
-    private func renderPreview(_ photo: OpenedMacPhoto, recipe: MacRecipe, edge: Int,
-                               settled: Bool, uncropped: Bool, backends: inout Set<String>) throws -> MacRGBA16 {
+    private func renderSubregion(native: MacRaster, srcTok: UInt64,
+                                 rx: Int, ry: Int, rw: Int, rh: Int, dstW: Int, dstH: Int,
+                                 film: MacFilm, stockTok: UInt64, cfg: MacSettings,
+                                 controls: [Double], filter: Int32,
+                                 cancelToken: UInt64, isCancelled: (() -> Bool)?,
+                                 backends: inout Set<String>) throws -> Data {
+        try checkCancelled(cancelToken, isCancelled)
+        let activeScan = cfg.activeScan
+        var out = Data(count: dstW * dstH * 8)
+        var status: Int32 = 0
+        if let variant = film.variant {
+            status = out.withUnsafeMutableBytes { buf in
+                let dst = buf.bindMemory(to: UInt16.self).baseAddress!
+                if let activeScan {
+                    let params = activeScan.params28()
+                    return pad_variant_render_scan(
+                        variant, native.data, nil, Int32(native.w), Int32(native.h),
+                        Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
+                        controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, params, cancelToken, dst
+                    )
+                }
+                return pad_variant_render(
+                    variant, native.data, nil, Int32(native.w), Int32(native.h),
+                    Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
+                    controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, cancelToken, dst
+                )
+            }
+            if status == 2 { throw CancellationError() }
+            if status == 1 {
+                backends.insert("cpu")
+                return out
+            }
+            throw Problem("Could not develop this film version.")
+        }
+        let useMetal = ProcessInfo.processInfo.environment["FC_METAL"] != "0" && activeScan?.hasDetail != true
+        if useMetal {
+            status = out.withUnsafeMutableBytes { buf in
+                let dst = buf.bindMemory(to: UInt16.self).baseAddress!
+                if let activeScan {
+                    let params = activeScan.params28()
+                    return pad_gpu_render_subregion_scan(
+                        native.data, nil, Int32(native.w), Int32(native.h), srcTok,
+                        Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
+                        film.pointer, stockTok, controls, cfg.finish.seed, filter, params, cancelToken, dst
+                    )
+                }
+                return pad_gpu_render_subregion(
+                    native.data, nil, Int32(native.w), Int32(native.h), srcTok,
+                    Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
+                    film.pointer, stockTok, controls, cfg.finish.seed, filter, cancelToken, dst
+                )
+            }
+            if status == 2 { throw CancellationError() }
+            if status == 1 {
+                backends.insert("metal")
+                return out
+            }
+        }
+        try checkCancelled(cancelToken, isCancelled)
+        let params = activeScan?.params28()
+        status = out.withUnsafeMutableBytes { buf in
+            let dst = buf.bindMemory(to: UInt16.self).baseAddress!
+            return pad_cpu_render_subregion_scan(
+                native.data, nil, Int32(native.w), Int32(native.h),
+                Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
+                film.pointer, controls, cfg.finish.seed, filter, params, cancelToken, dst
+            )
+        }
+        if status == 2 { throw CancellationError() }
+        guard status == 1 else { throw Problem("The print could not be developed.") }
+        backends.insert("cpu")
+        return out
+    }
+
+    private func renderPreview(_ photo: OpenedMacPhoto, recipe: MacRecipe, in lane: MacLaneResources,
+                               edge: Int, settled: Bool, uncropped: Bool,
+                               cancelToken: UInt64 = 0, isCancelled: (() -> Bool)? = nil,
+                               backends: inout Set<String>) throws -> MacRGBA16 {
+        try checkCancelled(cancelToken, isCancelled)
         if !settled {
             let disp = photo.displayRaster(edge: edge)
-            return try renderRaster(disp, recipe: recipe, photo: photo, edgeKey: edge,
-                                    uncropped: uncropped, backends: &backends)
+            return try renderRaster(disp, recipe: recipe, photo: photo, in: lane, edgeKey: edge,
+                                    uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                    backends: &backends)
         }
-        let native = try ensureNative(photo, settings: recipe.settings, anchor: recipe.anchor)
+        let native = try ensureNative(photo, settings: recipe.settings, anchor: recipe.anchor,
+                                      cancelToken: cancelToken, isCancelled: isCancelled)
         let cfg = recipe.settings
         let stock = cfg.stock
-        let activeScan = cfg.activeScan
-        let useGeom = !uncropped && cfg.geometry?.canonical != nil
         let (stockTok, film) = try obtainFilm(
             stock,
+            in: lane,
             virtual: cfg.virtual,
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
@@ -2100,55 +2419,101 @@ final class NativeMacEngine: @unchecked Sendable {
             recipe: recipe, film: film, width: native.w, height: native.h,
             nativeMaxEdge: max(native.w, native.h)
         )
-        // Fast path: full-resolution tiled Metal render + GPU area downsample when geometry is identity.
-        if !useGeom && film.variant == nil && activeScan?.hasDetail != true &&
-           ProcessInfo.processInfo.environment["FC_METAL"] != "0" {
-            let cropRect = uncropped
-                ? CGRect(x: 0, y: 0, width: native.w, height: native.h)
-                : Framing(cfg.crop).pixels(CGSize(width: native.w, height: native.h))
-            let rx = max(0, Int(cropRect.minX))
-            let ry = max(0, Int(cropRect.minY))
-            let rw = max(1, min(native.w - rx, Int(cropRect.width)))
-            let rh = max(1, min(native.h - ry, Int(cropRect.height)))
-            let ratio = Double(edge) / Double(max(rw, rh))
-            let dstW = ratio >= 1 ? rw : max(1, Int((Double(rw) * ratio).rounded(.toNearestOrEven)))
-            let dstH = ratio >= 1 ? rh : max(1, Int((Double(rh) * ratio).rounded(.toNearestOrEven)))
-            var out = Data(count: dstW * dstH * 8)
-            let srcTok = photo.native === native ? photo.nativeToken : 0
-            let status: Int32 = out.withUnsafeMutableBytes { buf in
-                let dst = buf.bindMemory(to: UInt16.self).baseAddress!
-                if let activeScan {
-                    let params = activeScan.params28()
-                    return pad_gpu_render_subregion_scan(
-                        native.data, nil, Int32(native.w), Int32(native.h), srcTok,
-                        Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
-                        film.pointer, stockTok, controls, cfg.finish.seed, filter, params, 0, dst
-                    )
+        let srcTok = photo.nativeTokenIfMatching(native)
+        if !uncropped, let geom = cfg.geometry?.canonical {
+            let framedRect = Framing(cfg.crop).pixels(CGSize(width: native.w, height: native.h), geometry: geom)
+            let fw = max(1, Int(framedRect.width)), fh = max(1, Int(framedRect.height))
+            var ox: Int32 = 0, oy: Int32 = 0, ow: Int32 = 0, oh: Int32 = 0
+            if let crop = cfg.crop {
+                crop.withUnsafeBufferPointer { cp in
+                    pad_frame_source_bounds(Int32(native.w), Int32(native.h), cp.baseAddress,
+                                            Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                            0, 0, Int32(fw), Int32(fh),
+                                            &ox, &oy, &ow, &oh)
                 }
-                return pad_gpu_render_subregion(
-                    native.data, nil, Int32(native.w), Int32(native.h), srcTok,
-                    Int32(rx), Int32(ry), Int32(rw), Int32(rh), Int32(dstW), Int32(dstH),
-                    film.pointer, stockTok, controls, cfg.finish.seed, filter, 0, dst
-                )
+            } else {
+                pad_frame_source_bounds(Int32(native.w), Int32(native.h), nil,
+                                        Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                        0, 0, Int32(fw), Int32(fh),
+                                        &ox, &oy, &ow, &oh)
             }
-            if status == 1 {
-                backends.insert("metal")
-                return MacRGBA16(w: dstW, h: dstH, data: out, outputSpace: cfg.outputSpaceInt)
+            let sx = Int(ox), sy = Int(oy), sw = Int(ow), sh = Int(oh)
+            let ratio = Double(edge) / Double(max(fw, fh))
+            let sFullW: Int, sFullH: Int, sOriginX: Int, sOriginY: Int, dstW: Int, dstH: Int, outW: Int, outH: Int
+            if ratio >= 1 {
+                sFullW = native.w; sFullH = native.h
+                sOriginX = sx; sOriginY = sy
+                dstW = sw; dstH = sh
+                outW = fw; outH = fh
+            } else {
+                sFullW = max(1, Int((Double(native.w) * ratio).rounded(.toNearestOrEven)))
+                sFullH = max(1, Int((Double(native.h) * ratio).rounded(.toNearestOrEven)))
+                sOriginX = min(sFullW - 1, max(0, Int((Double(sx) * ratio).rounded(.toNearestOrEven))))
+                sOriginY = min(sFullH - 1, max(0, Int((Double(sy) * ratio).rounded(.toNearestOrEven))))
+                dstW = max(1, min(sFullW - sOriginX, Int((Double(sw) * ratio).rounded(.toNearestOrEven))))
+                dstH = max(1, min(sFullH - sOriginY, Int((Double(sh) * ratio).rounded(.toNearestOrEven))))
+                let scaledFramed = Framing(cfg.crop).pixels(CGSize(width: sFullW, height: sFullH), geometry: geom)
+                outW = max(1, Int(scaledFramed.width))
+                outH = max(1, Int(scaledFramed.height))
             }
+            let rawTile = try renderSubregion(
+                native: native, srcTok: srcTok,
+                rx: sx, ry: sy, rw: sw, rh: sh, dstW: dstW, dstH: dstH,
+                film: film, stockTok: stockTok, cfg: cfg, controls: controls, filter: filter,
+                cancelToken: cancelToken, isCancelled: isCancelled, backends: &backends
+            )
+            try checkCancelled(cancelToken, isCancelled)
+            var transformed = Data(count: outW * outH * 8)
+            rawTile.withUnsafeBytes { srcBuf in
+                transformed.withUnsafeMutableBytes { dstBuf in
+                    let src = srcBuf.bindMemory(to: UInt16.self).baseAddress!
+                    let dst = dstBuf.bindMemory(to: UInt16.self).baseAddress!
+                    if let crop = cfg.crop {
+                        crop.withUnsafeBufferPointer { cp in
+                            pad_frame_geometry_u16(src, Int32(dstW), Int32(dstH), Int32(sOriginX), Int32(sOriginY),
+                                                   Int32(sFullW), Int32(sFullH), cp.baseAddress,
+                                                   Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                                   0, 0, Int32(outW), Int32(outH), dst)
+                        }
+                    } else {
+                        pad_frame_geometry_u16(src, Int32(dstW), Int32(dstH), Int32(sOriginX), Int32(sOriginY),
+                                               Int32(sFullW), Int32(sFullH), nil,
+                                               Int32(geom.rotate), geom.flip_h ? 1 : 0, geom.flip_v ? 1 : 0, geom.angle,
+                                               0, 0, Int32(outW), Int32(outH), dst)
+                    }
+                }
+            }
+            return MacRGBA16(w: outW, h: outH, data: transformed, outputSpace: cfg.outputSpaceInt)
         }
-        let full = try renderRaster(native, recipe: recipe, photo: photo, edgeKey: nil,
-                                    uncropped: uncropped, backends: &backends)
-        return full.resized(maxEdge: edge)
+        let cropRect = uncropped
+            ? CGRect(x: 0, y: 0, width: native.w, height: native.h)
+            : Framing(cfg.crop).pixels(CGSize(width: native.w, height: native.h))
+        let rx = max(0, Int(cropRect.minX))
+        let ry = max(0, Int(cropRect.minY))
+        let rw = max(1, min(native.w - rx, Int(cropRect.width)))
+        let rh = max(1, min(native.h - ry, Int(cropRect.height)))
+        let ratio = Double(edge) / Double(max(rw, rh))
+        let dstW = ratio >= 1 ? rw : max(1, Int((Double(rw) * ratio).rounded(.toNearestOrEven)))
+        let dstH = ratio >= 1 ? rh : max(1, Int((Double(rh) * ratio).rounded(.toNearestOrEven)))
+        let out = try renderSubregion(
+            native: native, srcTok: srcTok,
+            rx: rx, ry: ry, rw: rw, rh: rh, dstW: dstW, dstH: dstH,
+            film: film, stockTok: stockTok, cfg: cfg, controls: controls, filter: filter,
+            cancelToken: cancelToken, isCancelled: isCancelled, backends: &backends
+        )
+        return MacRGBA16(w: dstW, h: dstH, data: out, outputSpace: cfg.outputSpaceInt)
     }
 
-    private func renderDetailTile(_ photo: OpenedMacPhoto, recipe: MacRecipe,
+    private func renderDetailTile(_ photo: OpenedMacPhoto, recipe: MacRecipe, in lane: MacLaneResources,
                                   point: [Double], viewport: [Int],
+                                  cancelToken: UInt64 = 0, isCancelled: (() -> Bool)? = nil,
                                   backends: inout Set<String>) throws -> (MacRGBA16, [Int]) {
         guard viewport.count == 2,
               (1...4096).contains(viewport[0]), (1...4096).contains(viewport[1]) else {
             throw Problem("Invalid inspection size.")
         }
-        let native = try ensureNative(photo, settings: recipe.settings, anchor: recipe.anchor)
+        let native = try ensureNative(photo, settings: recipe.settings, anchor: recipe.anchor,
+                                      cancelToken: cancelToken, isCancelled: isCancelled)
         let cfg = recipe.settings
         let geom = cfg.geometry?.canonical
         let framedRect = Framing(cfg.crop).pixels(CGSize(width: native.w, height: native.h), geometry: geom)
@@ -2183,6 +2548,7 @@ final class NativeMacEngine: @unchecked Sendable {
         let stock = cfg.stock
         let (stockTok, film) = try obtainFilm(
             stock,
+            in: lane,
             virtual: cfg.virtual,
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
@@ -2199,63 +2565,14 @@ final class NativeMacEngine: @unchecked Sendable {
             recipe: recipe, film: film, width: native.w, height: native.h,
             nativeMaxEdge: max(native.w, native.h)
         )
-        let activeScan = cfg.activeScan
-        var rawTile = Data(count: sw * sh * 8)
-        let srcTok = photo.native === native ? photo.nativeToken : 0
-        var ok: Int32 = 0
-        if let variant = film.variant {
-            ok = rawTile.withUnsafeMutableBytes { buf in
-                let dst = buf.bindMemory(to: UInt16.self).baseAddress!
-                if let activeScan {
-                    let params = activeScan.params28()
-                    return pad_variant_render_scan(
-                        variant, native.data, nil, Int32(native.w), Int32(native.h),
-                        Int32(sx), Int32(sy), Int32(sw), Int32(sh), Int32(sw), Int32(sh),
-                        controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, params, 0, dst
-                    )
-                }
-                return pad_variant_render(
-                    variant, native.data, nil, Int32(native.w), Int32(native.h),
-                    Int32(sx), Int32(sy), Int32(sw), Int32(sh), Int32(sw), Int32(sh),
-                    controls, cfg.finish.seed, filter, cfg.lightbox ? 1 : 0, 0, dst
-                )
-            }
-            if ok == 1 { backends.insert("cpu") }
-        } else {
-            let useMetal = ProcessInfo.processInfo.environment["FC_METAL"] != "0" && activeScan?.hasDetail != true
-            if useMetal {
-                ok = rawTile.withUnsafeMutableBytes { buf in
-                    let dst = buf.bindMemory(to: UInt16.self).baseAddress!
-                    if let activeScan {
-                        let params = activeScan.params28()
-                        return pad_gpu_render_subregion_scan(
-                            native.data, nil, Int32(native.w), Int32(native.h), srcTok,
-                            Int32(sx), Int32(sy), Int32(sw), Int32(sh), Int32(sw), Int32(sh),
-                            film.pointer, stockTok, controls, cfg.finish.seed, filter, params, 0, dst
-                        )
-                    }
-                    return pad_gpu_render_subregion(
-                        native.data, nil, Int32(native.w), Int32(native.h), srcTok,
-                        Int32(sx), Int32(sy), Int32(sw), Int32(sh), Int32(sw), Int32(sh),
-                        film.pointer, stockTok, controls, cfg.finish.seed, filter, 0, dst
-                    )
-                }
-                if ok == 1 { backends.insert("metal") }
-            }
-            if ok != 1 {
-                let params = activeScan?.params28()
-                ok = rawTile.withUnsafeMutableBytes { buf in
-                    let dst = buf.bindMemory(to: UInt16.self).baseAddress!
-                    return pad_cpu_render_subregion_scan(
-                        native.data, nil, Int32(native.w), Int32(native.h),
-                        Int32(sx), Int32(sy), Int32(sw), Int32(sh), Int32(sw), Int32(sh),
-                        film.pointer, controls, cfg.finish.seed, filter, params, 0, dst
-                    )
-                }
-                if ok == 1 { backends.insert("cpu") }
-            }
-        }
-        guard ok == 1 else { throw Problem("Could not render native detail tile.") }
+        let srcTok = photo.nativeTokenIfMatching(native)
+        let rawTile = try renderSubregion(
+            native: native, srcTok: srcTok,
+            rx: sx, ry: sy, rw: sw, rh: sh, dstW: sw, dstH: sh,
+            film: film, stockTok: stockTok, cfg: cfg, controls: controls, filter: filter,
+            cancelToken: cancelToken, isCancelled: isCancelled, backends: &backends
+        )
+        try checkCancelled(cancelToken, isCancelled)
         if let geom {
             var transformed = Data(count: cw * ch * 8)
             rawTile.withUnsafeBytes { srcBuf in
@@ -2282,15 +2599,17 @@ final class NativeMacEngine: @unchecked Sendable {
         return (MacRGBA16(w: cw, h: ch, data: rawTile, outputSpace: cfg.outputSpaceInt), region)
     }
 
-    private func obtainPregamut(_ photo: OpenedMacPhoto, recipe: MacRecipe, edge: Int, uncropped: Bool) throws -> MacRaster {
+    private func obtainPregamut(_ photo: OpenedMacPhoto, recipe: MacRecipe, in lane: MacLaneResources,
+                                edge: Int, uncropped: Bool) throws -> MacRaster {
         let cfg = recipe.settings
         let burnTag = cfg.activeEnlargerBurn?.params10.map { String(format: "%.4f", $0) }.joined(separator: ",") ?? ""
         let key = "\(edge)#\(recipe.model)#\(recipe.final.vector)#\(cfg.finish.grain)#\(cfg.finish.halation)#\(cfg.finish.diffusion)#\(cfg.finish.gate_mm)#\(cfg.finish.seed)#\(uncropped)#\(cfg.crop ?? [])#\(cfg.geometry?.rotate ?? 0)#\(cfg.geometry?.angle ?? 0)#\(cfg.geometry?.flip_h ?? false)#\(cfg.geometry?.flip_v ?? false)#\(burnTag)"
-        if let cached = photo.scanPregamut, cached.0 == key { return cached.1 }
+        if let cached = photo.getScanPregamut(key: key) { return cached }
         let disp = photo.displayRaster(edge: edge)
         let stock = cfg.stock
         let (_, film) = try obtainFilm(
             stock,
+            in: lane,
             virtual: cfg.virtual,
             oneLight: cfg.one_light,
             sceneWB: recipe.sceneWB,
@@ -2355,7 +2674,7 @@ final class NativeMacEngine: @unchecked Sendable {
         } else {
             pregamut = rawPre
         }
-        photo.scanPregamut = (key, pregamut)
+        photo.setScanPregamut(key: key, raster: pregamut)
         return pregamut
     }
 
@@ -2468,7 +2787,8 @@ final class NativeMacEngine: @unchecked Sendable {
         return (clipDict, scopesDict)
     }
 
-    private func runExport(photo: OpenedMacPhoto, recipe: MacRecipe, request: Object) throws -> Object {
+    private func runExport(photo: OpenedMacPhoto, recipe: MacRecipe, in lane: MacLaneResources,
+                           request: Object) throws -> Object {
         guard let targetStr = request["target"] as? String, !targetStr.isEmpty else {
             throw Problem("Missing export destination.")
         }
@@ -2514,7 +2834,7 @@ final class NativeMacEngine: @unchecked Sendable {
         }
         let native = try ensureNative(photo, settings: exportRecipe.settings, anchor: exportRecipe.anchor)
         var backends = Set<String>()
-        let surface = try renderRaster(native, recipe: exportRecipe, photo: photo, edgeKey: nil,
+        let surface = try renderRaster(native, recipe: exportRecipe, photo: photo, in: lane, edgeKey: nil,
                                        uncropped: false, backends: &backends)
         var cg = try surface.cgImage()
         if outputEdge > 0 && max(cg.width, cg.height) > outputEdge {
@@ -2598,11 +2918,13 @@ final class NativeMacEngine: @unchecked Sendable {
         return exportMeta
     }
 
-    private func measureLightingGroups(_ request: Object) throws -> [Object] {
+    private func measureLightingGroups(_ request: Object, in lane: MacLaneResources,
+                                       cancelToken: UInt64, isCancelled: (() -> Bool)?) throws -> [Object] {
         let items = request["frames"] as? [Object] ?? []
         let edge = max(160, min(640, (request["edge"] as? NSNumber)?.intValue ?? 320))
         var rows: [Object] = []
         for item in items {
+            try checkCancelled(cancelToken, isCancelled)
             guard let fid = item["id"] as? String, let srcPath = item["source"] as? String else { continue }
             let title = (item["title"] as? String) ?? URL(fileURLWithPath: srcPath).lastPathComponent
             let isRaw = MacCatalog.shared.isRaw(URL(fileURLWithPath: srcPath))
@@ -2616,13 +2938,14 @@ final class NativeMacEngine: @unchecked Sendable {
                 frozenWB = rec.sceneWB
             }
             let dg = cfg.needsDaylightGate(isRaw: isRaw) || frozenWB != nil
-            let photo = try openPhoto(path: srcPath, settings: cfg, daylightGate: dg)
+            let photo = try openPhoto(path: srcPath, settings: cfg, daylightGate: dg,
+                                      updateCurrent: false, cancelToken: cancelToken, isCancelled: isCancelled)
             let recipe: MacRecipe
             if let fr = frozenRecipe, fr.source == photo.digest {
                 recipe = fr
                 cfg = fr.settings
             } else {
-                recipe = try resolve(photo, settings: cfg)
+                recipe = try resolve(photo, settings: cfg, in: lane)
                 cfg = recipe.settings
             }
             var sceneOut = [Double](repeating: 0, count: 11)
@@ -2642,7 +2965,7 @@ final class NativeMacEngine: @unchecked Sendable {
             if ScanSupport.supported(material: cfg.material, slideView: cfg.slide_view) {
                 var baseCfg = cfg; baseCfg.scan = nil
                 var baseRec = recipe; baseRec.settings = baseCfg
-                let pre = try obtainPregamut(photo, recipe: baseRec, edge: edge, uncropped: false)
+                let pre = try obtainPregamut(photo, recipe: baseRec, in: lane, edge: edge, uncropped: false)
                 var out6 = [Float](repeating: 0, count: 6)
                 var withheld: Int32 = 0
                 if pad_scan_suggest_balance(pre.data, Int32(pre.w), Int32(pre.h), &out6, &withheld) == 1 {
@@ -2694,8 +3017,10 @@ final class NativeMacEngine: @unchecked Sendable {
     }
 
     func call(_ request: Object) throws -> (Object, [Data]) {
-        lock.lock()
-        defer { lock.unlock() }
+        try call(request, cancelToken: 0, isCancelled: nil)
+    }
+
+    func call(_ request: Object, cancelToken: UInt64, isCancelled: (() -> Bool)?) throws -> (Object, [Data]) {
         let start = CFAbsoluteTimeGetCurrent()
         let mode = (request["mode"] as? String) ?? "current"
 
@@ -2703,21 +3028,26 @@ final class NativeMacEngine: @unchecked Sendable {
         case "poll", "cancel":
             return (["ok": true, "mode": mode, "seconds": CFAbsoluteTimeGetCurrent() - start], [])
         case "trim":
-            trimNatives(keeping: nil)
-            dropAllMetalPreviews()
-            for p in photos.values { p.scanPregamut = nil }
-            lastRecipe = nil
+            interactiveLane.lock.lock(); defer { interactiveLane.lock.unlock() }
+            refinementLane.lock.lock(); defer { refinementLane.lock.unlock() }
+            auxiliaryLane.lock.lock(); defer { auxiliaryLane.lock.unlock() }
+            interactiveLane.dropMetalPreviews()
+            refinementLane.dropMetalPreviews()
+            auxiliaryLane.dropMetalPreviews()
+            let allPhotos: [OpenedMacPhoto] = {
+                stateLock.lock()
+                defer { stateLock.unlock() }
+                lastRecipe = nil
+                return Array(photos.values)
+            }()
+            for p in allPhotos { p.clearScanPregamut() }
+            trimNatives(keeping: nil, trimGPU: true)
             return (["ok": true, "mode": "trim", "seconds": CFAbsoluteTimeGetCurrent() - start], [])
-        case "warmup":
-            _ = MacCatalog.shared
-            if let neg = MacCatalog.shared.stock(id: "negative") {
-                _ = try? obtainFilm(neg)
-            }
-            return (["ok": true, "mode": "warmup", "seconds": CFAbsoluteTimeGetCurrent() - start], [])
         case "framing":
             let sources = request["sources"] as? [String] ?? []
             var crops: [String: [Int]] = [:]
             for name in sources {
+                try checkCancelled(cancelToken, isCancelled)
                 let url = URL(fileURLWithPath: name)
                 if MacCatalog.shared.isRaw(url) {
                     var data = [Int32](repeating: 0, count: 14)
@@ -2728,8 +3058,26 @@ final class NativeMacEngine: @unchecked Sendable {
                 }
             }
             return (["ok": true, "framing": crops, "seconds": CFAbsoluteTimeGetCurrent() - start], [])
+        default:
+            break
+        }
+
+        try checkCancelled(cancelToken, isCancelled)
+        let laneKind = Self.lane(for: request)
+        let lane = resources(for: laneKind)
+        lane.lock.lock()
+        defer { lane.lock.unlock() }
+        try checkCancelled(cancelToken, isCancelled)
+
+        switch mode {
+        case "warmup":
+            _ = MacCatalog.shared
+            if let neg = MacCatalog.shared.stock(id: "negative") {
+                _ = try? obtainFilm(neg, in: lane)
+            }
+            return (["ok": true, "mode": "warmup", "seconds": CFAbsoluteTimeGetCurrent() - start], [])
         case "lighting_groups":
-            let evidence = try measureLightingGroups(request)
+            let evidence = try measureLightingGroups(request, in: lane, cancelToken: cancelToken, isCancelled: isCancelled)
             return ([
                 "ok": true,
                 "mode": "lighting_groups",
@@ -2802,7 +3150,16 @@ final class NativeMacEngine: @unchecked Sendable {
         if let pf = parsedFrozen, pf.sceneWB != nil { daylightGate = true }
 
         let anchorOverride: Double? = (parsedFrozen != nil && isRaw && cfg.auto_exposure) ? nil : nil
-        let photo = try openPhoto(path: sourcePath, settings: cfg, daylightGate: daylightGate, anchorOverride: anchorOverride)
+        let photo = try openPhoto(path: sourcePath, settings: cfg, daylightGate: daylightGate,
+                                  anchorOverride: anchorOverride,
+                                  updateCurrent: laneKind == .interactive,
+                                  cancelToken: cancelToken, isCancelled: isCancelled)
+
+        let prevRecipe: MacRecipe? = {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return lastRecipe
+        }()
 
         var recipe: MacRecipe
         if var pf = parsedFrozen, let saved = loadedSaved {
@@ -2845,7 +3202,7 @@ final class NativeMacEngine: @unchecked Sendable {
             }
             recipe = pf
             cfg = recipe.settings
-        } else if let prev = lastRecipe, (request["resolve"] as? Bool != true),
+        } else if let prev = prevRecipe, (request["resolve"] as? Bool != true),
                   prev.source == photo.digest, prev.anchor == photo.working.anchor {
             var cmp = prev.settings
             cmp.slide_view = cfg.slide_view
@@ -2857,10 +3214,10 @@ final class NativeMacEngine: @unchecked Sendable {
                     recipe.model = cfg.rendererFor(sceneWB: recipe.sceneWB)
                 }
             } else {
-                recipe = try resolve(photo, settings: cfg)
+                recipe = try resolve(photo, settings: cfg, in: lane)
             }
         } else {
-            recipe = try resolve(photo, settings: cfg)
+            recipe = try resolve(photo, settings: cfg, in: lane)
         }
 
         if let scanPaper = request["scan_paper"] as? String {
@@ -2877,8 +3234,10 @@ final class NativeMacEngine: @unchecked Sendable {
             "scale", "lab", "films", "scan_scale", "scan_sample_neutral",
             "scan_suggest_balance", "scan_outputs", "scan_scopes",
         ]
-        if !ephemeralModes.contains(mode) && request["scan_paper"] == nil {
+        if laneKind == .interactive && !ephemeralModes.contains(mode) && request["scan_paper"] == nil {
+            stateLock.lock()
             lastRecipe = recipe
+            stateLock.unlock()
         }
 
         let omitAuto = (mode == "load") && (loadedSavedSettings?["auto_exposure"] == nil)
@@ -2940,12 +3299,13 @@ final class NativeMacEngine: @unchecked Sendable {
 
         switch mode {
         case "export":
-            reply["export"] = try runExport(photo: photo, recipe: recipe, request: request)
+            reply["export"] = try runExport(photo: photo, recipe: recipe, in: lane, request: request)
 
         case "films":
             let stocksReq = request["stocks"] as? [Object] ?? []
             var surfaces: [MacRGBA16] = []
             for row in stocksReq {
+                try checkCancelled(cancelToken, isCancelled)
                 var merged = cfg.wireDict(includeScanFlat: true, isRaw: isRaw)
                 merged.removeValue(forKey: "paper")
                 merged.removeValue(forKey: "stock_variant")
@@ -2967,11 +3327,13 @@ final class NativeMacEngine: @unchecked Sendable {
                    needHR == (cfg.useHighlightRecovery && isRaw) && needBCC == (cfg.useBayerChromaClean && isRaw) {
                     candPhoto = photo
                 } else {
-                    candPhoto = try openPhoto(path: sourcePath, settings: cand, daylightGate: needDG)
+                    candPhoto = try openPhoto(path: sourcePath, settings: cand, daylightGate: needDG,
+                                              updateCurrent: false, cancelToken: cancelToken, isCancelled: isCancelled)
                 }
-                let candRec = (cand == cfg && candPhoto === photo) ? recipe : try resolve(candPhoto, settings: cand)
-                let img = try renderPreview(candPhoto, recipe: candRec, edge: 560, settled: false,
-                                            uncropped: uncropped, backends: &backends)
+                let candRec = (cand == cfg && candPhoto === photo) ? recipe : try resolve(candPhoto, settings: cand, in: lane)
+                let img = try renderPreview(candPhoto, recipe: candRec, in: lane, edge: 560, settled: false,
+                                            uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                            backends: &backends)
                 surfaces.append(img)
             }
             try emit(surfaces)
@@ -3021,6 +3383,7 @@ final class NativeMacEngine: @unchecked Sendable {
 
             let disp = photo.displayRaster(edge: 680)
             for i in 0..<5 {
+                try checkCancelled(cancelToken, isCancelled)
                 let val = i == center ? x : axis.limit(x + Double(i - center) * gap)
                 var ch = changes
                 if val == 0 { ch.removeValue(forKey: axisKey) } else { ch[axisKey] = val }
@@ -3029,20 +3392,21 @@ final class NativeMacEngine: @unchecked Sendable {
                     renderer: baseVirt.renderer, transform: baseVirt.transform, changes: ch
                 )
                 let candRec = recipeFor(candVirt)
-                let (_, film) = try obtainFilm(stock, virtual: candVirt, oneLight: cfg.one_light,
+                let (_, film) = try obtainFilm(stock, in: lane, virtual: candVirt, oneLight: cfg.one_light,
                                                sceneWB: recipe.sceneWB, paper: cfg.activePaper,
                                                asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain)
                 let prof = film.profile ?? baseProfile
                 values.append(val)
                 profileObjs.append((try encodeJSONObj(prof)) as? Object ?? [:])
-                surfaces.append(try renderRaster(disp, recipe: candRec, photo: photo, edgeKey: 680,
-                                                 uncropped: uncropped, backends: &backends))
+                surfaces.append(try renderRaster(disp, recipe: candRec, photo: photo, in: lane, edgeKey: 680,
+                                                 uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                 backends: &backends))
             }
             let baselineProf: MacLabProfile
             if baseVirt.changes.isEmpty {
                 baselineProf = baseProfile
             } else {
-                let (_, bFilm) = try obtainFilm(stock, virtual: baseVirt, oneLight: cfg.one_light,
+                let (_, bFilm) = try obtainFilm(stock, in: lane, virtual: baseVirt, oneLight: cfg.one_light,
                                                 sceneWB: recipe.sceneWB, paper: cfg.activePaper,
                                                 asymDir: cfg.useAsymmetricDir, twoPopGrain: cfg.useTwoPopGrain)
                 baselineProf = bFilm.profile ?? baseProfile
@@ -3053,8 +3417,9 @@ final class NativeMacEngine: @unchecked Sendable {
                     var r = recipe; r.settings = c; r.model = c.rendererFor(sceneWB: recipe.sceneWB)
                     return r
                 }() : recipeFor(baseVirt)
-                surfaces.append(try renderRaster(disp, recipe: baseRec, photo: photo, edgeKey: 680,
-                                                 uncropped: uncropped, backends: &backends))
+                surfaces.append(try renderRaster(disp, recipe: baseRec, photo: photo, in: lane, edgeKey: 680,
+                                                 uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                 backends: &backends))
             }
             reply["frozen"] = recipeFor(draftVirt).asDict()
             reply["axes"] = try encodeJSONObj(axes)
@@ -3075,6 +3440,7 @@ final class NativeMacEngine: @unchecked Sendable {
             var outputsMeta: [Object] = []
             var surfaces: [MacRGBA16] = []
             for code in NegativeOutputCode.allCases {
+                try checkCancelled(cancelToken, isCancelled)
                 var candCfg = cfg
                 candCfg.paper = (code.rawValue == nativePaper) ? nil : code.rawValue
                 if compareMode == "saved" {
@@ -3087,8 +3453,9 @@ final class NativeMacEngine: @unchecked Sendable {
                 var candRec = recipe
                 candRec.settings = candCfg
                 candRec.model = candCfg.rendererFor(sceneWB: recipe.sceneWB)
-                surfaces.append(try renderPreview(photo, recipe: candRec, edge: edge, settled: false,
-                                                  uncropped: uncropped, backends: &backends))
+                surfaces.append(try renderPreview(photo, recipe: candRec, in: lane, edge: edge, settled: false,
+                                                  uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                  backends: &backends))
                 outputsMeta.append([
                     "code": code.rawValue,
                     "title": code.title,
@@ -3106,7 +3473,7 @@ final class NativeMacEngine: @unchecked Sendable {
             let edge = max(240, min(960, (request["edge"] as? NSNumber)?.intValue ?? 640))
             var baseCfg = cfg; baseCfg.scan = nil
             var baseRec = recipe; baseRec.settings = baseCfg
-            let pre = try obtainPregamut(photo, recipe: baseRec, edge: edge, uncropped: uncropped)
+            let pre = try obtainPregamut(photo, recipe: baseRec, in: lane, edge: edge, uncropped: uncropped)
             let pt = (request["point"] as? [NSNumber])?.map(\.doubleValue) ?? [0.5, 0.5]
             let rad = (request["radius"] as? NSNumber)?.doubleValue ?? 0.025
             var out = [Float](repeating: 0, count: 11)
@@ -3146,7 +3513,7 @@ final class NativeMacEngine: @unchecked Sendable {
             let edge = max(240, min(800, (request["edge"] as? NSNumber)?.intValue ?? 560))
             var baseCfg = cfg; baseCfg.scan = nil
             var baseRec = recipe; baseRec.settings = baseCfg
-            let pre = try obtainPregamut(photo, recipe: baseRec, edge: edge, uncropped: uncropped)
+            let pre = try obtainPregamut(photo, recipe: baseRec, in: lane, edge: edge, uncropped: uncropped)
             var out = [Float](repeating: 0, count: 6)
             var withheldCode: Int32 = 0
             guard pad_scan_suggest_balance(pre.data, Int32(pre.w), Int32(pre.h), &out, &withheldCode) == 1 else {
@@ -3175,6 +3542,7 @@ final class NativeMacEngine: @unchecked Sendable {
             let baseScan = cfg.scan ?? .identity
             var surfaces: [MacRGBA16] = []
             for cand in cands {
+                try checkCancelled(cancelToken, isCancelled)
                 var s = baseScan
                 s.warmth = (cand["warmth"] as? Double) ?? 0
                 s.tint = (cand["tint"] as? Double) ?? 0
@@ -3204,14 +3572,16 @@ final class NativeMacEngine: @unchecked Sendable {
             var surfaces: [MacRGBA16] = []
             var scaleRows: [[String: Double]] = []
             for val in stops {
+                try checkCancelled(cancelToken, isCancelled)
                 var candScan = baseScan
                 candScan.set(val, for: control)
                 var candCfg = cfg
                 candCfg.scan = candScan
                 var candRec = recipe
                 candRec.settings = candCfg
-                surfaces.append(try renderPreview(photo, recipe: candRec, edge: edge, settled: false,
-                                                  uncropped: uncropped, backends: &backends))
+                surfaces.append(try renderPreview(photo, recipe: candRec, in: lane, edge: edge, settled: false,
+                                                  uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                  backends: &backends))
                 scaleRows.append(["delta": val - baseVal, "value": val])
             }
             reply["scale"] = scaleRows
@@ -3248,16 +3618,18 @@ final class NativeMacEngine: @unchecked Sendable {
             var surfaces: [MacRGBA16] = []
             var rows: [[String: Double]] = []
             for val in stops {
+                try checkCancelled(cancelToken, isCancelled)
                 let candRec: MacRecipe
                 if val == base {
                     candRec = recipe
                 } else {
                     var candCfg = cfg
                     candCfg.manual[axis] = val
-                    candRec = try resolve(photo, settings: candCfg)
+                    candRec = try resolve(photo, settings: candCfg, in: lane)
                 }
-                surfaces.append(try renderPreview(photo, recipe: candRec, edge: 1160, settled: false,
-                                                  uncropped: uncropped, backends: &backends))
+                surfaces.append(try renderPreview(photo, recipe: candRec, in: lane, edge: 1160, settled: false,
+                                                  uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                  backends: &backends))
                 rows.append(["delta": val - base, "value": val])
             }
             reply["scale"] = rows
@@ -3301,12 +3673,14 @@ final class NativeMacEngine: @unchecked Sendable {
             var surfaces: [MacRGBA16] = []
             var stripRows: [[String: Double]] = []
             for delta in steps {
+                try checkCancelled(cancelToken, isCancelled)
                 var candCfg = cfg
                 candCfg.manual.film_ev = base + delta
                 var candRec = recipe
                 candRec.settings = candCfg
-                let frame = try renderPreview(photo, recipe: candRec, edge: 880, settled: false,
-                                              uncropped: uncropped, backends: &backends)
+                let frame = try renderPreview(photo, recipe: candRec, in: lane, edge: 880, settled: false,
+                                              uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                              backends: &backends)
                 surfaces.append(frame)
                 var row = frame.exposureWarnings()
                 row["delta"] = delta
@@ -3325,10 +3699,11 @@ final class NativeMacEngine: @unchecked Sendable {
                     c.highlight_recovery = false; c.asymmetric_dir = false
                     c.two_pop_grain = false; c.bayer_chroma_clean = false
                     return c
-                }(), daylightGate: daylightGate)
+                }(), daylightGate: daylightGate, updateCurrent: false, cancelToken: cancelToken, isCancelled: isCancelled)
                 : photo
             var surfaces: [MacRGBA16] = []
             for (mat, assist) in specs {
+                try checkCancelled(cancelToken, isCancelled)
                 if mat == "neutral" {
                     var c = cfg
                     c.material = "neutral"
@@ -3339,19 +3714,21 @@ final class NativeMacEngine: @unchecked Sendable {
                     c.asymmetric_dir = false
                     c.two_pop_grain = false
                     c.bayer_chroma_clean = false
-                    let r = try resolve(plainPhoto, settings: c)
-                    surfaces.append(try renderPreview(plainPhoto, recipe: r, edge: 760, settled: false,
-                                                      uncropped: uncropped, backends: &backends))
+                    let r = try resolve(plainPhoto, settings: c, in: lane)
+                    surfaces.append(try renderPreview(plainPhoto, recipe: r, in: lane, edge: 760, settled: false,
+                                                      uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                      backends: &backends))
                 } else {
                     let r: MacRecipe
                     if assist && cfg.assist {
                         r = recipe
                     } else {
                         var c = cfg; c.assist = assist
-                        r = try resolve(photo, settings: c)
+                        r = try resolve(photo, settings: c, in: lane)
                     }
-                    surfaces.append(try renderPreview(photo, recipe: r, edge: 760, settled: false,
-                                                      uncropped: uncropped, backends: &backends))
+                    surfaces.append(try renderPreview(photo, recipe: r, in: lane, edge: 760, settled: false,
+                                                      uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                                      backends: &backends))
                 }
             }
             try emit(surfaces)
@@ -3362,18 +3739,20 @@ final class NativeMacEngine: @unchecked Sendable {
             var inspected = recipe
             if request["unassisted"] as? Bool == true {
                 var c = cfg; c.assist = false
-                inspected = try resolve(photo, settings: c)
+                inspected = try resolve(photo, settings: c, in: lane)
             }
             if request["bypass_scan"] as? Bool == true {
                 inspected.settings.scan = nil
             }
-            let (tile, region) = try renderDetailTile(photo, recipe: inspected, point: pt, viewport: vp, backends: &backends)
+            let (tile, region) = try renderDetailTile(photo, recipe: inspected, in: lane, point: pt, viewport: vp,
+                                                      cancelToken: cancelToken, isCancelled: isCancelled, backends: &backends)
             reply["region"] = region
             try emit([tile])
 
         case "proof":
-            let img = try renderPreview(photo, recipe: recipe, edge: 2000, settled: true,
-                                        uncropped: uncropped, backends: &backends)
+            let img = try renderPreview(photo, recipe: recipe, in: lane, edge: 2000, settled: true,
+                                        uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                        backends: &backends)
             try emit([img])
 
         default: // "current", "unassisted", "load"
@@ -3381,21 +3760,23 @@ final class NativeMacEngine: @unchecked Sendable {
             var shown = recipe
             if mode == "unassisted" {
                 var c = cfg; c.assist = false
-                shown = try resolve(photo, settings: c)
+                shown = try resolve(photo, settings: c, in: lane)
             }
             let bypass = request["bypass_scan"] as? Bool == true
             if bypass { shown.settings.scan = nil }
             let settled = request["settled"] as? Bool == true
             reply["settled"] = settled
-            var img = try renderPreview(photo, recipe: shown, edge: edge, settled: settled,
-                                        uncropped: uncropped, backends: &backends)
+            var img = try renderPreview(photo, recipe: shown, in: lane, edge: edge, settled: settled,
+                                        uncropped: uncropped, cancelToken: cancelToken, isCancelled: isCancelled,
+                                        backends: &backends)
             let wantClip = request["scan_clipping"] as? Bool == true
             let wantOverlay = request["clipping_overlay"] as? Bool == true
             let wantScopes = request["scan_scopes"] as? Bool == true
             if wantClip || wantOverlay || wantScopes {
+                try checkCancelled(cancelToken, isCancelled)
                 var baseRec = shown
                 baseRec.settings.scan = nil
-                let pre = try obtainPregamut(photo, recipe: baseRec, edge: min(edge, 480), uncropped: uncropped)
+                let pre = try obtainPregamut(photo, recipe: baseRec, in: lane, edge: min(edge, 480), uncropped: uncropped)
                 let activeF = bypass ? nil : cfg.activeScan
                 let (clipDict, scopesDict) = try computeScanClippingAndScopes(
                     pregamut: pre,

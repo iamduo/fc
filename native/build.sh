@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 app="Film Computer.app/Contents"
 mkdir -p .work/swift "$app/MacOS" "$app/Resources"
 bash native/build-mac-core.sh
-swiftc -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" \
+swiftc -O -swift-version 5 -parse-as-library -module-cache-path "$PWD/.work/swift" \
     -import-objc-header native/iPad/Core/Bridge.h \
     native/Brand.swift native/OpticalInstrument.swift native/FilmModel.swift native/ExportMetadata.swift native/ScanModel.swift native/ScanScopes.swift native/ScanPresets.swift native/ScanHistory.swift native/ScanBatch.swift native/ScanLightingGroups.swift native/ScanBatchExport.swift native/MacLibrary.swift native/CropEditor.swift native/Gallery.swift native/MacNativeEngine.swift native/Engine.swift native/MacBatch.swift native/MacLightingGroups.swift native/MacBatchExport.swift native/Studio.swift native/Controls.swift native/SpectralFilters.swift native/FilterDataSheet.swift native/VisualScale.swift native/ProofHistoryViews.swift native/ScanStudio.swift native/Workspace.swift \
     native/StockLab.swift native/StockFigures.swift \
