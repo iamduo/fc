@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 515" width="1160" height="515" role="img" aria-label="What Earned Default Status vs. Tested Physics Intentionally Kept Out">
+<defs>
+  <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#6C4CFF"/>
+    <stop offset="22%" stop-color="#3A8DFF"/>
+    <stop offset="46%" stop-color="#3CD998"/>
+    <stop offset="68%" stop-color="#F0C94D"/>
+    <stop offset="85%" stop-color="#F06D42"/>
+    <stop offset="100%" stop-color="#C92D35"/>
+  </linearGradient>
+  <linearGradient id="goldFade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#E2A13B" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#E2A13B" stop-opacity="0.0"/>
+  </linearGradient>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#9A9AA2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#E2A13B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#FF8660" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<rect x="0.5" y="0.5" width="1159" height="514" rx="12" fill="#0A0A0C" stroke="#363640"/>
+<path d="M12.5,0.5 H1147.5 A12,12 0 0 1 1159.5,12.5 V68 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#0F0F12"/>
+<line x1="0.5" y1="68" x2="1159.5" y2="68" stroke="#23232A"/>
+<g transform="translate(22, 20) scale(0.95)">
+  <path d="M1 24L14 2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M7 24L18 5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M13 24L21 10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M19 24L24 15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+</g>
+<text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 10 · SIMULATION BOUNDARIES &amp; DELIBERATE NON-DEFAULTS</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">What Earned Default Status vs. Tested Physics Intentionally Kept Out</text>
+<text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">EVIDENCE-DRIVEN REALISM</text>
+<rect x="24" y="86" width="360" height="232" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="38" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">SHIPPED BY DEFAULT · SAFE UPSIDE</text>
+<text x="370" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">3 UPGRADES</text>
+<text x="38" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Fixes Digital Flaws Without Adding Film Ugliness</text>
+<rect x="38" y="140" width="332" height="48" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="140" width="3" height="48" rx="1.5" fill="#74E7BF"/>
+<text x="50" y="157" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">T1.2 · Partial Highlight &gt; 1.0</text>
+<text x="50" y="171" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Restores analog highlight roll-off;</text>
+<text x="50" y="183" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">&lt;95% bit-identical; pink ≤0.01%.</text>
+<rect x="38" y="196" width="332" height="48" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="196" width="3" height="48" rx="1.5" fill="#E2A13B"/>
+<text x="50" y="213" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">T2.1 · Asymmetric 3×3 DIR</text>
+<text x="50" y="227" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Improves color purity with 0.00e+00</text>
+<text x="50" y="239" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">neutral gray drift across −3..+3 EV.</text>
+<rect x="38" y="252" width="332" height="48" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="252" width="3" height="48" rx="1.5" fill="#5EBDFF"/>
+<text x="50" y="269" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">T1.3 · Two-Pop + Chroma Clean</text>
+<text x="50" y="283" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Organic shadow→highlight grain +</text>
+<text x="50" y="295" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">−79.2% ISO 3200 chroma blotches.</text>
+<rect x="402" y="86" width="734" height="232" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="416" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">TESTED ON 102 MP X2D · DELIBERATELY KEPT OUT OF DEFAULTS</text>
+<text x="1122" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">4 EXCLUDED</text>
+<text x="416" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Why Four Physically Real Mechanisms Were Rejected as Everyday Defaults</text>
+<rect x="416" y="140" width="346" height="76" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="428" y="160" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">T1.1 · ILLUMINANT PRIORS</text>
+<rect x="668" y="148" width="82" height="17" rx="4" fill="#141418" stroke="#FFCF7A"/>
+<text x="709" y="159.5" text-anchor="middle" fill="#FFCF7A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" font-weight="700">OPT-IN ONLY</text>
+<text x="428" y="182" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Sickly fluorescent skin &amp; mixed-light clashes:</text>
+<text x="428" y="198" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">fixing indoor LED twists daylight windows.</text>
+<rect x="772" y="140" width="346" height="76" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="784" y="160" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">T2.2 · PUSH / PULL CHEMISTRY</text>
+<rect x="1024" y="148" width="82" height="17" rx="4" fill="#141418" stroke="#FFCF7A"/>
+<text x="1065" y="159.5" text-anchor="middle" fill="#FFCF7A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" font-weight="700">OPT-IN ONLY</text>
+<text x="784" y="182" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Intentionally crushes shadows, adds green-</text>
+<text x="784" y="198" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">magenta crossover &amp; clumpy shadow grit.</text>
+<rect x="416" y="226" width="346" height="76" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="428" y="246" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">T2.3 · DIRECT CFA → FILM</text>
+<rect x="668" y="234" width="82" height="17" rx="4" fill="#141418" stroke="#EB5E45"/>
+<text x="709" y="245.5" text-anchor="middle" fill="#EB5E45" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" font-weight="700">FRAGILE</text>
+<text x="428" y="268" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">5% channel gain drift spiked error (0.23 → 0.38</text>
+<text x="428" y="284" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">stops; severe misses jumped 15 → 70).</text>
+<rect x="772" y="226" width="346" height="76" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="784" y="246" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">TIER 3 · f/8 ENLARGER BLUR</text>
+<rect x="1024" y="234" width="82" height="17" rx="4" fill="#141418" stroke="#EB5E45"/>
+<text x="1065" y="245.5" text-anchor="middle" fill="#EB5E45" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" font-weight="700">SKIPPED</text>
+<text x="784" y="268" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Zero color gain (7.38 vs 7.39 ΔE₀₀) while</text>
+<text x="784" y="284" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">softening 102 MP micro-detail.</text>
+<rect x="24" y="334" width="1112" height="160" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="38" y="354" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">FUNDAMENTAL PHYSICAL &amp; ENGINEERING LIMITS</text>
+<text x="1122" y="354" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">DOCUMENTED BOUNDARIES</text>
+<text x="38" y="373" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Honest Ceiling of RGB-Input Spectral Film Simulation</text>
+<rect x="38" y="388" width="330" height="92" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="50" y="407" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">1. RGB-TO-81-BAND METAMERISM (p95 ΔE₀₀)</text>
+<text x="50" y="430" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">D55 Daylight</text>
+<rect x="136" y="421" width="54" height="11" rx="3" fill="#74E7BF"/>
+<text x="196" y="430" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">4.38</text>
+<text x="50" y="454" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">RGB LED Stress</text>
+<rect x="136" y="445" width="174" height="11" rx="3" fill="#EB5E45"/>
+<text x="316" y="454" fill="#EB5E45" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">16.47</text>
+<text x="50" y="472" fill="#60606A" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="9.5">3 camera channels cannot separate narrowband spectra.</text>
+<rect x="384" y="388" width="236" height="92" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="394" y="407" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">2. PHYSICAL VALIDATION DEFERRED</text>
+<text x="394" y="428" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">Datasheet + spectral archive curves verified</text>
+<text x="394" y="444" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">numerically &amp; visually; matched physical lab</text>
+<text x="394" y="460" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">rolls &amp; spectrophotometry remain Nice to Have.</text>
+<rect x="632" y="388" width="236" height="92" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="642" y="407" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">3. SDR sRGB DELIVERY TARGET</text>
+<text x="642" y="428" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">Wide Display P3 / Rec.2020 input preserved</text>
+<text x="642" y="444" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">through 16-bit pipeline; HDR gain maps and</text>
+<text x="642" y="460" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">PQ/HLG outputs remain outside current build.</text>
+<rect x="880" y="388" width="236" height="92" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="890" y="407" fill="#FFCF7A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">4. INPUT-DEPENDENT HEADROOM</text>
+<text x="890" y="428" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">Pre-film Bayer chroma cleanup &amp; &gt;1.0 highlight</text>
+<text x="890" y="444" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">recovery require a RAW mosaic; JPEG/HEIC</text>
+<text x="890" y="460" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.2">inputs remain display-limited.</text>
+</svg>

@@ -2,7 +2,7 @@
 
 **Source checkout** · See [Installation boundary](#installation-boundary) for the external Python environment and film profiles. Build the macOS app with `bash native/build.sh`. Links to the app, rendered photographs, study results and PDF refer to locally generated files.
 
-**Start with the [User Guide & Platform Reference](docs/User-Guide.md)** for the complete feature set, the 8-stage physical simulation pipeline (including RAW Camera Exposure, Bayer chroma shadow cleanup, partial highlight recovery, 81-band spectral exposure, 3×3 asymmetric DIR, two-population grain, enlarger/scanner outputs, and simulation boundaries), and cross-platform parity across Mac, Field, iPad, Android, and CLI.
+**Start with the [User Guide & Platform Reference](docs/User-Guide.md)** (and its interactive Optical Instrument v3 companion **[docs/UserGuide/index.html](docs/UserGuide/index.html)**) for the complete feature set, the 8-stage physical simulation pipeline (including RAW Camera Exposure, Bayer chroma shadow cleanup, partial highlight recovery, 81-band spectral exposure, 3×3 asymmetric DIR, two-population grain, enlarger/scanner outputs, and simulation boundaries), and cross-platform parity across Mac, Field, iPad, Android, and CLI.
 
 **See the [master product and research strategy](Film-Computer-Strategy.md)** for the three pillars, decisions, benchmarks and parallel roadmap. The [PDF reading copy](output/pdf/Film-Computer-Strategy.pdf) reflects the same edition. For UI, color tokens, optical primitives, and cross-platform layout rules, see the **[Optical Instrument v3 Design Standard](Film-Computer-Design-Standard.md)** and its **[interactive visual Design System Guide](docs/Design-Standard/index.html)**. This guide covers the working build.
 

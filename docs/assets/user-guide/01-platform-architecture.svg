@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 490" width="1160" height="490" role="img" aria-label="Single Source of Truth Across Five Interfaces">
+<defs>
+  <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#6C4CFF"/>
+    <stop offset="22%" stop-color="#3A8DFF"/>
+    <stop offset="46%" stop-color="#3CD998"/>
+    <stop offset="68%" stop-color="#F0C94D"/>
+    <stop offset="85%" stop-color="#F06D42"/>
+    <stop offset="100%" stop-color="#C92D35"/>
+  </linearGradient>
+  <linearGradient id="goldFade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#E2A13B" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#E2A13B" stop-opacity="0.0"/>
+  </linearGradient>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#9A9AA2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#E2A13B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#FF8660" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<rect x="0.5" y="0.5" width="1159" height="489" rx="12" fill="#0A0A0C" stroke="#363640"/>
+<path d="M12.5,0.5 H1147.5 A12,12 0 0 1 1159.5,12.5 V68 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#0F0F12"/>
+<line x1="0.5" y1="68" x2="1159.5" y2="68" stroke="#23232A"/>
+<g transform="translate(22, 20) scale(0.95)">
+  <path d="M1 24L14 2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M7 24L18 5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M13 24L21 10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M19 24L24 15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+</g>
+<text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 01 · PLATFORM ARCHITECTURE</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">Single Source of Truth Across Five Interfaces</text>
+<text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">0x4643500B · BIT-COMPATIBLE .film.json</text>
+<rect x="24" y="88" width="208" height="96" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="24" y="88" width="208" height="3" rx="1.5" fill="#E2A13B"/>
+<text x="36" y="110" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" letter-spacing="1.0">MAC DARKROOM</text>
+<text x="36" y="131" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14" font-weight="600">Film Computer.app</text>
+<text x="36" y="151" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">SwiftUI · In-Process C++</text>
+<text x="36" y="169" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Metal GPU (~2 ms)</text>
+<line x1="128.0" y1="184" x2="128.0" y2="218" stroke="#363640" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="250" y="88" width="208" height="96" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="250" y="88" width="208" height="3" rx="1.5" fill="#9A9AA2"/>
+<text x="262" y="110" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" letter-spacing="1.0">MAC FIELD</text>
+<text x="262" y="131" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14" font-weight="600">Field.app</text>
+<text x="262" y="151" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Fast Capture Review</text>
+<text x="262" y="169" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Metal GPU · Shared Core</text>
+<line x1="354.0" y1="184" x2="354.0" y2="218" stroke="#363640" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="476" y="88" width="208" height="96" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="476" y="88" width="208" height="3" rx="1.5" fill="#E2A13B"/>
+<text x="488" y="110" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" letter-spacing="1.0">IPAD DARKROOM</text>
+<text x="488" y="131" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14" font-weight="600">FilmComputerPad</text>
+<text x="488" y="151" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">iPadOS 17+ Offline</text>
+<text x="488" y="169" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Metal GPU · Touch Vernier</text>
+<line x1="580.0" y1="184" x2="580.0" y2="218" stroke="#363640" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="702" y="88" width="208" height="96" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="702" y="88" width="208" height="3" rx="1.5" fill="#5EBDFF"/>
+<text x="714" y="110" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" letter-spacing="1.0">ANDROID</text>
+<text x="714" y="131" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14" font-weight="600">Darkroom + Camera</text>
+<text x="714" y="151" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Kotlin + NDK JNI (.so)</text>
+<text x="714" y="169" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">GLES 3.0 Live · CPU Dev</text>
+<line x1="806.0" y1="184" x2="806.0" y2="218" stroke="#363640" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="928" y="88" width="208" height="96" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="928" y="88" width="208" height="3" rx="1.5" fill="#74E7BF"/>
+<text x="940" y="110" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" letter-spacing="1.0">CLI &amp; REFERENCE</text>
+<text x="940" y="131" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14" font-weight="600">./film · Python</text>
+<text x="940" y="151" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Spectral Compiler &amp; Lab</text>
+<text x="940" y="169" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Double-Precision Golden</text>
+<line x1="1032.0" y1="184" x2="1032.0" y2="218" stroke="#363640" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="24" y="224" width="720" height="174" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="38" y="244" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">SHARED NATIVE CORE · ZERO PYTHON RUNTIME IN APPS</text>
+<text x="730" y="244" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">arm64 · x86_64 · Apple Silicon</text>
+<text x="38" y="263" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">C++17 + LibRaw 0.22.2 + Metal / OpenGL ES 3.0</text>
+<rect x="38" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="48" y="296" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Input.cpp + Tiff.mm</text>
+<text x="48" y="338" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">200 MP RAW / 16-bit TIFF</text>
+<text x="48" y="354" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Camera Exposure + DNG 50730</text>
+<rect x="212" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="222" y="296" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">BayerChromaClean.hpp</text>
+<text x="222" y="310" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">PartialHighlight.hpp</text>
+<text x="222" y="338" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Chroma Haar Wavelet</text>
+<text x="222" y="354" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Zero-ML &gt;1.0 Recovery</text>
+<rect x="386" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="396" y="296" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Material.hpp + Render.cpp</text>
+<text x="396" y="310" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">negative_fidelity_kernel.cpp</text>
+<text x="396" y="338" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">81-Band Exposure · 3×3 DIR</text>
+<text x="396" y="354" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Two-Pop Grain · Halation</text>
+<rect x="560" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="570" y="296" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Lab.cpp + Scan.cpp</text>
+<text x="570" y="310" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">Preview.metal / GLES 3.0</text>
+<text x="570" y="338" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Lab Tech Solver · Finish</text>
+<text x="570" y="354" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">≤1 LSB GPU Parity</text>
+<rect x="764" y="224" width="372" height="174" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="778" y="244" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">BINARY CALIBRATION &amp; PORTABLE RECIPES</text>
+<text x="1122" y="244" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">SHA-256 PINNED</text>
+<text x="778" y="263" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Build-Time Packs + Self-Verifying Sidecars</text>
+<rect x="778" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#362A18"/>
+<text x="788" y="295" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">.fcp Packs (0x4643500B)</text>
+<text x="788" y="314" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• shared.fcp 81-band mesh</text>
+<text x="788" y="328" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 39 × &lt;stock&gt;.fcp LUTs</text>
+<text x="788" y="342" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 4 negative outputs embedded</text>
+<text x="788" y="356" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• 3×3 DIR K + 2-pop grain</text>
+<text x="788" y="370" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• catalog.json camera table</text>
+<rect x="956" y="276" width="166" height="106" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="966" y="295" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">.film.json (v1 &amp; v2)</text>
+<text x="966" y="314" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• source_sha256 + anchor_ev</text>
+<text x="966" y="328" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• stock_revision + renderer</text>
+<text x="966" y="342" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• Lab Tech frozen decision</text>
+<text x="966" y="356" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• Stock Lab virtual SHA-256</text>
+<text x="966" y="370" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">• Crop + optional Finish v2</text>
+<line x1="744" y1="322" x2="762" y2="322" stroke="#E2A13B" stroke-width="1.5" marker-end="url(#arrGold)"/>
+<rect x="24" y="418" width="1112" height="46" rx="7" fill="#0F0F12" stroke="#23232A"/>
+<text x="38.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">TOTAL EMULSIONS</text>
+<text x="38.0" y="454" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">39 (13 Released · 26 Review)</text>
+<line x1="302.0" y1="426" x2="302.0" y2="456" stroke="#23232A"/>
+<text x="316.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">SPECTRAL RESOLUTION</text>
+<text x="316.0" y="454" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">81 Bands · 380–780 nm (5 nm)</text>
+<line x1="580.0" y1="426" x2="580.0" y2="456" stroke="#23232A"/>
+<text x="594.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">GPU PREVIEW PARITY</text>
+<text x="594.0" y="454" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">≤ 1 LSB / 16-bit vs CPU</text>
+<line x1="858.0" y1="426" x2="858.0" y2="456" stroke="#23232A"/>
+<text x="872.0" y="436" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">RECIPE REPRODUCIBILITY</text>
+<text x="872.0" y="454" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Zero Silent Drift · SHA-256</text>
+</svg>

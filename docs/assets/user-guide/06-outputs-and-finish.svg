@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 505" width="1160" height="505" role="img" aria-label="Four Negative Outputs, Tungsten 40% Lab Timing, Slide Lightbox &amp; Non-Destructive Finish">
+<defs>
+  <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#6C4CFF"/>
+    <stop offset="22%" stop-color="#3A8DFF"/>
+    <stop offset="46%" stop-color="#3CD998"/>
+    <stop offset="68%" stop-color="#F0C94D"/>
+    <stop offset="85%" stop-color="#F06D42"/>
+    <stop offset="100%" stop-color="#C92D35"/>
+  </linearGradient>
+  <linearGradient id="goldFade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#E2A13B" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#E2A13B" stop-opacity="0.0"/>
+  </linearGradient>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#9A9AA2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#E2A13B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#FF8660" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<rect x="0.5" y="0.5" width="1159" height="504" rx="12" fill="#0A0A0C" stroke="#363640"/>
+<path d="M12.5,0.5 H1147.5 A12,12 0 0 1 1159.5,12.5 V68 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#0F0F12"/>
+<line x1="0.5" y1="68" x2="1159.5" y2="68" stroke="#23232A"/>
+<g transform="translate(22, 20) scale(0.95)">
+  <path d="M1 24L14 2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M7 24L18 5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M13 24L21 10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M19 24L24 15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+</g>
+<text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 06 · STAGES 7–8 · OUTPUT PATHS &amp; DIGITAL FINISH</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">Four Negative Outputs, Tungsten 40% Lab Timing, Slide Lightbox &amp; Non-Destructive Finish</text>
+<text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">ENDURA · CA II · 2383 · LAB SCAN M</text>
+<rect x="24" y="86" width="680" height="344" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="38" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STAGE 7 · OPTICAL PRINTING, DIRECT SCANNING &amp; SLIDE VIEWING</text>
+<text x="690" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">POLARITY MATTERS</text>
+<text x="38" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">How Developed Film Becomes a Positive Image</text>
+<rect x="38" y="142" width="652" height="60" rx="6" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="142" width="3.5" height="60" rx="1.75" fill="#E2A13B"/>
+<text x="52" y="161" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.8">OPTICAL ENLARGER PRINT</text>
+<text x="234" y="161" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5" font-weight="600">Endura · Crystal Archive · Kodak 2383</text>
+<text x="678" y="161" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">+Print Exposure = DARKER PRINT</text>
+<text x="52" y="185" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">3,200 K Lamp → CMY Dichroic Head → Negative Dyes → Paper H&amp;D → D50 Print</text>
+<rect x="38" y="212" width="652" height="60" rx="6" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="212" width="3.5" height="60" rx="1.75" fill="#5EBDFF"/>
+<text x="52" y="231" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.8">DIRECT STATUS M SCAN</text>
+<text x="234" y="231" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5" font-weight="600">Lab Scan M (Default for Aerocolor 125)</text>
+<text x="678" y="231" text-anchor="end" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">+Scan Balance = DARKER SCAN</text>
+<text x="52" y="255" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">ISO 5-3 Status M Densitometry → Matched 3×3 Jacobian Unmixing → ACES RRT/ODT</text>
+<rect x="38" y="282" width="652" height="60" rx="6" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="282" width="3.5" height="60" rx="1.75" fill="#FF8660"/>
+<text x="52" y="301" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.8">TUNGSTEN LAB TIMING</text>
+<text x="234" y="301" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5" font-weight="600">CineStill 800T + 6 Tungsten Cinema Stocks</text>
+<text x="678" y="301" text-anchor="end" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">Non-RAW Fallback = 4,050 K</text>
+<text x="52" y="325" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">RAW Daylight Gate → 40% Enlarger Timing (60% scene cast kept) · One-light = 0%</text>
+<rect x="38" y="352" width="652" height="60" rx="6" fill="#070709" stroke="#23232A"/>
+<rect x="38" y="352" width="3.5" height="60" rx="1.75" fill="#74E7BF"/>
+<text x="52" y="371" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" letter-spacing="0.8">REVERSAL SLIDE VIEWING</text>
+<text x="234" y="371" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5" font-weight="600">Ektachrome · Provia · Velvia · Kodachrome</text>
+<text x="678" y="371" text-anchor="end" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">Warmth/Tint in Develop Affects Both</text>
+<text x="52" y="395" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Lightbox (D50 Lamp White · Base Visible) vs Lab Scan (Clear Base D_min → White)</text>
+<rect x="722" y="86" width="414" height="344" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="736" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STAGE 8 · POST-DEVELOPMENT FINISH</text>
+<text x="1122" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">filmcomputer.photo.2</text>
+<text x="736" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Linear Geometry + Smooth 85% Gamut Roll-Off</text>
+<rect x="738" y="142" width="184" height="126" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="748" y="160" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">LINEAR STRAIGHTEN (±45°)</text>
+<g transform="translate(830,214)">
+  <rect x="-52" y="-34" width="104" height="68" fill="none" stroke="#60606A" stroke-dasharray="3,2" transform="rotate(-11)"/>
+  <rect x="-40" y="-25" width="80" height="50" fill="#E2A13B" fill-opacity="0.14" stroke="#E2A13B" stroke-width="1.6"/>
+  <line x1="-40" y1="0" x2="40" y2="0" stroke="#E2A13B" stroke-width="0.7" stroke-dasharray="2,2"/>
+  <text x="0" y="42" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">Zero black corners</text>
+</g>
+<rect x="936" y="142" width="184" height="126" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="946" y="160" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">REC.2020 → sRGB GAMUT</text>
+<line x1="954" y1="244" x2="1102" y2="244" stroke="#363640"/>
+<line x1="954" y1="174" x2="954" y2="244" stroke="#363640"/>
+<line x1="1045.8" y1="174" x2="1045.8" y2="244" stroke="#E2A13B" stroke-dasharray="2,2"/>
+<polyline points="954,244 1045.8,192.2 1102,178" fill="none" stroke="#5EBDFF" stroke-width="2"/>
+<text x="1049.8" y="238" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8">85% Knee</text>
+<text x="1028.0" y="258" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">Smooth luminance roll</text>
+<rect x="738" y="282" width="382" height="132" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="752" y="302" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">THREE EXPOSURES · NEVER CONFUSED</text>
+<text x="752" y="322" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">1. Film Exposure</text>
+<text x="872" y="322" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Shifts light hitting emulsion (tone + color)</text>
+<text x="752" y="352" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">2. Print / Scan Bal</text>
+<text x="872" y="352" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Enlarger timer — HIGHER DARKENS output</text>
+<text x="752" y="382" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">3. Digital Exposure</text>
+<text x="872" y="382" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Finish v2 post-output — HIGHER BRIGHTENS</text>
+<rect x="24" y="444" width="1112" height="46" rx="7" fill="#0F0F12" stroke="#23232A"/>
+<text x="38.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">RECIPE VERSIONING</text>
+<text x="38.0" y="480" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">photo.1 · photo.2 (+Finish)</text>
+<line x1="302.0" y1="452" x2="302.0" y2="482" stroke="#23232A"/>
+<text x="316.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">EXPORT FORMATS</text>
+<text x="316.0" y="480" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">16-bit PNG/TIFF · 8-bit</text>
+<line x1="580.0" y1="452" x2="580.0" y2="482" stroke="#23232A"/>
+<text x="594.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">RESIZE PRESETS</text>
+<text x="594.0" y="480" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Orig · 4K · 3K · 2K · 1080</text>
+<line x1="858.0" y1="452" x2="858.0" y2="482" stroke="#23232A"/>
+<text x="872.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">METADATA DEFAULT</text>
+<text x="872.0" y="480" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">EXIF / GPS / IPTC Preserved</text>
+</svg>

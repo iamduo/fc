@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 500" width="1160" height="500" role="img" aria-label="5-Crop Visual Scale, Continuous Vernier Tape, Lab Tech &amp; 25-Axis Stock Lab">
+<defs>
+  <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#6C4CFF"/>
+    <stop offset="22%" stop-color="#3A8DFF"/>
+    <stop offset="46%" stop-color="#3CD998"/>
+    <stop offset="68%" stop-color="#F0C94D"/>
+    <stop offset="85%" stop-color="#F06D42"/>
+    <stop offset="100%" stop-color="#C92D35"/>
+  </linearGradient>
+  <linearGradient id="goldFade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#E2A13B" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#E2A13B" stop-opacity="0.0"/>
+  </linearGradient>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#9A9AA2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#E2A13B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#FF8660" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<rect x="0.5" y="0.5" width="1159" height="499" rx="12" fill="#0A0A0C" stroke="#363640"/>
+<path d="M12.5,0.5 H1147.5 A12,12 0 0 1 1159.5,12.5 V68 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#0F0F12"/>
+<line x1="0.5" y1="68" x2="1159.5" y2="68" stroke="#23232A"/>
+<g transform="translate(22, 20) scale(0.95)">
+  <path d="M1 24L14 2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M7 24L18 5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M13 24L21 10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M19 24L24 15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+</g>
+<text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 08 · DARKROOM WORKFLOW &amp; OPTICAL INSTRUMENT v3</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">5-Crop Visual Scale, Continuous Vernier Tape, Lab Tech &amp; 25-Axis Stock Lab</text>
+<text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">DARKROOM #0A0A0C · D50 LIGHT TABLE #F0EEE8</text>
+<rect x="24" y="86" width="562" height="338" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="38" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">OPTICAL INSTRUMENT v3 CONTROLS</text>
+<text x="572" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">REBATE GOLD FIDUCIALS</text>
+<text x="38" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">5-Crop Visual Scale + Unclamped Continuous Vernier Tape</text>
+<rect x="38" y="142" width="534" height="148" rx="6" fill="#070709" stroke="#23232A"/>
+<rect x="52" y="156" width="94" height="66" rx="5" fill="#282C34" stroke="#363640" stroke-width="1"/>
+<path d="M52,222 L80,188 L104,206 L126,182 L146,222 Z" fill="#0C0C0E" opacity="0.55"/>
+<text x="99" y="237" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="500">-1.00</text>
+<rect x="154" y="156" width="94" height="66" rx="5" fill="#3E4552" stroke="#363640" stroke-width="1"/>
+<path d="M154,222 L182,188 L206,206 L228,182 L248,222 Z" fill="#0C0C0E" opacity="0.55"/>
+<text x="201" y="237" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="500">-0.50</text>
+<rect x="256" y="156" width="94" height="66" rx="5" fill="#5D6678" stroke="#E2A13B" stroke-width="2"/>
+<path d="M256,222 L284,188 L308,206 L330,182 L350,222 Z" fill="#0C0C0E" opacity="0.55"/>
+<text x="303" y="237" text-anchor="middle" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">0.00 EV</text>
+<rect x="358" y="156" width="94" height="66" rx="5" fill="#818C9F" stroke="#363640" stroke-width="1"/>
+<path d="M358,222 L386,188 L410,206 L432,182 L452,222 Z" fill="#0C0C0E" opacity="0.55"/>
+<text x="405" y="237" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="500">+0.50</text>
+<rect x="460" y="156" width="94" height="66" rx="5" fill="#AAB5C7" stroke="#363640" stroke-width="1"/>
+<path d="M460,222 L488,188 L512,206 L534,182 L554,222 Z" fill="#0C0C0E" opacity="0.55"/>
+<text x="507" y="237" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="500">+1.00</text>
+<rect x="52" y="250" width="506" height="28" rx="5" fill="#0F0F12" stroke="#23232A"/>
+<line x1="64.0" y1="265" x2="64.0" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="76.0" y1="272" x2="76.0" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="88.1" y1="272" x2="88.1" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="100.2" y1="272" x2="100.2" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="112.2" y1="272" x2="112.2" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="124.2" y1="265" x2="124.2" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="136.3" y1="272" x2="136.3" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="148.4" y1="272" x2="148.4" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="160.4" y1="272" x2="160.4" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="172.4" y1="272" x2="172.4" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="184.5" y1="265" x2="184.5" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="196.6" y1="272" x2="196.6" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="208.6" y1="272" x2="208.6" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="220.7" y1="272" x2="220.7" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="232.7" y1="272" x2="232.7" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="244.8" y1="265" x2="244.8" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="256.8" y1="272" x2="256.8" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="268.9" y1="272" x2="268.9" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="280.9" y1="272" x2="280.9" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="293.0" y1="272" x2="293.0" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="305.0" y1="265" x2="305.0" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="317.1" y1="272" x2="317.1" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="329.1" y1="272" x2="329.1" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="341.2" y1="272" x2="341.2" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="353.2" y1="272" x2="353.2" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="365.2" y1="265" x2="365.2" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="377.3" y1="272" x2="377.3" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="389.4" y1="272" x2="389.4" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="401.4" y1="272" x2="401.4" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="413.5" y1="272" x2="413.5" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="425.5" y1="265" x2="425.5" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="437.6" y1="272" x2="437.6" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="449.6" y1="272" x2="449.6" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="461.7" y1="272" x2="461.7" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="473.7" y1="272" x2="473.7" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="485.8" y1="265" x2="485.8" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<line x1="497.8" y1="272" x2="497.8" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="509.9" y1="272" x2="509.9" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="521.9" y1="272" x2="521.9" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="534.0" y1="272" x2="534.0" y2="277" stroke="#60606A" stroke-width="0.8"/>
+<line x1="546.0" y1="265" x2="546.0" y2="277" stroke="#9A9AA2" stroke-width="1.2"/>
+<polygon points="300.0,252 310.0,252 305.0,258" fill="#E2A13B"/>
+<rect x="304.1" y="257" width="1.8" height="20" fill="#E2A13B"/>
+<rect x="38" y="304" width="260" height="104" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="50" y="324" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">DUAL CALIBRATED APPEARANCE</text>
+<rect x="50" y="336" width="112" height="58" rx="5" fill="#0A0A0C" stroke="#363640"/>
+<circle cx="66" cy="354" r="5" fill="#E2A13B"/>
+<text x="78" y="358" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">DARKROOM</text>
+<text x="60" y="380" fill="#8C8C92" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">#0A0A0C · #E2A13B</text>
+<rect x="172" y="336" width="114" height="58" rx="5" fill="#F0EEE8" stroke="#B8B5AA"/>
+<circle cx="188" cy="354" r="5" fill="#A6690B"/>
+<text x="200" y="358" fill="#151517" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">D50 TABLE</text>
+<text x="182" y="380" fill="#61605B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5">#F0EEE8 · #A6690B</text>
+<rect x="312" y="304" width="260" height="104" rx="6" fill="#070709" stroke="#23232A"/>
+<text x="324" y="324" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">2D COLOR HEAD RETICLE</text>
+<circle cx="374" cy="366" r="32" fill="#141418" stroke="#363640"/>
+<line x1="342" y1="366" x2="406" y2="366" stroke="#363640"/>
+<line x1="374" y1="334" x2="374" y2="398" stroke="#363640"/>
+<circle cx="385" cy="359" r="4.5" fill="#E2A13B" stroke="#0A0A0C" stroke-width="1.5"/>
+<text x="424" y="352" fill="#FFCF7A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Warmth  +0.12</text>
+<text x="424" y="370" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Tint    −0.06</text>
+<text x="424" y="390" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Shift = 4× precision</text>
+<rect x="604" y="86" width="532" height="162" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="618" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">LAB TECH · PHOTOGRAPHIC INTELLIGENCE</text>
+<text x="1122" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">6 INTENTS · AXIS LOCKS</text>
+<text x="618" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Forward-Model Metering Through Active Stock &amp; Output</text>
+<rect x="618" y="142" width="160" height="38" rx="5" fill="#070709" stroke="#E2A13B"/>
+<text x="628" y="158" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">Auto</text>
+<text x="628" y="173" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Balanced scene</text>
+<rect x="788" y="142" width="160" height="38" rx="5" fill="#070709" stroke="#23232A"/>
+<text x="798" y="158" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">Preserve</text>
+<text x="798" y="173" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Holds cast</text>
+<rect x="958" y="142" width="160" height="38" rx="5" fill="#070709" stroke="#23232A"/>
+<text x="968" y="158" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">Portrait</text>
+<text x="968" y="173" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Vision face ROI</text>
+<rect x="618" y="188" width="160" height="38" rx="5" fill="#070709" stroke="#23232A"/>
+<text x="628" y="204" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">Low Key</text>
+<text x="628" y="219" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Rich shadows</text>
+<rect x="788" y="188" width="160" height="38" rx="5" fill="#070709" stroke="#23232A"/>
+<text x="798" y="204" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">High Key</text>
+<text x="798" y="219" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Airy highlights</text>
+<rect x="958" y="188" width="160" height="38" rx="5" fill="#070709" stroke="#23232A"/>
+<text x="968" y="204" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">Silhouette</text>
+<text x="968" y="219" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10">Guards blacks</text>
+<rect x="604" y="262" width="532" height="162" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="618" y="282" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STOCK LAB · 25-AXIS VIRTUAL EMULSIONS</text>
+<text x="1122" y="282" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">3×8 LAYER + DIR</text>
+<text x="618" y="301" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Modify Chemistry Live &amp; Embed SHA-256 Fingerprint in Recipes</text>
+<rect x="618" y="318" width="246" height="40" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="618" y="318" width="3" height="40" rx="1.5" fill="#5EBDFF"/>
+<text x="629" y="334" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">SENSITIVITY (R/G/B)</text>
+<text x="629" y="350" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Peak nm · Bandwidth</text>
+<rect x="874" y="318" width="246" height="40" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="874" y="318" width="3" height="40" rx="1.5" fill="#74E7BF"/>
+<text x="885" y="334" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">H&amp;D CURVE (R/G/B)</text>
+<text x="885" y="350" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Shift · Contrast · D_max</text>
+<rect x="618" y="366" width="246" height="40" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="618" y="366" width="3" height="40" rx="1.5" fill="#FF8660"/>
+<text x="629" y="382" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">DYE SPECTRA (R/G/B)</text>
+<text x="629" y="398" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Peak nm · Spread · Strength</text>
+<rect x="874" y="366" width="246" height="40" rx="5" fill="#070709" stroke="#23232A"/>
+<rect x="874" y="366" width="3" height="40" rx="1.5" fill="#E2A13B"/>
+<text x="885" y="382" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">GLOBAL INTERLAYER</text>
+<text x="885" y="398" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="10.5">Scales 3×3 DIR K + Grain</text>
+<rect x="24" y="440" width="1112" height="46" rx="7" fill="#0F0F12" stroke="#23232A"/>
+<text x="38.0" y="458" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">COMPARE 4 OUTPUTS</text>
+<text x="38.0" y="476" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Shared Film, Seed &amp; Lab Decision</text>
+<line x1="302.0" y1="448" x2="302.0" y2="478" stroke="#23232A"/>
+<text x="316.0" y="458" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">1:1 DETAIL &amp; SCOPES</text>
+<text x="316.0" y="476" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Loupe · Hist · Wave · Vector</text>
+<line x1="580.0" y1="448" x2="580.0" y2="478" stroke="#23232A"/>
+<text x="594.0" y="458" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">ROLLS &amp; BATCH SYNC</text>
+<text x="594.0" y="476" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Lighting Groups + Atomic Export</text>
+<line x1="858.0" y1="448" x2="858.0" y2="478" stroke="#23232A"/>
+<text x="872.0" y="458" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">PROOFS &amp; PRESETS</text>
+<text x="872.0" y="476" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Pin/Wipe + Portable .fcpreset.json</text>
+</svg>

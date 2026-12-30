@@ -2,6 +2,7 @@
 
 **Complete feature set, physical simulation architecture, and cross-platform reference** · Covers Mac (`Film Computer.app`), Mac Field (`Film Computer Field.app`), iPad (`FilmComputerPad`), Android (Darkroom + Spectral Camera), and CLI (`./film`).
 
+> **Interactive Optical Field Manual:** Open **[docs/UserGuide/index.html](UserGuide/index.html)** locally in any browser for live interactive labs (Darkroom / D50 Light Table switcher, real 81-band spectral & Wratten filter workbench, live 3×3 DIR matrix, procedural two-population grain loupe, draggable Vernier tape, and 39-emulsion vault).
 > Looking for a quick step-by-step UI walkthrough? Start with **[Develop, Output and Finish](ScanGuide/README.md)**.
 > Looking for product philosophy, benchmarks, and research roadmap? See the **[Master Strategy](../Film-Computer-Strategy.md)**.
 > Looking for chronological engineering parity notes and build commands? See **[README.md](../README.md)**.
@@ -43,6 +44,8 @@ Film Computer is a **physics-based spectral darkroom** rather than a 3D LUT filt
 
 ### Single Source of Truth Across Five Interfaces
 
+![Figure 01 · Single Source of Truth Across Five Interfaces](assets/user-guide/01-platform-architecture.svg)
+
 All five interfaces share the same mathematical model and produce bit-compatible `.film.json` recipes:
 
 | Layer | Implementation | Role |
@@ -56,6 +59,8 @@ All five interfaces share the same mathematical model and produce bit-compatible
 ---
 
 ## 2. How Far the Simulation Goes: The 8-Stage Physical Pipeline
+
+![Figure 02 · Eight-Stage Physical Simulation Pipeline](assets/user-guide/02-pipeline-overview.svg)
 
 ```text
 RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
@@ -88,6 +93,8 @@ RAW Bayer / X-Trans Mosaic (or Wide 16-bit TIFF / SDR)
 ```
 
 ### Stage 1 · RAW & Image Input (Camera Exposure)
+
+![Figure 03 · Stages 1–2 · Camera Exposure Curves, Chroma-Only Bayer Shadow Cleanup & Partial Highlight Recovery](assets/user-guide/03-raw-fidelity.svg)
 
 *Source:* `filmcomputer/photo.py`, `filmcomputer/camera_exposure.py`, `filmcomputer/camera_profile.py`, `native/iPad/Core/Input.cpp`, `native/iPad/Core/Tiff.mm`
 
@@ -129,6 +136,8 @@ Digital sensors clip hard at `1.0` per channel, causing harsh white cutoffs or f
 
 ### Stage 3 · 81-Band Spectral Reconstruction & Wratten Lens Filtration
 
+![Figure 04 · Stages 3–4 · Real 81-Band Emulsion Sensitivities, Wratten Transmittance & Remjet-Free Halation](assets/user-guide/04-spectral-and-halation.svg)
+
 *Source:* `filmcomputer/spectra.py`, `filmcomputer/filters.py`, `native/SpectralFilters.swift`, `native/FilterDataSheet.swift`
 
 - Film emulsion sensitivities (`S_R(λ), S_G(λ), S_B(λ)`) are defined across **81 wavelength bands from 380 nm to 780 nm at 5 nm intervals**, sourced from manufacturer datasheets and pinned spectral archives.
@@ -147,6 +156,8 @@ Digital sensors clip hard at `1.0` per channel, causing harsh white cutoffs or f
 - **Remjet-Free 81-Band Layered Halation (CineStill 800T):** Standard stocks include subtle anti-halation scatter, whereas CineStill 800T (Kodak Vision3 500T with its carbon remjet backing removed) runs a dedicated **81-band layered Beer–Lambert optical transport model** (`halation.py`): light passes through the blue, green, and red emulsion layers, reflects off the polyester base / air interface via an **8-term separable multi-bounce Fresnel & total internal reflection (TIR) ring PSF** plus a **diffuse pressure-plate bounce**, and re-exposes the bottom red-sensitive layer from behind. At the `1.0` default slider it delivers `32.3%` red / `3.4%` green / `0%` blue return with exact energy conservation on uniform fields (zero global red cast).
 
 ### Stage 5 · Film Development & 3×3 Asymmetric Interlayer DIR
+
+![Figure 05 · Stages 5–6 · Portra 400 Real 3×3 Asymmetric DIR Matrix & Two-Population Density-Varying Grain](assets/user-guide/05-dir-and-grain.svg)
 
 *Source:* `filmcomputer/material.py`, `filmcomputer/negative_fidelity.py`, `filmcomputer/negative_fidelity_kernel.cpp`
 
@@ -190,6 +201,8 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
 
 ### Stage 7 · Enlarger Print, Lab Timing, Direct Scanner & Slide Viewing
 
+![Figure 06 · Stages 7–8 · Output Optical Paths, Three-Exposure Polarity & Non-Destructive Finish](assets/user-guide/06-outputs-and-finish.svg)
+
 *Source:* `filmcomputer/papers.py`, `filmcomputer/balance.py`, `filmcomputer/slide_view.py`
 
 - **Negative Optical Enlarger Printing (33³ Printer LUT + 49³–81³ Display LUT):**
@@ -217,6 +230,8 @@ Each emulsion layer converts log-10 relative exposure `h = log10(E / 0.18) + shi
 ---
 
 ## 3. Film Stock Catalog (All 39 Emulsions)
+
+![Figure 07 · Emulsion Vault — All 39 Emulsions Grouped by Family](assets/user-guide/07-emulsion-vault.svg)
 
 All 39 stocks are grouped by family in the **Emulsion Vault** picker across Mac, Field, iPad, Android, and CLI. Every color negative defaults to its stock-native output and can switch freely among all 4 outputs (`Endura`, `Crystal Archive`, `Kodak 2383`, `Lab Scan M`).
 
@@ -254,6 +269,13 @@ Categorized into three sub-groups in the Emulsion Vault picker across all platfo
 ---
 
 ## 4. Darkroom Workflow & Feature Set
+
+![Figure 08 · Optical Instrument v3 Controls, Lab Tech & Stock Lab Architecture](assets/user-guide/08-darkroom-workflow.svg)
+
+| Real App Examples (`ScanGuide`) | | |
+|---|---|---|
+| ![Develop Stage](ScanGuide/develop.jpg)<br>**Develop:** Portra 400 Film Exposure & 5-crop strip | ![Output Stage](ScanGuide/output.jpg)<br>**Output:** Endura Print Exposure, Warmth & Tint | ![Compare 4 Outputs](ScanGuide/outputs.jpg)<br>**Compare 4:** Endura · CA II · 2383 · Lab Scan M |
+| ![Finish Tone](ScanGuide/tone.jpg)<br>**Finish Tone:** Digital Exposure & detail marker | ![Inspect Scopes](ScanGuide/inspect.jpg)<br>**Inspect:** Native 1:1 loupe, clipping & histogram | ![Wipe & Proofs](ScanGuide/wipe.jpg)<br>**Compare & Apply:** Interactive wipe & named proofs |
 
 ### Develop, Output & Finish Stages
 
@@ -317,6 +339,8 @@ Open **Film Stock → Open in Stock Lab…** on any film stock to modify its und
 
 ## 5. Android Live Spectral Camera
 
+![Figure 09 · Android Live Spectral Camera2 Calibration & Stock Revision Lineage](assets/user-guide/09-android-camera-and-versioning.svg)
+
 *Source:* `android/app/src/main/java/studio/filmcomputer/android/camera/`, `android/README.md`
 
 Android includes a full **Spectral Camera2 mode** built for Galaxy S24 Ultra and modern Camera2 RAW phones:
@@ -354,6 +378,8 @@ Film Computer **never silently alters an existing saved edit or exported recipe*
 ---
 
 ## 7. Simulation Boundaries & Deliberate Non-Defaults
+
+![Figure 10 · Simulation Boundaries, Safe Global Upgrades vs. Deliberate Non-Defaults](assets/user-guide/10-simulation-boundaries.svg)
 
 Knowing what a simulator **intentionally leaves out** (and where physics stops) is just as important as knowing what it models.
 

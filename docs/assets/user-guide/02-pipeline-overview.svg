@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 500" width="1160" height="500" role="img" aria-label="How Far the Simulation Goes: Eight Stages From Raw Mosaic to Print">
+<defs>
+  <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#6C4CFF"/>
+    <stop offset="22%" stop-color="#3A8DFF"/>
+    <stop offset="46%" stop-color="#3CD998"/>
+    <stop offset="68%" stop-color="#F0C94D"/>
+    <stop offset="85%" stop-color="#F06D42"/>
+    <stop offset="100%" stop-color="#C92D35"/>
+  </linearGradient>
+  <linearGradient id="goldFade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#E2A13B" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#E2A13B" stop-opacity="0.0"/>
+  </linearGradient>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#9A9AA2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#E2A13B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#FF8660" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<rect x="0.5" y="0.5" width="1159" height="499" rx="12" fill="#0A0A0C" stroke="#363640"/>
+<path d="M12.5,0.5 H1147.5 A12,12 0 0 1 1159.5,12.5 V68 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#0F0F12"/>
+<line x1="0.5" y1="68" x2="1159.5" y2="68" stroke="#23232A"/>
+<g transform="translate(22, 20) scale(0.95)">
+  <path d="M1 24L14 2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M7 24L18 5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M13 24L21 10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M19 24L24 15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+</g>
+<text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 02 · PHYSICAL LIGHT-TO-PRINT PIPELINE</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">How Far the Simulation Goes: Eight Stages From Raw Mosaic to Print</text>
+<text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">SCENE-REFERRED LINEAR REC.2020 → sRGB</text>
+<rect x="24" y="92" width="256" height="152" rx="8" fill="#141418" stroke="#23232A"/>
+<rect x="24" y="92" width="3.5" height="152" rx="1.75" fill="#9A9AA2"/>
+<text x="38" y="114" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 01 · RAW &amp; IMAGE INPUT</text>
+<text x="38" y="136" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">Camera Exposure</text>
+<text x="38" y="160" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">LibRaw 0.22.2 · X2D v2 Curve</text>
+<text x="38" y="178" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">S24U +1.75 EV · DNG 50730</text>
+<text x="38" y="196" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Wide 16-bit TIFF (200 MP)</text>
+<rect x="38" y="216" width="80" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="46" y="228" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">ALL INPUTS</text>
+<line x1="283" y1="168.0" x2="305" y2="168.0" stroke="#363640" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="309" y="92" width="256" height="152" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="309" y="92" width="3.5" height="152" rx="1.75" fill="#E2A13B"/>
+<text x="323" y="114" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 02 · PRE-FILM RAW FIDELITY</text>
+<text x="323" y="136" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">Clean + Recover &gt; 1.0</text>
+<text x="323" y="160" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Bayer Chroma Haar Wavelet</text>
+<text x="323" y="178" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">(−79.2% ISO 3200 chroma)</text>
+<text x="323" y="196" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Zero-ML Partial Highlight v2</text>
+<rect x="323" y="216" width="131" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="331" y="228" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">25 NEGATIVES · RAW</text>
+<line x1="568" y1="168.0" x2="590" y2="168.0" stroke="#363640" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="594" y="92" width="256" height="152" rx="8" fill="#141418" stroke="#23232A"/>
+<rect x="594" y="92" width="3.5" height="152" rx="1.75" fill="#5EBDFF"/>
+<text x="608" y="114" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 03 · 81-BAND SPECTRA</text>
+<text x="608" y="136" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">Capture &amp; Wratten Glass</text>
+<text x="608" y="160" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">380–780 nm Reconstruction</text>
+<text x="608" y="178" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">38×38 Barycentric LUT</text>
+<text x="608" y="196" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">7 Compensated Glass Filters</text>
+<rect x="608" y="216" width="80" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="616" y="228" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">380–780 NM</text>
+<line x1="853" y1="168.0" x2="875" y2="168.0" stroke="#363640" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="879" y="92" width="256" height="152" rx="8" fill="#141418" stroke="#23232A"/>
+<rect x="879" y="92" width="3.5" height="152" rx="1.75" fill="#FF8660"/>
+<text x="893" y="114" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 04 · EMULSION OPTICS</text>
+<text x="893" y="136" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">MTF + Layered Halation</text>
+<text x="893" y="160" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Gate Scale 16–120 mm → µm</text>
+<text x="893" y="178" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Datasheet MTF + Tail PSF</text>
+<text x="893" y="196" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">800T 8-Term Fresnel/TIR Ring</text>
+<rect x="893" y="216" width="86" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="901" y="228" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">PHYSICAL µm</text>
+<rect x="24" y="272" width="256" height="152" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="24" y="272" width="3.5" height="152" rx="1.75" fill="#74E7BF"/>
+<text x="38" y="294" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 05 · FILM DEVELOPMENT</text>
+<text x="38" y="316" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">H&amp;D + 3×3 Asym DIR</text>
+<text x="38" y="340" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Sensitometric Toe/Shoulder</text>
+<text x="38" y="358" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Density-Coupled K Matrix</text>
+<text x="38" y="376" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">0.00e+00 Neutral Invariance</text>
+<rect x="38" y="396" width="99" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="46" y="408" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">DYE DENSITY D</text>
+<line x1="283" y1="348.0" x2="305" y2="348.0" stroke="#363640" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="309" y="272" width="256" height="152" rx="8" fill="#141418" stroke="#363640"/>
+<rect x="309" y="272" width="3.5" height="152" rx="1.75" fill="#E2A13B"/>
+<text x="323" y="294" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 06 · ADJACENCY &amp; GRAIN</text>
+<text x="323" y="316" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">Two-Pop Pixel-Area</text>
+<text x="323" y="340" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Eberhard Edge Contrast</text>
+<text x="323" y="358" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Philox4x64 Global Coords</text>
+<text x="323" y="376" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Coarse Shadow → Fine High</text>
+<rect x="323" y="396" width="106" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="331" y="408" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">48 µm RMS LOCK</text>
+<line x1="568" y1="348.0" x2="590" y2="348.0" stroke="#363640" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="594" y="272" width="256" height="152" rx="8" fill="#141418" stroke="#23232A"/>
+<rect x="594" y="272" width="3.5" height="152" rx="1.75" fill="#9E89FF"/>
+<text x="608" y="294" fill="#9E89FF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 07 · OUTPUT PROCESS</text>
+<text x="608" y="316" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">Enlarger / Scan / Slide</text>
+<text x="608" y="340" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">3200 K Enlarger (3 Papers)</text>
+<text x="608" y="358" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">40% Lab Timing vs One-Light</text>
+<text x="608" y="376" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Status M Lab Scan / Lightbox</text>
+<rect x="608" y="396" width="86" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="616" y="408" fill="#9E89FF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">D50 VIEWING</text>
+<line x1="853" y1="348.0" x2="875" y2="348.0" stroke="#363640" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="879" y="272" width="256" height="152" rx="8" fill="#141418" stroke="#23232A"/>
+<rect x="879" y="272" width="3.5" height="152" rx="1.75" fill="#F3F2EE"/>
+<text x="893" y="294" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="1.0">STAGE 08 · FINISH &amp; DELIVERY</text>
+<text x="893" y="316" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="14.5" font-weight="600">Finish v2 + Gamut</text>
+<text x="893" y="340" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Non-Destructive photo.2</text>
+<text x="893" y="358" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">Linear ±45° Crop/Straighten</text>
+<text x="893" y="376" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11.5">85% Gamut Roll · EXIF</text>
+<rect x="893" y="396" width="99" height="18" rx="4" fill="#070709" stroke="#23232A"/>
+<text x="901" y="408" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">8/16-BIT sRGB</text>
+<path d="M1007.0,244 V258 H152.0 V269" fill="none" stroke="#E2A13B" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrGold)"/>
+<rect x="24" y="446" width="1112" height="5" rx="2.5" fill="url(#specBar)" opacity="0.85"/>
+<text x="24" y="476" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10">INPUT DOMAIN: LINEAR RADIANCE (RAW &gt; 1.0)</text>
+<text x="580" y="476" text-anchor="middle" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10">EMULSION DOMAIN: 81-BAND LOG-EXPOSURE → DYE DENSITY D(λ)</text>
+<text x="1136" y="476" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10">OUTPUT DOMAIN: D50 PRINT / sRGB</text>
+</svg>

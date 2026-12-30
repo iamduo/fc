@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 505" width="1160" height="505" role="img" aria-label="Real 81-Band Sensitivities, Compensated Wratten Filters &amp; Remjet-Free Halation">
+<defs>
+  <linearGradient id="specBar" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0%" stop-color="#6C4CFF"/>
+    <stop offset="22%" stop-color="#3A8DFF"/>
+    <stop offset="46%" stop-color="#3CD998"/>
+    <stop offset="68%" stop-color="#F0C94D"/>
+    <stop offset="85%" stop-color="#F06D42"/>
+    <stop offset="100%" stop-color="#C92D35"/>
+  </linearGradient>
+  <linearGradient id="goldFade" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#E2A13B" stop-opacity="0.28"/>
+    <stop offset="100%" stop-color="#E2A13B" stop-opacity="0.0"/>
+  </linearGradient>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#9A9AA2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#E2A13B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M1,2 L8,5 L1,8" fill="none" stroke="#FF8660" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+<rect x="0.5" y="0.5" width="1159" height="504" rx="12" fill="#0A0A0C" stroke="#363640"/>
+<path d="M12.5,0.5 H1147.5 A12,12 0 0 1 1159.5,12.5 V68 H0.5 V12.5 A12,12 0 0 1 12.5,0.5 Z" fill="#0F0F12"/>
+<line x1="0.5" y1="68" x2="1159.5" y2="68" stroke="#23232A"/>
+<g transform="translate(22, 20) scale(0.95)">
+  <path d="M1 24L14 2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M7 24L18 5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M13 24L21 10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M19 24L24 15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M25 24L27 20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+</g>
+<text x="62" y="29" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="1.4">FIG 04 · STAGES 3–4 · SPECTRAL CAPTURE &amp; EMULSION OPTICS</text>
+<text x="62" y="51" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.3">Real 81-Band Sensitivities, Compensated Wratten Filters &amp; Remjet-Free Halation</text>
+<text x="1136" y="41" text-anchor="end" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">380–780 NM · GATE 16–120 MM</text>
+<rect x="24" y="86" width="560" height="344" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="38" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STAGE 3 · 81-BAND RECONSTRUCTION &amp; GLASS FILTERS</text>
+<text x="570" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">38×38 BARYCENTRIC LUT</text>
+<text x="38" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">Portra 400 Emulsion Sensitivities + Real Wratten Curves</text>
+<rect x="68" y="146" width="496" height="206" rx="5" fill="#070709" stroke="#23232A"/>
+<line x1="68" y1="352.0" x2="564" y2="352.0" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="62" y="355.5" text-anchor="end" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">0.0</text>
+<line x1="68" y1="284.0" x2="564" y2="284.0" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="62" y="287.5" text-anchor="end" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">0.5</text>
+<line x1="68" y1="214.0" x2="564" y2="214.0" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="62" y="217.5" text-anchor="end" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">1.0</text>
+<line x1="68" y1="146.0" x2="564" y2="146.0" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="62" y="149.5" text-anchor="end" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">1.5</text>
+<line x1="68.0" y1="146" x2="68.0" y2="352" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="68.0" y="366" text-anchor="middle" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">380</text>
+<line x1="192.0" y1="146" x2="192.0" y2="352" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="192.0" y="366" text-anchor="middle" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">480</text>
+<line x1="316.0" y1="146" x2="316.0" y2="352" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="316.0" y="366" text-anchor="middle" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">580</text>
+<line x1="440.0" y1="146" x2="440.0" y2="352" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="440.0" y="366" text-anchor="middle" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">680</text>
+<line x1="564.0" y1="146" x2="564.0" y2="352" stroke="#23232A" stroke-dasharray="2,3"/>
+<text x="564.0" y="366" text-anchor="middle" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9">780 nm</text>
+<text x="316.0" y="380" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">Wavelength λ (81 bands · 5 nm spacing)</text>
+<text x="34" y="249.0" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" transform="rotate(-90,34,249.0)">Rel. Sens / Trans.</text>
+<rect x="68" y="347" width="496" height="5" fill="url(#specBar)" opacity="0.75"/>
+<polygon points="68.0,352.0 68.0,320.1 74.2,296.2 80.4,256.2 86.6,220.4 92.8,214.7 99.0,216.9 105.2,224.7 111.4,228.0 117.6,228.0 123.8,227.0 130.0,227.3 136.2,231.5 142.4,237.4 148.6,241.1 154.8,238.9 161.0,231.6 167.2,221.9 173.4,228.1 179.6,256.1 185.8,288.7 192.0,319.0 198.2,334.4 204.4,341.9 210.6,345.5 216.8,347.8 223.0,349.4 229.2,350.4 235.4,351.0 241.6,351.4 247.8,351.6 254.0,351.7 260.2,351.8 266.4,351.9 272.6,351.9 278.8,351.9 285.0,351.9 291.2,352.0 297.4,352.0 303.6,352.0 309.8,352.0 316.0,352.0 322.2,352.0 328.4,352.0 334.6,352.0 340.8,352.0 347.0,352.0 353.2,352.0 359.4,352.0 365.6,352.0 371.8,352.0 378.0,352.0 384.2,352.0 390.4,352.0 396.6,352.0 402.8,352.0 409.0,352.0 415.2,352.0 421.4,352.0 427.6,352.0 433.8,352.0 440.0,352.0 446.2,352.0 452.4,352.0 458.6,352.0 464.8,352.0 471.0,352.0 477.2,352.0 483.4,352.0 489.6,352.0 495.8,352.0 502.0,352.0 508.2,352.0 514.4,352.0 520.6,352.0 526.8,352.0 533.0,352.0 539.2,352.0 545.4,352.0 551.6,352.0 557.8,352.0 564.0,352.0 564.0,352.0" fill="#5EBDFF" opacity="0.10"/>
+<polyline points="68.0,320.1 74.2,296.2 80.4,256.2 86.6,220.4 92.8,214.7 99.0,216.9 105.2,224.7 111.4,228.0 117.6,228.0 123.8,227.0 130.0,227.3 136.2,231.5 142.4,237.4 148.6,241.1 154.8,238.9 161.0,231.6 167.2,221.9 173.4,228.1 179.6,256.1 185.8,288.7 192.0,319.0 198.2,334.4 204.4,341.9 210.6,345.5 216.8,347.8 223.0,349.4 229.2,350.4 235.4,351.0 241.6,351.4 247.8,351.6 254.0,351.7 260.2,351.8 266.4,351.9 272.6,351.9 278.8,351.9 285.0,351.9 291.2,352.0 297.4,352.0 303.6,352.0 309.8,352.0 316.0,352.0 322.2,352.0 328.4,352.0 334.6,352.0 340.8,352.0 347.0,352.0 353.2,352.0 359.4,352.0 365.6,352.0 371.8,352.0 378.0,352.0 384.2,352.0 390.4,352.0 396.6,352.0 402.8,352.0 409.0,352.0 415.2,352.0 421.4,352.0 427.6,352.0 433.8,352.0 440.0,352.0 446.2,352.0 452.4,352.0 458.6,352.0 464.8,352.0 471.0,352.0 477.2,352.0 483.4,352.0 489.6,352.0 495.8,352.0 502.0,352.0 508.2,352.0 514.4,352.0 520.6,352.0 526.8,352.0 533.0,352.0 539.2,352.0 545.4,352.0 551.6,352.0 557.8,352.0 564.0,352.0" fill="none" stroke="#5EBDFF" stroke-width="2.1"/>
+<polygon points="68.0,352.0 68.0,347.9 74.2,346.1 80.4,343.3 86.6,339.1 92.8,337.5 99.0,338.1 105.2,339.1 111.4,340.3 117.6,341.2 123.8,342.0 130.0,342.6 136.2,343.2 142.4,343.6 148.6,343.7 154.8,343.6 161.0,343.3 167.2,343.0 173.4,342.5 179.6,340.3 185.8,335.8 192.0,329.8 198.2,322.3 204.4,314.7 210.6,308.7 216.8,304.0 223.0,299.1 229.2,293.3 235.4,286.4 241.6,278.5 247.8,267.8 254.0,252.9 260.2,235.8 266.4,220.5 272.6,214.7 278.8,225.3 285.0,238.7 291.2,251.9 297.4,264.9 303.6,276.4 309.8,296.0 316.0,318.6 322.2,334.9 328.4,344.4 334.6,348.8 340.8,350.6 347.0,351.4 353.2,351.7 359.4,351.9 365.6,351.9 371.8,352.0 378.0,352.0 384.2,352.0 390.4,352.0 396.6,352.0 402.8,352.0 409.0,352.0 415.2,352.0 421.4,352.0 427.6,352.0 433.8,352.0 440.0,352.0 446.2,352.0 452.4,352.0 458.6,352.0 464.8,352.0 471.0,352.0 477.2,352.0 483.4,352.0 489.6,352.0 495.8,352.0 502.0,352.0 508.2,352.0 514.4,352.0 520.6,352.0 526.8,352.0 533.0,352.0 539.2,352.0 545.4,352.0 551.6,352.0 557.8,352.0 564.0,352.0 564.0,352.0" fill="#74E7BF" opacity="0.10"/>
+<polyline points="68.0,347.9 74.2,346.1 80.4,343.3 86.6,339.1 92.8,337.5 99.0,338.1 105.2,339.1 111.4,340.3 117.6,341.2 123.8,342.0 130.0,342.6 136.2,343.2 142.4,343.6 148.6,343.7 154.8,343.6 161.0,343.3 167.2,343.0 173.4,342.5 179.6,340.3 185.8,335.8 192.0,329.8 198.2,322.3 204.4,314.7 210.6,308.7 216.8,304.0 223.0,299.1 229.2,293.3 235.4,286.4 241.6,278.5 247.8,267.8 254.0,252.9 260.2,235.8 266.4,220.5 272.6,214.7 278.8,225.3 285.0,238.7 291.2,251.9 297.4,264.9 303.6,276.4 309.8,296.0 316.0,318.6 322.2,334.9 328.4,344.4 334.6,348.8 340.8,350.6 347.0,351.4 353.2,351.7 359.4,351.9 365.6,351.9 371.8,352.0 378.0,352.0 384.2,352.0 390.4,352.0 396.6,352.0 402.8,352.0 409.0,352.0 415.2,352.0 421.4,352.0 427.6,352.0 433.8,352.0 440.0,352.0 446.2,352.0 452.4,352.0 458.6,352.0 464.8,352.0 471.0,352.0 477.2,352.0 483.4,352.0 489.6,352.0 495.8,352.0 502.0,352.0 508.2,352.0 514.4,352.0 520.6,352.0 526.8,352.0 533.0,352.0 539.2,352.0 545.4,352.0 551.6,352.0 557.8,352.0 564.0,352.0" fill="none" stroke="#74E7BF" stroke-width="2.1"/>
+<polygon points="68.0,352.0 68.0,351.9 74.2,351.9 80.4,351.9 86.6,351.9 92.8,351.9 99.0,351.9 105.2,351.9 111.4,351.9 117.6,351.9 123.8,351.9 130.0,351.9 136.2,351.8 142.4,351.8 148.6,351.8 154.8,351.8 161.0,351.7 167.2,351.7 173.4,351.7 179.6,351.6 185.8,351.5 192.0,351.4 198.2,351.3 204.4,351.2 210.6,351.0 216.8,350.8 223.0,350.6 229.2,350.3 235.4,350.1 241.6,349.9 247.8,349.8 254.0,349.8 260.2,349.9 266.4,350.0 272.6,350.0 278.8,349.7 285.0,349.0 291.2,347.9 297.4,346.4 303.6,342.9 309.8,336.6 316.0,327.3 322.2,316.6 328.4,309.1 334.6,302.3 340.8,293.6 347.0,283.9 353.2,276.3 359.4,270.5 365.6,267.6 371.8,266.9 378.0,266.6 384.2,258.7 390.4,229.7 396.6,214.7 402.8,223.4 409.0,260.6 415.2,307.7 421.4,332.8 427.6,344.5 433.8,349.0 440.0,350.8 446.2,351.5 452.4,351.8 458.6,351.9 464.8,351.9 471.0,352.0 477.2,352.0 483.4,352.0 489.6,352.0 495.8,352.0 502.0,352.0 508.2,352.0 514.4,352.0 520.6,352.0 526.8,352.0 533.0,352.0 539.2,352.0 545.4,352.0 551.6,352.0 557.8,352.0 564.0,352.0 564.0,352.0" fill="#FF8660" opacity="0.10"/>
+<polyline points="68.0,351.9 74.2,351.9 80.4,351.9 86.6,351.9 92.8,351.9 99.0,351.9 105.2,351.9 111.4,351.9 117.6,351.9 123.8,351.9 130.0,351.9 136.2,351.8 142.4,351.8 148.6,351.8 154.8,351.8 161.0,351.7 167.2,351.7 173.4,351.7 179.6,351.6 185.8,351.5 192.0,351.4 198.2,351.3 204.4,351.2 210.6,351.0 216.8,350.8 223.0,350.6 229.2,350.3 235.4,350.1 241.6,349.9 247.8,349.8 254.0,349.8 260.2,349.9 266.4,350.0 272.6,350.0 278.8,349.7 285.0,349.0 291.2,347.9 297.4,346.4 303.6,342.9 309.8,336.6 316.0,327.3 322.2,316.6 328.4,309.1 334.6,302.3 340.8,293.6 347.0,283.9 353.2,276.3 359.4,270.5 365.6,267.6 371.8,266.9 378.0,266.6 384.2,258.7 390.4,229.7 396.6,214.7 402.8,223.4 409.0,260.6 415.2,307.7 421.4,332.8 427.6,344.5 433.8,349.0 440.0,350.8 446.2,351.5 452.4,351.8 458.6,351.9 464.8,351.9 471.0,352.0 477.2,352.0 483.4,352.0 489.6,352.0 495.8,352.0 502.0,352.0 508.2,352.0 514.4,352.0 520.6,352.0 526.8,352.0 533.0,352.0 539.2,352.0 545.4,352.0 551.6,352.0 557.8,352.0 564.0,352.0" fill="none" stroke="#FF8660" stroke-width="2.1"/>
+<polyline points="68.0,348.2 74.2,348.2 80.4,348.2 86.6,348.2 92.8,348.2 99.0,343.3 105.2,332.1 111.4,326.4 117.6,319.0 123.8,315.4 130.0,311.4 136.2,309.0 142.4,306.4 148.6,304.9 154.8,303.2 161.0,300.9 167.2,298.5 173.4,295.3 179.6,292.0 185.8,288.4 192.0,284.6 198.2,281.5 204.4,278.1 210.6,273.7 216.8,269.1 223.0,266.2 229.2,263.2 235.4,263.2 241.6,263.2 247.8,263.2 254.0,263.2 260.2,262.2 266.4,261.1 272.6,259.0 278.8,256.8 285.0,253.5 291.2,250.0 297.4,242.7 303.6,234.9 309.8,222.1 316.0,208.0 322.2,197.7 328.4,186.6 334.6,178.8 340.8,170.7 347.0,166.4 353.2,162.1 359.4,159.9 365.6,157.7 371.8,156.6 378.0,155.4 384.2,155.0 390.4,154.5 396.6,154.3 402.8,154.1 409.0,154.1 415.2,154.1 421.4,154.1 427.6,154.1 433.8,154.1 440.0,154.1 446.2,154.1 452.4,154.1 458.6,154.1 464.8,154.1 471.0,154.1 477.2,154.1 483.4,154.1 489.6,154.1 495.8,154.1 502.0,154.1 508.2,154.1 514.4,154.1 520.6,154.1 526.8,154.1 533.0,154.1 539.2,154.1 545.4,154.1 551.6,154.1 557.8,154.1 564.0,154.1" fill="none" stroke="#E2A13B" stroke-width="1.9" stroke-dasharray="5,3"/>
+<polyline points="68.0,258.0 74.2,258.0 80.4,258.0 86.6,258.0 92.8,258.0 99.0,257.7 105.2,257.3 111.4,255.4 117.6,253.3 123.8,250.7 130.0,248.0 136.2,244.7 142.4,241.3 148.6,238.9 154.8,236.4 161.0,234.6 167.2,232.8 173.4,231.9 179.6,230.9 185.8,230.2 192.0,229.5 198.2,228.9 204.4,228.4 210.6,228.1 216.8,227.8 223.0,227.5 229.2,227.2 235.4,226.8 241.6,226.4 247.8,225.5 254.0,224.6 260.2,222.8 266.4,221.1 272.6,220.3 278.8,219.5 285.0,219.1 291.2,218.6 297.4,218.5 303.6,218.3 309.8,218.2 316.0,218.0 322.2,217.5 328.4,217.1 334.6,215.8 340.8,214.6 347.0,212.8 353.2,211.0 359.4,209.6 365.6,208.1 371.8,207.1 378.0,206.1 384.2,205.4 390.4,204.7 396.6,204.4 402.8,204.1 409.0,203.9 415.2,203.7 421.4,203.2 427.6,202.7 433.8,202.2 440.0,201.6 446.2,201.3 452.4,200.9 458.6,200.4 464.8,199.9 471.0,199.9 477.2,199.9 483.4,199.9 489.6,199.9 495.8,199.9 502.0,199.9 508.2,199.9 514.4,199.9 520.6,199.9 526.8,199.9 533.0,199.9 539.2,199.9 545.4,199.9 551.6,199.9 557.8,199.9 564.0,199.9" fill="none" stroke="#FFCF7A" stroke-width="1.9" stroke-dasharray="2,2"/>
+<rect x="364" y="156" width="190" height="78" rx="5" fill="#0F0F12" stroke="#23232A" opacity="0.94"/>
+<text x="372" y="170" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">━ Blue Emulsion Layer S_B(λ)</text>
+<text x="372" y="184" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">━ Green Emulsion Layer S_G(λ)</text>
+<text x="372" y="198" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">━ Red Emulsion Layer S_R(λ)</text>
+<text x="372" y="212" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">┅ Wratten 85B (+2/3 stop comp)</text>
+<text x="372" y="226" fill="#FFCF7A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8">┄ Wratten 81B (+1/3 stop comp)</text>
+<text x="38" y="414" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Filters multiply 81-band light <tspan fill="#F3F2EE" font-weight="600">before</tspan> capture — Kodak stop comp baked into .fcp.</text>
+<rect x="602" y="86" width="534" height="344" rx="8" fill="#141418" stroke="#23232A"/>
+<text x="616" y="106" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" letter-spacing="1.1">STAGE 4 · EMULSION OPTICS &amp; LAYERED HALATION</text>
+<text x="1122" y="106" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600">32.3% R · 3.4% G @ 1.0</text>
+<text x="616" y="125" fill="#F3F2EE" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="13.5" font-weight="600">CineStill 800T Remjet-Free Multi-Bounce Fresnel / TIR Optical Path</text>
+<rect x="620" y="146" width="498" height="24" fill="#15253A" stroke="#23232A"/>
+<text x="630" y="161.5" fill="#5EBDFF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">BLUE LAYER (450 nm)</text>
+<rect x="620" y="170" width="498" height="24" fill="#122B24" stroke="#23232A"/>
+<text x="630" y="185.5" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">YELLOW FILTER + GREEN LAYER (545 nm)</text>
+<rect x="620" y="194" width="498" height="26" fill="#321814" stroke="#23232A"/>
+<text x="630" y="210.5" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">RED LAYER (650 nm · RE-EXPOSED FROM BEHIND)</text>
+<rect x="620" y="220" width="498" height="48" fill="#18181E" stroke="#23232A"/>
+<text x="630" y="247.5" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">POLYESTER FILM BASE (NO CARBON REMJET · n ≈ 1.65)</text>
+<rect x="620" y="268" width="498" height="22" fill="#0B0B0F" stroke="#23232A"/>
+<text x="630" y="282.5" fill="#60606A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600">AIR GAP + CAMERA PRESSURE PLATE (DIFFUSE BOUNCE)</text>
+<line x1="906" y1="134" x2="906" y2="268" stroke="#FFFFFF" stroke-width="2.6" marker-end="url(#arr)"/>
+<line x1="906" y1="268" x2="960" y2="220" stroke="#FF8660" stroke-width="2.2" stroke-dasharray="3,2" opacity="0.9"/>
+<line x1="906" y1="268" x2="852" y2="220" stroke="#FF8660" stroke-width="2.2" stroke-dasharray="3,2" opacity="0.9"/>
+<line x1="960" y1="220" x2="1020" y2="268" stroke="#FF8660" stroke-width="1.4" stroke-dasharray="3,2" opacity="0.9"/>
+<line x1="1020" y1="268" x2="1070" y2="220" stroke="#E2A13B" stroke-width="1.6" stroke-dasharray="3,2" opacity="0.9"/>
+<line x1="906" y1="290" x2="804" y2="220" stroke="#FFCF7A" stroke-width="1.3" stroke-dasharray="3,2" opacity="0.9"/>
+<circle cx="804" cy="207" r="5" fill="#FF8660" opacity="0.75"/>
+<circle cx="852" cy="207" r="5" fill="#FF8660" opacity="0.75"/>
+<circle cx="906" cy="207" r="5" fill="#FF8660" opacity="0.75"/>
+<circle cx="960" cy="207" r="5" fill="#FF8660" opacity="0.75"/>
+<circle cx="1070" cy="207" r="5" fill="#FF8660" opacity="0.75"/>
+<rect x="886" y="246" width="226" height="17" rx="3.5" fill="#070709" opacity="0.92"/>
+<text x="1108" y="258" text-anchor="end" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6">8-Term Separable TIR Ring + Pressure Plate</text>
+<text x="620" y="312" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" letter-spacing="0.8">PHYSICAL GATE SCALING (LONG EDGE → µm/PX LINEAR SCALE)</text>
+<rect x="620" y="324" width="38" height="48" rx="4" fill="#070709" stroke="#363640"/>
+<text x="639.0" y="345" text-anchor="middle" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">16 mm</text>
+<text x="639.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">2.25×</text>
+<rect x="664" y="324" width="46" height="48" rx="4" fill="#070709" stroke="#363640"/>
+<text x="687.0" y="345" text-anchor="middle" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">24 mm</text>
+<text x="687.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">1.50×</text>
+<rect x="716" y="324" width="56" height="48" rx="4" fill="#1B1B20" stroke="#E2A13B"/>
+<text x="744.0" y="345" text-anchor="middle" fill="#E2A13B" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">36 mm</text>
+<text x="744.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">1.00×</text>
+<rect x="778" y="324" width="68" height="48" rx="4" fill="#070709" stroke="#363640"/>
+<text x="812.0" y="345" text-anchor="middle" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">56 mm</text>
+<text x="812.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">0.64×</text>
+<rect x="852" y="324" width="76" height="48" rx="4" fill="#070709" stroke="#363640"/>
+<text x="890.0" y="345" text-anchor="middle" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">69 mm</text>
+<text x="890.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">0.52×</text>
+<rect x="934" y="324" width="86" height="48" rx="4" fill="#070709" stroke="#363640"/>
+<text x="977.0" y="345" text-anchor="middle" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">90 mm</text>
+<text x="977.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">0.40×</text>
+<rect x="1026" y="324" width="92" height="48" rx="4" fill="#070709" stroke="#363640"/>
+<text x="1072.0" y="345" text-anchor="middle" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="600">120 mm</text>
+<text x="1072.0" y="361" text-anchor="middle" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3">0.30×</text>
+<text x="620" y="414" fill="#9A9AA2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif" font-size="11">Same pixel resolution on a 90 mm gate shrinks blur, halation radius, and grain to <tspan fill="#F3F2EE" font-weight="600">40%</tspan> linear scale.</text>
+<rect x="24" y="444" width="1112" height="46" rx="7" fill="#0F0F12" stroke="#23232A"/>
+<text x="38.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">WRATTEN GLASS FILTERS</text>
+<text x="38.0" y="480" fill="#FFCF7A" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">81A/B/C · 85B · 82A/B · 80A</text>
+<line x1="302.0" y1="452" x2="302.0" y2="482" stroke="#23232A"/>
+<text x="316.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">LAB TECH FILTER RULE</text>
+<text x="316.0" y="480" fill="#F3F2EE" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Meters Unfiltered Film</text>
+<line x1="580.0" y1="452" x2="580.0" y2="482" stroke="#23232A"/>
+<text x="594.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">800T HALATION @ 1.0</text>
+<text x="594.0" y="480" fill="#FF8660" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">32.3% R · 3.4% G · 0% B</text>
+<line x1="858.0" y1="452" x2="858.0" y2="482" stroke="#23232A"/>
+<text x="872.0" y="462" fill="#9A9AA2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="9" letter-spacing="0.9">UNIFORM FIELD CONSERVATION</text>
+<text x="872.0" y="480" fill="#74E7BF" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">Zero Global Red Cast</text>
+</svg>
