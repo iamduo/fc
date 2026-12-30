@@ -3,6 +3,7 @@
 **Complete feature set, physical simulation architecture, and cross-platform reference** · Covers Mac (`Film Computer.app`), Mac Field (`Film Computer Field.app`), iPad (`FilmComputerPad`), Android (Darkroom + Spectral Camera), and CLI (`./film`).
 
 > **Interactive Optical Field Manual:** Open **[docs/UserGuide/index.html](UserGuide/index.html)** locally in any browser for live interactive labs (Darkroom / D50 Light Table switcher, real 81-band spectral & Wratten filter workbench, live 3×3 DIR matrix, procedural two-population grain loupe, draggable Vernier tape, and 39-emulsion vault).
+> **UI & Visual Design Standard:** See **[Film-Computer-Design-Standard.md](../Film-Computer-Design-Standard.md)** and its interactive specimen manual **[docs/Design-Standard/index.html](Design-Standard/index.html)**.
 > Looking for a quick step-by-step UI walkthrough? Start with **[Develop, Output and Finish](ScanGuide/README.md)**.
 > Looking for product philosophy, benchmarks, and research roadmap? See the **[Master Strategy](../Film-Computer-Strategy.md)**.
 > Looking for chronological engineering parity notes and build commands? See **[README.md](../README.md)**.
