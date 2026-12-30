@@ -27,26 +27,34 @@ Film Computer supports two calibrated workspace polarities toggled via `OpticalM
 
 ### 2.1 Color Token Table (Source of Truth)
 
-| Semantic Role | Darkroom Hex | D50 Light Table Hex | Apple (`OpticalPalette` in `native/Brand.swift`) | Android (`OpticalPalette` in `Theme.kt`) |
-|---|---|---|---|---|
-| Window / Canvas Chrome | `#0A0A0C` | `#F0EEE8` | `bg` | `bg` |
-| Instrument Rail / Top Bar | `#0F0F12` | `#F5F3EE` | `rail` | `rail` |
-| Card / Input Surface | `#141418` | `#EBE8E0` | `surface` | `surface` |
-| Elevated Control Well | `#1B1B20` | `#E3E0D7` | `elevated` | `elev` |
-| **Photo Surround Well (Invariant)** | `#09090B` | `#0B0B0D` | `photoWell` | `well` |
-| **Optical Reticle / Scope Well** | `#070709` | `#121215` | `reticleWell` | `well` |
-| Primary Ink | `#F3F2EE` | `#141418` | `ink` | `ink` |
-| Secondary Ink | `#8C8C92` | `#61605B` | `inkSecondary` | `ink2` |
-| Tertiary / Disabled Ink | `#525259` | `#999790` | `inkTertiary` | `ink3` |
-| Architectural Hairline | `#FFFFFF @ 9.5%` | `#141418 @ 11–12%` | `line` | `line` |
-| Strong Border / Divider | `#FFFFFF @ 21%` | `#141418 @ 25%` | `lineStrong` | `lineStrong` |
-| **Primary CTA Fill (Inverted)** | `#F3F2EE` | `#141418` | `invBg` | `invBg` |
-| **Primary CTA Ink (Inverted)** | `#0A0A0C` | `#F5F3EE` | `invInk` | `invInk` |
-| **Measurement Signal (Rebate Gold)** | `#E2A13B` | `#A6690B` | `signal` *(alias `coral`)* | `signal` *(alias `coral`)* |
-| **Signal Over Dark Well / Bezel** | `#E2A13B` | `#E2A13B` | `FilmIdentity.signal` | `wellSignal` |
-| Smoked-Glass Floating Dock | `#101014 @ 82–84%` | `#121216 @ 84%` | `OpticalFloatingDock` | `glass` / `glassLine` |
-| Spectral Curves (R / G / B) | `#FF8660` / `#74E7BF` / `#5EBDFF` | `#D64E34` / `#20986C` / `#2672D2` | `redRay`, `greenRay`, `blueRay` | `curveRed`, `curveGreen`, `curveBlue` |
-| Destructive / Failed Status | `#E05246` | `#C93B30` | semantic red | `danger` |
+| Semantic Role | Darkroom Hex | D50 Light Table Hex | Contrast / Invariant | Apple (`OpticalPalette` in `native/Brand.swift`) | Android (`OpticalPalette` in `Theme.kt`) |
+|---|---|---|---|---|---|
+| Window / Canvas Chrome | `#0A0A0C` | `#F0EEE8` | Plane 00 Ground | `bg` | `bg` |
+| Instrument Rail / Top Bar | `#0F0F12` | `#F5F3EE` | Plane 01 Rail | `rail` | `rail` |
+| Card / Input Surface | `#141418` | `#EBE8E0` | Plane 02 Surface | `surface` | `surface` |
+| Elevated Control Well | `#1B1B20` | `#E3E0D7` | Plane 03 Well | `elevated` | `elev` |
+| **Photo Surround Well (Invariant)** | `#09090B` | `#0B0B0D` | **Locked Darkroom** | `photoWell` | `well` |
+| **Optical Reticle / Scope Well** | `#070709` | `#121215` | **Locked Darkroom** | `reticleWell` | `well` |
+| Primary Ink | `#F3F2EE` | `#141418` | `17.7:1` / `15.8:1` AAA | `ink` | `ink` |
+| Secondary Ink | `#8C8C92` | `#61605B` | `5.8:1` / `5.7:1` AA+ | `inkSecondary` | `ink2` |
+| Tertiary / Disabled Ink | `#525259` | `#999790` | Low-emphasis labels | `inkTertiary` | `ink3` |
+| Architectural Hairline | `#FFFFFF @ 9.5%` | `#141418 @ 11–12%` | `0.5 pt` Swiss rule | `line` | `line` |
+| Strong Border / Divider | `#FFFFFF @ 21%` | `#141418 @ 25%` | `0.75 pt` Card/Input | `lineStrong` | `lineStrong` |
+| **Primary CTA Fill (Inverted)** | `#F3F2EE` | `#141418` | `15.8:1+` AAA | `invBg` | `invBg` |
+| **Primary CTA Ink (Inverted)** | `#0A0A0C` | `#F5F3EE` | Paired w/ `invBg` | `invInk` | `invInk` |
+| **Measurement Signal (Rebate Gold)** | `#E2A13B` | `#A6690B` | `8.9:1` / `4.6:1` AA | `signal` *(alias `coral`)* | `signal` *(alias `coral`)* |
+| **Signal Over Dark Well / Bezel** | `#E2A13B` | `#E2A13B` | `8.9:1` AAA on well | `FilmIdentity.signal` | `wellSignal` |
+| Smoked-Glass Floating Dock | `#101014 @ 82–84%` | `#121216 @ 84%` | `blur(16px)` locked | `OpticalFloatingDock` | `glass` / `glassLine` |
+| Spectral Curves (R / G / B) | `#FF8660` / `#74E7BF` / `#5EBDFF` | `#D64E34` / `#20986C` / `#2672D2` | `81λ` RGB channels | `redRay`, `greenRay`, `blueRay` | `curveRed`, `curveGreen`, `curveBlue` |
+| Destructive / Failed Status | `#E05246` | `#C93B30` | Semantic alert | semantic red | `danger` |
+
+### 2.2 Dimensional, Spatial & Motion Standards
+
+- **4 pt / 4 dp spatial rhythm:** `4 pt` (micro gaps, dock padding), `8 pt` (control rows, inline spacers), `12 pt` (compact card/bar spacing), `16 pt` (standard card padding), `20 pt` (sheet margins, photo well inset), `50–56 pt` (top architectural bar height).
+- **Corner radius scale (`.continuous` squircles on Apple):** `4 px` (`OpticalTag`, proof badges, rebate sprocket slots), `6 px` (inputs, segmented wells, frame counter pill), `8 px` (`OpticalCard`, preset/proof list rows), `10 px` (modal sheets, 4-Output cards, scope wells), `999 px` (`OpticalFloatingDock`, `OpticalMeterSwitch`, `OpticalModeToggle`).
+- **Stroke & hairline ladder:** `0.5 pt` (`OpticalHairline`), `0.75 pt` (cards, inputs, secondary buttons), `1.25 pt` (Rebate Gold active borders), `1.5 pt` (Vernier needle & crop box), `2.0 pt` (active stage `NavigationRule`).
+- **Ergonomic minimum targets:** macOS `26–32 pt` pointer controls (plus keyboard shortcuts `⌘0`, `⌘1`, `⌘Z`, `⇧⌘Z`); iPadOS `≥ 44 × 44 pt` touch targets; Android `≥ 48 × 48 dp` touch targets.
+- **Motion & haptic detents:** `LensReveal` glass wipe (`520 ms`, cubic-out `1 - (1-t)³`), `OpticalMeterSwitch` / pill transitions (`180 ms`, damped spring), bayonet filter twist-lock (`360 ms`, `18°` seat), and major EV stop detents (macOS `NSHapticFeedbackManager` `.alignment`, iPadOS `UIImpactFeedbackGenerator(.light)`, Android `HapticFeedbackConstants.CLOCK_TICK`). All animations cut immediately to end state when `accessibilityReduceMotion` / reduced motion is enabled.
 
 > **Brand mark exception:** In `FilmIdentity.drawMark` (`native/Brand.swift`), the 5th prism dispersion ray intentionally stays physical spectrum red (`#EB5E45`) as part of the optical prism spectrum (`#9E89FF → #5EBDFF → #74E7BF → #FFCF7A → #EB5E45`).
 
