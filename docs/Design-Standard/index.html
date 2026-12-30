@@ -1,0 +1,2629 @@
+<!doctype html>
+<html lang="en" data-theme="darkroom">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film Computer · Optical Instrument v3 Design Standard</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+
+    /* Darkroom Default Tokens (exact parity with OpticalPalette dark & DarkroomPalette) */
+    --bg: #0A0A0C;
+    --rail: #0F0F12;
+    --surface: #141418;
+    --elev: #1B1B20;
+    --photo-well: #09090B;
+    --reticle-well: #070709;
+    --ink: #F3F2EE;
+    --ink-2: #8C8C92;
+    --ink-3: #525259;
+    --line: rgba(255, 255, 255, 0.095);
+    --line-strong: rgba(255, 255, 255, 0.21);
+    --inv-bg: #F3F2EE;
+    --inv-ink: #0A0A0C;
+    --signal: #E2A13B;
+    --signal-soft: rgba(226, 161, 59, 0.14);
+    --signal-border: rgba(226, 161, 59, 0.42);
+    --well-signal: #E2A13B;
+    --glass: rgba(16, 16, 20, 0.84);
+    --glass-line: rgba(255, 255, 255, 0.16);
+    --danger: #E05246;
+    --danger-soft: rgba(224, 82, 70, 0.14);
+    --ok: #59C88F;
+    --ok-soft: rgba(89, 200, 143, 0.14);
+    --ray-r: #FF8660;
+    --ray-g: #74E7BF;
+    --ray-b: #5EBDFF;
+    --shadow-elev: 0 18px 44px rgba(0, 0, 0, 0.52);
+  }
+
+  html[data-theme="lighttable"] {
+    /* D50 Archival Baryta Light Table Tokens (exact parity with OpticalPalette light & LightTablePalette) */
+    --bg: #F0EEE8;
+    --rail: #F5F3EE;
+    --surface: #EBE8E0;
+    --elev: #E3E0D7;
+    --photo-well: #0B0B0D;      /* Invariant darkroom-neutral photo well */
+    --reticle-well: #121215;    /* Invariant dark optical reticle / scope well */
+    --ink: #141418;
+    --ink-2: #61605B;
+    --ink-3: #999790;
+    --line: rgba(20, 20, 24, 0.115);
+    --line-strong: rgba(20, 20, 24, 0.25);
+    --inv-bg: #141418;
+    --inv-ink: #F5F3EE;
+    --signal: #A6690B;          /* Deep Rebate Ochre (WCAG AA+ on baryta paper) */
+    --signal-soft: rgba(166, 105, 11, 0.12);
+    --signal-border: rgba(166, 105, 11, 0.42);
+    --well-signal: #E2A13B;     /* Luminous Rebate Gold over permanently dark wells/bezels */
+    --glass: rgba(18, 18, 22, 0.85);
+    --glass-line: rgba(255, 255, 255, 0.16);
+    --danger: #C93B30;
+    --danger-soft: rgba(201, 59, 48, 0.11);
+    --ok: #1E8B57;
+    --ok-soft: rgba(30, 139, 87, 0.11);
+    --ray-r: #D64E34;
+    --ray-g: #20986C;
+    --ray-b: #2672D2;
+    --shadow-elev: 0 18px 40px rgba(20, 18, 14, 0.12);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.22s ease, color 0.22s ease;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--elev);
+    border: 1px solid var(--line);
+    color: var(--ink);
+  }
+
+  /* Sticky Top Architectural Bar (Inline 3-Zone HStack — Never Overlaid) */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    height: 54px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--line);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: background-color 0.22s ease, border-color 0.22s ease;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 620;
+    font-size: 15px;
+    letter-spacing: -0.025em;
+    white-space: nowrap;
+  }
+  .v-rule { width: 1px; height: 18px; background: var(--line); flex: 0 0 1px; }
+  .eyebrow-pill {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 3px 7px;
+    border-radius: 4px;
+    color: var(--signal);
+    background: var(--signal-soft);
+    border: 1px solid var(--signal-border);
+    white-space: nowrap;
+  }
+  .eyebrow-pill.muted {
+    color: var(--ink-2);
+    background: var(--elev);
+    border-color: var(--line);
+  }
+  .topbar-spacer { flex: 1 1 auto; min-width: 8px; }
+  .topbar-meta {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--elev);
+    border: 1px solid var(--line-strong);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .mode-toggle:hover { border-color: var(--signal); }
+  .mode-toggle .disc {
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 1.2px solid var(--ink);
+    background: linear-gradient(90deg, var(--ink) 50%, transparent 50%);
+  }
+
+  /* Page Shell: Left Index Rail + Main Spec Canvas */
+  .shell {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    max-width: 1520px;
+    margin: 0 auto;
+    min-height: calc(100vh - 54px);
+  }
+  .sidebar {
+    position: sticky;
+    top: 54px;
+    height: calc(100vh - 54px);
+    overflow-y: auto;
+    padding: 24px 18px 36px;
+    background: var(--rail);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .side-label {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    padding: 0 8px;
+  }
+  .nav-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .nav-list a {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--ink-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    border: 1px solid transparent;
+    transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  }
+  .nav-list a:hover { color: var(--ink); background: var(--surface); }
+  .nav-list a.active {
+    color: var(--ink);
+    background: var(--surface);
+    border-color: var(--line);
+  }
+  .nav-list a.active .idx { color: var(--signal); }
+  .nav-list .idx {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-3);
+    width: 18px;
+  }
+  .side-card {
+    margin-top: auto;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .side-card strong {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--signal);
+    margin-bottom: 4px;
+  }
+
+  /* Main Content Column */
+  main {
+    padding: 40px clamp(24px, 4vw, 56px) 96px;
+    min-width: 0;
+  }
+  section.spec-section {
+    padding-bottom: 56px;
+    margin-bottom: 52px;
+    border-bottom: 1px solid var(--line);
+    scroll-margin-top: 76px;
+  }
+  section.spec-section:last-of-type { border-bottom: 0; margin-bottom: 0; }
+
+  .sec-eyebrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .sec-eyebrow .code {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--signal);
+  }
+  .sec-eyebrow .right {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  h1 {
+    font-size: clamp(32px, 3.6vw, 48px);
+    line-height: 1.06;
+    letter-spacing: -0.038em;
+    font-weight: 650;
+    margin: 6px 0 14px;
+  }
+  h2 {
+    font-size: clamp(22px, 2.2vw, 28px);
+    line-height: 1.15;
+    letter-spacing: -0.028em;
+    font-weight: 620;
+    margin: 0 0 8px;
+  }
+  h3 {
+    font-size: 14px;
+    line-height: 1.3;
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+  .lead {
+    font-size: 15.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    max-width: 74ch;
+    margin: 0 0 26px;
+  }
+  .sublead {
+    font-size: 13.5px;
+    color: var(--ink-2);
+    max-width: 78ch;
+    margin: 0 0 22px;
+  }
+
+  /* Optical Cards & Grids */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+    min-width: 0;
+  }
+  .card.rail { background: var(--rail); }
+  .card.well {
+    background: var(--photo-well);
+    border-color: rgba(255, 255, 255, 0.11);
+    color: #F3F2EE;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .card-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .card.well .card-eyebrow { color: #8C8C92; }
+
+  /* 00 Hero Axioms + Brand Mark */
+  .axiom-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin: 22px 0 24px;
+  }
+  .axiom {
+    padding: 14px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .axiom .num {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--signal);
+    margin-bottom: 6px;
+  }
+  .axiom h3 { font-size: 13px; margin-bottom: 4px; }
+  .axiom p { font-size: 12px; color: var(--ink-2); margin: 0; line-height: 1.45; }
+
+  .mark-trio {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .mark-tile {
+    border-radius: 9px;
+    padding: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 1px solid var(--line);
+  }
+  .mark-tile.dark { background: #0A0A0C; color: #F3F2EE; border-color: rgba(255,255,255,0.12); }
+  .mark-tile.light { background: #F0EEE8; color: #141418; border-color: rgba(20,20,24,0.15); }
+  .mark-tile.mono { background: #F5F3EE; color: #141418; border-color: rgba(20,20,24,0.15); }
+  .mark-tile .meta { font-family: var(--font-mono); font-size: 10px; opacity: 0.65; margin-top: 4px; }
+
+  /* 01 Color Swatches */
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .swatch {
+    text-align: left;
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    transition: transform 0.14s ease, border-color 0.14s ease;
+  }
+  .swatch:hover { transform: translateY(-2px); border-color: var(--signal); }
+  .swatch-chip {
+    height: 62px;
+    position: relative;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 7px 9px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .swatch-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: 62px;
+    border-bottom: 1px solid var(--line);
+  }
+  .swatch-split > div {
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+  }
+  .swatch-body { padding: 10px 11px; }
+  .swatch-name { font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
+  .swatch-tokens {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-2);
+    line-height: 1.4;
+  }
+  .swatch-role { font-size: 11px; color: var(--ink-3); margin-top: 4px; }
+
+  .spectrum-strip {
+    height: 14px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #6C4CFF 0%, #3A8DFF 22%, #3CD998 46%, #F0C94D 68%, #F06D42 85%, #C92D35 100%);
+    border: 1px solid var(--line-strong);
+  }
+  .spectrum-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-2);
+    margin-top: 5px;
+  }
+
+  /* 02 Typography Specimen */
+  .type-row {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr) 210px;
+    gap: 16px;
+    align-items: center;
+    padding: 15px 0;
+    border-top: 1px solid var(--line);
+  }
+  .type-row:first-child { border-top: 0; padding-top: 4px; }
+  .type-meta {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--ink-2);
+    line-height: 1.5;
+  }
+  .type-meta strong { display: block; color: var(--ink); font-size: 11px; }
+  .type-sample-hero {
+    font-size: 36px;
+    font-weight: 300;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .type-sample-hero small {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--ink-2);
+    margin-left: 5px;
+    font-weight: 500;
+  }
+
+  /* 03 Top Bar Width Simulator */
+  .sim-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .preset-btn {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+    transition: all 0.14s ease;
+  }
+  .preset-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+  .preset-btn.active {
+    background: var(--inv-bg);
+    color: var(--inv-ink);
+    border-color: var(--inv-bg);
+    font-weight: 600;
+  }
+  .sim-viewport-wrap {
+    overflow-x: auto;
+    padding: 18px;
+    border-radius: 10px;
+    background: var(--photo-well);
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .sim-device {
+    margin: 0 auto;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    background: var(--bg);
+    transition: width 0.16s ease;
+    box-shadow: 0 14px 34px rgba(0,0,0,0.45);
+  }
+  .sim-bar-row {
+    height: 48px;
+    background: var(--rail);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .sim-bar-row2 {
+    height: 42px;
+    background: var(--rail);
+    border-top: 1px solid var(--line);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sim-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .sim-counter .pill {
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: var(--elev);
+    border: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .sim-stages {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+  .sim-stages .st {
+    position: relative;
+    padding: 12px 2px;
+    color: var(--ink-2);
+  }
+  .sim-stages .st.on {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .sim-stages .st.on::after {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 2px;
+    background: var(--ink);
+    border-radius: 1px;
+  }
+  .sim-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .sim-well-preview {
+    height: 112px;
+    background: var(--photo-well);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    color: #8C8C92;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+  }
+
+  /* 04 Interactive Optical Controls */
+  .opt-btn-primary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 34px; padding: 0 15px; border-radius: 7px;
+    background: var(--inv-bg); color: var(--inv-ink);
+    font-size: 12.5px; font-weight: 600;
+    transition: opacity 0.14s ease, transform 0.1s ease;
+  }
+  .opt-btn-primary:hover { opacity: 0.9; }
+  .opt-btn-primary:active { transform: scale(0.98); }
+  .opt-btn-primary:disabled { opacity: 0.38; cursor: default; }
+
+  .opt-btn-secondary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 34px; padding: 0 13px; border-radius: 7px;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line-strong);
+    font-size: 12.5px; font-weight: 500;
+    transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+  }
+  .opt-btn-secondary:hover { background: var(--elev); }
+  .opt-btn-secondary.active {
+    color: var(--signal);
+    background: var(--signal-soft);
+    border-color: var(--signal-border);
+  }
+  .opt-btn-secondary:disabled { opacity: 0.38; cursor: default; }
+
+  /* OpticalMeterSwitch */
+  .meter-switch {
+    width: 44px; height: 24px; border-radius: 999px;
+    background: var(--elev);
+    border: 1px solid var(--line-strong);
+    position: relative;
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+  .meter-switch[aria-checked="true"] {
+    background: var(--inv-bg);
+    border-color: var(--inv-bg);
+  }
+  .meter-switch .thumb {
+    position: absolute; top: 3px; left: 3px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--ink-2);
+    transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.25, 1), background 0.18s ease;
+  }
+  .meter-switch[aria-checked="true"] .thumb {
+    transform: translateX(20px);
+    background: var(--inv-ink);
+  }
+
+  /* Floating Smoked-Glass Dock */
+  .floating-dock {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--glass);
+    border: 1px solid var(--glass-line);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  }
+  .dock-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 500; letter-spacing: 0.08em;
+    color: rgba(255,255,255,0.75);
+    transition: all 0.14s ease;
+  }
+  .dock-btn:hover { color: #FFF; }
+  .dock-btn.active {
+    background: #F3F2EE;
+    color: #0A0A0C;
+    font-weight: 650;
+  }
+  .dock-btn .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--well-signal); }
+  .dock-sep { width: 1px; height: 14px; background: rgba(255,255,255,0.16); margin: 0 3px; }
+
+  /* 35mm Perforated Archival Rebate Badge */
+  .rebate-badge {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 5px 9px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    min-width: 112px;
+    transition: border-color 0.16s ease;
+  }
+  .rebate-badge.active { border-color: var(--signal); }
+  .sprockets {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .sprockets i {
+    display: block;
+    width: 8px; height: 3px; border-radius: 1px;
+    background: var(--line-strong);
+  }
+  .rebate-core {
+    padding: 6px 0 5px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .rebate-speed {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 650;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .rebate-meta {
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: 0.08em;
+    color: var(--ink-2);
+    text-align: right;
+    line-height: 1.3;
+  }
+  .rebate-meta .proc { color: var(--signal); font-weight: 600; display: block; }
+
+  /* Optical Ledger */
+  .ledger {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .ledger-cell {
+    padding: 9px 11px;
+    border-right: 1px solid var(--line);
+  }
+  .ledger-cell:last-child { border-right: 0; }
+  .ledger-cell .k {
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .ledger-cell .v {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+  }
+  .ledger-cell .v.gold { color: var(--signal); }
+
+  /* Interactive Vernier Tape & Calibrated Scale */
+  .vernier-box {
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    padding: 12px 14px;
+    user-select: none;
+  }
+  .vernier-canvas {
+    width: 100%;
+    height: 54px;
+    display: block;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .caliper-row {
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr) 74px;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+  }
+  .caliper-label {
+    font-size: 12px;
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .caliper-label.hot { color: var(--ink); font-weight: 600; }
+  .caliper-label .pip { width: 5px; height: 5px; border-radius: 50%; background: var(--signal); opacity: 0; }
+  .caliper-label.hot .pip { opacity: 1; }
+  .caliper-canvas {
+    width: 100%; height: 28px; display: block; cursor: ew-resize; touch-action: none;
+  }
+  .caliper-val {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    padding: 4px 6px;
+    border-radius: 5px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+  }
+  .caliper-val.hot {
+    color: var(--signal);
+    border-color: var(--signal-border);
+    background: var(--signal-soft);
+    font-weight: 600;
+  }
+
+  /* 05 Reticles & Spectral Sensitivity */
+  .reticle-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .reticle-canvas {
+    width: 164px;
+    height: 164px;
+    display: block;
+    border-radius: 50%;
+    touch-action: none;
+  }
+  .reticle-canvas.interactive { cursor: crosshair; }
+
+  /* 06 Spectral Filters & LensReveal */
+  .filter-bay {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    align-items: stretch;
+  }
+  .filter-slot {
+    width: 100%;
+    padding: 8px 4px 7px;
+    border-radius: 9px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    transition: border-color 0.16s ease, transform 0.14s ease, background 0.16s ease;
+  }
+  .filter-slot:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+  .filter-slot.seated {
+    border-color: var(--signal);
+    background: var(--elev);
+  }
+  .filter-slot .code {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .filter-slot.seated .code { color: var(--signal); }
+
+  .reveal-well {
+    position: relative;
+    height: 220px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--photo-well);
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  .reveal-well canvas { width: 100%; height: 100%; display: block; }
+  .reveal-badge {
+    position: absolute;
+    left: 12px; bottom: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(10,10,14,0.84);
+    border: 1px solid rgba(255,255,255,0.16);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: #F3F2EE;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .reveal-badge .gold-dot { width: 6px; height: 6px; border-radius: 50%; background: #E2A13B; }
+
+  /* 07 Android Camera Optical Viewfinder Specimen */
+  .camera-phone {
+    background: #09090B;
+    color: #F3F2EE;
+    border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.15);
+    overflow: hidden;
+    box-shadow: var(--shadow-elev);
+  }
+  .cam-top {
+    padding: 10px 14px;
+    background: #0F0F12;
+    border-bottom: 1px solid rgba(255,255,255,0.09);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+  }
+  .cam-finder {
+    position: relative;
+    height: 196px;
+    background: radial-gradient(circle at 62% 38%, #413224 0%, #1d2129 45%, #0c0d11 100%);
+    overflow: hidden;
+  }
+  .cam-bracket {
+    position: absolute;
+    width: 14px; height: 14px;
+    border-color: rgba(243, 242, 238, 0.72);
+    border-style: solid;
+  }
+  .cam-bracket.tl { top: 14px; left: 14px; border-width: 1.5px 0 0 1.5px; }
+  .cam-bracket.tr { top: 14px; right: 14px; border-width: 1.5px 1.5px 0 0; }
+  .cam-bracket.bl { bottom: 14px; left: 14px; border-width: 0 0 1.5px 1.5px; }
+  .cam-bracket.br { bottom: 14px; right: 14px; border-width: 0 1.5px 1.5px 0; }
+  .cam-tick-h { position: absolute; left: 50%; transform: translateX(-50%); width: 1px; height: 7px; background: rgba(226,161,59,0.85); }
+  .cam-tick-h.top { top: 10px; }
+  .cam-tick-h.bot { bottom: 10px; }
+  .cam-tick-v { position: absolute; top: 50%; transform: translateY(-50%); height: 1px; width: 7px; background: rgba(226,161,59,0.85); }
+  .cam-tick-v.left { left: 10px; }
+  .cam-tick-v.right { right: 10px; }
+  .cam-cross {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 24px; height: 24px;
+    border: 1px solid rgba(226,161,59,0.5);
+    border-radius: 50%;
+  }
+  .cam-cross::after {
+    content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 3px; height: 3px; border-radius: 50%; background: #E2A13B;
+  }
+  .cam-telemetry {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    background: #0F0F12;
+    border-top: 1px solid rgba(255,255,255,0.09);
+    border-bottom: 1px solid rgba(255,255,255,0.09);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    text-align: center;
+  }
+  .cam-telemetry > div { padding: 7px 4px; border-right: 1px solid rgba(255,255,255,0.07); }
+  .cam-telemetry > div:last-child { border-right: 0; }
+  .cam-telemetry span { display: block; font-size: 8px; color: #8C8C92; }
+  .cam-telemetry strong { color: #F3F2EE; }
+  .cam-telemetry strong.gold { color: #E2A13B; }
+  .cam-deck {
+    padding: 14px 18px;
+    background: #0A0A0C;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .shutter-ring {
+    width: 54px; height: 54px; border-radius: 50%;
+    border: 2px dashed rgba(243,242,238,0.45);
+    padding: 4px;
+    position: relative;
+    display: grid; place-items: center;
+  }
+  .shutter-ring::before {
+    content: ""; position: absolute; top: -5px; left: 50%; transform: translateX(-50%);
+    width: 5px; height: 5px; border-radius: 50%; background: #E2A13B;
+  }
+  .shutter-core {
+    width: 100%; height: 100%; border-radius: 50%;
+    background: #F3F2EE;
+    border: 3px solid #1B1B20;
+  }
+
+  /* 08 Do / Don't Cards */
+  .dodont {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .rule-box {
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .rule-bar {
+    padding: 8px 12px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  .rule-box.do .rule-bar { color: var(--ok); background: var(--ok-soft); }
+  .rule-box.dont .rule-bar { color: var(--danger); background: var(--danger-soft); }
+  .rule-demo { padding: 14px; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  .rule-note {
+    padding: 10px 12px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink-2);
+    background: var(--rail);
+  }
+
+  /* 09 Platform Matrix Table */
+  .search-input {
+    width: 260px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--signal); }
+  .table-wrap {
+    overflow-x: auto;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  table.spec-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  table.spec-table th {
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    padding: 11px 14px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--line);
+  }
+  table.spec-table td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  table.spec-table tr:last-child td { border-bottom: 0; }
+  table.spec-table tr.hidden { display: none; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 22px;
+    bottom: 22px;
+    z-index: 99;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: var(--inv-bg);
+    color: var(--inv-ink);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.35);
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Responsive */
+  @media (max-width: 1080px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .axiom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3, .grid-4, .mark-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .topbar { padding: 0 14px; }
+    .topbar-meta { display: none; }
+    .grid-2, .grid-3, .grid-4, .dodont, .mark-trio, .axiom-grid { grid-template-columns: 1fr; }
+    .filter-bay { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .type-row { grid-template-columns: 1fr; gap: 6px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <svg width="26" height="22" viewBox="0 0 30 26" fill="none" aria-hidden="true">
+      <line x1="1" y1="24" x2="14" y2="2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+      <line x1="7" y1="24" x2="18" y2="5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+      <line x1="13" y1="24" x2="21" y2="10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+      <line x1="19" y1="24" x2="24" y2="15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+      <line x1="25" y1="24" x2="27" y2="20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+    </svg>
+    <span>Film Computer</span>
+  </div>
+  <div class="v-rule"></div>
+  <span class="eyebrow-pill">OPTICAL INSTRUMENT v3</span>
+  <span class="topbar-meta">DESIGN SYSTEM &amp; VISUAL SPECIFICATION</span>
+  <div class="topbar-spacer"></div>
+  <button class="mode-toggle" id="polarityToggle" type="button" aria-label="Toggle Darkroom and D50 Light Table mode">
+    <span class="disc" aria-hidden="true"></span>
+    <span id="polarityLabel">DARKROOM</span>
+  </button>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" aria-label="Design standard sections">
+    <div class="side-label">Index · v3.0</div>
+    <ul class="nav-list" id="tocNav">
+      <li><a href="#philosophy" class="active"><span class="idx">00</span>Philosophy &amp; Mark</a></li>
+      <li><a href="#color"><span class="idx">01</span>Polarity &amp; Color Tokens</a></li>
+      <li><a href="#typography"><span class="idx">02</span>Typography &amp; Numerics</a></li>
+      <li><a href="#layout"><span class="idx">03</span>Layout &amp; Anti-Overlap</a></li>
+      <li><a href="#controls"><span class="idx">04</span>Interactive Controls</a></li>
+      <li><a href="#reticles"><span class="idx">05</span>Reticles &amp; 81λ Curves</a></li>
+      <li><a href="#optics"><span class="idx">06</span>Machined Optics &amp; Filters</a></li>
+      <li><a href="#flows"><span class="idx">07</span>Secondary Flows &amp; Camera</a></li>
+      <li><a href="#guardrails"><span class="idx">08</span>Do &amp; Don’t Guardrails</a></li>
+      <li><a href="#matrix"><span class="idx">09</span>Cross-Platform Map</a></li>
+    </ul>
+
+    <div class="side-card">
+      <strong>LIVE SPECIMEN MODE</strong>
+      Toggle <code>DARKROOM</code> / <code>D50 LIGHT TABLE</code> in the top bar at any time. Notice how photo wells, reticle dials, floating docks, and the Android Camera HUD stay optically neutral darkroom across both modes.
+    </div>
+  </aside>
+
+  <main>
+    <!-- 00 PHILOSOPHY -->
+    <section class="spec-section" id="philosophy">
+      <div class="sec-eyebrow">
+        <span class="code">00 / DESIGN PHILOSOPHY &amp; IDENTITY</span>
+        <span class="right">MACOS · IPADOS · ANDROID</span>
+      </div>
+      <h1>Optical Instrument v3</h1>
+      <p class="lead">
+        Film Computer is designed as a <strong>calibrated darkroom optical instrument</strong>—drawing discipline from precision rangefinders, focusing screens, dichroic enlarger heads, and 35mm emulsion rebate markings. The photograph is the only colorful hero; chrome stays monochrome and optically neutral while <strong>Rebate Gold</strong> speaks strictly for active measurements and calibration fiducials.
+      </p>
+
+      <div class="axiom-grid">
+        <div class="axiom">
+          <div class="num">01 · NEUTRALITY</div>
+          <h3>Photo Is Hero</h3>
+          <p>Neutral surrounds prevent chromatic adaptation so skin tones, white balance, and black points are judged honestly.</p>
+        </div>
+        <div class="axiom">
+          <div class="num">02 · REBATE GOLD</div>
+          <h3>Measurement Only</h3>
+          <p><code>#E2A13B</code> (Dark) and <code>#A6690B</code> (Light) mark needles, chevrons, ticks, and live readouts—never CTA pills.</p>
+        </div>
+        <div class="axiom">
+          <div class="num">03 · INVERSION</div>
+          <h3>Monochrome CTAs</h3>
+          <p>Primary actions (<code>Apply</code>, <code>Export</code>, <code>Save</code>, <code>Mount</code>) gain clarity from crisp <code>invBg/invInk</code> polarity inversion.</p>
+        </div>
+        <div class="axiom">
+          <div class="num">04 · PHYSICS</div>
+          <h3>Tactile Optics</h3>
+          <p>Knurled filter rings, AR coating glints, 81λ sensitivity, and sensitometer curves carry craft because they represent real physics.</p>
+        </div>
+        <div class="axiom">
+          <div class="num">05 · COHESION</div>
+          <h3>Zero Old-UX Seams</h3>
+          <p>Every sheet, popover, Stock Lab, Finish panel, Batch dialog, and Camera HUD inherits identical tokens and polarity.</p>
+        </div>
+      </div>
+
+      <div class="card-head" style="margin-top:24px">
+        <span class="card-eyebrow">BRAND MARK · 5-RAY DISPERSION PRISM (30 × 26 COORDINATE BOX)</span>
+        <span class="eyebrow-pill muted">FilmIdentity.drawMark</span>
+      </div>
+      <div class="mark-trio">
+        <div class="mark-tile dark">
+          <div>
+            <div style="font-weight:620;font-size:15px">Darkroom Mark</div>
+            <div class="meta">Ground #0A0A0C · Full Spectrum</div>
+          </div>
+          <svg width="46" height="40" viewBox="0 0 30 26" fill="none">
+            <line x1="1" y1="24" x2="14" y2="2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="7" y1="24" x2="18" y2="5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="13" y1="24" x2="21" y2="10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="19" y1="24" x2="24" y2="15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="25" y1="24" x2="27" y2="20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="mark-tile light">
+          <div>
+            <div style="font-weight:620;font-size:15px">D50 Light Table</div>
+            <div class="meta">Ground #F0EEE8 · Full Spectrum</div>
+          </div>
+          <svg width="46" height="40" viewBox="0 0 30 26" fill="none">
+            <line x1="1" y1="24" x2="14" y2="2" stroke="#9E89FF" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="7" y1="24" x2="18" y2="5" stroke="#5EBDFF" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="13" y1="24" x2="21" y2="10" stroke="#74E7BF" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="19" y1="24" x2="24" y2="15" stroke="#FFCF7A" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="25" y1="24" x2="27" y2="20" stroke="#EB5E45" stroke-width="2.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="mark-tile mono">
+          <div>
+            <div style="font-weight:620;font-size:15px">Monochrome Print</div>
+            <div class="meta">Ink #1A1A1A · Archival Stamp</div>
+          </div>
+          <svg width="46" height="40" viewBox="0 0 30 26" fill="none">
+            <line x1="1" y1="24" x2="14" y2="2" stroke="#1A1A1A" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="7" y1="24" x2="18" y2="5" stroke="#1A1A1A" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="13" y1="24" x2="21" y2="10" stroke="#1A1A1A" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="19" y1="24" x2="24" y2="15" stroke="#1A1A1A" stroke-width="2.7" stroke-linecap="round"/>
+            <line x1="25" y1="24" x2="27" y2="20" stroke="#1A1A1A" stroke-width="2.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 01 COLOR & POLARITY -->
+    <section class="spec-section" id="color">
+      <div class="sec-eyebrow">
+        <span class="code">01 / DUAL POLARITY &amp; COLOR TOKENS</span>
+        <span class="right">CLICK ANY SWATCH TO COPY HEX</span>
+      </div>
+      <h2>Darkroom &amp; D50 Baryta Light Table</h2>
+      <p class="sublead">
+        Every surface and ink pairs a calibrated Darkroom token with a warm D50 baryta paper token. Three regions remain intentionally <strong>darkroom-invariant</strong> in both modes: the photograph surround (<code>photoWell</code>), optical reticle/scope wells (<code>reticleWell</code>), and smoked-glass floating docks (plus Android’s live Camera viewfinder).
+      </p>
+
+      <div class="swatch-grid" id="swatchGrid"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-eyebrow">VISIBLE SPECTRUM GRADIENT · 380–780 NM (OpticalPalette.visibleSpectrum)</span>
+          <span style="font-family:var(--font-mono);font-size:10px;color:var(--ink-2)">81λ SPECTRAL PIPELINE</span>
+        </div>
+        <div class="spectrum-strip"></div>
+        <div class="spectrum-ticks">
+          <span>380 nm · UV/Violet</span>
+          <span>480 nm · Blue</span>
+          <span>545 nm · Green</span>
+          <span>610 nm · Amber</span>
+          <span>700 nm · Red</span>
+          <span>780 nm</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 TYPOGRAPHY -->
+    <section class="spec-section" id="typography">
+      <div class="sec-eyebrow">
+        <span class="code">02 / TYPOGRAPHY, TABULAR NUMERICS &amp; TERMINOLOGY</span>
+        <span class="right">SANS EDITORIAL + MONO INSTRUMENT</span>
+      </div>
+      <h2>Two Voices, Zero Jitter</h2>
+      <p class="sublead">
+        Grotesque sans-serif handles photographic titles, stage headers, and human prose. Monospaced instrument typography handles section eyebrows, telemetry readouts, wavelengths, frame indices, and rebate stamps—always with <strong>tabular digits</strong> so scrubbing never shifts neighboring glyphs.
+      </p>
+
+      <div class="card">
+        <div class="type-row">
+          <div class="type-meta"><strong>Eyebrow Index</strong>Mono · 9–10 pt · +0.10em<br><code>p.signal</code> or <code>p.inkSecondary</code></div>
+          <div style="font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:0.12em;color:var(--signal)">01 / FILM EXPOSURE &nbsp;·&nbsp; 02 / EMULSION &amp; OPTICS</div>
+          <div class="type-meta"><code>OpticalSectionHeader</code></div>
+        </div>
+        <div class="type-row">
+          <div class="type-meta"><strong>Hero Measurement</strong>36 pt Light · Tabular<br><code>.monospacedDigit()</code></div>
+          <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap">
+            <div class="type-sample-hero" id="typeEvDemo">+0.33<small>EV</small></div>
+            <input type="range" id="typeEvSlider" min="-300" max="300" value="33" step="1" aria-label="Scrub EV demo" style="width:150px;accent-color:var(--signal)">
+          </div>
+          <div class="type-meta">Scrub to verify fixed-width tabular alignment</div>
+        </div>
+        <div class="type-row">
+          <div class="type-meta"><strong>Stock &amp; Sheet Title</strong>Sans · 17–20 pt Semibold<br><code>p.ink</code></div>
+          <div style="font-size:20px;font-weight:620;letter-spacing:-0.02em">Portra 400 <span style="color:var(--ink-2);font-weight:400;font-size:15px">· Endura Paper</span></div>
+          <div class="type-meta"><code>OpticalSheetHeader</code></div>
+        </div>
+        <div class="type-row">
+          <div class="type-meta"><strong>Stage Navigation</strong>Sans · 13–15.5 pt<br>Active = Semibold + 2 px rule</div>
+          <div class="sim-stages" style="border-bottom:1px solid var(--line)">
+            <span class="st on">Develop</span>
+            <span class="st">Output</span>
+            <span class="st">Finish</span>
+          </div>
+          <div class="type-meta"><code>NavigationRule</code></div>
+        </div>
+        <div class="type-row">
+          <div class="type-meta"><strong>Telemetry Ledger</strong>Mono · 11–13 pt Tabular<br><code>p.ink</code> / <code>p.signal</code></div>
+          <div style="font-family:var(--font-mono);font-size:12px;font-variant-numeric:tabular-nums">
+            MANUAL <strong>+0.00</strong> &nbsp;·&nbsp; LAB <strong>+0.33</strong> &nbsp;·&nbsp; TOTAL <strong style="color:var(--signal)">+0.33 EV</strong>
+          </div>
+          <div class="type-meta"><code>OpticalLedger</code></div>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-top:16px">
+        <div class="card">
+          <div class="card-eyebrow" style="color:var(--signal);margin-bottom:6px">STAGE 01 · DEVELOP</div>
+          <h3>Film Chemistry</h3>
+          <p style="margin:0;font-size:12.5px;color:var(--ink-2)"><strong>Film Exposure</strong> shifts light hitting the emulsion before development. Spectral glass filters, gate size (<code>16–90 mm</code>), Stock Lab, and Lab Tech live here.</p>
+        </div>
+        <div class="card">
+          <div class="card-eyebrow" style="color:var(--signal);margin-bottom:6px">STAGE 02 · OUTPUT</div>
+          <h3>Print, Scan, or Lightbox</h3>
+          <p style="margin:0;font-size:12.5px;color:var(--ink-2)">Negatives expose <strong>Print Exposure</strong> (Endura / Crystal Archive), <strong>Printer Exposure</strong> (Kodak 2383), or <strong>Scan Balance</strong> (Lab Scan M). Slides toggle <strong>Lightbox</strong> vs <strong>Lab Scan</strong>.</p>
+        </div>
+        <div class="card">
+          <div class="card-eyebrow" style="color:var(--signal);margin-bottom:6px">STAGE 03 · FINISH</div>
+          <h3>Reversible Digital Draft</h3>
+          <p style="margin:0;font-size:12.5px;color:var(--ink-2)"><strong>Digital Exposure</strong>, Tone Loupe, 2D Color Head, Detail, Scopes, and 4-Output grid run in a draft committed via monochrome inverted <strong>Apply</strong>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 LAYOUT & ANTI-OVERLAP -->
+    <section class="spec-section" id="layout">
+      <div class="sec-eyebrow">
+        <span class="code">03 / WORKSPACE ARCHITECTURE &amp; TOP-BAR ANTI-OVERLAP</span>
+        <span class="right">INTERACTIVE BREAKPOINT SIMULATOR</span>
+      </div>
+      <h2>Inline Top Bar &amp; Asymmetric Optical Workbench</h2>
+      <p class="sublead">
+        Never place <code>Develop · Output · Finish</code> in a <code>ZStack</code> or <code>.overlay</code> over sibling navigation or frame pagination. Lay all three zones inline inside one <code>HStack</code> with flanking <code>Spacer(minLength: 8)</code>s, dropping frame pagination and stages onto a hairline-separated second row below <code>1080 pt</code> (with roll) or <code>880 pt</code> (single).
+      </p>
+
+      <div class="card">
+        <div class="sim-controls">
+          <span class="card-eyebrow" style="color:var(--signal)">SIMULATE VIEWPORT WIDTH:</span>
+          <button class="preset-btn" data-w="420">375–420 pt · Compact</button>
+          <button class="preset-btn" data-w="834">834 pt · iPad Portrait</button>
+          <button class="preset-btn" data-w="1080">1080 pt · Breakpoint</button>
+          <button class="preset-btn active" data-w="1194">1194–1210 pt · iPad 11" Land</button>
+          <button class="preset-btn" data-w="1376">1376 pt · iPad 13" / Mac</button>
+          <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
+            <input type="range" id="widthSlider" min="375" max="1376" value="1194" style="width:140px;accent-color:var(--signal)">
+            <span id="widthReadout" style="font-family:var(--font-mono);font-size:11px;font-weight:600;color:var(--signal);min-width:60px;text-align:right">1194 pt</span>
+          </div>
+        </div>
+
+        <div class="sim-viewport-wrap">
+          <div class="sim-device" id="simDevice" style="width:min(100%, 1040px)">
+            <div class="sim-bar-row" id="simRow1"></div>
+            <div class="sim-bar-row2" id="simRow2" style="display:none"></div>
+            <div class="sim-well-preview" id="simWellMeta">
+              <div>SINGLE-ROW INLINE HSTACK · ZERO OVERLAY COLLISION</div>
+              <div class="floating-dock">
+                <span class="dock-btn active">FIT</span>
+                <span class="dock-btn">1:1</span>
+                <span class="dock-sep"></span>
+                <span class="dock-btn">STRIP</span>
+                <span class="dock-btn">ROLL</span>
+                <span class="dock-btn">DETAIL</span>
+                <span class="dock-sep"></span>
+                <span class="dock-btn">CROP</span>
+                <span class="dock-btn">PIN <span class="dot"></span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-top:16px">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">ASYMMETRIC WORKBENCH (MAC &amp; IPAD LANDSCAPE ≥ 980 PT)</span>
+            <span class="eyebrow-pill muted">2-ZONE SPLIT</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1.6fr 1px 1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;height:146px">
+            <div style="background:var(--photo-well);padding:12px;display:flex;flex-direction:column;justify-content:space-between;color:#8C8C92;font-family:var(--font-mono);font-size:9.5px">
+              <div style="display:flex;justify-content:space-between"><span>CALIBRATED PHOTO WELL</span><span style="color:#E2A13B">#09090B</span></div>
+              <div style="border:1px dashed rgba(255,255,255,0.18);border-radius:5px;padding:18px;text-align:center;color:#F3F2EE">Photograph Canvas + Optional 5-Frame Strip / Roll Tray</div>
+              <div style="text-align:center"><span style="padding:3px 10px;border-radius:99px;background:rgba(16,16,20,0.88);border:1px solid rgba(255,255,255,0.16);color:#F3F2EE;font-size:8.5px">FIT · 1:1 · STRIP · ROLL · SPLIT · CROP · 4×</span></div>
+            </div>
+            <div style="background:var(--line)"></div>
+            <div style="background:var(--rail);padding:11px;display:flex;flex-direction:column;justify-content:space-between;font-family:var(--font-mono);font-size:9px">
+              <div style="color:var(--signal)">01 / EXPOSURE + RETICLE</div>
+              <div style="color:var(--ink-2)">02 / EMULSION + 81λ + FILTERS</div>
+              <div style="color:var(--ink-2)">LAB TECH SWITCH + LEDGER</div>
+              <div style="background:var(--inv-bg);color:var(--inv-ink);text-align:center;padding:5px;border-radius:5px;font-weight:650">Export 16-bit + Recipe ↗</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">FINISH INSPECTION BAR (STATIONARY FIT / 1:1 INVARIANT)</span>
+            <span class="eyebrow-pill">ANTI-LOCKUP</span>
+          </div>
+          <div style="border:1px solid var(--line);border-radius:8px;overflow:hidden">
+            <div style="background:var(--rail);padding:9px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line)">
+              <span style="font-size:11.5px;font-weight:600;border-bottom:2px solid var(--ink);padding-bottom:3px">Adjusted</span>
+              <span style="font-size:11.5px;color:var(--ink-2)">Original</span>
+              <span style="font-size:11.5px;color:var(--ink-2)">Wipe</span>
+              <span style="font-size:11.5px;color:var(--ink-2)">4 Outputs</span>
+              <div style="flex:1"></div>
+              <div id="fitSegDemo" style="display:inline-flex;padding:2px;border-radius:6px;background:var(--elev);border:1px solid var(--line);gap:2px">
+                <button class="preset-btn active" id="fitBtnDemo" style="border:0;padding:3px 9px;font-size:10px">Fit</button>
+                <button class="preset-btn" id="oneBtnDemo" style="border:0;padding:3px 9px;font-size:10px">1:1</button>
+              </div>
+              <button class="opt-btn-secondary" id="clipBtnDemo" style="height:26px;padding:0 8px;font-size:10.5px">△ Clipping</button>
+              <button class="opt-btn-secondary" id="bypBtnDemo" style="height:26px;padding:0 8px;font-size:10.5px">◉ Bypass</button>
+            </div>
+            <div style="padding:12px;font-size:12px;color:var(--ink-2);background:var(--surface)">
+              Click <strong>Fit</strong> / <strong>1:1</strong> / <strong>Clipping</strong> / <strong>Bypass</strong> above: buttons never jump or shift horizontally, <code>Clipping</code> cleanly disables at <code>1:1</code>, <code>canvasArea</code> clips hit-testing, and leaving <code>1:1</code> immediately cancels queued native tile work.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 INTERACTIVE CONTROLS -->
+    <section class="spec-section" id="controls">
+      <div class="sec-eyebrow">
+        <span class="code">04 / INTERACTIVE OPTICAL CONTROLS</span>
+        <span class="right">DRAG, TOGGLE &amp; CLICK LIVE SPECIMENS</span>
+      </div>
+      <h2>Precision Tactile Primitives</h2>
+      <p class="sublead">
+        Replace bare OS sliders, green toggle switches, and colored primary pills with etched micrometers, monochrome anodized switches, perforated 35mm emulsion badges, and inverted CTAs.
+      </p>
+
+      <div class="grid-2">
+        <!-- Vernier Tape + Calibrated Micrometers -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">VERNIER TAPE (DRAG HORIZONTALLY)</span>
+            <span id="vernierReadout" style="font-family:var(--font-mono);font-size:12px;font-weight:600;color:var(--signal)">+0.00 EV</span>
+          </div>
+          <div class="vernier-box">
+            <canvas id="vernierCanvas" class="vernier-canvas"></canvas>
+          </div>
+
+          <div class="card-head" style="margin-top:18px;margin-bottom:6px">
+            <span class="card-eyebrow">CALIBRATED MICROMETERS (CalibratedScale / OpticalCaliperSlider)</span>
+            <button id="resetCalipers" style="font-family:var(--font-mono);font-size:10px;color:var(--signal)">RESET</button>
+          </div>
+          <div id="caliperList"></div>
+        </div>
+
+        <!-- Buttons, Switches, Tags, Ledger, Inputs -->
+        <div class="card" style="display:flex;flex-direction:column;gap:16px">
+          <div>
+            <div class="card-eyebrow" style="margin-bottom:9px">BUTTON HIERARCHY · MONOCHROME PRIMARY + REBATE GOLD ACTIVE SECONDARY</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <button class="opt-btn-primary">Apply</button>
+              <button class="opt-btn-primary">Export 16-bit + Recipe ↗</button>
+              <button class="opt-btn-primary" disabled>Disabled</button>
+              <button class="opt-btn-secondary">Cancel</button>
+              <button class="opt-btn-secondary active" id="secToggleDemo">Pinned · Active</button>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:12px;border-top:1px solid var(--line)">
+            <div>
+              <div class="card-eyebrow" style="margin-bottom:8px">OPTICAL METER SWITCH</div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <button class="meter-switch" id="labSwitch" role="switch" aria-checked="true" aria-label="Lab Tech toggle"><span class="thumb"></span></button>
+                <span style="font-size:13px;font-weight:500">Lab Tech</span>
+                <span class="eyebrow-pill" id="labSwitchTag">ACTIVE</span>
+              </div>
+            </div>
+            <div>
+              <div class="card-eyebrow" style="margin-bottom:8px">OPTICAL TAGS</div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px">
+                <span class="eyebrow-pill">DIGITAL</span>
+                <span class="eyebrow-pill">PINNED</span>
+                <span class="eyebrow-pill muted">FINISH V2</span>
+                <span class="eyebrow-pill muted">MODIFIED</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="padding-top:12px;border-top:1px solid var(--line)">
+            <div class="card-eyebrow" style="margin-bottom:8px">OPTICAL TELEMETRY LEDGER</div>
+            <div class="ledger">
+              <div class="ledger-cell"><div class="k">Manual</div><div class="v">0.00</div></div>
+              <div class="ledger-cell"><div class="k">Lab Tech</div><div class="v">+0.33</div></div>
+              <div class="ledger-cell"><div class="k">Total Film EV</div><div class="v gold">+0.33 EV</div></div>
+            </div>
+          </div>
+
+          <div style="padding-top:12px;border-top:1px solid var(--line)">
+            <div class="card-eyebrow" style="margin-bottom:8px">POLARITY-SAFE INPUT FIELD</div>
+            <input class="search-input" style="width:100%" value="Warm Portrait Print · Endura" aria-label="Proof name specimen">
+          </div>
+        </div>
+      </div>
+
+      <!-- 35mm Perforated Archival Rebate Badges -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-head">
+          <span class="card-eyebrow">35MM PERFORATED ARCHIVAL REBATE BADGES (ArchivalRebateBadge · CLICK TO SELECT)</span>
+          <span class="eyebrow-pill muted">PROCESS · ILLUMINANT · ISO</span>
+        </div>
+        <div class="grid-4" id="rebateGrid">
+          <button class="rebate-badge active" data-stock="portra400">
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="rebate-core">
+              <div class="rebate-speed">400</div>
+              <div class="rebate-meta"><span class="proc">C-41</span>5500K · NEG</div>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;text-align:left;margin-bottom:4px">Portra 400</div>
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </button>
+          <button class="rebate-badge" data-stock="cinestill800t">
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="rebate-core">
+              <div class="rebate-speed">800T</div>
+              <div class="rebate-meta"><span class="proc">CS-41</span>3200K · CINE</div>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;text-align:left;margin-bottom:4px">CineStill 800T</div>
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </button>
+          <button class="rebate-badge" data-stock="ektachrome100">
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="rebate-core">
+              <div class="rebate-speed">100</div>
+              <div class="rebate-meta"><span class="proc">E-6</span>D50 · SLIDE</div>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;text-align:left;margin-bottom:4px">Ektachrome 100</div>
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </button>
+          <button class="rebate-badge" data-stock="fp100c">
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="rebate-core">
+              <div class="rebate-speed">100</div>
+              <div class="rebate-meta"><span class="proc">INST</span>D50 · PEEL</div>
+            </div>
+            <div style="font-size:11.5px;font-weight:600;text-align:left;margin-bottom:4px">Fujifilm FP-100C</div>
+            <div class="sprockets"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 RETICLES & 81λ SPECTRAL -->
+    <section class="spec-section" id="reticles">
+      <div class="sec-eyebrow">
+        <span class="code">05 / OPTICAL RETICLES &amp; 81λ SPECTRAL SENSITIVITY</span>
+        <span class="right">INTERACTIVE CANVAS SPECIMENS</span>
+      </div>
+      <h2>Focusing-Screen Instruments</h2>
+      <p class="sublead">
+        Circular reticles always live inside a dark neutral <code>reticleWell</code> with a machined outer ring and 12-o’clock Rebate Gold calibration chevron. Read-only reticles (<code>Sensitometer</code>, <code>Tone Loupe</code>, <code>Horizon</code>) never attach drag gestures; interactive <code>Color Head</code> reticles support smooth 2D dragging directly in Warmth × Tint coordinates.
+      </p>
+
+      <div class="grid-3">
+        <!-- Color Head -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">01 / COLOR HEAD (DRAG 2D)</span>
+            <button id="resetColorHead" style="font-family:var(--font-mono);font-size:10px;color:var(--signal)">ZERO</button>
+          </div>
+          <div class="reticle-stage">
+            <canvas id="colorHeadCanvas" class="reticle-canvas interactive" width="328" height="328"></canvas>
+            <div id="colorHeadReadout" style="font-family:var(--font-mono);font-size:11.5px;font-variant-numeric:tabular-nums">W <strong style="color:var(--signal)">+0.00</strong> &nbsp;·&nbsp; T <strong style="color:var(--signal)">+0.00</strong></div>
+          </div>
+        </div>
+
+        <!-- Sensitometer -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">02 / SENSITOMETER CURVE</span>
+            <button id="toggleCurveType" class="preset-btn" style="padding:2px 7px;font-size:9.5px">C-41 NEG</button>
+          </div>
+          <div class="reticle-stage">
+            <canvas id="sensiCanvas" class="reticle-canvas" width="328" height="328"></canvas>
+            <div style="display:flex;align-items:center;gap:8px;width:100%">
+              <input type="range" id="sensiSlider" min="-30" max="30" value="0" style="flex:1;accent-color:var(--signal)">
+              <span id="sensiReadout" style="font-family:var(--font-mono);font-size:11px;color:var(--signal);min-width:54px;text-align:right">+0.0 EV</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Horizon Level -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">03 / CROP HORIZON RETICLE</span>
+            <button id="resetHorizon" style="font-family:var(--font-mono);font-size:10px;color:var(--signal)">LEVEL</button>
+          </div>
+          <div class="reticle-stage">
+            <canvas id="horizonCanvas" class="reticle-canvas" width="328" height="328"></canvas>
+            <div style="display:flex;align-items:center;gap:8px;width:100%">
+              <input type="range" id="horizonSlider" min="-150" max="150" value="24" style="flex:1;accent-color:var(--signal)">
+              <span id="horizonReadout" style="font-family:var(--font-mono);font-size:11px;color:var(--signal);min-width:50px;text-align:right">+2.4°</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="card-head">
+          <span class="card-eyebrow">81λ SPECTRAL SENSITIVITY CARD (380 – 780 NM · SpectralSensitivityCard)</span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap" id="spectralStockBtns">
+            <button class="preset-btn active" data-spec="portra">Portra 400</button>
+            <button class="preset-btn" data-spec="cinestill">CineStill 800T</button>
+            <button class="preset-btn" data-spec="velvia">Velvia 50</button>
+            <button class="preset-btn" data-spec="kodachrome">Kodachrome 64</button>
+          </div>
+        </div>
+        <div style="background:var(--reticle-well);border-radius:8px;padding:12px;border:1px solid rgba(255,255,255,0.1)">
+          <canvas id="spectralCanvas" style="width:100%;height:126px;display:block"></canvas>
+          <div class="spectrum-strip" style="height:4px;margin-top:6px;border:0"></div>
+          <div class="spectrum-ticks" style="color:#8C8C92"><span>400 nm</span><span>500 nm</span><span>600 nm</span><span>700 nm</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 MACHINED OPTICS & SPECTRAL FILTERS -->
+    <section class="spec-section" id="optics">
+      <div class="sec-eyebrow">
+        <span class="code">06 / MACHINED OPTICS &amp; SPECTRAL LENS FILTERS</span>
+        <span class="right">CLICK ANY RING TO MOUNT &amp; TRIGGER LENSREVEAL</span>
+      </div>
+      <h2>Physical Glass &amp; Knurled Bayonet Hardware</h2>
+      <p class="sublead">
+        Each spectral glass filter renders an anodized radial micro-knurled barrel, multi-layer anti-reflective coating glint, Beer-Lambert edge absorption tint, and a 12-o’clock engraved index tick that glows luminous <strong>Rebate Gold (#E2A13B)</strong> when seated. Mounting sweeps a skewed optical glass meniscus (<code>LensReveal</code>) across the frame unless Reduce Motion is active.
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-eyebrow">OPTICAL FILTER BAY (OpticalFilterBayInline)</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:10px;color:var(--ink-2);cursor:pointer">
+              <input type="checkbox" id="reduceMotionCheck" style="accent-color:var(--signal)"> REDUCE MOTION
+            </label>
+          </div>
+          <div class="filter-bay" id="filterBay"></div>
+          <div class="ledger" style="margin-top:14px" id="filterSpecLedger">
+            <div class="ledger-cell"><div class="k">Mounted Glass</div><div class="v gold" id="fName">81C Warming</div></div>
+            <div class="ledger-cell"><div class="k">Compensation</div><div class="v" id="fComp">+⅓ stop</div></div>
+            <div class="ledger-cell"><div class="k">Mired Shift</div><div class="v" id="fMired">+35 mired</div></div>
+          </div>
+        </div>
+
+        <div class="card well">
+          <div class="card-head">
+            <span class="card-eyebrow">LENSREVEAL MENISCUS WIPE SPECIMEN</span>
+            <span style="font-family:var(--font-mono);font-size:10px;color:#E2A13B">D55 SPECTRAL GLASS</span>
+          </div>
+          <div class="reveal-well">
+            <canvas id="revealCanvas" width="720" height="360"></canvas>
+            <div class="reveal-badge"><span class="gold-dot"></span><span id="revealStatus">81C MOUNTED · SPECTRAL OUTPUT</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 SECONDARY FLOWS & ANDROID CAMERA HUD -->
+    <section class="spec-section" id="flows">
+      <div class="sec-eyebrow">
+        <span class="code">07 / SECONDARY FLOWS &amp; ANDROID CAMERA VIEWFINDER</span>
+        <span class="right">POLARITY PROPAGATION &amp; DARKROOM CAMERA PIN</span>
+      </div>
+      <h2>Cohesive Secondary Surfaces</h2>
+      <p class="sublead">
+        Every modal, sheet, and popover explicitly inherits workspace polarity via <code>.environment(\.opticalLightTable, lightTable)</code> + <code>.preferredColorScheme(...)</code> on Apple and <code>LocalOpticalPalette</code> on Android. Only the live Android Camera viewfinder pins strictly to <code>DarkroomPalette</code>.
+      </p>
+
+      <div class="grid-2">
+        <!-- Secondary Sheet Specimen -->
+        <div class="card rail" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)">
+            <div>
+              <div style="font-family:var(--font-mono);font-size:9px;font-weight:600;letter-spacing:0.12em;color:var(--signal)">01 / RAW EXPOSURE BASELINE</div>
+              <div style="font-size:16px;font-weight:620;margin-top:2px">Exposure &amp; Metering</div>
+              <div style="font-size:12px;color:var(--ink-2)">Camera Exposure remains default across Mac, iPad, Android &amp; CLI.</div>
+            </div>
+            <button class="opt-btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px">Done</button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:7px;background:var(--elev);border:1px solid var(--line)">
+            <div style="text-align:center;padding:6px;border-radius:5px;background:var(--inv-bg);color:var(--inv-ink);font-size:12px;font-weight:600">Camera Exposure</div>
+            <div style="text-align:center;padding:6px;border-radius:5px;color:var(--ink-2);font-size:12px">Linear RAW (0.0 EV)</div>
+          </div>
+
+          <div class="ledger">
+            <div class="ledger-cell"><div class="k">Baseline EV</div><div class="v gold">+1.75 EV</div></div>
+            <div class="ledger-cell"><div class="k">Tone Curve</div><div class="v">v2 Catalog</div></div>
+            <div class="ledger-cell"><div class="k">EXIF Bias</div><div class="v">0.00 EV</div></div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--line)">
+            <div>
+              <div style="font-size:12.5px;font-weight:600">Auto Exposure Metering</div>
+              <div style="font-size:11px;color:var(--ink-2)">Replaces Camera Exposure baseline with scene metering</div>
+            </div>
+            <button class="meter-switch" role="switch" aria-checked="false" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')==='true'?'false':'true')"><span class="thumb"></span></button>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid var(--line)">
+            <button class="opt-btn-secondary" style="height:30px;font-size:11.5px">Reset exposure</button>
+            <button class="opt-btn-primary" style="height:30px;font-size:11.5px">Apply</button>
+          </div>
+        </div>
+
+        <!-- Android Optical Viewfinder Specimen -->
+        <div class="camera-phone">
+          <div class="cam-top">
+            <span style="color:#E2A13B">01 / OPTICAL VIEWFINDER · PINNED DARKROOM</span>
+            <span style="color:#8C8C92">DNG + sRGB CURVE</span>
+          </div>
+          <div class="cam-finder">
+            <div class="cam-bracket tl"></div>
+            <div class="cam-bracket tr"></div>
+            <div class="cam-bracket bl"></div>
+            <div class="cam-bracket br"></div>
+            <div class="cam-tick-h top"></div>
+            <div class="cam-tick-h bot"></div>
+            <div class="cam-tick-v left"></div>
+            <div class="cam-tick-v right"></div>
+            <div class="cam-cross"></div>
+            <div style="position:absolute;top:14px;left:50%;transform:translateX(-50%);padding:3px 9px;border-radius:99px;background:rgba(10,10,12,0.78);border:1px solid rgba(255,255,255,0.14);font-family:var(--font-mono);font-size:9px;color:#F3F2EE">24MM · 4:3 · RAW+FCP</div>
+            <div style="position:absolute;bottom:14px;right:14px;padding:3px 8px;border-radius:5px;background:rgba(10,10,12,0.78);border:1px solid rgba(226,161,59,0.45);font-family:var(--font-mono);font-size:9px;color:#E2A13B">● 81C MOUNTED</div>
+          </div>
+          <div class="cam-telemetry">
+            <div><span>SHUTTER</span><strong>1/250s</strong></div>
+            <div><span>ISO</span><strong>100</strong></div>
+            <div><span>EV BIAS</span><strong class="gold">+0.00</strong></div>
+            <div><span>STOCK</span><strong>PORTRA 400</strong></div>
+          </div>
+          <div class="cam-deck">
+            <div style="width:40px;height:40px;border-radius:7px;background:#1B1B20;border:1px solid rgba(255,255,255,0.15);display:grid;place-items:center;font-family:var(--font-mono);font-size:9px;color:#8C8C92">ROLL</div>
+            <div class="shutter-ring"><div class="shutter-core"></div></div>
+            <div style="width:40px;height:40px;border-radius:50%;background:#141418;border:1px solid rgba(226,161,59,0.65);display:grid;place-items:center;font-family:var(--font-mono);font-size:9.5px;color:#E2A13B;font-weight:600">81C</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 DO / DON'T GUARDRAILS -->
+    <section class="spec-section" id="guardrails">
+      <div class="sec-eyebrow">
+        <span class="code">08 / VISUAL DO &amp; DON’T GUARDRAILS</span>
+        <span class="right">PERMANENT REGRESSION RULES</span>
+      </div>
+      <h2>Standards Enforcement by Example</h2>
+      <p class="sublead">
+        Concrete visual rules derived from real engineering and design regressions across Mac, iPad, and Android.
+      </p>
+
+      <div class="dodont">
+        <div class="rule-box do">
+          <div class="rule-bar"><span>✓ DO · MONOCHROME CTA + REBATE GOLD FIDUCIAL</span><span>SIGNATURE RULE</span></div>
+          <div class="rule-demo">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <span style="font-family:var(--font-mono);font-size:12px;color:var(--signal);font-weight:600">● -0.50 EV ACTIVE</span>
+              <div style="display:flex;gap:8px">
+                <button class="opt-btn-secondary" style="height:30px;font-size:12px">Cancel</button>
+                <button class="opt-btn-primary" style="height:30px;font-size:12px">Apply</button>
+              </div>
+            </div>
+          </div>
+          <div class="rule-note">Primary actions invert cleanly (<code>invBg/invInk</code>); Rebate Gold marks only the measurement readout and fiducial dot.</div>
+        </div>
+        <div class="rule-box dont">
+          <div class="rule-bar"><span>✕ DON’T · COLORED / CORAL PRIMARY CTA PILLS</span><span>FORBIDDEN</span></div>
+          <div class="rule-demo">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <span style="font-family:var(--font-mono);font-size:12px;color:#FF7852">● -0.50 EV</span>
+              <div style="display:flex;gap:8px">
+                <button class="opt-btn-secondary" style="height:30px;font-size:12px">Cancel</button>
+                <button style="height:30px;padding:0 15px;border-radius:99px;background:#FF7852;color:#0A0A0C;font-size:12px;font-weight:700">Apply</button>
+              </div>
+            </div>
+          </div>
+          <div class="rule-note">Never use legacy coral/orange (<code>#FF7852</code>, <code>#E8623C</code>, <code>.orange</code>) or Rebate Gold as a filled primary button pill.</div>
+        </div>
+      </div>
+
+      <div class="dodont">
+        <div class="rule-box do">
+          <div class="rule-bar"><span>✓ DO · INLINE 3-ZONE TOP BAR</span><span>ANTI-OVERLAP</span></div>
+          <div class="rule-demo">
+            <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:7px;background:var(--rail);border:1px solid var(--line);font-size:11px">
+              <span>‹ Roll</span>
+              <span style="width:1px;height:14px;background:var(--line)"></span>
+              <span style="font-family:var(--font-mono);padding:2px 6px;border-radius:4px;background:var(--elev)">‹ 01/12 ›</span>
+              <span style="flex:1"></span>
+              <strong style="border-bottom:2px solid var(--ink)">Develop</strong>
+              <span style="color:var(--ink-2)">Output</span>
+              <span style="color:var(--ink-2)">Finish</span>
+              <span style="flex:1"></span>
+              <span style="color:var(--ink-2)">↑</span>
+            </div>
+          </div>
+          <div class="rule-note">Anchor frame pagination beside Back and place stages inline between spacers; drop cleanly to Row 2 on narrow widths.</div>
+        </div>
+        <div class="rule-box dont">
+          <div class="rule-bar"><span>✕ DON’T · OVERLAY STAGES OVER PAGINATION</span><span>COLLISION BUG</span></div>
+          <div class="rule-demo">
+            <div style="position:relative;display:flex;align-items:center;padding:8px 10px;border-radius:7px;background:var(--rail);border:1px solid var(--line);font-size:11px">
+              <span>‹ Roll</span>
+              <span style="flex:1"></span>
+              <span style="font-family:var(--font-mono);padding:2px 6px;border-radius:4px;background:var(--elev);opacity:0.7">‹ 01 / 12 ›</span>
+              <span style="flex:1"></span>
+              <span style="color:var(--ink-2)">↑</span>
+              <div style="position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:10px;color:var(--danger);font-weight:700;background:rgba(224,82,70,0.16);padding:2px 6px;border-radius:4px">
+                <span>Develop</span><span>Output</span><span>Finish</span>
+              </div>
+            </div>
+          </div>
+          <div class="rule-note">A centered <code>.overlay</code> / <code>ZStack</code> collides directly with centered roll counters on 11-inch iPad landscape and compact Mac windows.</div>
+        </div>
+      </div>
+
+      <div class="dodont">
+        <div class="rule-box do">
+          <div class="rule-bar"><span>✓ DO · NEUTRAL PHOTO WELL IN LIGHT TABLE</span><span>COLOR ACCURACY</span></div>
+          <div class="rule-demo">
+            <div style="display:grid;grid-template-columns:1.4fr 1fr;border-radius:7px;overflow:hidden;border:1px solid rgba(20,20,24,0.18)">
+              <div style="background:#0B0B0D;padding:14px;display:grid;place-items:center"><div style="width:70px;height:44px;border-radius:3px;background:linear-gradient(135deg,#c9864c,#334e68)"></div></div>
+              <div style="background:#F5F3EE;color:#141418;padding:10px;font-family:var(--font-mono);font-size:9.5px"><div style="color:#A6690B;font-weight:700">01 / EXPOSURE</div><div style="margin-top:4px">+0.00 EV</div></div>
+            </div>
+          </div>
+          <div class="rule-note">Baryta cream chrome frames the controls, while <code>photoWell</code> stays neutral <code>#0B0B0D</code> so shadows and highlights read true.</div>
+        </div>
+        <div class="rule-box dont">
+          <div class="rule-bar"><span>✕ DON’T · WHITE SURROUND OR DARK-ONLY MODALS</span><span>POLARITY BUG</span></div>
+          <div class="rule-demo">
+            <div style="display:grid;grid-template-columns:1.4fr 1fr;border-radius:7px;overflow:hidden;border:1px solid rgba(20,20,24,0.18)">
+              <div style="background:#FFFFFF;padding:14px;display:grid;place-items:center"><div style="width:70px;height:44px;border-radius:3px;background:linear-gradient(135deg,#c9864c,#334e68)"></div></div>
+              <div style="background:#141418;color:#FFFFFF;padding:10px;font-family:var(--font-mono);font-size:9.5px"><div>UNPROPAGATED</div><div style="margin-top:4px;opacity:0.65">DARK SHEET</div></div>
+            </div>
+          </div>
+          <div class="rule-note">Never wash out the photo on pure white, and never omit <code>.environment(\.opticalLightTable, lightTable)</code> on sheets or popovers.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 09 CROSS-PLATFORM MAP -->
+    <section class="spec-section" id="matrix">
+      <div class="sec-eyebrow">
+        <span class="code">09 / CROSS-PLATFORM COMPONENT &amp; FILE MATRIX</span>
+        <span class="right">FILTER BY SYMBOL OR PLATFORM</span>
+      </div>
+      <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px">
+        <div>
+          <h2 style="margin-bottom:4px">Canonical Codebase Map</h2>
+          <p class="sublead" style="margin:0">Reuse these primitives before introducing new controls. Keep Mac, iPad, and Android aligned.</p>
+        </div>
+        <input class="search-input" id="matrixSearch" type="search" placeholder="Filter components, files, tokens…">
+      </div>
+
+      <div class="table-wrap">
+        <table class="spec-table" id="matrixTable">
+          <thead>
+            <tr>
+              <th>Component / Concept</th>
+              <th>Apple (Mac &amp; iPad)</th>
+              <th>Android (Compose)</th>
+              <th>Required Standard</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Palette &amp; Polarity</strong></td><td><code>OpticalPalette</code>, <code>@Environment(\.opticalLightTable)</code><br><span style="color:var(--ink-2);font-size:11px">native/Brand.swift</span></td><td><code>OpticalPalette</code>, <code>LocalOpticalPalette</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/Theme.kt</span></td><td>Source every chrome/ink/signal token from active palette; lock photo well dark.</td></tr>
+            <tr><td><strong>Mode Toggle</strong></td><td><code>OpticalModeToggle</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>OpticalModeToggleButton</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Present in top bar &amp; Finish header; propagates to all sheets &amp; popovers.</td></tr>
+            <tr><td><strong>Sheet &amp; Section Headers</strong></td><td><code>OpticalSheetHeader</code>, <code>OpticalSectionHeader</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>OpticalSectionHeader</code> + sheet top ledger<br><span style="color:var(--ink-2);font-size:11px">android/.../ui/DarkroomSheets.kt</span></td><td>Numbered monospaced eyebrow (<code>01 / ...</code>), title, subtitle, hairline divider.</td></tr>
+            <tr><td><strong>Primary &amp; Secondary CTAs</strong></td><td><code>OpticalPrimaryButton</code>, <code>OpticalSecondaryButton</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td>Monochrome <code>invBg/invInk</code> buttons, <code>OpticalPill</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Primary = inverted monochrome; Secondary active highlights in Rebate Gold.</td></tr>
+            <tr><td><strong>Calibrated Micrometers</strong></td><td><code>VernierTape</code>, <code>VernierRangeBar</code>, <code>CalibratedScale</code><br><span style="color:var(--ink-2);font-size:11px">native/Brand.swift</span></td><td><code>OpticalCaliperSlider</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Etched tick scales with Rebate Gold index needle; replace bare OS sliders.</td></tr>
+            <tr><td><strong>Circular Reticles</strong></td><td><code>OpticalReticleView</code> (<code>.sensitometer</code>, <code>.colorHead</code>, <code>.toneLoupe</code>, <code>.horizon</code>)<br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>OpticalReticle</code> (<code>ReticleMode.*</code>)<br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Dark <code>reticleWell</code>; read-only reticles must not attach drag gestures.</td></tr>
+            <tr><td><strong>35mm Rebate Badges</strong></td><td><code>ArchivalRebateBadge</code>, <code>OpticalCompactRebateBadge</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>ArchivalRebateBadge</code>, <code>stockRebateMeta</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Sprocket-perforated emulsion stamp showing process, illuminant &amp; ISO.</td></tr>
+            <tr><td><strong>81λ Spectral Curves</strong></td><td><code>SpectralSensitivityCard</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>SpectralSensitivityCard</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Continuous 380–780 nm RGB sensitivity curves over dark well.</td></tr>
+            <tr><td><strong>Machined Spectral Filters</strong></td><td><code>FilterRing</code>, <code>OpticalFilterBayInline</code>, <code>SpectralFilters</code>, <code>LensReveal</code>, <code>FilterDataSheet</code><br><span style="color:var(--ink-2);font-size:11px">native/SpectralFilters.swift · FilterDataSheet.swift</span></td><td><code>MachinedFilterRing</code>, <code>OpticalFilterBayInline</code>, <code>SpectralFiltersMount</code>, <code>LensRevealOverlay</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/SpectralFiltersUi.kt</span></td><td>Radial knurling, AR glint, 12-o’clock Rebate Gold tick, meniscus reveal wipe.</td></tr>
+            <tr><td><strong>Floating Inspection Dock</strong></td><td><code>OpticalFloatingDock</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>OpticalFloatingDock</code>, <code>OpticalDockButton</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Smoked dark glass capsule over <code>photoWell</code> with crisp inverted active pill.</td></tr>
+            <tr><td><strong>Meter Switch &amp; Ledger</strong></td><td><code>OpticalMeterSwitch</code>, <code>OpticalLedger</code>, <code>OpticalCard</code>, <code>OpticalTag</code><br><span style="color:var(--ink-2);font-size:11px">native/OpticalInstrument.swift</span></td><td><code>OpticalMeterSwitch</code>, <code>OpticalLedger</code>, <code>opticalTextFieldColors</code><br><span style="color:var(--ink-2);font-size:11px">android/.../ui/OpticalInstrument.kt</span></td><td>Anodized monochrome switch &amp; tabular readout strips across all flows.</td></tr>
+            <tr><td><strong>Installed Popovers (Mac)</strong></td><td><code>FilmControlPopover</code>, <code>LabReadoutPopover</code>, <code>ParameterEditorPopover</code><br><span style="color:var(--ink-2);font-size:11px">native/Controls.swift</span></td><td><code>ModalBottomSheet</code> containers<br><span style="color:var(--ink-2);font-size:11px">android/.../ui/DarkroomSheets.kt</span></td><td>Never render computed sub-views of uninstalled SwiftUI structs inside popovers.</td></tr>
+            <tr><td><strong>Camera Viewfinder HUD</strong></td><td><em>Desktop &amp; iPad are darkroom editors</em></td><td><code>CameraScreen.kt</code> + read-only telemetry in <code>SpectralCameraController.kt</code></td><td>Pinned to <code>DarkroomPalette</code>; never alter <code>ViewfinderCalibration.kt</code> IEC sRGB curve.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const html = document.documentElement;
+  const polarityBtn = document.getElementById('polarityToggle');
+  const polarityLabel = document.getElementById('polarityLabel');
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('theme') === 'lighttable') {
+    html.setAttribute('data-theme', 'lighttable');
+    polarityLabel.textContent = 'D50 LIGHT TABLE';
+  }
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+
+  function isLight() { return html.getAttribute('data-theme') === 'lighttable'; }
+  function cssVar(name) { return getComputedStyle(html).getPropertyValue(name).trim(); }
+
+  polarityBtn.addEventListener('click', () => {
+    const next = isLight() ? 'darkroom' : 'lighttable';
+    html.setAttribute('data-theme', next);
+    polarityLabel.textContent = next === 'lighttable' ? 'D50 LIGHT TABLE' : 'DARKROOM';
+    redrawAllCanvases();
+  });
+
+  /* Scrollspy for left TOC */
+  const tocLinks = Array.from(document.querySelectorAll('#tocNav a'));
+  const sections = tocLinks.map(a => document.querySelector(a.getAttribute('href')));
+  const obs = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = '#' + entry.target.id;
+        tocLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === id));
+      }
+    });
+  }, { rootMargin: '-18% 0px -70% 0px' });
+  sections.forEach(s => s && obs.observe(s));
+
+  /* 01 Color Swatches */
+  const swatches = [
+    { name: 'Window Chrome', dark: '#0A0A0C', light: '#F0EEE8', dInk: '#F3F2EE', lInk: '#141418', apple: 'p.bg', android: 'bg', role: 'Primary workspace ground' },
+    { name: 'Instrument Rail', dark: '#0F0F12', light: '#F5F3EE', dInk: '#F3F2EE', lInk: '#141418', apple: 'p.rail', android: 'rail', role: 'Top bar, inspector rail, sheets' },
+    { name: 'Card Surface', dark: '#141418', light: '#EBE8E0', dInk: '#F3F2EE', lInk: '#141418', apple: 'p.surface', android: 'surface', role: 'OpticalCard, inputs, list rows' },
+    { name: 'Control Well', dark: '#1B1B20', light: '#E3E0D7', dInk: '#F3F2EE', lInk: '#141418', apple: 'p.elevated', android: 'elev', role: 'Segmented wells, recessed pills' },
+    { name: 'Photo Well (Locked)', dark: '#09090B', light: '#0B0B0D', dInk: '#E2A13B', lInk: '#E2A13B', apple: 'p.photoWell', android: 'well', role: 'Invariant neutral photo surround' },
+    { name: 'Primary Ink', dark: '#F3F2EE', light: '#141418', dInk: '#0A0A0C', lInk: '#F5F3EE', apple: 'p.ink', android: 'ink', role: 'Primary typography & active rules' },
+    { name: 'Secondary Ink', dark: '#8C8C92', light: '#61605B', dInk: '#0A0A0C', lInk: '#F5F3EE', apple: 'p.inkSecondary', android: 'ink2', role: 'Labels, captions, inactive tabs' },
+    { name: 'Primary CTA (Inverted)', dark: '#F3F2EE', light: '#141418', dInk: '#0A0A0C', lInk: '#F5F3EE', apple: 'p.invBg / p.invInk', android: 'invBg / invInk', role: 'Apply, Export, Save, Create, Mount' },
+    { name: 'Rebate Gold Signal', dark: '#E2A13B', light: '#A6690B', dInk: '#0A0A0C', lInk: '#F5F3EE', apple: 'p.signal', android: 'signal', role: 'Fiducials, needles, chevrons, active ticks' },
+    { name: 'Spectral Curve Rays', dark: '#FF8660', light: '#D64E34', dInk: '#0A0A0C', lInk: '#F5F3EE', apple: 'redRay / greenRay / blueRay', android: 'curveRed / Green / Blue', role: '81λ spectral & H&D curve channels', triDark: ['#FF8660','#74E7BF','#5EBDFF'], triLight: ['#D64E34','#20986C','#2672D2'] },
+  ];
+  const swatchGrid = document.getElementById('swatchGrid');
+  swatches.forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = 'swatch';
+    btn.type = 'button';
+    const splitHtml = s.triDark
+      ? `<div class="swatch-split">
+          <div style="background:linear-gradient(180deg, ${s.triDark[0]} 0 33.3%, ${s.triDark[1]} 33.3% 66.6%, ${s.triDark[2]} 66.6% 100%);color:#0A0A0C"><span>DARK</span><span>R·G·B</span></div>
+          <div style="background:linear-gradient(180deg, ${s.triLight[0]} 0 33.3%, ${s.triLight[1]} 33.3% 66.6%, ${s.triLight[2]} 66.6% 100%);color:#F5F3EE"><span>D50</span><span>R·G·B</span></div>
+        </div>`
+      : `<div class="swatch-split">
+          <div style="background:${s.dark};color:${s.dInk}"><span>DARK</span><span>${s.dark}</span></div>
+          <div style="background:${s.light};color:${s.lInk}"><span>D50</span><span>${s.light}</span></div>
+        </div>`;
+    btn.innerHTML = `
+      ${splitHtml}
+      <div class="swatch-body">
+        <div class="swatch-name">${s.name}</div>
+        <div class="swatch-tokens">Apple: ${s.apple}<br>Android: ${s.android}</div>
+        <div class="swatch-role">${s.role}</div>
+      </div>`;
+    btn.addEventListener('click', () => {
+      const hex = isLight() ? s.light : s.dark;
+      if (navigator.clipboard) navigator.clipboard.writeText(hex).catch(() => {});
+      showToast(`Copied ${s.name} · ${hex}`);
+    });
+    swatchGrid.appendChild(btn);
+  });
+
+  /* 02 Typography EV Scrub */
+  const typeEvSlider = document.getElementById('typeEvSlider');
+  const typeEvDemo = document.getElementById('typeEvDemo');
+  typeEvSlider.addEventListener('input', () => {
+    const v = Number(typeEvSlider.value) / 100;
+    const sign = v >= 0 ? '+' : '';
+    typeEvDemo.innerHTML = `${sign}${v.toFixed(2)}<small>EV</small>`;
+  });
+
+  /* 03 Top Bar Responsive Simulator */
+  const widthSlider = document.getElementById('widthSlider');
+  const widthReadout = document.getElementById('widthReadout');
+  const simDevice = document.getElementById('simDevice');
+  const simRow1 = document.getElementById('simRow1');
+  const simRow2 = document.getElementById('simRow2');
+  const simWellMeta = document.getElementById('simWellMeta');
+  const presetBtns = Array.from(document.querySelectorAll('.sim-controls .preset-btn'));
+
+  function renderSimBar(w) {
+    widthReadout.textContent = `${w} pt`;
+    const scaled = Math.max(320, Math.min(1060, Math.round(w * 0.84)));
+    simDevice.style.width = `${scaled}px`;
+    const separate = w < 1080;
+    const showRollName = w > 940 || (separate && w > 650);
+    const backHtml = `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap">‹ ${showRollName ? 'Kyoto Roll 04' : ''}</span>`;
+    const counterHtml = `<span class="sim-counter"><span>‹</span><span class="pill">04 <span style="opacity:0.55">/ 36</span> ▾</span><span>›</span></span>`;
+    const stagesHtml = `<span class="sim-stages"><span class="st on">Develop</span><span class="st">Output</span><span class="st">Finish</span></span>`;
+    const actionsHtml = `<span class="sim-icons">${w >= 680 ? '<span>◫</span><span>◧</span><span style="opacity:0.3">|</span><span>↶</span><span>↷</span><span>⚑</span><span style="opacity:0.3">|</span><span style="padding:2px 6px;border-radius:99px;border:1px solid var(--line-strong);font-size:9px">' + (isLight() ? 'D50' : 'DARK') + '</span>' : '<span>↶</span><span>↷</span><span>⚑</span>'}<span style="padding:3px 7px;border-radius:5px;background:var(--inv-bg);color:var(--inv-ink);font-weight:650">↗</span></span>`;
+
+    if (!separate) {
+      simRow1.innerHTML = `${backHtml}<span class="v-rule" style="height:16px"></span>${counterHtml}<span style="flex:1;min-width:8px"></span>${stagesHtml}<span style="flex:1;min-width:8px"></span>${actionsHtml}`;
+      simRow2.style.display = 'none';
+      const slack = Math.max(24, w - 896);
+      simWellMeta.firstElementChild.textContent = `SINGLE-ROW INLINE HSTACK (${w} pt ≥ 1080 pt) · ~${slack} pt CLEARANCE · ZERO OVERLAY`;
+    } else {
+      simRow1.innerHTML = `${backHtml}<span style="flex:1"></span>${actionsHtml}`;
+      simRow2.style.display = 'flex';
+      simRow2.style.flexDirection = w < 490 ? 'column' : 'row';
+      simRow2.style.height = w < 490 ? '74px' : '42px';
+      simRow2.style.padding = w < 490 ? '6px 12px' : '0 14px';
+      simRow2.innerHTML = `${counterHtml}${stagesHtml}`;
+      simWellMeta.firstElementChild.textContent = `TWO-ROW FALLBACK (${w} pt < 1080 pt) · PAGINATION & STAGES SEPARATED CLEANLY`;
+    }
+    presetBtns.forEach(b => b.classList.toggle('active', Number(b.dataset.w) === w));
+  }
+  widthSlider.addEventListener('input', () => renderSimBar(Number(widthSlider.value)));
+  presetBtns.forEach(b => b.addEventListener('click', () => {
+    widthSlider.value = b.dataset.w;
+    renderSimBar(Number(b.dataset.w));
+  }));
+
+  /* Finish Fit / 1:1 / Clipping / Bypass demo */
+  const fitBtnDemo = document.getElementById('fitBtnDemo');
+  const oneBtnDemo = document.getElementById('oneBtnDemo');
+  const clipBtnDemo = document.getElementById('clipBtnDemo');
+  const bypBtnDemo = document.getElementById('bypBtnDemo');
+  function setInspect1to1(on) {
+    fitBtnDemo.classList.toggle('active', !on);
+    oneBtnDemo.classList.toggle('active', on);
+    clipBtnDemo.disabled = on;
+    if (on) clipBtnDemo.classList.remove('active');
+  }
+  fitBtnDemo.addEventListener('click', () => setInspect1to1(false));
+  oneBtnDemo.addEventListener('click', () => setInspect1to1(true));
+  clipBtnDemo.addEventListener('click', () => clipBtnDemo.classList.toggle('active'));
+  bypBtnDemo.addEventListener('click', () => bypBtnDemo.classList.toggle('active'));
+
+  /* 04 Interactive Vernier Tape */
+  const vernierCanvas = document.getElementById('vernierCanvas');
+  const vernierReadout = document.getElementById('vernierReadout');
+  let vernierVal = 0.0;
+  function drawVernier() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = vernierCanvas.getBoundingClientRect();
+    const w = Math.max(240, rect.width), h = 54;
+    vernierCanvas.width = Math.round(w * dpr);
+    vernierCanvas.height = Math.round(h * dpr);
+    const ctx = vernierCanvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    const ink = cssVar('--ink'), ink2 = cssVar('--ink-2'), sig = cssVar('--signal');
+    const midX = w / 2, stepPx = Math.max(54, Math.min(84, w / 5.4));
+    const minorStep = 0.1;
+
+    for (let k = -30; k <= 30; k++) {
+      const v = k * minorStep;
+      const x = midX + ((v - vernierVal) / 0.5) * stepPx;
+      if (x < -16 || x > w + 16) continue;
+      const fade = Math.min(1, Math.max(0, Math.min(x, w - x) / 28));
+      const isMajor = k % 5 === 0;
+      const isZero = k === 0;
+      const th = isMajor ? 14 : 6;
+      const tw = isZero ? 1.6 : (isMajor ? 1.2 : 0.9);
+      ctx.globalAlpha = (isMajor ? 0.9 : 0.34) * fade;
+      ctx.fillStyle = ink;
+      ctx.fillRect(x - tw / 2, 16, tw, th);
+
+      if (isMajor && fade > 0.18) {
+        const near = Math.abs(v - vernierVal) < 0.08;
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = near ? ink : ink2;
+        ctx.font = `${near ? '600' : '400'} 10.5px ${cssVar('--font-mono')}`;
+        ctx.textAlign = 'center';
+        const lbl = v === 0 ? '0' : (v > 0 ? `+${v.toFixed(1).replace('.0','')}` : v.toFixed(1).replace('.0',''));
+        ctx.fillText(lbl, x, 46);
+      }
+    }
+    ctx.globalAlpha = 1;
+    // Fixed centered Rebate Gold index chevron + hairline
+    ctx.fillStyle = sig;
+    ctx.beginPath();
+    ctx.moveTo(midX - 4.5, 2);
+    ctx.lineTo(midX + 4.5, 2);
+    ctx.lineTo(midX, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(midX - 0.85, 6, 1.7, 26);
+
+    const sign = vernierVal >= 0 ? '+' : '';
+    vernierReadout.textContent = `${sign}${vernierVal.toFixed(2)} EV`;
+  }
+  let vDrag = null;
+  vernierCanvas.addEventListener('pointerdown', e => {
+    vernierCanvas.setPointerCapture(e.pointerId);
+    vDrag = { x: e.clientX, val: vernierVal };
+  });
+  vernierCanvas.addEventListener('pointermove', e => {
+    if (!vDrag) return;
+    const stepPx = Math.max(54, Math.min(84, vernierCanvas.getBoundingClientRect().width / 5.4));
+    const next = vDrag.val - ((e.clientX - vDrag.x) / stepPx) * 0.5;
+    vernierVal = Math.max(-3, Math.min(3, Math.round(next * 20) / 20));
+    drawVernier();
+  });
+  vernierCanvas.addEventListener('pointerup', () => { vDrag = null; });
+  vernierCanvas.addEventListener('dblclick', () => { vernierVal = 0; drawVernier(); });
+
+  /* 04 Interactive Calibrated Micrometers */
+  const calipers = [
+    { name: 'Digital Exposure', min: -2, max: 2, val: -0.5, def: 0, fmt: v => `${v >= 0 ? '+' : ''}${v.toFixed(2)} EV` },
+    { name: 'Midtones', min: -100, max: 100, val: 0, def: 0, fmt: v => `${v >= 0 ? '+' : ''}${Math.round(v)}` },
+    { name: 'Contrast', min: -100, max: 100, val: 14, def: 0, fmt: v => `${v >= 0 ? '+' : ''}${Math.round(v)}` },
+  ];
+  const caliperList = document.getElementById('caliperList');
+  const caliperRefs = [];
+  calipers.forEach((c) => {
+    const row = document.createElement('div');
+    row.className = 'caliper-row';
+    row.innerHTML = `
+      <div class="caliper-label"><span class="pip"></span><span>${c.name}</span></div>
+      <canvas class="caliper-canvas"></canvas>
+      <div class="caliper-val"></div>`;
+    caliperList.appendChild(row);
+    const label = row.querySelector('.caliper-label');
+    const canvas = row.querySelector('canvas');
+    const valBox = row.querySelector('.caliper-val');
+
+    function draw() {
+      const hot = Math.abs(c.val - c.def) > 0.005;
+      label.classList.toggle('hot', hot);
+      valBox.classList.toggle('hot', hot);
+      valBox.textContent = c.fmt(c.val);
+
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(120, canvas.getBoundingClientRect().width), h = 28;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const pad = 7, usable = w - pad * 2;
+      const ink = cssVar('--ink'), sig = cssVar('--signal');
+      const totalTicks = 20;
+      for (let i = 0; i <= totalTicks; i++) {
+        const t = i / totalTicks;
+        const x = pad + t * usable;
+        const isMajor = i % 5 === 0;
+        const isCenter = i === 10;
+        ctx.fillStyle = ink;
+        ctx.globalAlpha = isCenter ? 0.85 : (isMajor ? 0.55 : 0.22);
+        const th = isCenter ? 13 : (isMajor ? 10 : 5.5);
+        ctx.fillRect(x - 0.5, (h - th) / 2, 1, th);
+      }
+      ctx.globalAlpha = 1;
+      const frac = (c.val - c.min) / (c.max - c.min);
+      const nx = pad + frac * usable;
+      ctx.fillStyle = hot ? sig : ink;
+      ctx.beginPath();
+      ctx.moveTo(nx - 3.6, 2);
+      ctx.lineTo(nx + 3.6, 2);
+      ctx.lineTo(nx, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(nx - 0.8, 6, 1.6, h - 9);
+    }
+
+    function updateFromClient(clientX) {
+      const r = canvas.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (clientX - r.left - 7) / Math.max(1, r.width - 14)));
+      const raw = c.min + frac * (c.max - c.min);
+      c.val = c.max === 2 ? Math.round(raw * 20) / 20 : Math.round(raw);
+      draw();
+    }
+    let dragging = false;
+    canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); dragging = true; updateFromClient(e.clientX); });
+    canvas.addEventListener('pointermove', e => { if (dragging) updateFromClient(e.clientX); });
+    canvas.addEventListener('pointerup', () => { dragging = false; });
+    canvas.addEventListener('dblclick', () => { c.val = c.def; draw(); });
+    caliperRefs.push(draw);
+  });
+  document.getElementById('resetCalipers').addEventListener('click', () => {
+    calipers.forEach(c => c.val = c.def);
+    caliperRefs.forEach(fn => fn());
+  });
+
+  /* Switch, Secondary Toggle, Rebate Grid */
+  const labSwitch = document.getElementById('labSwitch');
+  const labSwitchTag = document.getElementById('labSwitchTag');
+  labSwitch.addEventListener('click', () => {
+    const on = labSwitch.getAttribute('aria-checked') !== 'true';
+    labSwitch.setAttribute('aria-checked', String(on));
+    labSwitchTag.textContent = on ? 'ACTIVE' : 'OFF';
+    labSwitchTag.classList.toggle('muted', !on);
+  });
+  const secToggleDemo = document.getElementById('secToggleDemo');
+  secToggleDemo.addEventListener('click', () => {
+    const on = secToggleDemo.classList.toggle('active');
+    secToggleDemo.textContent = on ? 'Pinned · Active' : 'Pin Proof';
+  });
+  const rebateBtns = Array.from(document.querySelectorAll('#rebateGrid .rebate-badge'));
+  rebateBtns.forEach(b => b.addEventListener('click', () => {
+    rebateBtns.forEach(x => x.classList.toggle('active', x === b));
+  }));
+
+  /* 05 Reticles (Color Head, Sensitometer, Horizon) */
+  let chW = 0.06, chT = -0.04;
+  const chCanvas = document.getElementById('colorHeadCanvas');
+  const chReadout = document.getElementById('colorHeadReadout');
+  function drawReticleShell(ctx, s, label) {
+    const cx = s / 2, cy = s / 2, r = s * 0.45;
+    ctx.clearRect(0, 0, s, s);
+    ctx.fillStyle = cssVar('--reticle-well');
+    ctx.beginPath(); ctx.arc(cx, cy, r + 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.stroke();
+    // 36 fine tick marks
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 - Math.PI / 2;
+      const major = i % 9 === 0;
+      const r1 = r - (major ? 10 : 5);
+      ctx.strokeStyle = major ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = major ? 1.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      ctx.stroke();
+    }
+    // 12 o'clock Rebate Gold chevron
+    ctx.fillStyle = '#E2A13B';
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, cy - r - 4);
+    ctx.lineTo(cx + 6, cy - r - 4);
+    ctx.lineTo(cx, cy - r + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = `600 15px ${cssVar('--font-mono')}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label, cx, cy + r - 18);
+    return { cx, cy, r: r - 14 };
+  }
+
+  function drawColorHead() {
+    const ctx = chCanvas.getContext('2d');
+    const { cx, cy, r } = drawReticleShell(ctx, 328, 'COLOR HEAD');
+    // Subtle concentric rings + crosshairs
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1.2;
+    [0.36, 0.72].forEach(k => { ctx.beginPath(); ctx.arc(cx, cy, r * k, 0, Math.PI * 2); ctx.stroke(); });
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
+    ctx.stroke();
+    // Cardinal G / W / M / C tags
+    ctx.font = `700 17px ${cssVar('--font-mono')}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#74E7BF'; ctx.fillText('G', cx, cy - r + 14);
+    ctx.fillStyle = '#E076D2'; ctx.fillText('M', cx, cy + r - 38);
+    ctx.fillStyle = '#5EBDFF'; ctx.fillText('C', cx - r + 15, cy);
+    ctx.fillStyle = '#E2A13B'; ctx.fillText('W', cx + r - 15, cy);
+
+    const px = cx + (chW / 0.6) * (r * 0.78);
+    const py = cy - (chT / 0.45) * (r * 0.78);
+    ctx.strokeStyle = 'rgba(226,161,59,0.55)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+    ctx.strokeStyle = '#E2A13B'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(px, py, 11, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#E2A13B';
+    ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
+
+    const sw = chW >= 0 ? '+' : '', st = chT >= 0 ? '+' : '';
+    chReadout.innerHTML = `W <strong style="color:var(--signal)">${sw}${chW.toFixed(2)}</strong> &nbsp;·&nbsp; T <strong style="color:var(--signal)">${st}${chT.toFixed(2)}</strong>`;
+  }
+  let chDrag = false;
+  function updateColorHead(e) {
+    const rect = chCanvas.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+    const ny = -(((e.clientY - rect.top) / rect.height - 0.5) * 2);
+    const mag = Math.hypot(nx, ny);
+    const scale = mag > 0.78 ? 0.78 / mag : 1;
+    chW = Math.max(-0.6, Math.min(0.6, ((nx * scale) / 0.78) * 0.6));
+    chT = Math.max(-0.45, Math.min(0.45, ((ny * scale) / 0.78) * 0.45));
+    drawColorHead();
+  }
+  chCanvas.addEventListener('pointerdown', e => { chCanvas.setPointerCapture(e.pointerId); chDrag = true; updateColorHead(e); });
+  chCanvas.addEventListener('pointermove', e => { if (chDrag) updateColorHead(e); });
+  chCanvas.addEventListener('pointerup', () => { chDrag = false; });
+  document.getElementById('resetColorHead').addEventListener('click', () => { chW = 0; chT = 0; drawColorHead(); });
+
+  /* Sensitometer Reticle */
+  let isSlideCurve = false;
+  const sensiCanvas = document.getElementById('sensiCanvas');
+  const sensiSlider = document.getElementById('sensiSlider');
+  const sensiReadout = document.getElementById('sensiReadout');
+  const toggleCurveBtn = document.getElementById('toggleCurveType');
+  function drawSensitometer() {
+    const ev = Number(sensiSlider.value) / 10;
+    sensiReadout.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)} EV`;
+    const ctx = sensiCanvas.getContext('2d');
+    const { cx, cy, r } = drawReticleShell(ctx, 328, isSlideCurve ? 'E-6 D-LOG H' : 'H&D CURVE');
+    const x0 = cx - r * 0.72, x1 = cx + r * 0.72, y0 = cy + r * 0.48, y1 = cy - r * 0.55;
+    // Curves
+    [
+      { color: '#5EBDFF', off: -0.05 },
+      { color: '#74E7BF', off: 0.0 },
+      { color: '#FF8660', off: 0.05 }
+    ].forEach(ch => {
+      ctx.strokeStyle = ch.color; ctx.lineWidth = 2.4; ctx.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        const u = (t - 0.5 + ch.off) * 5.2;
+        const s = 1 / (1 + Math.exp(-u));
+        const y = isSlideCurve ? (y1 + s * (y0 - y1)) : (y0 - s * (y0 - y1));
+        const x = x0 + t * (x1 - x0);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    });
+    // Live Rebate Gold EV marker
+    const t = (ev + 3) / 6;
+    const mx = x0 + t * (x1 - x0);
+    const s = 1 / (1 + Math.exp(-(t - 0.5) * 5.2));
+    const my = isSlideCurve ? (y1 + s * (y0 - y1)) : (y0 - s * (y0 - y1));
+    ctx.strokeStyle = 'rgba(226,161,59,0.55)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(mx, y1 - 8); ctx.lineTo(mx, y0 + 8); ctx.stroke();
+    ctx.fillStyle = '#E2A13B';
+    ctx.beginPath(); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.fill();
+  }
+  sensiSlider.addEventListener('input', drawSensitometer);
+  toggleCurveBtn.addEventListener('click', () => {
+    isSlideCurve = !isSlideCurve;
+    toggleCurveBtn.textContent = isSlideCurve ? 'E-6 SLIDE' : 'C-41 NEG';
+    drawSensitometer();
+  });
+
+  /* Horizon Reticle */
+  const horizonCanvas = document.getElementById('horizonCanvas');
+  const horizonSlider = document.getElementById('horizonSlider');
+  const horizonReadout = document.getElementById('horizonReadout');
+  function drawHorizon() {
+    const deg = Number(horizonSlider.value) / 10;
+    horizonReadout.textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+    const ctx = horizonCanvas.getContext('2d');
+    const { cx, cy, r } = drawReticleShell(ctx, 328, 'HORIZON');
+    const rad = (deg * Math.PI) / 180;
+    // Reference level ticks
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.85, cy); ctx.lineTo(cx - r * 0.55, cy);
+    ctx.moveTo(cx + r * 0.55, cy); ctx.lineTo(cx + r * 0.85, cy);
+    ctx.stroke();
+    // Tilted bar
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rad);
+    ctx.strokeStyle = Math.abs(deg) < 0.15 ? '#74E7BF' : '#E2A13B';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(-r * 0.7, 0); ctx.lineTo(r * 0.7, 0); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  horizonSlider.addEventListener('input', drawHorizon);
+  document.getElementById('resetHorizon').addEventListener('click', () => { horizonSlider.value = 0; drawHorizon(); });
+
+  /* 81λ Spectral Sensitivity Card */
+  const specProfiles = {
+    portra:     { b: [445, 32, 0.92], g: [545, 38, 0.96], r: [638, 34, 0.90] },
+    cinestill:  { b: [442, 30, 1.00], g: [548, 36, 0.90], r: [652, 38, 0.82] },
+    velvia:     { b: [452, 24, 0.96], g: [552, 26, 1.00], r: [646, 24, 0.98] },
+    kodachrome: { b: [440, 26, 0.90], g: [542, 30, 0.95], r: [632, 26, 0.94] }
+  };
+  let activeSpec = 'portra';
+  const specCanvas = document.getElementById('spectralCanvas');
+  function drawSpectral() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(240, specCanvas.getBoundingClientRect().width), h = 126;
+    specCanvas.width = Math.round(w * dpr);
+    specCanvas.height = Math.round(h * dpr);
+    const ctx = specCanvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle vertical wavelength grid
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+    [400, 500, 600, 700].forEach(nm => {
+      const x = ((nm - 380) / 400) * w;
+      ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, h - 6); ctx.stroke();
+    });
+    const prof = specProfiles[activeSpec];
+    [
+      { p: prof.b, c: '#5EBDFF', fill: 'rgba(94,189,255,0.16)' },
+      { p: prof.g, c: '#74E7BF', fill: 'rgba(116,231,191,0.16)' },
+      { p: prof.r, c: '#FF8660', fill: 'rgba(255,134,96,0.16)' }
+    ].forEach(ch => {
+      const [mu, sig, amp] = ch.p;
+      ctx.beginPath();
+      ctx.moveTo(0, h - 6);
+      for (let i = 0; i <= 80; i++) {
+        const nm = 380 + i * 5;
+        const x = (i / 80) * w;
+        const val = amp * Math.exp(-0.5 * Math.pow((nm - mu) / sig, 2));
+        const y = (h - 6) - val * (h - 20);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h - 6);
+      ctx.closePath();
+      ctx.fillStyle = ch.fill;
+      ctx.fill();
+
+      ctx.beginPath();
+      for (let i = 0; i <= 80; i++) {
+        const nm = 380 + i * 5;
+        const x = (i / 80) * w;
+        const val = amp * Math.exp(-0.5 * Math.pow((nm - mu) / sig, 2));
+        const y = (h - 6) - val * (h - 20);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = ch.c;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+  }
+  const specBtns = Array.from(document.querySelectorAll('#spectralStockBtns .preset-btn'));
+  specBtns.forEach(b => b.addEventListener('click', () => {
+    activeSpec = b.dataset.spec;
+    specBtns.forEach(x => x.classList.toggle('active', x === b));
+    drawSpectral();
+  }));
+
+  /* 06 Machined Spectral Filters + LensReveal Wipe */
+  const filters = [
+    { id: 'bare', code: 'Bare', name: 'Uncoated Bare Lens', comp: '0 stops', mired: '0 mired', glass: null, shift: [1, 1, 1] },
+    { id: '81A', code: '81A', name: '81A Light Warming', comp: '+⅓ stop', mired: '+18 mired', glass: '#F0E9DF', shift: [1.06, 1.01, 0.92] },
+    { id: '81C', code: '81C', name: '81C Warming', comp: '+⅓ stop', mired: '+35 mired', glass: '#EADAC9', shift: [1.13, 1.02, 0.84] },
+    { id: '85B', code: '85B', name: '85B Amber Conversion', comp: '+⅔ stop', mired: '+131 mired', glass: '#FDB47C', shift: [1.28, 1.03, 0.66] },
+    { id: '80A', code: '80A', name: '80A Blue Conversion', comp: '+2 stops', mired: '-131 mired', glass: '#6998DD', shift: [0.76, 0.96, 1.28] },
+    { id: '82C', code: '82C', name: '82C Cooling', comp: '+⅔ stop', mired: '-45 mired', glass: '#C3D1E5', shift: [0.90, 0.99, 1.13] }
+  ];
+  let mountedFilter = filters[2], prevFilter = filters[2], revealProgress = 1, revealAnim = null;
+  const filterBay = document.getElementById('filterBay');
+  const revealCanvas = document.getElementById('revealCanvas');
+  const revealStatus = document.getElementById('revealStatus');
+  const reduceMotionCheck = document.getElementById('reduceMotionCheck');
+
+  function filterRingSVG(f, seated) {
+    let knurl = '';
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const x1 = 26 + Math.cos(a) * 23.5, y1 = 26 + Math.sin(a) * 23.5;
+      const x2 = 26 + Math.cos(a) * 25.2, y2 = 26 + Math.sin(a) * 25.2;
+      knurl += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="rgba(255,255,255,${i%2?0.24:0.08})" stroke-width="0.9"/>`;
+    }
+    const tickColor = seated ? '#E2A13B' : 'rgba(255,255,255,0.65)';
+    const glassFill = f.glass
+      ? `<circle cx="26" cy="26" r="17.5" fill="${f.glass}" fill-opacity="0.88"/><circle cx="26" cy="26" r="17.5" fill="url(#glint-${f.id})"/><circle cx="26" cy="26" r="17.2" fill="none" stroke="${f.glass}" stroke-opacity="0.65" stroke-width="1.2"/>`
+      : `<circle cx="26" cy="26" r="17.5" fill="#101014"/><circle cx="26" cy="26" r="17.2" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>`;
+    return `
+      <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true">
+        <defs>
+          <linearGradient id="glint-${f.id}" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+            <stop offset="38%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+            <stop offset="100%" stop-color="#000000" stop-opacity="0.22"/>
+          </linearGradient>
+        </defs>
+        <circle cx="26" cy="26" r="24.5" fill="#17171B" stroke="#08080A" stroke-width="1.5"/>
+        ${knurl}
+        <circle cx="26" cy="26" r="20.4" fill="#101014" stroke="rgba(255,255,255,0.15)" stroke-width="0.8"/>
+        ${glassFill}
+        <rect x="24.8" y="3.2" width="2.4" height="4.8" rx="1" fill="${tickColor}"/>
+      </svg>`;
+  }
+
+  function paintScene(ctx, w, h, shift) {
+    const [sr, sg, sb] = shift;
+    const cl = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    const rgb = (r, g, b) => `rgb(${cl(r*sr)},${cl(g*sg)},${cl(b*sb)})`;
+    // Sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+    sky.addColorStop(0, rgb(64, 96, 134));
+    sky.addColorStop(0.65, rgb(176, 186, 196));
+    sky.addColorStop(1, rgb(232, 212, 188));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    // Distant mountain ridge
+    ctx.fillStyle = rgb(78, 92, 108);
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.64); ctx.lineTo(w * 0.18, h * 0.34); ctx.lineTo(w * 0.36, h * 0.50);
+    ctx.lineTo(w * 0.56, h * 0.28); ctx.lineTo(w * 0.78, h * 0.46); ctx.lineTo(w, h * 0.36);
+    ctx.lineTo(w, h * 0.68); ctx.lineTo(0, h * 0.68); ctx.closePath(); ctx.fill();
+    // Lake reflection
+    const lake = ctx.createLinearGradient(0, h * 0.62, 0, h);
+    lake.addColorStop(0, rgb(92, 114, 134));
+    lake.addColorStop(1, rgb(32, 46, 62));
+    ctx.fillStyle = lake;
+    ctx.fillRect(0, h * 0.62, w, h * 0.38);
+    // Warm sunlit cabin silhouette + golden reflection
+    ctx.fillStyle = rgb(164, 66, 52);
+    ctx.fillRect(w * 0.43, h * 0.48, w * 0.13, h * 0.14);
+    ctx.fillStyle = rgb(52, 44, 42);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.415, h * 0.485); ctx.lineTo(w * 0.495, h * 0.39); ctx.lineTo(w * 0.575, h * 0.485);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = rgb(246, 224, 174);
+    ctx.fillRect(w * 0.465, h * 0.525, w * 0.025, h * 0.045);
+    ctx.fillRect(w * 0.505, h * 0.525, w * 0.025, h * 0.045);
+    // Shimmer
+    ctx.fillStyle = rgb(236, 198, 134);
+    ctx.globalAlpha = 0.35;
+    for (let i = 0; i < 6; i++) {
+      ctx.fillRect(w * (0.43 + i * 0.008), h * (0.67 + i * 0.045), w * (0.12 - i * 0.012), 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawReveal() {
+    const ctx = revealCanvas.getContext('2d');
+    const w = revealCanvas.width, h = revealCanvas.height;
+    paintScene(ctx, w, h, prevFilter.shift);
+
+    const p = revealProgress;
+    const skew = 48;
+    const cutX = p * (w + skew * 2) - skew;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-skew, 0);
+    ctx.lineTo(cutX + skew, 0);
+    ctx.lineTo(cutX, h);
+    ctx.lineTo(-skew, h);
+    ctx.closePath();
+    ctx.clip();
+    paintScene(ctx, w, h, mountedFilter.shift);
+    ctx.restore();
+
+    if (p > 0.005 && p < 0.995) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(cutX - 24, 0, cutX + skew + 24, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.5, mountedFilter.glass ? mountedFilter.glass : '#FFFFFF');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 10;
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath(); ctx.moveTo(cutX + skew, 0); ctx.lineTo(cutX, h); ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.moveTo(cutX + skew, 0); ctx.lineTo(cutX, h); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function renderFilterBay() {
+    filterBay.innerHTML = '';
+    filters.forEach(f => {
+      const seated = f.id === mountedFilter.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `filter-slot${seated ? ' seated' : ''}`;
+      btn.innerHTML = `${filterRingSVG(f, seated)}<span class="code">${f.code}</span>`;
+      btn.addEventListener('click', () => {
+        if (f.id === mountedFilter.id) return;
+        prevFilter = mountedFilter;
+        mountedFilter = f;
+        document.getElementById('fName').textContent = f.name;
+        document.getElementById('fComp').textContent = f.comp;
+        document.getElementById('fMired').textContent = f.mired;
+        revealStatus.textContent = f.id === 'bare' ? 'BARE LENS · NO FILTER' : `${f.code} MOUNTED · SPECTRAL OUTPUT`;
+        renderFilterBay();
+        cancelAnimationFrame(revealAnim);
+        if (reduceMotionCheck.checked) {
+          revealProgress = 1;
+          drawReveal();
+        } else {
+          const start = performance.now(), dur = 520;
+          function step(now) {
+            const t = Math.min(1, (now - start) / dur);
+            revealProgress = 1 - Math.pow(1 - t, 3);
+            drawReveal();
+            if (t < 1) revealAnim = requestAnimationFrame(step);
+          }
+          revealProgress = 0;
+          revealAnim = requestAnimationFrame(step);
+        }
+      });
+      filterBay.appendChild(btn);
+    });
+  }
+
+  /* 09 Matrix Live Search */
+  const matrixSearch = document.getElementById('matrixSearch');
+  const matrixRows = Array.from(document.querySelectorAll('#matrixTable tbody tr'));
+  matrixSearch.addEventListener('input', () => {
+    const q = matrixSearch.value.trim().toLowerCase();
+    matrixRows.forEach(r => r.classList.toggle('hidden', q && !r.textContent.toLowerCase().includes(q)));
+  });
+
+  function redrawAllCanvases() {
+    drawVernier();
+    caliperRefs.forEach(fn => fn());
+    drawColorHead();
+    drawSensitometer();
+    drawHorizon();
+    drawSpectral();
+    drawReveal();
+    renderSimBar(Number(widthSlider.value));
+  }
+
+  renderFilterBay();
+  redrawAllCanvases();
+  window.addEventListener('resize', redrawAllCanvases);
+})();
+</script>
+</body>
+</html>

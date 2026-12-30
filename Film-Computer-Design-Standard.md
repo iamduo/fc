@@ -1,5 +1,7 @@
 # Film Computer Design Standard (Optical Instrument v3)
 
+> **Visual Design System Guide:** Open [docs/Design-Standard/index.html](docs/Design-Standard/index.html) in any browser for the interactive, offline visual specimen manual—including live **Darkroom ↔ D50 Light Table** polarity switching, click-to-copy color tokens, an interactive top-bar width simulator, draggable Vernier/micrometer/2D Color Head/Sensitometer/Horizon instruments, knurled spectral filter `LensReveal` animations, and visual Do/Don’t guardrails.
+
 This specification is the canonical UI and interaction standard for **Film Computer** across **macOS**, **iPadOS**, and **Android** (`Film Computer.app`, `FilmComputerPad`, and `studio.filmcomputer.android`; the experimental `Field 01` concept app under `native/Concept/` remains separate). Every new screen, sheet, popover, dialog, control, or layout refinement must conform to this standard unless an intentional platform divergence is documented in [README.md — Mac and iPad parity](README.md#mac-and-ipad-parity).
 
 ---

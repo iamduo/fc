@@ -16,7 +16,7 @@ Run the relevant checks on both platforms and compare rendering and recipe compa
 
 ## Design standard (Optical Instrument v3)
 
-Follow [Film-Computer-Design-Standard.md](Film-Computer-Design-Standard.md) for every UI, layout, sheet, popover, dialog, or control change across Mac, iPad, and Android.
+Follow [Film-Computer-Design-Standard.md](Film-Computer-Design-Standard.md) and its interactive visual reference ([docs/Design-Standard/index.html](docs/Design-Standard/index.html)) for every UI, layout, sheet, popover, dialog, or control change across Mac, iPad, and Android.
 
 - **Dual polarity:** Every screen, sheet, popover, and dialog must work cleanly in both **Darkroom** (`#0A0A0C`) and **D50 Light Table** (`#F0EEE8`) using `OpticalPalette` (`@Environment(\.opticalLightTable)` + `.preferredColorScheme` on Apple; `LocalOpticalPalette` on Android). Keep photograph wells (`photoWell`/`well`) darkroom-neutral (`#09090B`/`#0B0B0D`), floating docks smoked dark glass, and Android Camera pinned to Darkroom.
 - **Rebate Gold & monochrome CTAs:** Reserve **Rebate Gold** (`#E2A13B` dark / `#A6690B` light, `signal`) strictly for measurement fiducials, Vernier needles, reticle chevrons, seated 12-o’clock filter ticks, section eyebrows, and active readouts. Use monochrome inverted fills (`invBg`/`invInk`) for all primary CTAs (`Apply`, `Export`, `Save`, `Create`, `Mount`); never introduce legacy coral/orange hexes or colored primary CTA pills.
