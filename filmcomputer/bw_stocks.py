@@ -440,6 +440,35 @@ def exposure_table(code: str, filter_code: str | None = None, light_prior: str |
     return tbl
 
 
+def add_noise(region: np.ndarray, origin: tuple[int, int], shape: tuple[int, int],
+              optic: optics.Optics, seed: int, amount: float, pitch: float,
+              maximum: np.ndarray) -> None:
+    """Area-sampled achromatic silver grain matching C++17 Material.hpp and Metal."""
+    from scipy.ndimage import convolve1d
+    from . import grain_v2
+
+    weights = grain_v2.kernel(optic.grain_um, pitch)
+    pad = len(weights) // 2
+    y, x = origin
+    height, width = shape
+    amplitude = amount * optic.concentration_rms
+    step = max(1, 262144 // max(1, width))
+    for start in range(0, len(region), step):
+        end = min(start + step, len(region))
+        y0, y1 = max(0, y + start - pad), min(height, y + end + pad)
+        noise = optics._random_field(seed, width, y0, y1 - y0, 0.0)
+        for axis in (0, 1):
+            convolve1d(noise, weights, axis=axis, mode='reflect', output=noise)
+        noise = noise[y + start - y0:y + end - y0, x:x + region.shape[1]]
+        shared = math.sqrt(optic.correlation) * noise[:, :, 3]
+        indep_scale = math.sqrt(max(0.0, 1.0 - optic.correlation))
+        for c in range(3):
+            layer = region[start:end, :, c]
+            combined = shared + indep_scale * noise[:, :, c]
+            p = np.clip(layer / maximum[c], 0.0, 1.0)
+            layer += amplitude * np.sqrt(4.0 * p * (1.0 - p)) * combined
+
+
 def finish_bw(d_neg: np.ndarray, p: material.Process, print_ev: float,
               tone: str | None = None, burn_ev_map: np.ndarray | None = None,
               output_space: str | None = None) -> np.ndarray:

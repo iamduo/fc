@@ -233,8 +233,7 @@ def native_crop(photo,recipe:Recipe,x,y,width,height):
         else:
             cfg.grain_renderer.add_noise(central,(y,x),(h,w),film,f.seed,f.grain,pitch,maximum)
     elif f.grain and is_bw:
-        from . import grain_sampling
-        grain_sampling.add_noise(central,(y,x),(h,w),optic,f.seed,f.grain,pitch,maximum)
+        bw_stocks.add_noise(central,(y,x),(h,w),optic,f.seed,f.grain,pitch,maximum)
     elif f.grain:
         _add_noise(central,(y,x),(h,w),optic,f,pitch,maximum)
     pixels=central.reshape(-1,3)

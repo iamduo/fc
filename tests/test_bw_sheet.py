@@ -226,6 +226,25 @@ class BWSheetFilmTests(unittest.TestCase):
                     cpu_gpu = float(np.abs(cpu_u16.astype(np.int32) - gpu_u16.astype(np.int32)).max()) / 65535.0
                     self.assertLess(py_cpu, 0.004, f"py-cpu mismatch {stock_id}/{flt}/G{grade}/{tone}/{dev_proc}: {py_cpu:.5f}")
                     self.assertLess(cpu_gpu, 0.002, f"cpu-gpu mismatch {stock_id}/{flt}/G{grade}/{tone}/{dev_proc}: {cpu_gpu:.5f}")
+
+                    # Verify default spatial finish (grain=1, halation=1, diffusion=1) also renders cleanly in Python + CPU + Metal
+                    if stock_id == "trix400":
+                        s_gr = Settings(
+                            material="bw", bw_stock=stock_id, bw_filter=flt, bw_grade=grade, bw_tone=tone,
+                            assist=False, finish=Finish(grain=1.0, halation=1.0, diffusion=1.0, gate_mm=36.0, seed=137),
+                        )
+                        py_gr = dr.resolve(s_gr).render(ph)
+                        py_gr_u16 = np.rint(photo.encode_srgb(py_gr) * 65535.0).astype(np.uint16)
+                        ctrl_gr = (C.c_double * 9)(0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 36.0, 1.0)
+                        cpu_gr = np.empty((h, w, 3), dtype=np.float32)
+                        self.assertEqual(
+                            lib.pad_render(ptr, scene.ctypes.data_as(C.POINTER(C.c_float)), w, h,
+                                           ctrl_gr, 137, flt_slot, cpu_gr.ctypes.data_as(C.POINTER(C.c_float))),
+                            1,
+                        )
+                        cpu_gr_u16 = np.rint(photo.encode_srgb(cpu_gr) * 65535.0).astype(np.uint16)
+                        gr_diff = float(np.abs(py_gr_u16.astype(np.int32) - cpu_gr_u16.astype(np.int32)).max()) / 65535.0
+                        self.assertLess(gr_diff, 0.005, f"grain py-cpu mismatch {stock_id}: {gr_diff:.5f}")
                 finally:
                     lib.pad_close(ptr)
         finally:
