@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import studio.filmcomputer.android.core.BWContrastFilter
 import studio.filmcomputer.android.core.LensFilter
 import studio.filmcomputer.android.core.Stock
 import java.util.Locale
@@ -740,6 +741,122 @@ fun OpticalFilterBayInline(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         letterSpacing = 0.5.sp,
+                        color = if (active) palette.ink else palette.ink2,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Inline 5-slot B&W Wratten optical contrast filter bay (`Bare`, `#8 Y`, `#21 O`, `#25 R`, `#11 G`)
+ * modeled as 81-band pre-emulsion spectral absorption glass.
+ */
+@Composable
+fun BWWrattenBayInline(
+    mounted: BWContrastFilter?,
+    onSelect: (BWContrastFilter?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOpticalPalette.current
+    val haptic = LocalHapticFeedback.current
+    val items: List<BWContrastFilter?> = listOf(null) + BWContrastFilter.entries
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        OpticalSectionHeader(
+            index = "03",
+            title = "B&W contrast glass",
+            trailing = mounted?.title?.uppercase() ?: "81λ WRATTEN",
+            trailingAccent = mounted != null,
+        )
+        Spacer(Modifier.height(7.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items.forEach { flt ->
+                val active = mounted == flt
+                val shape = RoundedCornerShape(7.dp)
+                val glassTint = when (flt) {
+                    null -> null
+                    BWContrastFilter.W8 -> Color(0xFFEBC846)
+                    BWContrastFilter.W21 -> Color(0xFFE8862D)
+                    BWContrastFilter.W25 -> Color(0xFFD93F35)
+                    BWContrastFilter.W11 -> Color(0xFF4CA86B)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(if (active) palette.elev else palette.surface)
+                        .border(
+                            width = if (active) 1.2.dp else 1.dp,
+                            color = if (active) palette.invBg else palette.line,
+                            shape = shape,
+                        )
+                        .clickable(role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(if (active && flt != null) null else flt)
+                        }
+                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(contentAlignment = Alignment.TopCenter) {
+                        Canvas(modifier = Modifier.size(30.dp)) {
+                            val r = size.minDimension / 2f
+                            val bezel = r * 0.22f
+                            val inner = r - bezel
+                            val c = Offset(size.width / 2f, size.height / 2f)
+                            // Optical glass
+                            if (glassTint != null) {
+                                drawCircle(glassTint.copy(alpha = 0.86f), inner, c)
+                                drawCircle(
+                                    Brush.radialGradient(
+                                        0f to Color.White.copy(alpha = 0.25f),
+                                        0.7f to Color.Transparent,
+                                        1f to Color.Black.copy(alpha = 0.35f),
+                                        center = c - Offset(inner * 0.25f, inner * 0.25f),
+                                        radius = inner * 1.2f,
+                                    ),
+                                    inner,
+                                    c,
+                                )
+                            } else {
+                                drawCircle(Color(0x20FFFFFF), inner, c)
+                            }
+                            // Anodized aluminum ring
+                            drawCircle(
+                                Color(0xFF232327),
+                                r - bezel * 0.5f,
+                                c,
+                                style = Stroke(width = bezel),
+                            )
+                            drawCircle(
+                                Color.White.copy(alpha = 0.22f),
+                                r - 0.8f,
+                                c,
+                                style = Stroke(width = 0.9f),
+                            )
+                        }
+                        if (active && flt != null) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(width = 2.5.dp, height = 5.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(palette.wellSignal),
+                            )
+                        }
+                    }
+                    Text(
+                        text = flt?.shortTitle ?: "Bare",
+                        fontSize = 8.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        letterSpacing = 0.4.sp,
                         color = if (active) palette.ink else palette.ink2,
                         maxLines = 1,
                     )

@@ -9,7 +9,7 @@ struct ScanGuide: View {
         ("Start in Develop",
          "Film Exposure sets the light reaching the film. For slides, open Advanced Film Calibration to adjust Warmth or Tint. Tap Film Exposure to return. A dot marks a saved calibration."),
         ("Choose an output",
-         "For slides, tap Lightbox or Lab Scan. For negatives, tap the output name to choose a print, a scan or Compare 4. Higher Print Exposure, Printer Exposure or Scan Balance darkens the result. Export here or continue to Finish."),
+         "For slides, tap Lightbox or Lab Scan. For negatives, tap the output name to choose a print, a scan or Compare 5. Higher Print Exposure, Printer Exposure or Scan Balance darkens the result. Export here or continue to Finish."),
         ("Set the tone",
          "In Finish, Digital Exposure brightens the output without changing the film or print. Sweep over the crops and lift to keep a value. Drag the ruler for fine steps or tap the number to type it."),
         ("Balance the color",

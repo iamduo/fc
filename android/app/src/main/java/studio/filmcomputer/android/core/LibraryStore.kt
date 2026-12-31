@@ -193,6 +193,30 @@ class LibraryStore internal constructor(filesDir: File) {
             asymmetricDir = o.optBoolean("asymmetricDir", false),
             twoPopGrain = o.optBoolean("twoPopGrain", false),
             bayerChromaClean = o.optBoolean("bayerChromaClean", false),
+            chemicalAcutance = o.optBoolean("chemicalAcutance", false),
+            lensGlass = if (o.isNull("lensGlass")) null else LensGlassMode.fromWire(o.optString("lensGlass")),
+            devProcess = if (o.isNull("devProcess")) null else DevProcessMode.fromWire(o.optString("devProcess")),
+            sceneLight = if (o.isNull("sceneLight")) null else SceneLightPrior.fromWire(o.optString("sceneLight")),
+            outputSpace = if (o.isNull("outputSpace")) null else OutputColorSpace.fromWire(o.optString("outputSpace")),
+            enlargerBurn = o.optJSONObject("enlargerBurn")?.let { b ->
+                EnlargerBurn(
+                    gradEv = b.optDouble("grad_ev", 0.0),
+                    gradY = b.optDouble("grad_y", 0.35),
+                    gradFeather = b.optDouble("grad_feather", 0.25),
+                    gradAngle = b.optDouble("grad_angle", 0.0),
+                    radEv = b.optDouble("rad_ev", 0.0),
+                    radX = b.optDouble("rad_x", 0.5),
+                    radY = b.optDouble("rad_y", 0.5),
+                    radRadius = b.optDouble("rad_radius", 0.30),
+                    radFeather = b.optDouble("rad_feather", 0.25),
+                    radInvert = b.optBoolean("rad_invert", false),
+                ).takeIf { it.isActive && EnlargerBurn.valid(it) }
+            },
+            bwFilter = if (o.isNull("bwFilter")) null else BWContrastFilter.fromWire(o.optString("bwFilter")),
+            bwGrade = if (o.has("bwGrade") && !o.isNull("bwGrade")) o.optDouble("bwGrade").takeIf { it in 0.0..5.0 } else null,
+            bwTone = if (o.isNull("bwTone")) null else BWPaperTone.fromWire(o.optString("bwTone")),
+            bwSplitSoft = if (o.has("bwSplitSoft") && !o.isNull("bwSplitSoft")) o.optDouble("bwSplitSoft").takeIf { it in -2.0..2.0 } else null,
+            bwSplitHard = if (o.has("bwSplitHard") && !o.isNull("bwSplitHard")) o.optDouble("bwSplitHard").takeIf { it in -2.0..2.0 } else null,
             virtual = o.optJSONObject("virtual")?.let { RecipeCodec.decodeVirtualStock(it) },
             frozen = frozen,
             index = o.optInt("index", defaultIndex),
@@ -243,6 +267,23 @@ class LibraryStore internal constructor(filesDir: File) {
         put("asymmetricDir", edit.asymmetricDir)
         put("twoPopGrain", edit.twoPopGrain)
         put("bayerChromaClean", edit.bayerChromaClean)
+        if (edit.chemicalAcutance) put("chemicalAcutance", true)
+        edit.lensGlass?.let { put("lensGlass", it.wire) }
+        edit.devProcess?.let { put("devProcess", it.wire) }
+        edit.sceneLight?.let { put("sceneLight", it.wire) }
+        edit.outputSpace?.let { put("outputSpace", it.wire) }
+        edit.enlargerBurn?.takeIf { it.isActive }?.let { b ->
+            put("enlargerBurn", JSONObject().apply {
+                put("grad_ev", b.gradEv); put("grad_y", b.gradY); put("grad_feather", b.gradFeather); put("grad_angle", b.gradAngle)
+                put("rad_ev", b.radEv); put("rad_x", b.radX); put("rad_y", b.radY); put("rad_radius", b.radRadius)
+                put("rad_feather", b.radFeather); put("rad_invert", b.radInvert)
+            })
+        }
+        edit.bwFilter?.let { put("bwFilter", it.wire) }
+        edit.bwGrade?.let { put("bwGrade", it) }
+        edit.bwTone?.let { put("bwTone", it.wire) }
+        edit.bwSplitSoft?.let { put("bwSplitSoft", it) }
+        edit.bwSplitHard?.let { put("bwSplitHard", it) }
         edit.virtual?.let { put("virtual", RecipeCodec.encodeVirtualStock(it)) }
         edit.frozen?.let { d ->
             put("frozen", JSONObject().apply {

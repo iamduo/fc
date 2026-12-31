@@ -144,6 +144,10 @@ class MaterialsManager(private val context: Context) {
             fidelityFastModel = root.optString("fidelityFastModel", ""),
             partialHighlightModel = root.optString("partialHighlightModel", ""),
             bayerChromaCleanModel = root.optString("bayerChromaCleanModel", ""),
+            opticalLabModel = root.optString("opticalLabModel", ""),
+            displayOutputModel = root.optString("displayOutputModel", ""),
+            enlargerBurnModel = root.optString("enlargerBurnModel", ""),
+            bwModel = root.optString("bwModel", ""),
             cameraProfiles = cameraProfiles,
             cameraCurves = cameraCurves,
         )

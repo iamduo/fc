@@ -61,6 +61,9 @@ STOCKS = {
     "acros100": ("Acros 100 II", "B&W"),
     "trix400": ("Tri-X 400", "B&W"),
     "delta100": ("Delta 100", "B&W"),
+    "hp5plus": ("HP5 Plus 400", "B&W"),
+    "doublex5222": ("Double-X 5222", "B&W"),
+    "ortho80": ("Ortho Plus 80", "B&W"),
 }
 
 

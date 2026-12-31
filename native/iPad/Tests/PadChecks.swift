@@ -931,7 +931,7 @@ import XCTest
 
     func testRealStockRender() async throws {
         let frame = try await fixture()
-        XCTAssertEqual(frame.stocks.count, 42)
+        XCTAssertEqual(frame.stocks.count, 45)
         var results: Set<Data> = []
         for i in frame.stocks.indices {
             let edit = Edit(index: i)
@@ -942,7 +942,7 @@ import XCTest
             XCTAssertLessThanOrEqual(max(image.width, image.height), 1440)
             results.insert(try XCTUnwrap(image.dataProvider?.data) as Data)
         }
-        XCTAssertEqual(results.count, 42)
+        XCTAssertEqual(results.count, 45)
     }
 
     func testUnderReviewStocks() async throws {
@@ -950,7 +950,7 @@ import XCTest
         let review = frame.stocks.filter(\.isUnderReview)
         XCTAssertEqual(review.count, 26)
         XCTAssertEqual(frame.stocks.filter { !$0.isUnderReview && !$0.isBW }.count, 13)
-        XCTAssertEqual(frame.stocks.filter(\.isBW).count, 3)
+        XCTAssertEqual(frame.stocks.filter(\.isBW).count, 6)
         let subgroups = Stock.underReviewSubgroups(in: frame.stocks)
         XCTAssertEqual(subgroups.map(\.0), [.colorNegative, .cinema, .reversal])
         XCTAssertEqual(subgroups.map(\.1.count), [12, 7, 7])
@@ -5886,6 +5886,8 @@ import XCTest
         XCTAssertEqual(labReplayed.sceneLight, .warmLed)
         XCTAssertEqual(labReplayed.paper, "drum_scan")
         XCTAssertEqual(labReplayed.enlargerBurn, labEdit.enlargerBurn)
+        XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(labEdit)).edit, labEdit,
+                       "iPad Edit persistence must round-trip Optical Lab, Drum Scan, and Enlarger Burn")
 
         // 2. Display P3 & Optical EDR (Rec.2100 PQ) rendering + export + JPEG fallback
         let slideIdx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == "ektachrome100" })
@@ -5913,8 +5915,8 @@ import XCTest
         let jpgCG = try XCTUnwrap(CGImageSourceCreateImageAtIndex(jpgSrc, 0, nil))
         XCTAssertEqual(jpgCG.colorSpace?.name, CGColorSpace.displayP3)
 
-        // 3. 81-Band Spectral B&W Sheet Film + Wratten Filters + Multigrade Baryta Fiber Paper
-        for bwID in ["acros100", "trix400", "delta100"] {
+        // 3. 81-Band Spectral B&W Sheet Film (all 6 emulsions) + Wratten Filters + Multigrade / Split-Grade Baryta Fiber Paper
+        for bwID in ["acros100", "trix400", "delta100", "hp5plus", "doublex5222", "ortho80"] {
             let idx = try XCTUnwrap(frame.stocks.firstIndex { $0.id == bwID })
             XCTAssertTrue(frame.stocks[idx].isBW)
             XCTAssertTrue(frame.stocks[idx].hasPaper)
@@ -5939,6 +5941,25 @@ import XCTest
             XCTAssertEqual(bwReplayed.bwGrade ?? 2.0, 3.5, accuracy: 1e-4)
             XCTAssertEqual(bwReplayed.bwTone, .seleniumFB)
             XCTAssertEqual(bwReplayed.enlargerBurn, bwEdit.enlargerBurn)
+            XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(bwEdit)).edit, bwEdit,
+                           "iPad Edit persistence must round-trip B&W settings for \(bwID)")
+
+            // Verify Physical Split-Grade Printing (Soft G0 + Hard G5) CPU↔Metal + Recipe + Edit persistence
+            var splitEdit = Edit(index: idx, assisted: false)
+            splitEdit.finish.gate_mm = 200
+            splitEdit.bwTone = .warmtoneFB
+            splitEdit.bwSplitSoft = -0.35
+            splitEdit.bwSplitHard = 0.65
+            let splitCpu = try await cpu.develop(frame, splitEdit)
+            let splitGpu = try await gpu.develop(frame, splitEdit)
+            XCTAssertLessThan(meanAbsDiff(splitCpu, splitGpu), 4.0, "CPU and Metal must agree for Split-Grade \(bwID)")
+            let splitDec = try await cpu.resolve(frame, splitEdit)
+            let splitRecipe = Recipe(frame, edit: splitEdit, decision: splitDec)
+            let splitDecoded = try JSONDecoder().decode(Recipe.self, from: JSONEncoder().encode(splitRecipe))
+            let splitReplayed = try splitDecoded.replay(on: frame)
+            XCTAssertEqual(splitReplayed.bwSplitSoft ?? 99, -0.35, accuracy: 1e-4)
+            XCTAssertEqual(splitReplayed.bwSplitHard ?? 99, 0.65, accuracy: 1e-4)
+            XCTAssertEqual(Session(frame, savedData: try JSONEncoder().encode(splitEdit)).edit, splitEdit)
         }
     }
 }

@@ -76,7 +76,7 @@ import XCTest
         button("output-menu").tap()
         button("Endura").tap()
         button("output-menu").tap()
-        button("Compare 4").tap()
+        button("Compare 5").tap()
         XCTAssertTrue(button("scan-compare-outputs").isSelected)
         XCTAssertTrue(button("scan-outputs-compare-saved").isSelected)
         XCTAssertTrue(app.activityIndicators.firstMatch.waitForNonExistence(timeout: 22))

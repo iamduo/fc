@@ -4,25 +4,60 @@ import json
 from pathlib import Path
 from .types import Controls,FAMILIES,NEGATIVES,SLIDES,INSTANTS,FIELDS,INTENTS
 from .photo import load,RAWS
-from . import scan as scan_mod, slide_view
+from . import bw_stocks, display_output, enlarger_burn, optical_lab, scan as scan_mod, slide_view
 from .darkroom import Darkroom,Settings,Recipe,export,Finish,PLAIN,matching_renderer
 
 def main():
     parser=ArgumentParser(prog='film',description=__doc__)
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path,help='New .png, .tif or .jpg, or a folder with --compare')
-    parser.add_argument('--material',choices=FAMILIES,default='negative')
+    parser.add_argument('--material',choices=(*FAMILIES, 'bw'),default='negative')
     parser.add_argument('--negative-stock',choices=tuple(NEGATIVES),default='portra400')
     parser.add_argument('--slide-stock',choices=tuple(SLIDES),default='ektachrome100')
     parser.add_argument('--slide-view',choices=slide_view.VIEWS,
                         help='Reversal viewing white (default lightbox, lab_scan for clear film)')
     parser.add_argument('--instant-stock',choices=tuple(INSTANTS),default='fp100c')
+    parser.add_argument('--bw-stock',choices=bw_stocks.BW_CODES,default='acros100',
+                        help='81-band Spectral B&W sheet film stock (use with --material bw)')
+    parser.add_argument('--bw-filter',type=str.upper,choices=bw_stocks.WRATTEN_CODES,default=None,
+                        help='Physical Kodak Wratten contrast filter for B&W (W8, W21, W25, W11)')
+    parser.add_argument('--bw-grade',type=float,default=None,
+                        help='Multigrade baryta paper contrast grade 0.0..5.0 (default 2.0)')
+    parser.add_argument('--bw-tone',choices=bw_stocks.BW_TONES,default=None,
+                        help='81-band D50 baryta fiber paper tone (neutral_fb, warmtone_fb, selenium_fb)')
+    parser.add_argument('--bw-split-soft',type=float,default=None,
+                        help='Split-grade Soft Grade 0 exposure (-2.0..+2.0 EV; enables split-grade mode)')
+    parser.add_argument('--bw-split-hard',type=float,default=None,
+                        help='Split-grade Hard Grade 5 exposure (-2.0..+2.0 EV; enables split-grade mode)')
     from .filters import CODES
     from .papers import CODES as PAPER_CODES
     glass=parser.add_mutually_exclusive_group()
     glass.add_argument('--filter',type=str.upper,choices=CODES,help='Compensated Wratten lens filter')
     glass.add_argument('--filter-81c',dest='filter',action='store_const',const='81C')
-    parser.add_argument('--paper',choices=PAPER_CODES,default=None,help='Output paper or scanner for color negatives (default: stock native)')
+    parser.add_argument('--paper',choices=(*PAPER_CODES, 'drum_scan'),default=None,
+                        help='Output paper or scanner for color negatives (endura, crystal_archive, kodak_2383, lab_scan_m, drum_scan)')
+    parser.add_argument('--output-space',choices=('srgb', *display_output.OUTPUT_SPACES),default=None,
+                        help='Output color space (srgb, display_p3, edr_2_5, edr_4_0)')
+    parser.add_argument('--chemical-acutance',action='store_true',default=False,
+                        help='Opt-in MF2A decoupled film-domain chemical acutance')
+    parser.add_argument('--lens-glass',choices=optical_lab.GLASS_MODES,default=None,
+                        help='Opt-in MF2B pre-emulsion classic medium-format glass character (subtle, vintage)')
+    parser.add_argument('--dev-process',choices=optical_lab.DEV_MODES,default=None,
+                        help='Opt-in Zone System push/pull development chemistry (pull_1, push_1, push_2)')
+    parser.add_argument('--scene-light',choices=optical_lab.SCENE_LIGHTS,default=None,
+                        help='Opt-in T1.1 scene illuminant spectral prior (tungsten, fluorescent, warm_led, sodium)')
+    parser.add_argument('--burn-grad',type=float,default=0.0,
+                        help='Opt-in enlarger-space graduated sky/edge burn/dodge EV (-2.0..+2.0)')
+    parser.add_argument('--burn-grad-y',type=float,default=0.35,help='Graduated burn horizon Y (0..1)')
+    parser.add_argument('--burn-grad-feather',type=float,default=0.25,help='Graduated burn feather (0.05..0.80)')
+    parser.add_argument('--burn-grad-angle',type=float,default=0.0,help='Graduated burn angle in degrees (-180..180)')
+    parser.add_argument('--burn-rad',type=float,default=0.0,
+                        help='Opt-in enlarger-space radial dodge/burn EV (-2.0..+2.0)')
+    parser.add_argument('--burn-rad-x',type=float,default=0.5,help='Radial center X (0..1)')
+    parser.add_argument('--burn-rad-y',type=float,default=0.5,help='Radial center Y (0..1)')
+    parser.add_argument('--burn-rad-radius',type=float,default=0.30,help='Radial radius (0.05..1.0)')
+    parser.add_argument('--burn-rad-feather',type=float,default=0.25,help='Radial feather (0.05..0.80)')
+    parser.add_argument('--burn-rad-invert',action='store_true',default=False,help='Apply radial burn to outer edges')
     parser.add_argument('--intent',choices=INTENTS,default='auto')
     parser.add_argument('--subject',type=float,nargs=4,metavar=('X','Y','W','H'),help='Fraction of image, origin at top left')
     assistance=parser.add_mutually_exclusive_group()
@@ -117,6 +152,8 @@ def main():
                 parser.error('Use --material negative for negative stocks')
             if args.material!='instant' and args.instant_stock!='fp100c':
                 parser.error('Use --material instant for instant stocks')
+            if args.material!='bw' and (args.bw_stock!='acros100' or args.bw_filter or args.bw_grade is not None or args.bw_tone or args.bw_split_soft is not None or args.bw_split_hard is not None):
+                parser.error('Use --material bw for B&W sheet film stocks and paper controls')
             if args.material!='negative' and args.paper:
                 parser.error('Use --material negative for alternate print papers')
             edge=args.edge or 0
@@ -128,7 +165,8 @@ def main():
                 parser.error('--raw-exposure requires a RAW photograph')
             target_stock=(SLIDES[args.slide_stock] if args.material=='reversal'
                           else (NEGATIVES[args.negative_stock] if args.material=='negative'
-                                else (INSTANTS[args.instant_stock] if args.material=='instant' else args.material)))
+                                else (INSTANTS[args.instant_stock] if args.material=='instant'
+                                      else (args.bw_stock if args.material=='bw' else args.material))))
             dg=catalog.needs_daylight_gate(target_stock,args.one_light,is_raw)
             hl_var=None
             if args.stock_variant:
@@ -162,6 +200,13 @@ def main():
             eff_slide_view = args.slide_view or (slide_view.LIGHTBOX if slide else slide_view.LAB_SCAN)
             if not scan_cfg.is_identity and not scan_mod.supports_scan(args.material, eff_slide_view):
                 parser.error(scan_mod.unsupported_reason(args.material, eff_slide_view))
+            burn_cfg = enlarger_burn.EnlargerBurn(
+                grad_ev=args.burn_grad, grad_y=args.burn_grad_y, grad_feather=args.burn_grad_feather,
+                grad_angle=args.burn_grad_angle, rad_ev=args.burn_rad, rad_x=args.burn_rad_x,
+                rad_y=args.burn_rad_y, rad_radius=args.burn_rad_radius, rad_feather=args.burn_rad_feather,
+                rad_invert=args.burn_rad_invert,
+            )
+            out_space = None if args.output_space in (None, 'srgb') else args.output_space
             settings=Settings(args.material,assist,args.intent,tuple(args.subject) if args.subject else None,
                 Controls(args.film_ev,args.print_ev,args.warmth,args.tint),tuple(args.lock),
                 PLAIN if args.plain else Finish(args.grain,args.halation,args.diffusion,args.gate,args.seed),
@@ -174,7 +219,19 @@ def main():
                 asymmetric_dir=asym_opt,
                 two_pop_grain=tp_opt,
                 bayer_chroma_clean=bcc_opt,
-                scan=None if scan_cfg.is_identity else scan_cfg)
+                scan=None if scan_cfg.is_identity else scan_cfg,
+                chemical_acutance=args.chemical_acutance,
+                lens_glass=args.lens_glass,
+                dev_process=args.dev_process,
+                scene_light=args.scene_light,
+                output_space=out_space,
+                enlarger_burn=burn_cfg if burn_cfg.is_active else None,
+                bw_stock=args.bw_stock,
+                bw_filter=args.bw_filter,
+                bw_grade=args.bw_grade,
+                bw_tone=args.bw_tone,
+                bw_split_soft=args.bw_split_soft,
+                bw_split_hard=args.bw_split_hard)
             if args.compare:
                 if args.material=='neutral':parser.error('Select a film to compare against neutral')
                 jobs=[(args.output/(label+'.png'),r) for label,r in desk.comparisons(settings)]

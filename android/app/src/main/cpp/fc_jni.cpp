@@ -174,6 +174,44 @@ JNI_FN(void, nativeSlideView)(JNIEnv *env, jobject, jlong stockPtr, jfloatArray 
     pad_slide_view(reinterpret_cast<void *>(stockPtr), matrix ? view : nullptr);
 }
 
+JNI_FN(jboolean, nativeSetOpticalLab)(JNIEnv *env, jobject, jlong stockPtr, jstring fcpPath,
+                                      jint acutanceMode, jint lensGlass, jint devProcess, jint sceneLight) {
+    if (!stockPtr) return JNI_FALSE;
+    auto path = jstr(env, fcpPath);
+    return pad_stock_set_optical_lab(
+        reinterpret_cast<void *>(stockPtr), path.c_str(),
+        acutanceMode, lensGlass, devProcess, sceneLight) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI_FN(jboolean, nativeSetOutputSpace)(JNIEnv *env, jobject, jlong stockPtr, jint outputSpace, jfloatArray lightboxMat) {
+    if (!stockPtr) return JNI_FALSE;
+    float mat[9];
+    const float *matPtr = nullptr;
+    if (lightboxMat && env->GetArrayLength(lightboxMat) == 9) {
+        env->GetFloatArrayRegion(lightboxMat, 0, 9, mat);
+        matPtr = mat;
+    }
+    return pad_stock_set_output_space(reinterpret_cast<void *>(stockPtr), outputSpace, matPtr) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI_FN(jboolean, nativeSetEnlargerBurn)(JNIEnv *env, jobject, jlong stockPtr, jfloatArray params10) {
+    if (!stockPtr) return JNI_FALSE;
+    float p[10];
+    const float *ptr = nullptr;
+    if (params10 && env->GetArrayLength(params10) == 10) {
+        env->GetFloatArrayRegion(params10, 0, 10, p);
+        ptr = p;
+    }
+    return pad_stock_set_enlarger_burn(reinterpret_cast<void *>(stockPtr), ptr) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI_FN(jboolean, nativeSetBWPaperSplit)(JNIEnv *, jobject, jlong stockPtr, jdouble paperGrade, jint bwTone,
+                                        jint splitActive, jdouble splitSoft, jdouble splitHard) {
+    if (!stockPtr) return JNI_FALSE;
+    return pad_stock_set_bw_paper_split(
+        reinterpret_cast<void *>(stockPtr), paperGrade, bwTone, splitActive, splitSoft, splitHard) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNI_FN(jlong, nativeLoadStock)(JNIEnv *env, jobject, jstring path, jstring paper, jint oneLight,
                                jint asymDir, jint twoPopGrain) {
     auto p = jstr(env, path);
@@ -520,10 +558,11 @@ JNI_FN(jstring, nativeExport16Bit)(JNIEnv *env, jobject, jstring outPath, jboole
             fw = dstW;
             fh = dstH;
         }
+        int outSpace = reinterpret_cast<const pad::Material *>(stockPtr)->outputSpace;
         std::string err;
         bool written = isTiff
-            ? fc_io::writeTiff16(path.c_str(), writePtr, fw, fh, err)
-            : fc_io::writePng16(path.c_str(), writePtr, fw, fh, err);
+            ? fc_io::writeTiff16(path.c_str(), writePtr, fw, fh, err, outSpace)
+            : fc_io::writePng16(path.c_str(), writePtr, fw, fh, err, outSpace);
         return written ? nullptr : env->NewStringUTF(err.c_str());
     } catch (...) {
         return env->NewStringUTF("Not enough memory to encode the print.");

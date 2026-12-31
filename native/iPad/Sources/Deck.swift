@@ -333,6 +333,9 @@ struct OpticalInstrumentRail: View {
             if session.editingStage == .output && session.stock.paper {
                 outputSelectorBlock(p)
                     .padding(.horizontal, 18)
+            } else if session.editingStage == .output && session.stock.isBW {
+                bwOutputBlock(p)
+                    .padding(.horizontal, 18)
             }
 
             if !session.stageControls.isEmpty {
@@ -442,7 +445,7 @@ struct OpticalInstrumentRail: View {
                     .pickerStyle(.inline)
                     Divider()
                     Button(action: compareOutputs) {
-                        Label("Compare 4", systemImage: "square.grid.2x2")
+                        Label("Compare 5", systemImage: "square.grid.2x2")
                     }
                     .accessibilityIdentifier("output-compare")
                 } label: {
@@ -478,7 +481,7 @@ struct OpticalInstrumentRail: View {
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
                 }
                 .accessibilityIdentifier("output-compare-rail")
-                .accessibilityLabel("Compare four outputs")
+                .accessibilityLabel("Compare five outputs")
             }
 
             // Crisp 4-segment Endura | CA II | 2383 | Scan M bar
@@ -505,6 +508,100 @@ struct OpticalInstrumentRail: View {
             .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+    }
+
+    private func bwOutputBlock(_ p: OpticalPalette) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                OpticalSectionHeader(
+                    title: "02 / BARYTA FIBER PAPER",
+                    detail: session.edit.isBWSplitGrade ? "SPLIT G0+G5" : String(format: "GRADE %.1f", session.edit.effectiveBWGrade)
+                )
+                Button {
+                    session.update {
+                        if $0.isBWSplitGrade {
+                            $0.bwSplitSoft = nil
+                            $0.bwSplitHard = nil
+                        } else {
+                            $0.bwSplitSoft = 0.0
+                            $0.bwSplitHard = 0.0
+                        }
+                    }
+                } label: {
+                    Text(session.edit.isBWSplitGrade ? "SPLIT G0+G5" : "SPLIT")
+                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                        .tracking(0.6)
+                        .foregroundStyle(session.edit.isBWSplitGrade ? p.signal : p.inkSecondary)
+                        .padding(.horizontal, 8).frame(height: 28)
+                        .background(p.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(session.edit.isBWSplitGrade ? p.signal : p.line, lineWidth: 0.8))
+                }
+            }
+            HStack(spacing: 0) {
+                ForEach(Array(BWPaperTone.allCases.enumerated()), id: \.element) { idx, tone in
+                    if idx > 0 { OpticalHairline(vertical: true).frame(height: 30) }
+                    let active = (session.edit.bwTone ?? .neutralFB) == tone
+                    Button {
+                        session.update { $0.bwTone = tone == .neutralFB ? nil : tone }
+                    } label: {
+                        Text(tone.shortTitle.uppercased())
+                            .font(.system(size: 9.5, weight: active ? .semibold : .medium, design: .monospaced))
+                            .tracking(0.6)
+                            .foregroundStyle(active ? p.invInk : p.inkSecondary)
+                            .frame(maxWidth: .infinity).frame(height: 30)
+                            .background(active ? p.invBg : Color.clear)
+                            .contentShape(Rectangle())
+                    }
+                }
+            }
+            .background(p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.line, lineWidth: 0.8))
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+            if session.edit.isBWSplitGrade {
+                let sSoft = session.edit.bwSplitSoft ?? 0.0
+                let sHard = session.edit.bwSplitHard ?? 0.0
+                VStack(spacing: -4) {
+                    HStack {
+                        Text("Soft G0 (Highlights)").font(.caption).foregroundStyle(p.ink)
+                        Spacer()
+                        Text(String(format: "%+.2f EV", sSoft))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(abs(sSoft) > 0.01 ? p.signal : p.inkSecondary)
+                    }
+                    CalibratedScale(value: sSoft, range: -2...2, defaultValue: 0, step: 0.05, majorCount: 4, minorPerMajor: 5, height: 34, focused: abs(sSoft) > 0.01,
+                                    onPreview: { v in session.update { $0.bwSplitSoft = v; if $0.bwSplitHard == nil { $0.bwSplitHard = 0 } } },
+                                    onCommit: {}, onCancel: {})
+                }
+                VStack(spacing: -4) {
+                    HStack {
+                        Text("Hard G5 (Shadows)").font(.caption).foregroundStyle(p.ink)
+                        Spacer()
+                        Text(String(format: "%+.2f EV", sHard))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(abs(sHard) > 0.01 ? p.signal : p.inkSecondary)
+                    }
+                    CalibratedScale(value: sHard, range: -2...2, defaultValue: 0, step: 0.05, majorCount: 4, minorPerMajor: 5, height: 34, focused: abs(sHard) > 0.01,
+                                    onPreview: { v in session.update { $0.bwSplitHard = v; if $0.bwSplitSoft == nil { $0.bwSplitSoft = 0 } } },
+                                    onCommit: {}, onCancel: {})
+                }
+            } else {
+                let g = session.edit.effectiveBWGrade
+                VStack(spacing: -4) {
+                    HStack {
+                        Text("Multigrade Contrast").font(.caption).foregroundStyle(p.ink)
+                        Spacer()
+                        Text(String(format: "G%.1f", g))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(abs(g - 2.0) > 0.05 ? p.signal : p.inkSecondary)
+                    }
+                    CalibratedScale(value: g, range: 0...5, defaultValue: 2.0, step: 0.1, majorCount: 5, minorPerMajor: 5, height: 34, focused: abs(g - 2.0) > 0.05,
+                                    onPreview: { v in let r = (v * 10).rounded() / 10; session.update { $0.bwGrade = abs(r - 2.0) < 0.01 ? nil : r } },
+                                    onCommit: {}, onCancel: {})
+                }
+            }
         }
     }
 
@@ -587,18 +684,29 @@ struct OpticalInstrumentRail: View {
                 SpectralSensitivityCard(
                     stockID: session.stock.id,
                     mountedFilter: session.edit.lens,
+                    mountedBWFilter: session.edit.activeBWFilter,
                     chartHeight: compactHeight ? 42 : 50
                 )
 
-                OpticalFilterBayInline(
-                    mounted: Binding(
-                        get: { session.edit.lens },
-                        set: { lens in session.update { $0.lens = lens } }
-                    ),
-                    stockID: session.stock.id
-                ) {
-                    let port = Viewport(size: .zero, aspect: session.aspect)
-                    session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                if session.stock.isBW {
+                    BWWrattenBayInline(
+                        mounted: Binding(
+                            get: { session.edit.bwFilter },
+                            set: { flt in session.update { $0.bwFilter = flt } }
+                        ),
+                        stockID: session.stock.id
+                    )
+                } else {
+                    OpticalFilterBayInline(
+                        mounted: Binding(
+                            get: { session.edit.lens },
+                            set: { lens in session.update { $0.lens = lens } }
+                        ),
+                        stockID: session.stock.id
+                    ) {
+                        let port = Viewport(size: .zero, aspect: session.aspect)
+                        session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                    }
                 }
             }
         }
@@ -749,46 +857,58 @@ struct Deck: View {
 
     private func compactFilterPill(_ p: OpticalPalette) -> some View {
         let mounted = session.edit.lens
+        let bwMounted = session.edit.activeBWFilter
+        let label = session.stock.isBW ? (bwMounted?.shortTitle ?? "WRATTEN") : (mounted?.rawValue ?? "GLASS")
+        let isActive = session.stock.isBW ? (bwMounted != nil) : (mounted != nil)
         return Button { showingBayonet = true } label: {
             HStack(spacing: 5) {
-                if let mounted {
+                if !session.stock.isBW, let mounted {
                     FilterRing(lens: mounted, seated: false)
                         .frame(width: 18, height: 18)
                 } else {
                     Circle()
-                        .strokeBorder(p.lineStrong, lineWidth: 1.5)
+                        .strokeBorder(isActive ? p.signal : p.lineStrong, lineWidth: 1.5)
                         .frame(width: 14, height: 14)
                 }
-                Text(mounted?.rawValue ?? "GLASS")
+                Text(label)
                     .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(mounted != nil ? p.ink : p.inkSecondary)
+                    .foregroundStyle(isActive ? p.ink : p.inkSecondary)
             }
             .padding(.horizontal, 8).frame(height: 30)
             .background(p.surface, in: Capsule(style: .continuous))
-            .overlay(Capsule(style: .continuous).strokeBorder(mounted != nil ? p.lineStrong : p.line, lineWidth: 0.8))
+            .overlay(Capsule(style: .continuous).strokeBorder(isActive ? p.lineStrong : p.line, lineWidth: 0.8))
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("portrait-filter-pill")
-        .accessibilityLabel(mounted.map { "Mounted filter \($0.rawValue)" } ?? "Optical glass filters")
+        .accessibilityLabel(isActive ? "Mounted filter \(label)" : "Optical glass filters")
         .popover(isPresented: $showingBayonet) {
             let pop = OpticalPalette(lightTable: lightTable)
             VStack(alignment: .leading, spacing: 12) {
-                OpticalSectionHeader(title: "OPTICAL BAYONET MOUNT", detail: mounted?.rawValue ?? "CLEAR")
-                SpectralFilters(
-                    mounted: Binding(get: { session.edit.lens }, set: { lens in session.update { $0.lens = lens } }),
-                    stockID: session.stock.id
-                ) {
-                    let port = Viewport(size: .zero, aspect: session.aspect)
-                    session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                if session.stock.isBW {
+                    OpticalSectionHeader(title: "WRATTEN CONTRAST MOUNT", detail: bwMounted?.title.uppercased() ?? "CLEAR")
+                    BWWrattenBayInline(
+                        mounted: Binding(get: { session.edit.bwFilter }, set: { flt in session.update { $0.bwFilter = flt } }),
+                        stockID: session.stock.id
+                    )
+                    .frame(width: 344)
+                } else {
+                    OpticalSectionHeader(title: "OPTICAL BAYONET MOUNT", detail: mounted?.rawValue ?? "CLEAR")
+                    SpectralFilters(
+                        mounted: Binding(get: { session.edit.lens }, set: { lens in session.update { $0.lens = lens } }),
+                        stockID: session.stock.id
+                    ) {
+                        let port = Viewport(size: .zero, aspect: session.aspect)
+                        session.printView(crop: port.crop(point: session.point, tileAspect: 1))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(lightTable ? 10 : 0)
+                    .background(lightTable ? pop.reticleWell : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(lightTable ? pop.lineStrong : Color.clear, lineWidth: 0.8)
+                    )
+                    .frame(width: 344)
                 }
-                .foregroundStyle(.white)
-                .padding(lightTable ? 10 : 0)
-                .background(lightTable ? pop.reticleWell : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(lightTable ? pop.lineStrong : Color.clear, lineWidth: 0.8)
-                )
-                .frame(width: 344)
             }
             .padding(18)
             .background(pop.rail)

@@ -256,6 +256,9 @@ private fun OutputGrid(engine: DarkroomEngine, frame: Frame, s: ScanState) {
                             }
                         }
                     }
+                    if (row.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }

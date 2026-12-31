@@ -25,7 +25,7 @@ object RecipeCodec {
             manualObj.put(c.id, edit.offset(c))
             val d = decision.delta[c.id] ?: 0.0
             suggestedObj.put(c.id, d)
-            val m = if (!stock.paper && c == Control.PAPER) 0.0 else edit.offset(c)
+            val m = if (!stock.hasPaper && c == Control.PAPER) 0.0 else if (stock.isBW && (c == Control.WARMTH || c == Control.TINT)) 0.0 else edit.offset(c)
             resolvedObj.put(c.id, m + d)
         }
         val finishObj = JSONObject().apply {
@@ -57,9 +57,51 @@ object RecipeCodec {
             edit.lensFilter?.let { put("lens_filter", it.code) }
             put("locks", JSONArray(Control.entries.filter { it in edit.pins }.map { it.id }))
             put("manual", manualObj)
-            put("material", if (stock.paper) "negative" else if (stock.slide) "reversal" else if (stock.instant) "instant" else stock.id)
+            put("material", when {
+                stock.paper -> "negative"
+                stock.isBW -> "bw"
+                stock.slide -> "reversal"
+                stock.instant -> "instant"
+                else -> stock.id
+            })
             if (stock.paper && stock.id != "negative") put("negative_stock", stock.id)
             if (stock.instant && stock.id != "fp100c") put("instant_stock", stock.id)
+            if (stock.isBW && stock.id != "acros100") put("bw_stock", stock.id)
+            if (stock.id != "neutral") {
+                if (edit.chemicalAcutance) put("chemical_acutance", true)
+                edit.lensGlass?.let { put("lens_glass", it.wire) }
+                edit.devProcess?.let { put("dev_process", it.wire) }
+                edit.sceneLight?.let { put("scene_light", it.wire) }
+                edit.outputSpace?.let { put("output_space", it.wire) }
+                edit.activeEnlargerBurn(stock)?.let { b ->
+                    put("enlarger_burn", JSONObject().apply {
+                        if (abs(b.gradEv) > 1e-6) {
+                            put("grad_ev", kotlin.math.round(b.gradEv * 10000.0) / 10000.0)
+                            put("grad_y", kotlin.math.round(b.gradY * 10000.0) / 10000.0)
+                            put("grad_feather", kotlin.math.round(b.gradFeather * 10000.0) / 10000.0)
+                            if (abs(b.gradAngle) > 1e-4) put("grad_angle", kotlin.math.round(b.gradAngle * 100.0) / 100.0)
+                        }
+                        if (abs(b.radEv) > 1e-6) {
+                            put("rad_ev", kotlin.math.round(b.radEv * 10000.0) / 10000.0)
+                            put("rad_x", kotlin.math.round(b.radX * 10000.0) / 10000.0)
+                            put("rad_y", kotlin.math.round(b.radY * 10000.0) / 10000.0)
+                            put("rad_radius", kotlin.math.round(b.radRadius * 10000.0) / 10000.0)
+                            put("rad_feather", kotlin.math.round(b.radFeather * 10000.0) / 10000.0)
+                            if (b.radInvert) put("rad_invert", true)
+                        }
+                    })
+                }
+                if (stock.isBW) {
+                    edit.activeBWFilter(stock)?.let { put("bw_filter", it.wire) }
+                    val bg = edit.effectiveBWGrade()
+                    if (abs(bg - 2.0) > 1e-4) put("bw_grade", kotlin.math.round(bg * 100.0) / 100.0)
+                    edit.activeBWTone(stock)?.let { put("bw_tone", it.wire) }
+                    if (edit.isBWSplitGrade(stock)) {
+                        put("bw_split_soft", kotlin.math.round((edit.bwSplitSoft ?: 0.0) * 1000.0) / 1000.0)
+                        put("bw_split_hard", kotlin.math.round((edit.bwSplitHard ?: 0.0) * 1000.0) / 1000.0)
+                    }
+                }
+            }
             if (edit.oneLight) put("one_light", true)
             stock.overridePaper(edit.paper, catalog)?.let { put("paper", it) }
             if (frame.isRaw(catalog)) {
@@ -152,11 +194,13 @@ object RecipeCodec {
         val material = s.getString("material")
         val negStock = if (!s.has("negative_stock") || s.isNull("negative_stock")) null else s.getString("negative_stock")
         val instStock = if (!s.has("instant_stock") || s.isNull("instant_stock")) null else s.getString("instant_stock")
+        val bwStock = if (!s.has("bw_stock") || s.isNull("bw_stock")) null else s.getString("bw_stock")
         val slideStock = s.optString("slide_stock", "ektachrome100")
         val stockId = when {
             material == "reversal" -> slideStock
             material == "negative" && negStock != null && negStock != "portra400" -> negStock
             material == "instant" -> instStock ?: "fp100c"
+            material == "bw" -> bwStock ?: "acros100"
             else -> material
         }
 
@@ -168,7 +212,7 @@ object RecipeCodec {
         require(schema != SCHEMA || root.isNull("scan")) { "Finish requires a filmcomputer.photo.2 recipe." }
         val stock = catalog.stocks[index]
         require(stock.paper == (material == "negative") && stock.slide == (material == "reversal") &&
-            stock.instant == (material == "instant")) {
+            stock.instant == (material == "instant") && stock.isBW == (material == "bw")) {
             "The source meter or film revision differs from this recipe."
         }
         val virtual = if (s.has("virtual") && !s.isNull("virtual")) decodeVirtualStock(s.getJSONObject("virtual")) else null
@@ -228,6 +272,58 @@ object RecipeCodec {
         val asymmetricDir = s.optBoolean("asymmetric_dir", false)
         val twoPopGrain = s.optBoolean("two_pop_grain", false)
         val bayerChromaClean = s.optBoolean("bayer_chroma_clean", false)
+        val chemicalAcutance = stock.id != "neutral" && s.optBoolean("chemical_acutance", false)
+        val lensGlass = if (stock.id != "neutral" && s.has("lens_glass") && !s.isNull("lens_glass")) {
+            requireNotNull(LensGlassMode.fromWire(s.getString("lens_glass"))) { "Unknown lens glass mode." }
+        } else null
+        val devProcess = if (stock.id != "neutral" && s.has("dev_process") && !s.isNull("dev_process")) {
+            requireNotNull(DevProcessMode.fromWire(s.getString("dev_process"))) { "Unknown push/pull process." }
+        } else null
+        val sceneLight = if (stock.id != "neutral" && s.has("scene_light") && !s.isNull("scene_light")) {
+            requireNotNull(SceneLightPrior.fromWire(s.getString("scene_light"))) { "Unknown scene light prior." }
+        } else null
+        val outputSpace = if (stock.id != "neutral" && s.has("output_space") && !s.isNull("output_space") && s.optString("output_space") != "srgb") {
+            requireNotNull(OutputColorSpace.fromWire(s.getString("output_space"))) { "Unknown output color space." }
+        } else null
+        val enlargerBurn = if (stock.hasPaper && s.has("enlarger_burn") && !s.isNull("enlarger_burn")) {
+            val bObj = s.getJSONObject("enlarger_burn")
+            val b = EnlargerBurn(
+                gradEv = bObj.optDouble("grad_ev", 0.0),
+                gradY = bObj.optDouble("grad_y", 0.35),
+                gradFeather = bObj.optDouble("grad_feather", 0.25),
+                gradAngle = bObj.optDouble("grad_angle", 0.0),
+                radEv = bObj.optDouble("rad_ev", 0.0),
+                radX = bObj.optDouble("rad_x", 0.5),
+                radY = bObj.optDouble("rad_y", 0.5),
+                radRadius = bObj.optDouble("rad_radius", 0.30),
+                radFeather = bObj.optDouble("rad_feather", 0.25),
+                radInvert = bObj.optBoolean("rad_invert", false),
+            )
+            require(EnlargerBurn.valid(b)) { "Enlarger dodge/burn values are out of range." }
+            if (b.isActive) b else null
+        } else null
+        val bwFilter = if (stock.isBW && s.has("bw_filter") && !s.isNull("bw_filter") && s.optString("bw_filter") != "bare") {
+            requireNotNull(BWContrastFilter.fromWire(s.getString("bw_filter"))) { "Unknown B&W Wratten filter." }
+        } else null
+        val bwGrade = if (stock.isBW && s.has("bw_grade") && !s.isNull("bw_grade")) {
+            val g = s.getDouble("bw_grade")
+            require(g in 0.0..5.0) { "B&W paper grade must be between 0.0 and 5.0." }
+            if (abs(g - 2.0) > 1e-4) g else null
+        } else null
+        val bwTone = if (stock.isBW && s.has("bw_tone") && !s.isNull("bw_tone") && s.optString("bw_tone") != "neutral_fb") {
+            requireNotNull(BWPaperTone.fromWire(s.getString("bw_tone"))) { "Unknown B&W fiber paper tone." }
+        } else null
+        val hasSplit = stock.isBW && ((s.has("bw_split_soft") && !s.isNull("bw_split_soft")) || (s.has("bw_split_hard") && !s.isNull("bw_split_hard")))
+        val bwSplitSoft = if (hasSplit) {
+            val v = s.optDouble("bw_split_soft", 0.0)
+            require(v in -2.0..2.0) { "B&W split-grade soft EV out of range." }
+            v
+        } else null
+        val bwSplitHard = if (hasSplit) {
+            val v = s.optDouble("bw_split_hard", 0.0)
+            require(v in -2.0..2.0) { "B&W split-grade hard EV out of range." }
+            v
+        } else null
         val assist = s.optBoolean("assist", true)
         val intent = IntentMode.fromWire(s.optString("intent", "auto"))
 
@@ -289,6 +385,17 @@ object RecipeCodec {
             asymmetricDir = asymmetricDir,
             twoPopGrain = twoPopGrain,
             bayerChromaClean = bayerChromaClean,
+            chemicalAcutance = chemicalAcutance,
+            lensGlass = lensGlass,
+            devProcess = devProcess,
+            sceneLight = sceneLight,
+            outputSpace = outputSpace,
+            enlargerBurn = enlargerBurn,
+            bwFilter = bwFilter,
+            bwGrade = bwGrade,
+            bwTone = bwTone,
+            bwSplitSoft = bwSplitSoft,
+            bwSplitHard = bwSplitHard,
             virtual = virtual,
             frozen = frozen,
             index = index,

@@ -72,6 +72,24 @@ object NativeEngine {
     ): Long
     external fun nativeCloseStock(ptr: Long)
     external fun nativeSlideView(stockPtr: Long, matrix: FloatArray?)
+    external fun nativeSetOpticalLab(
+        stockPtr: Long,
+        fcpPath: String,
+        acutanceMode: Int,
+        lensGlass: Int,
+        devProcess: Int,
+        sceneLight: Int,
+    ): Boolean
+    external fun nativeSetOutputSpace(stockPtr: Long, outputSpace: Int, lightboxMat: FloatArray?): Boolean
+    external fun nativeSetEnlargerBurn(stockPtr: Long, params10: FloatArray?): Boolean
+    external fun nativeSetBWPaperSplit(
+        stockPtr: Long,
+        paperGrade: Double,
+        bwTone: Int,
+        splitActive: Int,
+        splitSoft: Double,
+        splitHard: Double,
+    ): Boolean
 
     // Returns "Make/Model" and writes DNG BaselineExposure to outDngEv[0], or null if unreadable.
     external fun nativeReadCameraMetadata(path: String, outDngEv: DoubleArray): String?

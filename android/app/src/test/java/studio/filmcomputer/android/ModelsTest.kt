@@ -17,7 +17,14 @@ import studio.filmcomputer.android.core.Edit
 import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.LibraryStore
+import studio.filmcomputer.android.core.BWContrastFilter
+import studio.filmcomputer.android.core.BWPaperTone
+import studio.filmcomputer.android.core.DevProcessMode
+import studio.filmcomputer.android.core.EnlargerBurn
+import studio.filmcomputer.android.core.LensGlassMode
+import studio.filmcomputer.android.core.OutputColorSpace
 import studio.filmcomputer.android.core.PrintPaper
+import studio.filmcomputer.android.core.SceneLightPrior
 import studio.filmcomputer.android.core.RAWExposure
 import studio.filmcomputer.android.core.RecipeCodec
 import studio.filmcomputer.android.core.Stock
@@ -305,7 +312,7 @@ class ModelsTest {
             transform = "tr1",
         )
 
-        assertEquals(4, PrintPaper.entries.size)
+        assertEquals(5, PrintPaper.entries.size)
         val v3 = catalog.stockById("vision3_250d")!!
         assertEquals("kodak_2383", v3.effectivePaper(null, catalog))
         assertNull(v3.overridePaper("kodak_2383", catalog))
@@ -586,6 +593,123 @@ class ModelsTest {
             val v2Replay = RecipeCodec.decodeAndReplay(v2Json, frame, catalog)
             assertFalse(v2Replay.useAnyFidelity(portra))
             assertEquals("portra400-endura-v2", v2Replay.revision(portra, catalog))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun optInDarkroomOpticalLabSplitGradeDrumScanAndEnlargerBurnRoundTrip() {
+        val portra = Stock(
+            id = "negative", name = "Portra 400", family = "Negative",
+            model = "m-neg", fast = "f-neg", revision = "portra400-endura-v1",
+            defaultPaper = "endura", axes = null, baseline = null,
+            areaModel = "area-neg", areaRevision = "portra400-endura-v2",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+            fidelityModel = "fid-neg", fidelityFast = "fid-fast-neg",
+            fidelityRevision = "portra400-endura-v3",
+        )
+        fun bwStock(id: String, name: String) = Stock(
+            id = id, name = name, family = "B&W",
+            model = "m-$id", fast = "f-$id", revision = "$id-bw-v1",
+            defaultPaper = null, axes = null, baseline = null,
+            areaModel = "area-$id", areaRevision = "$id-bw-v1",
+            grainModel = null, grainRevision = null, grainScale = 1.0,
+        )
+        val bwStocks = listOf(
+            bwStock("acros100", "Neopan Acros 100 II"),
+            bwStock("trix400", "Tri-X 400"),
+            bwStock("delta100", "Ilford Delta 100"),
+            bwStock("hp5plus", "Ilford HP5 Plus 400"),
+            bwStock("doublex5222", "Kodak Double-X 5222"),
+            bwStock("ortho80", "Ilford Ortho Plus 80"),
+        )
+        val catalog = Catalog(
+            stocks = listOf(portra) + bwStocks,
+            raw = setOf("dng"),
+            compatible = emptyList(),
+            lenses = emptyList(),
+            lensModel = "lm",
+            balanceModel = "bm",
+            paperModels = PrintPaper.entries.associate { it.code to "pm-${it.code}" },
+            inputVersion = "iv1",
+            transform = "tr1",
+            fidelityModel = "nf-ref",
+            fidelityFastModel = "nf-fast",
+            partialHighlightModel = "ph-v2",
+            bayerChromaCleanModel = "bcc-v1",
+            opticalLabModel = "opt-v1",
+            displayOutputModel = "disp-v1",
+            enlargerBurnModel = "burn-v1",
+            bwModel = "bw-v1",
+        )
+        assertEquals(6, catalog.stocks.count { it.isBW })
+        assertTrue(catalog.groupedStocks().any { it.first == "B&W Sheet · Lab" && it.second.size == 6 })
+
+        val frame = Frame("mf-test", "shot", "original.dng", 4000, 3000, 1.5, 0L, cameraEV = 1.5)
+
+        // Color negative with Drum Scan + Optical Lab + Display P3 + Enlarger Burn
+        val baseNeg = Edit(index = 0, assisted = false)
+        val richNeg = baseNeg.copy(
+            paper = "drum_scan",
+            chemicalAcutance = true,
+            lensGlass = LensGlassMode.VINTAGE,
+            devProcess = DevProcessMode.PULL_1,
+            sceneLight = SceneLightPrior.FLUORESCENT,
+            outputSpace = OutputColorSpace.DISPLAY_P3,
+            enlargerBurn = EnlargerBurn(
+                gradEv = -0.75, gradY = 0.42, gradFeather = 0.28, gradAngle = 12.0,
+                radEv = 0.5, radX = 0.45, radY = 0.55, radRadius = 0.30, radFeather = 0.22,
+            ),
+        )
+        assertFalse(baseNeg.model(portra, catalog) == richNeg.model(portra, catalog))
+        val negJson = RecipeCodec.encode(frame, richNeg, Decision(), catalog, anchorOverride = 1.5)
+        val negReplay = RecipeCodec.decodeAndReplay(negJson, frame, catalog)
+        assertEquals("drum_scan", negReplay.paper)
+        assertTrue(negReplay.chemicalAcutance)
+        assertEquals(LensGlassMode.VINTAGE, negReplay.lensGlass)
+        assertEquals(DevProcessMode.PULL_1, negReplay.devProcess)
+        assertEquals(SceneLightPrior.FLUORESCENT, negReplay.sceneLight)
+        assertEquals(OutputColorSpace.DISPLAY_P3, negReplay.outputSpace)
+        assertEquals(richNeg.enlargerBurn, negReplay.enlargerBurn)
+
+        // B&W Sheet (Ortho Plus 80) with Wratten #25 Red + Physical Split-Grade + Selenium Baryta + 200mm 8x10 gate
+        val orthoIdx = catalog.indexOfStock("ortho80")
+        val ortho = catalog.stocks[orthoIdx]
+        assertTrue(ortho.isBW && ortho.hasPaper && !ortho.paper)
+        val bwEdit = Edit(
+            index = orthoIdx,
+            assisted = false,
+            finish = studio.filmcomputer.android.core.Finish(gateMm = 200.0),
+            bwFilter = BWContrastFilter.W25,
+            bwTone = BWPaperTone.SELENIUM_FB,
+            bwSplitSoft = -0.4,
+            bwSplitHard = 0.6,
+            outputSpace = OutputColorSpace.EDR_2_5,
+        )
+        assertTrue(bwEdit.isBWSplitGrade(ortho))
+        val bwJson = RecipeCodec.encode(frame, bwEdit, Decision(), catalog, anchorOverride = 1.5)
+        val bwSettings = JSONObject(bwJson).getJSONObject("settings")
+        assertEquals("bw", bwSettings.getString("material"))
+        assertEquals("ortho80", bwSettings.getString("bw_stock"))
+        assertEquals("W25", bwSettings.getString("bw_filter"))
+        assertEquals("selenium_fb", bwSettings.getString("bw_tone"))
+        assertEquals(-0.4, bwSettings.getDouble("bw_split_soft"), 1e-9)
+        assertEquals(0.6, bwSettings.getDouble("bw_split_hard"), 1e-9)
+        val bwReplay = RecipeCodec.decodeAndReplay(bwJson, frame, catalog)
+        assertEquals(orthoIdx, bwReplay.index)
+        assertEquals(BWContrastFilter.W25, bwReplay.bwFilter)
+        assertEquals(BWPaperTone.SELENIUM_FB, bwReplay.bwTone)
+        assertEquals(-0.4, bwReplay.bwSplitSoft!!, 1e-9)
+        assertEquals(0.6, bwReplay.bwSplitHard!!, 1e-9)
+        assertEquals(OutputColorSpace.EDR_2_5, bwReplay.outputSpace)
+
+        // LibraryStore persistence round-trip preserves all opt-in fields
+        val tmpDir = kotlin.io.path.createTempDirectory("fc-optin-store").toFile()
+        try {
+            val store = LibraryStore(tmpDir)
+            assertEquals(richNeg, store.decodeEdit(JSONObject(store.encodeEdit(richNeg).toString())))
+            assertEquals(bwEdit, store.decodeEdit(JSONObject(store.encodeEdit(bwEdit).toString())))
         } finally {
             tmpDir.deleteRecursively()
         }

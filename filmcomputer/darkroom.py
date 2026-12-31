@@ -107,6 +107,8 @@ class Settings:
     bw_filter: str | None=None
     bw_grade: float | None=None
     bw_tone: str | None=None
+    bw_split_soft: float | None=None
+    bw_split_hard: float | None=None
 
     @property
     def active_scan(self):
@@ -203,7 +205,8 @@ class Settings:
             if self.material in ('negative', 'bw'):
                 base = enlarger_burn.model(base, self.enlarger_burn)
             if self.material == 'bw':
-                base = bw_stocks.model(base, bw_filter=self.bw_filter, bw_grade=self.bw_grade, bw_tone=self.bw_tone)
+                base = bw_stocks.model(base, bw_filter=self.bw_filter, bw_grade=self.bw_grade, bw_tone=self.bw_tone,
+                                       bw_split_soft=self.bw_split_soft, bw_split_hard=self.bw_split_hard)
         return base
 
     @property
@@ -359,6 +362,12 @@ class Settings:
         object.__setattr__(self, 'bw_filter', bw_stocks.normalize_filter(self.bw_filter) if self.material == 'bw' else None)
         object.__setattr__(self, 'bw_grade', bw_stocks.normalize_grade(self.bw_grade) if self.material == 'bw' else None)
         object.__setattr__(self, 'bw_tone', bw_stocks.normalize_tone(self.bw_tone) if self.material == 'bw' else None)
+        if self.material == 'bw':
+            s_soft, s_hard = bw_stocks.normalize_split_pair(self.bw_split_soft, self.bw_split_hard)
+        else:
+            s_soft, s_hard = (None, None)
+        object.__setattr__(self, 'bw_split_soft', s_soft)
+        object.__setattr__(self, 'bw_split_hard', s_hard)
         parsed_burn = enlarger_burn.EnlargerBurn.parse(self.enlarger_burn)
         object.__setattr__(self, 'enlarger_burn', parsed_burn if self.material in ('negative', 'bw') else None)
         default_fidelity = self.area_grain and not self.use_stock_grain and self.stock_variant is None
@@ -467,6 +476,8 @@ class Recipe:
         if self.settings.bw_filter is None: settings.pop('bw_filter', None)
         if self.settings.bw_grade is None: settings.pop('bw_grade', None)
         if self.settings.bw_tone is None: settings.pop('bw_tone', None)
+        if self.settings.bw_split_soft is None: settings.pop('bw_split_soft', None)
+        if self.settings.bw_split_hard is None: settings.pop('bw_split_hard', None)
         if self.settings.crop is None:settings.pop('crop')
         if self.settings.geometry is None:settings.pop('geometry')
         if not self.settings.stock_grain:settings.pop('stock_grain')

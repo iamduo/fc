@@ -17,6 +17,31 @@ inline float linearToSrgb(float v) {
     return v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f;
 }
 
+inline void encodePixel16(const float *rgb, int outputSpace, uint16_t out[3]) {
+    if (outputSpace <= 1) {
+        for (int c = 0; c < 3; ++c) out[c] = uint16_t(std::lrintf(linearToSrgb(rgb[c]) * 65535.f));
+        return;
+    }
+    static constexpr double m1 = 2610.0 / 16384.0;
+    static constexpr double m2 = 2523.0 / 4096.0 * 128.0;
+    static constexpr double c1 = 3424.0 / 4096.0;
+    static constexpr double c2 = 2413.0 / 4096.0 * 32.0;
+    static constexpr double c3 = 2392.0 / 4096.0 * 32.0;
+    static constexpr double r2020[3][3] = {
+        {0.753833034358478, 0.198597369010988, 0.047569596532401},
+        {0.045743848980320, 0.941777219852823, 0.012478931200021},
+        {-0.001210340352810, 0.017601717343753, 0.983608623064616},
+    };
+    double r = rgb[0], g = rgb[1], b = rgb[2];
+    for (int c = 0; c < 3; ++c) {
+        double v = std::max(0.0, r2020[c][0] * r + r2020[c][1] * g + r2020[c][2] * b);
+        double y = std::clamp(v * (203.0 / 10000.0), 0.0, 1.0);
+        double lm = std::pow(y, m1);
+        double pq = std::pow((c1 + c2 * lm) / (1.0 + c3 * lm), m2);
+        out[c] = uint16_t(std::lrint(std::clamp(pq, 0.0, 1.0) * 65535.0));
+    }
+}
+
 inline void writeBE32(std::ofstream &out, uint32_t v) {
     uint8_t b[4] = {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)};
     out.write(reinterpret_cast<const char *>(b), 4);
@@ -119,7 +144,7 @@ void decodeRgba8ToRec2020(const uint8_t *rgba8, int w, int h, int strideBytes, f
     });
 }
 
-bool writePng16(const char *path, const float *linearRgb, int w, int h, std::string &err) {
+bool writePng16(const char *path, const float *linearRgb, int w, int h, std::string &err, int outputSpace) {
     if (w <= 0 || h <= 0) { err = "Invalid dimensions"; return false; }
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) { err = "Could not open output PNG"; return false; }
@@ -137,8 +162,16 @@ bool writePng16(const char *path, const float *linearRgb, int w, int h, std::str
     ihdr[12] = 0; // interlace: none
     writeChunk(out, "IHDR", ihdr, 13);
 
-    uint8_t srgb[1] = {0}; // Perceptual intent
-    writeChunk(out, "sRGB", srgb, 1);
+    if (outputSpace == 0) {
+        uint8_t srgb[1] = {0}; // Perceptual intent
+        writeChunk(out, "sRGB", srgb, 1);
+    } else if (outputSpace == 1) {
+        uint8_t cicp[4] = {12, 13, 0, 1}; // Display P3 primaries, sRGB transfer, RGB, full range
+        writeChunk(out, "cICP", cicp, 4);
+    } else {
+        uint8_t cicp[4] = {9, 16, 0, 1};  // Rec.2020 primaries, ST 2084 PQ, RGB, full range
+        writeChunk(out, "cICP", cicp, 4);
+    }
 
     z_stream zs{};
     if (deflateInit(&zs, 1) != Z_OK) { err = "deflateInit failed"; return false; }
@@ -171,10 +204,13 @@ bool writePng16(const char *path, const float *linearRgb, int w, int h, std::str
         const float *src = linearRgb + size_t(y) * w * 3;
         row[0] = 0; // None filter
         uint8_t *dst = row.data() + 1;
-        for (int x = 0; x < w * 3; ++x) {
-            uint16_t v = uint16_t(std::lrintf(linearToSrgb(src[x]) * 65535.f));
-            dst[2 * x] = uint8_t(v >> 8);
-            dst[2 * x + 1] = uint8_t(v & 0xFF);
+        for (int x = 0; x < w; ++x) {
+            uint16_t px[3];
+            encodePixel16(src + size_t(x) * 3, outputSpace, px);
+            for (int c = 0; c < 3; ++c) {
+                dst[6 * x + 2 * c] = uint8_t(px[c] >> 8);
+                dst[6 * x + 2 * c + 1] = uint8_t(px[c] & 0xFF);
+            }
         }
         zs.next_in = row.data();
         zs.avail_in = uInt(row.size());
@@ -197,7 +233,7 @@ bool writePng16(const char *path, const float *linearRgb, int w, int h, std::str
     return true;
 }
 
-bool writeTiff16(const char *path, const float *linearRgb, int w, int h, std::string &err) {
+bool writeTiff16(const char *path, const float *linearRgb, int w, int h, std::string &err, int outputSpace) {
     if (w <= 0 || h <= 0) { err = "Invalid dimensions"; return false; }
     uint64_t imageBytes = uint64_t(w) * uint64_t(h) * 6ULL;
     if (imageBytes > 0xE0000000ULL) { err = "Image exceeds classic TIFF 4 GB limit"; return false; }
@@ -245,8 +281,8 @@ bool writeTiff16(const char *path, const float *linearRgb, int w, int h, std::st
     std::vector<uint16_t> row(size_t(w) * 3);
     for (int y = 0; y < h; ++y) {
         const float *src = linearRgb + size_t(y) * w * 3;
-        for (int x = 0; x < w * 3; ++x) {
-            row[x] = uint16_t(std::lrintf(linearToSrgb(src[x]) * 65535.f));
+        for (int x = 0; x < w; ++x) {
+            encodePixel16(src + size_t(x) * 3, outputSpace, row.data() + size_t(x) * 3);
         }
         out.write(reinterpret_cast<const char *>(row.data()), std::streamsize(row.size() * 2));
     }

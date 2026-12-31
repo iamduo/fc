@@ -97,9 +97,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import studio.filmcomputer.android.AppViewModel
+import studio.filmcomputer.android.core.BWContrastFilter
+import studio.filmcomputer.android.core.BWPaperTone
 import studio.filmcomputer.android.core.Control
 import studio.filmcomputer.android.core.CropGeometry
+import studio.filmcomputer.android.core.DevProcessMode
 import studio.filmcomputer.android.core.Edit
+import studio.filmcomputer.android.core.EnlargerBurn
 import studio.filmcomputer.android.core.ExportFormat
 import studio.filmcomputer.android.core.ExportSaveDestination
 import studio.filmcomputer.android.core.FilmOptions
@@ -109,9 +113,12 @@ import studio.filmcomputer.android.core.Frame
 import studio.filmcomputer.android.core.Framing
 import studio.filmcomputer.android.core.IntentMode
 import studio.filmcomputer.android.core.LensFilter
+import studio.filmcomputer.android.core.LensGlassMode
 import studio.filmcomputer.android.core.NormRect
+import studio.filmcomputer.android.core.OutputColorSpace
 import studio.filmcomputer.android.core.PrintPaper
 import studio.filmcomputer.android.core.RAWExposure
+import studio.filmcomputer.android.core.SceneLightPrior
 import studio.filmcomputer.android.core.Stock
 import studio.filmcomputer.android.core.StockLabVariation
 import studio.filmcomputer.android.core.VirtualStock
@@ -127,6 +134,7 @@ private enum class VaultFamilyFilter(val label: String) {
     NEGATIVE("Negative"),
     CINEMA("Cinema"),
     REVERSAL("Reversal"),
+    BW("B&W"),
     INSTANT("Instant"),
     UNDER_REVIEW("Review"),
 }
@@ -137,6 +145,7 @@ private fun Stock.isCinemaStock(): Boolean =
 
 private fun Stock.processMediumTag(edit: Edit?, catalog: studio.filmcomputer.android.core.Catalog): String = when {
     id == "neutral" -> "LINEAR SRGB"
+    isBW -> "B&W SHEET"
     slide -> if (edit?.slideView == "lightbox") "D50 LIGHTBOX" else "E-6 LAB SCAN"
     instant -> "PEEL-APART"
     paper -> PrintPaper.fromCode(effectivePaper(edit?.paper, catalog))?.badge?.uppercase() ?: "ENDURA"
@@ -148,6 +157,7 @@ internal fun PrintPaper.processSpec(): Pair<String, String> = when (this) {
     PrintPaper.CRYSTAL_ARCHIVE -> "RA-4 SILVER HALIDE" to "Fujicolor Crystal Archive Type II luster print"
     PrintPaper.KODAK_2383 -> "ECP-2 PRINT STOCK" to "2383 motion picture print contrast & blacks"
     PrintPaper.LAB_SCAN_M -> "DIRECT SCANNER" to "Minilab Frontier / Noritsu direct negative scan"
+    PrintPaper.DRUM_SCAN -> "PMT DRUM SCAN" to "4×5 fluid-mount PMT drum scanner (extended latitude)"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -329,7 +339,7 @@ fun OutputPickerSheet(
                         Icon(Icons.Default.GridView, null, tint = palette.invInk, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Compare 4 Outputs",
+                            "Compare 5 Outputs",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.invInk,
@@ -670,6 +680,7 @@ fun StockAndFinishSheet(
                                 VaultFamilyFilter.NEGATIVE -> s.paper && !s.isCinemaStock()
                                 VaultFamilyFilter.CINEMA -> s.isCinemaStock()
                                 VaultFamilyFilter.REVERSAL -> s.slide
+                                VaultFamilyFilter.BW -> s.isBW
                                 VaultFamilyFilter.INSTANT -> s.instant
                                 else -> true
                             }
@@ -856,6 +867,201 @@ fun StockAndFinishSheet(
                                 onCheckedChange = { on -> onUpdateEdit { it.copy(stockGrain = on) } },
                             )
                         }
+                    }
+
+                    HairlineDivider()
+
+                    // Opt-in Optical Lab, Output Color Space, Enlarger Optical Dodge & Burn, and B&W controls
+                    val hasOpticalLab = edit.chemicalAcutance || edit.lensGlass != null || edit.devProcess != null || edit.sceneLight != null
+                    val burn = edit.enlargerBurn ?: EnlargerBurn.OFF
+                    val labActive = hasOpticalLab || edit.outputSpace != null || burn.isActive
+                    OpticalSectionHeader(
+                        index = "04",
+                        title = "Optical lab & output",
+                        trailing = if (labActive) "OPT-IN ACTIVE" else "OFF BY DEFAULT",
+                        trailingAccent = labActive,
+                    )
+
+                    // Chemical Acutance (DIR adjacency)
+                    val cardShape = RoundedCornerShape(7.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(palette.surface)
+                            .border(1.dp, palette.line, cardShape)
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Chemical acutance", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.ink)
+                            Text("0.08× developer adjacency edge boost", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                        }
+                        OpticalMeterSwitch(
+                            checked = edit.chemicalAcutance,
+                            onCheckedChange = { on -> onUpdateEdit { it.copy(chemicalAcutance = on) } },
+                        )
+                    }
+
+                    // Classic MF Glass
+                    val glassOptions: List<LensGlassMode?> = listOf(null) + LensGlassMode.entries
+                    OpticalSectionHeader("05", "Pre-emulsion lens glass", edit.lensGlass?.title ?: "Off", trailingAccent = edit.lensGlass != null)
+                    OpticalSegmentedBar(
+                        labels = glassOptions.map { it?.title ?: "Off" },
+                        selectedIndex = glassOptions.indexOf(edit.lensGlass).coerceAtLeast(0),
+                        onSelect = { idx -> onUpdateEdit { it.copy(lensGlass = glassOptions[idx]) } },
+                    )
+
+                    // Zone System Development Process (N / N-1 / +1 / +2)
+                    val devOptions: List<DevProcessMode?> = listOf(null) + DevProcessMode.entries
+                    OpticalSectionHeader("06", "Zone development", edit.devProcess?.title ?: "Standard (N)", trailingAccent = edit.devProcess != null)
+                    OpticalSegmentedBar(
+                        labels = devOptions.map { it?.title ?: "N" },
+                        selectedIndex = devOptions.indexOf(edit.devProcess).coerceAtLeast(0),
+                        onSelect = { idx -> onUpdateEdit { it.copy(devProcess = devOptions[idx]) } },
+                    )
+
+                    // Scene Light Spectral Prior
+                    if (!stock.isBW) {
+                        val lightOptions: List<SceneLightPrior?> = listOf(null) + SceneLightPrior.entries
+                        OpticalSectionHeader("07", "Scene light prior", edit.sceneLight?.title ?: "Auto", trailingAccent = edit.sceneLight != null)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            lightOptions.forEach { prior ->
+                                OpticalPill(
+                                    text = prior?.title ?: "Auto",
+                                    active = edit.sceneLight == prior,
+                                    onClick = { onUpdateEdit { it.copy(sceneLight = prior) } },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    // Display / Output Color Space
+                    val spaceOptions: List<OutputColorSpace?> = listOf(null) + OutputColorSpace.entries
+                    OpticalSectionHeader("08", "Display & export space", edit.outputSpace?.title ?: "sRGB", trailingAccent = edit.outputSpace != null)
+                    OpticalSegmentedBar(
+                        labels = spaceOptions.map { it?.title ?: "sRGB" },
+                        selectedIndex = spaceOptions.indexOf(edit.outputSpace).coerceAtLeast(0),
+                        onSelect = { idx -> onUpdateEdit { it.copy(outputSpace = spaceOptions[idx]) } },
+                    )
+
+                    // Enlarger-Space Optical Dodge & Burn
+                    if (stock.hasPaper) {
+                        OpticalSectionHeader(
+                            index = "09",
+                            title = "Enlarger dodge & burn",
+                            trailing = if (burn.isActive) "RESET" else "OFF",
+                            trailingAccent = burn.isActive,
+                            onTrailingClick = if (burn.isActive) {
+                                { onUpdateEdit { it.copy(enlargerBurn = null) } }
+                            } else null,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(palette.surface)
+                                .border(1.dp, palette.line, cardShape)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            fun updateBurn(transform: (EnlargerBurn) -> EnlargerBurn) {
+                                onUpdateEdit { cur ->
+                                    val next = transform(cur.enlargerBurn ?: EnlargerBurn.OFF)
+                                    cur.copy(enlargerBurn = if (next.isActive) next else null)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("GRADUATED ND", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                Text(
+                                    String.format(Locale.US, "%+.2f EV · %.0f°", burn.gradEv, burn.gradAngle),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (abs(burn.gradEv) > 0.01) palette.signal else palette.ink,
+                                    modifier = Modifier.clickable { updateBurn { it.copy(gradEv = 0.0) } },
+                                )
+                            }
+                            OpticalCaliperSlider(
+                                value = burn.gradEv.toFloat(),
+                                minVal = -2f,
+                                maxVal = 2f,
+                                defaultVal = 0f,
+                                focused = abs(burn.gradEv) > 0.01,
+                                step = 0.1f,
+                                onChange = { v -> updateBurn { it.copy(gradEv = (v * 10).roundToInt() / 10.0) } },
+                            )
+                            if (abs(burn.gradEv) > 0.01) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("HORIZON ANGLE", fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
+                                    Text(String.format(Locale.US, "%.0f°", burn.gradAngle), fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                }
+                                OpticalCaliperSlider(
+                                    value = burn.gradAngle.toFloat(),
+                                    minVal = -180f,
+                                    maxVal = 180f,
+                                    defaultVal = 0f,
+                                    focused = false,
+                                    step = 5f,
+                                    onChange = { v -> updateBurn { it.copy(gradAngle = v.roundToInt().toDouble()) } },
+                                )
+                            }
+                            HairlineDivider()
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("RADIAL BURN / DODGE", fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                Text(
+                                    String.format(Locale.US, "%+.2f EV", burn.radEv),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (abs(burn.radEv) > 0.01) palette.signal else palette.ink,
+                                    modifier = Modifier.clickable { updateBurn { it.copy(radEv = 0.0) } },
+                                )
+                            }
+                            OpticalCaliperSlider(
+                                value = burn.radEv.toFloat(),
+                                minVal = -2f,
+                                maxVal = 2f,
+                                defaultVal = 0f,
+                                focused = abs(burn.radEv) > 0.01,
+                                step = 0.1f,
+                                onChange = { v -> updateBurn { it.copy(radEv = (v * 10).roundToInt() / 10.0) } },
+                            )
+                            if (abs(burn.radEv) > 0.01) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("RADIAL RADIUS", fontSize = 8.sp, fontFamily = FontFamily.Monospace, color = palette.ink3)
+                                    Text(String.format(Locale.US, "%.0f%%", burn.radRadius * 100.0), fontSize = 9.sp, fontFamily = FontFamily.Monospace, color = palette.ink2)
+                                }
+                                OpticalCaliperSlider(
+                                    value = burn.radRadius.toFloat(),
+                                    minVal = 0.08f,
+                                    maxVal = 0.90f,
+                                    defaultVal = 0.30f,
+                                    focused = false,
+                                    step = 0.02f,
+                                    onChange = { v -> updateBurn { it.copy(radRadius = (v * 50).roundToInt() / 50.0) } },
+                                )
+                            }
+                        }
+                    }
+
+                    // B&W Darkroom controls inside Settings (also accessible from Camera before capture!)
+                    if (stock.isBW) {
+                        val effTone = edit.bwTone ?: BWPaperTone.NEUTRAL_FB
+                        HairlineDivider()
+                        BWWrattenBayInline(
+                            mounted = edit.bwFilter,
+                            onSelect = { flt -> onUpdateEdit { it.copy(bwFilter = flt) } },
+                        )
+                        OpticalSectionHeader("10", "Baryta fiber tone", effTone.title, trailingAccent = effTone != BWPaperTone.NEUTRAL_FB)
+                        OpticalSegmentedBar(
+                            labels = BWPaperTone.entries.map { it.shortTitle },
+                            selectedIndex = BWPaperTone.entries.indexOf(effTone).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                val next = BWPaperTone.entries[idx]
+                                onUpdateEdit { it.copy(bwTone = if (next == BWPaperTone.NEUTRAL_FB) null else next) }
+                            },
+                        )
                     }
                 }
             }

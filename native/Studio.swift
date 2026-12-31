@@ -191,6 +191,16 @@ struct Picture: View {
                         Rectangle().stroke(FilmIdentity.signal, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                             .frame(width: r.width * w, height: r.height * h).position(x: r.midX * w, y: r.midY * h)
                     }
+                    if m.showBurnGuides, (m.edit.material == "negative" || m.edit.material == "bw"),
+                       let burn = m.edit.enlarger_burn, burn.isActive, m.mode == "current", !m.picking {
+                        EnlargerBurnOverlay(
+                            burn: burn,
+                            onChange: { next in
+                                m.edit.enlarger_burn = next.isActive ? next : nil
+                            }
+                        )
+                        .frame(width: w, height: h)
+                    }
                 }
                 .contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { tap in

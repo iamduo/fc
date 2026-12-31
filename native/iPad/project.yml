@@ -29,6 +29,7 @@ targets:
       - ../ScanLightingGroups.swift
       - ../ScanBatchExport.swift
       - ../CropEditor.swift
+      - ../EnlargerBurnOverlay.swift
       - ../SpectralFilters.swift
       - ../FilterDataSheet.swift
       - ../StockLab.swift

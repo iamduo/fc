@@ -192,6 +192,12 @@ struct ArchivalRebateBadge: View {
         if lower.contains("kodachrome 64") || lower.contains("kodachrome64") { return ("K-14", "D50", "64") }
         if lower.contains("kodachrome 25") || lower.contains("kodachrome25") { return ("K-14", "D50", "25") }
         if lower.contains("kodachrome") { return ("K-14", "D50", "64") }
+        if lower.contains("acros") { return ("B&W", "ORTHO", "100") }
+        if lower.contains("trix") || lower.contains("tri-x") { return ("B&W", "PAN", "400") }
+        if lower.contains("delta") { return ("B&W", "T-GRN", "100") }
+        if lower.contains("hp5") { return ("B&W", "PAN", "400") }
+        if lower.contains("double") || lower.contains("5222") { return ("D-96", "PAN", "5222") }
+        if lower.contains("ortho") { return ("B&W", "ORTHO", "80") }
         if lower.contains("original") { return ("POS", "D50", "01") }
         if lower.contains("neutral") { return ("RAW", "D65", "00") }
         let digits = (stockName.isEmpty ? stockID : stockName).filter(\.isNumber)
@@ -523,6 +529,7 @@ struct OpticalReticleView: View {
 struct SpectralSensitivityCard: View {
     let stockID: String
     let mountedFilter: LensFilter?
+    var mountedBWFilter: BWContrastFilter? = nil
     var chartHeight: CGFloat = 62
     @Environment(\.opticalLightTable) private var lightTable
 
@@ -530,6 +537,7 @@ struct SpectralSensitivityCard: View {
         SpectralSensitivityBody(
             stockID: stockID,
             mountedFilter: mountedFilter,
+            mountedBWFilter: mountedBWFilter,
             chartHeight: chartHeight,
             lightTable: lightTable
         )
@@ -540,8 +548,53 @@ struct SpectralSensitivityCard: View {
 private struct SpectralSensitivityBody: View, Equatable {
     let stockID: String
     let mountedFilter: LensFilter?
+    let mountedBWFilter: BWContrastFilter?
     let chartHeight: CGFloat
     let lightTable: Bool
+
+    private var isBWStock: Bool {
+        ["acros100", "trix400", "delta100", "hp5plus", "doublex5222", "ortho80"].contains(stockID.lowercased())
+    }
+
+    private func bwSensitivity(_ t: Double) -> Double {
+        let nm = 380.0 + 400.0 * t
+        let s = stockID.lowercased()
+        let cutoff: Double
+        let steep: Double
+        let dip: Double
+        switch s {
+        case "ortho80":     cutoff = 574.0; steep = 11.0; dip = 0.08
+        case "acros100":    cutoff = 630.0; steep = 10.0; dip = 0.14
+        case "delta100":    cutoff = 644.0; steep = 11.0; dip = 0.10
+        case "hp5plus":     cutoff = 651.0; steep = 12.0; dip = 0.11
+        case "doublex5222": cutoff = 648.0; steep = 11.0; dip = 0.22
+        default:            cutoff = 652.0; steep = 11.0; dip = 0.18 // trix400
+        }
+        let blue = 0.90 * exp(-0.5 * pow((nm - 415.0) / 58.0, 2))
+        let mid = (0.76 - dip * exp(-0.5 * pow((nm - 505.0) / 26.0, 2)))
+        let redEdge = 1.0 / (1.0 + exp((nm - cutoff) / steep))
+        let base = max(blue, mid) * redEdge
+        return min(0.95, max(0.02, base))
+    }
+
+    private func wrattenTransmittance(_ flt: BWContrastFilter, t: Double) -> Double {
+        let nm = 380.0 + 400.0 * t
+        switch flt {
+        case .w8:  return 0.90 / (1.0 + exp(-(nm - 480.0) / 9.0))
+        case .w21: return 0.90 / (1.0 + exp(-(nm - 554.0) / 8.0))
+        case .w25: return 0.90 / (1.0 + exp(-(nm - 604.0) / 8.0))
+        case .w11: return 0.56 * exp(-0.5 * pow((nm - 532.0) / 48.0, 2))
+        }
+    }
+
+    private func wrattenColor(_ flt: BWContrastFilter) -> Color {
+        switch flt {
+        case .w8:  return Color(red: 0.93, green: 0.83, blue: 0.30)
+        case .w21: return Color(red: 0.95, green: 0.55, blue: 0.20)
+        case .w25: return Color(red: 0.90, green: 0.30, blue: 0.28)
+        case .w11: return Color(red: 0.35, green: 0.80, blue: 0.48)
+        }
+    }
 
     private var peaks: [(c: Double, w: Double, h: Double)] {
         let lower = stockID.lowercased()
@@ -580,11 +633,17 @@ private struct SpectralSensitivityBody: View, Equatable {
 
     var body: some View {
         let p = OpticalPalette(lightTable: lightTable)
+        let headerRight: String = {
+            if isBWStock {
+                return mountedBWFilter.map { "380 — 780 NM · \($0.title.uppercased())" } ?? "380 — 780 NM · SILVER HALIDE"
+            }
+            return mountedFilter.map { "380 — 780 NM · \($0.rawValue) CURVE" } ?? "380 — 780 NM"
+        }()
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text("81λ SPECTRAL SENSITIVITY")
                 Spacer()
-                Text(mountedFilter.map { "380 — 780 NM · \($0.rawValue) CURVE" } ?? "380 — 780 NM")
+                Text(headerRight)
             }
             .font(.system(size: 8.5, weight: .medium, design: .monospaced))
             .tracking(0.9)
@@ -603,34 +662,62 @@ private struct SpectralSensitivityBody: View, Equatable {
                     ctx.stroke(g, with: .color(p.line), lineWidth: 0.6)
                 }
 
-                let colors = [p.blueRay, p.greenRay, p.redRay]
-                for (idx, pk) in peaks.enumerated() {
+                if isBWStock {
                     var area = Path()
                     var line = Path()
                     area.move(to: CGPoint(x: 0, y: h - 2))
                     for s in 0...80 {
                         let t = Double(s) / 80.0
-                        let z = (t - pk.c) / pk.w
-                        let v = pk.h * exp(-0.5 * z * z) + 0.08 * pk.h * exp(-0.5 * pow((t - (pk.c - 0.10)) / (pk.w * 1.4), 2))
-                        let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(min(0.96, v)) * (h - 8))
+                        let v = bwSensitivity(t)
+                        let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(v) * (h - 8))
                         area.addLine(to: pt)
                         if s == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
                     }
                     area.addLine(to: CGPoint(x: w, y: h - 2))
                     area.closeSubpath()
-                    ctx.fill(area, with: .color(colors[idx].opacity(0.12)))
-                    ctx.stroke(line, with: .color(colors[idx].opacity(0.88)), lineWidth: 1.2)
-                }
+                    ctx.fill(area, with: .color(p.ink.opacity(0.14)))
+                    ctx.stroke(line, with: .color(p.ink.opacity(0.88)), lineWidth: 1.4)
 
-                if let flt = mountedFilter {
-                    var tr = Path()
-                    for s in 0...80 {
-                        let t = Double(s) / 80.0
-                        let v = filterTransmittance(flt, t: t)
-                        let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(v) * (h - 8))
-                        if s == 0 { tr.move(to: pt) } else { tr.addLine(to: pt) }
+                    if let bw = mountedBWFilter {
+                        var tr = Path()
+                        for s in 0...80 {
+                            let t = Double(s) / 80.0
+                            let v = wrattenTransmittance(bw, t: t)
+                            let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(v) * (h - 8))
+                            if s == 0 { tr.move(to: pt) } else { tr.addLine(to: pt) }
+                        }
+                        ctx.stroke(tr, with: .color(wrattenColor(bw)), style: StrokeStyle(lineWidth: 1.45, dash: [4, 3]))
                     }
-                    ctx.stroke(tr, with: .color(p.ink.opacity(0.82)), style: StrokeStyle(lineWidth: 1.25, dash: [4, 3]))
+                } else {
+                    let colors = [p.blueRay, p.greenRay, p.redRay]
+                    for (idx, pk) in peaks.enumerated() {
+                        var area = Path()
+                        var line = Path()
+                        area.move(to: CGPoint(x: 0, y: h - 2))
+                        for s in 0...80 {
+                            let t = Double(s) / 80.0
+                            let z = (t - pk.c) / pk.w
+                            let v = pk.h * exp(-0.5 * z * z) + 0.08 * pk.h * exp(-0.5 * pow((t - (pk.c - 0.10)) / (pk.w * 1.4), 2))
+                            let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(min(0.96, v)) * (h - 8))
+                            area.addLine(to: pt)
+                            if s == 0 { line.move(to: pt) } else { line.addLine(to: pt) }
+                        }
+                        area.addLine(to: CGPoint(x: w, y: h - 2))
+                        area.closeSubpath()
+                        ctx.fill(area, with: .color(colors[idx].opacity(0.12)))
+                        ctx.stroke(line, with: .color(colors[idx].opacity(0.88)), lineWidth: 1.2)
+                    }
+
+                    if let flt = mountedFilter {
+                        var tr = Path()
+                        for s in 0...80 {
+                            let t = Double(s) / 80.0
+                            let v = filterTransmittance(flt, t: t)
+                            let pt = CGPoint(x: CGFloat(t) * w, y: h - 3 - CGFloat(v) * (h - 8))
+                            if s == 0 { tr.move(to: pt) } else { tr.addLine(to: pt) }
+                        }
+                        ctx.stroke(tr, with: .color(p.ink.opacity(0.82)), style: StrokeStyle(lineWidth: 1.25, dash: [4, 3]))
+                    }
                 }
             }
             .frame(height: chartHeight)

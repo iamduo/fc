@@ -23,6 +23,8 @@ data class MeterCacheKey(
     val intent: IntentMode,
     val subject: List<Double>?,
     val locked: Map<Control, Double>,
+    val devProcess: DevProcessMode? = null,
+    val sceneLight: SceneLightPrior? = null,
 ) {
     companion object {
         fun from(frame: Frame, edit: Edit, catalog: Catalog): MeterCacheKey? {
@@ -52,6 +54,8 @@ data class MeterCacheKey(
                 intent = edit.intent,
                 subject = edit.subject,
                 locked = locked,
+                devProcess = edit.devProcess,
+                sceneLight = edit.sceneLight,
             )
         }
     }

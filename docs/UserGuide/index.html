@@ -1140,23 +1140,24 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
     </section>
 
     <!-- =================================================================== -->
-    <!-- SECTION 3: ALL 39 EMULSIONS VAULT                                   -->
+    <!-- SECTION 3: ALL 45 EMULSIONS VAULT                                   -->
     <!-- =================================================================== -->
     <section id="sec-3" class="chapter">
       <div class="chapter-head">
         <div>
           <div class="eyebrow mono">03 / EMULSION VAULT</div>
-          <h2>Interactive Catalog of All 39 Emulsions (Real H&amp;D Curves)</h2>
+          <h2>Interactive Catalog of All 45 Emulsions (Real H&amp;D Curves)</h2>
         </div>
-        <span class="badge-gold mono">13 RELEASED · 26 UNDER REVIEW</span>
+        <span class="badge-gold mono">13 RELEASED · 26 UNDER REVIEW · 6 B&amp;W SHEET</span>
       </div>
       <div class="card">
         <div class="controls-row" id="vault-filters">
-          <button class="pill active" data-vf="all">All 39</button>
+          <button class="pill active" data-vf="all">All 45</button>
           <button class="pill" data-vf="released">Released (13)</button>
           <button class="pill" data-vf="neg">Color Negative (17)</button>
           <button class="pill" data-vf="cinema">Cinema ECN-2 (8)</button>
           <button class="pill" data-vf="slide">Reversal Slides (11)</button>
+          <button class="pill" data-vf="bw">B&amp;W Sheet (6)</button>
           <button class="pill" data-vf="tungsten">3200 K Tungsten (8)</button>
           <button class="pill" data-vf="fidelity">25 Fidelity Negatives</button>
         </div>
@@ -1260,7 +1261,7 @@ dialog img { display: block; width: 100%; height: auto; max-height: 82vh; object
         <div class="card-head">
           <div>
             <div class="kicker mono">REAL APP EXAMPLES · CLICK ANY FRAME TO INSPECT FULL SIZE</div>
-            <h3>Develop → Output → Compare 4 → Finish Workspace</h3>
+            <h3>Develop → Output → Compare 5 → Finish Workspace</h3>
           </div>
           <a class="link-pill mono" href="../ScanGuide/index.html">Open Interactive 11-Chapter Walkthrough →</a>
         </div>
@@ -2250,6 +2251,7 @@ function chemInfo(s) {
   const id = s.id;
   const fam = (s.family || '').toLowerCase();
   if (id === 'cinestill800t') return ['CS-41', '3200K', '#FF8660'];
+  if (fam === 'b&w') return ['B&W', id === 'ortho80' ? 'ORTHO' : 'D50', '#D0D0D8'];
   if (isCinemaStock(s)) return ['ECN-2', s.daylightGate ? '3200K' : '5500K', '#FFCF7A'];
   if (fam === 'reversal' || fam === 'slide') return [id.startsWith('kodachrome') ? 'K-14' : 'E-6', id === 't64' ? '3200K' : '5500K', '#5EBDFF'];
   if (fam === 'instant') return ['PEEL', 'D50', '#74E7BF'];
@@ -2263,7 +2265,9 @@ function prettyOutput(s) {
   if (p === 'crystal_archive') return 'Crystal Archive';
   if (p === 'kodak_2383') return 'Kodak 2383';
   if (p === 'lab_scan_m') return 'Lab Scan M';
+  if (p === 'drum_scan') return '4×5 Drum Scan';
   const fam = (s.family || '').toLowerCase();
+  if (fam === 'b&w') return 'Baryta FB';
   if (fam === 'reversal') return 'Lightbox';
   if (fam === 'instant') return 'Direct D50';
   if (s.id === 'neutral') return 'Baseline';
@@ -2278,14 +2282,24 @@ function miniHdSvg(hd) {
   }).join('');
   return `<svg viewBox="0 0 180 34" width="100%" height="34" style="background:#070709;border-radius:4px;border:1px solid rgba(255,255,255,0.08)">${paths}</svg>`;
 }
+const BW_SHEET_STOCKS = [
+  { id: 'acros100', name: 'Neopan Acros 100 II', family: 'B&W', grain_um: 2.2, revision: 'acros100-bw-v1', review: false, supportsFidelity: false, bwLab: true },
+  { id: 'trix400', name: 'Tri-X 400', family: 'B&W', grain_um: 4.2, revision: 'trix400-bw-v1', review: false, supportsFidelity: false, bwLab: true },
+  { id: 'delta100', name: 'Ilford Delta 100', family: 'B&W', grain_um: 2.4, revision: 'delta100-bw-v1', review: false, supportsFidelity: false, bwLab: true },
+  { id: 'hp5plus', name: 'Ilford HP5 Plus 400', family: 'B&W', grain_um: 4.4, revision: 'hp5plus-bw-v1', review: false, supportsFidelity: false, bwLab: true },
+  { id: 'doublex5222', name: 'Kodak Double-X 5222', family: 'B&W', grain_um: 4.1, revision: 'doublex5222-bw-v1', review: false, supportsFidelity: false, bwLab: true },
+  { id: 'ortho80', name: 'Ilford Ortho Plus 80', family: 'B&W', grain_um: 2.1, revision: 'ortho80-bw-v1', review: false, supportsFidelity: false, bwLab: true },
+];
 let vaultFilter = 'all';
 function renderVault() {
-  const list = PHYSICS.all_stocks.filter(s => {
+  const all = PHYSICS.all_stocks.concat(BW_SHEET_STOCKS);
+  const list = all.filter(s => {
     const fam = (s.family || '').toLowerCase();
-    if (vaultFilter === 'released') return !s.review;
+    if (vaultFilter === 'released') return !s.review && !s.bwLab;
     if (vaultFilter === 'neg') return fam === 'negative' && !isCinemaStock(s);
     if (vaultFilter === 'cinema') return isCinemaStock(s);
     if (vaultFilter === 'slide') return fam === 'reversal';
+    if (vaultFilter === 'bw') return fam === 'b&w';
     if (vaultFilter === 'tungsten') return s.daylightGate || s.id === 't64';
     if (vaultFilter === 'fidelity') return s.supportsFidelity;
     return true;
@@ -2295,11 +2309,12 @@ function renderVault() {
     const out = prettyOutput(s);
     const fam = (s.family || '').toLowerCase();
     const revShort = fam === 'reversal' ? (s.review ? 'v2' : 'v3') : (s.id === 'original' ? 'v2' : (s.revision.split('-').slice(-1)[0] || 'v1'));
+    const tierLbl = s.bwLab ? 'B&W LAB' : (s.review ? 'REVIEW' : 'RELEASED');
     return `<div class="rebate-card">
       <div class="rebate-top">
         <span class="mono" style="font-size:9.5px;color:${col};font-weight:700;">${chem} · ${bal}</span>
         <span class="rebate-sprockets"><i></i><i></i><i></i></span>
-        <span class="mono" style="font-size:9.5px;color:var(--ink2);">${s.review ? 'REVIEW' : 'RELEASED'}</span>
+        <span class="mono" style="font-size:9.5px;color:var(--ink2);">${tierLbl}</span>
       </div>
       <div class="rebate-name">${s.name}</div>
       ${miniHdSvg(s.mini_hd)}
@@ -2434,7 +2449,7 @@ $('#intent-cards').addEventListener('click', e => {
 const SHOTS = [
   ['develop.jpg', '01 · Develop Stage', 'Portra 400 Film Exposure & 5-crop scale'],
   ['output.jpg', '02 · Output Stage', 'Endura paper Print Exposure, Warmth & Tint'],
-  ['outputs.jpg', '03 · Compare 4 Outputs', 'Endura · CA II · Kodak 2383 · Lab Scan M'],
+  ['outputs.jpg', '03 · Compare 5 Outputs', 'Endura · CA II · Kodak 2383 · Lab Scan M · 4×5 Drum Scan'],
   ['tone.jpg', '04 · Finish Tone', 'Digital Exposure (−0.50 EV) leaving film fixed'],
   ['color.jpg', '05 · Finish Color', 'Neutral sampling & 3-way tonal color ranges'],
   ['detail.jpg', '06 · Detail 1:1', 'Native 1:1 edge sharpening & grain check'],
@@ -2584,13 +2599,17 @@ function drawBounds() {
 // SECTION 8: Interactive Parity Matrix
 // =========================================================================
 const PARITY_ROWS = [
-  ['39 Stocks + 25-Negative Fidelity (T1.2 + T2.1 + T1.3)', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
-  ['Shared C++17 + LibRaw 0.22.2 Core (.fcp 0x4643500B)', 'In-proc', 'In-proc', 'In-proc', 'NDK JNI', 'Py + C++', 'core', false],
+  ['45 Stocks (39 Color + 6 B&W Sheet · Lab) & 25-Negative Fidelity', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
+  ['Shared C++17 + LibRaw 0.22.2 Core (.fcp 0x4643500B + shared v2)', 'In-proc', 'In-proc', 'In-proc', 'NDK JNI', 'Py + C++', 'core', false],
   ['GPU Acceleration', 'Metal', 'Metal', 'Metal', 'GLES 3.0 Cam', 'Metal/CPU', 'core', true],
   ['Camera Exposure RAW Default (X2D v2, S24U +1.75, Tag 50730)', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
-  ['4 Negative Outputs (Endura, CA II, 2383, Lab Scan M)', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
+  ['5 Negative Outputs (Endura, CA II, 2383, Lab Scan M, 4×5 Drum Scan)', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
+  ['Optical Lab (Acutance, MF Glass, Zone Push/Pull, Scene Light)', 'Opt-in', 'Replay', 'Opt-in', 'Opt-in', 'CLI flags', 'core', false],
+  ['Display P3 & Optical EDR 2.5× / 4× (Rec.2100 PQ 16-bit PNG/TIFF)', 'XDR + Exp', 'Export', 'XDR + Exp', 'P3 + PQ Exp', 'CLI flags', 'core', true],
+  ['Enlarger Optical Dodge & Burn (Graduated + Radial)', 'On-canvas', 'Replay', 'On-canvas', 'Sliders', 'CLI flags', 'work', true],
+  ['B&W Sheet Darkroom (6 Emulsions, Wratten, Multigrade & Split-Grade G0+G5)', 'Rail', 'Yes', 'Rail', 'Rail', 'CLI flags', 'core', false],
   ['Slide Lightbox / Lab Scan & Advanced Film Calibration', 'Lightbox def', 'Yes', 'Lightbox def', 'Lab Scan def', 'Yes', 'core', true],
-  ['7 Spectral Wratten Filters & Interactive Data Sheet', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
+  ['7 Color Spectral Wratten Filters & Interactive Data Sheet', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes', 'core', false],
   ['Lab Tech Metering & 6 Intents', 'Vision', 'Vision', 'Vision', 'FaceDetector', 'Vision/Casc', 'work', false],
   ['Stock Lab (25-Axis Virtual Emulsions)', 'Yes', '—', 'Yes', 'Yes', 'Replay', 'work', true],
   ['Finish Workspace (photo.2), Scopes, Loupe & Presets', 'Yes', '—', 'Yes', 'Local', 'CLI flags', 'work', true],

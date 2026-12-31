@@ -302,32 +302,76 @@ struct FinishPanel: View {
                                     }
                                 }
                             }
-                            VStack(spacing: -5) {
-                                let g = session.edit.effectiveBWGrade
-                                HStack {
-                                    Text("Paper grade").foregroundStyle(p.ink)
-                                    Spacer()
-                                    Text(String(format: "G%.1f", g))
-                                        .font(.system(.subheadline, design: .monospaced))
-                                        .foregroundStyle(abs(g - 2.0) > 0.05 ? p.signal : p.inkSecondary)
+                            HStack {
+                                Text("Printing mode").foregroundStyle(p.ink)
+                                Spacer()
+                                Button(session.edit.isBWSplitGrade ? "Split G0+G5" : "Single grade") {
+                                    session.update {
+                                        if $0.isBWSplitGrade {
+                                            $0.bwSplitSoft = nil; $0.bwSplitHard = nil
+                                        } else {
+                                            $0.bwSplitSoft = 0.0; $0.bwSplitHard = 0.0
+                                        }
+                                    }
                                 }
-                                CalibratedScale(
-                                    value: g,
-                                    range: 0...5,
-                                    defaultValue: 2.0,
-                                    step: 0.1,
-                                    majorCount: 5,
-                                    minorPerMajor: 5,
-                                    height: 40,
-                                    focused: abs(g - 2.0) > 0.05,
-                                    onPreview: { next in
-                                        let r = (next * 10).rounded() / 10
-                                        session.update { $0.bwGrade = abs(r - 2.0) < 0.01 ? nil : r }
-                                    },
-                                    onCommit: {},
-                                    onCancel: {}
-                                )
-                                .accessibilityLabel("Multigrade paper grade")
+                                .frame(minHeight: 36).font(.subheadline)
+                                .foregroundStyle(session.edit.isBWSplitGrade ? p.signal : p.inkSecondary)
+                            }
+                            if session.edit.isBWSplitGrade {
+                                let sSoft = session.edit.bwSplitSoft ?? 0.0
+                                let sHard = session.edit.bwSplitHard ?? 0.0
+                                VStack(spacing: -5) {
+                                    HStack {
+                                        Text("Soft G0 (Highlights)").foregroundStyle(p.ink)
+                                        Spacer()
+                                        Text(String(format: "%+.2f EV", sSoft))
+                                            .font(.system(.subheadline, design: .monospaced))
+                                            .foregroundStyle(abs(sSoft) > 0.01 ? p.signal : p.inkSecondary)
+                                    }
+                                    CalibratedScale(value: sSoft, range: -2...2, defaultValue: 0, step: 0.05, majorCount: 4, minorPerMajor: 5, height: 40, focused: abs(sSoft) > 0.01,
+                                                    onPreview: { next in session.update { $0.bwSplitSoft = next; if $0.bwSplitHard == nil { $0.bwSplitHard = 0 } } },
+                                                    onCommit: {}, onCancel: {})
+                                }
+                                VStack(spacing: -5) {
+                                    HStack {
+                                        Text("Hard G5 (Shadows)").foregroundStyle(p.ink)
+                                        Spacer()
+                                        Text(String(format: "%+.2f EV", sHard))
+                                            .font(.system(.subheadline, design: .monospaced))
+                                            .foregroundStyle(abs(sHard) > 0.01 ? p.signal : p.inkSecondary)
+                                    }
+                                    CalibratedScale(value: sHard, range: -2...2, defaultValue: 0, step: 0.05, majorCount: 4, minorPerMajor: 5, height: 40, focused: abs(sHard) > 0.01,
+                                                    onPreview: { next in session.update { $0.bwSplitHard = next; if $0.bwSplitSoft == nil { $0.bwSplitSoft = 0 } } },
+                                                    onCommit: {}, onCancel: {})
+                                }
+                            } else {
+                                VStack(spacing: -5) {
+                                    let g = session.edit.effectiveBWGrade
+                                    HStack {
+                                        Text("Paper grade").foregroundStyle(p.ink)
+                                        Spacer()
+                                        Text(String(format: "G%.1f", g))
+                                            .font(.system(.subheadline, design: .monospaced))
+                                            .foregroundStyle(abs(g - 2.0) > 0.05 ? p.signal : p.inkSecondary)
+                                    }
+                                    CalibratedScale(
+                                        value: g,
+                                        range: 0...5,
+                                        defaultValue: 2.0,
+                                        step: 0.1,
+                                        majorCount: 5,
+                                        minorPerMajor: 5,
+                                        height: 40,
+                                        focused: abs(g - 2.0) > 0.05,
+                                        onPreview: { next in
+                                            let r = (next * 10).rounded() / 10
+                                            session.update { $0.bwGrade = abs(r - 2.0) < 0.01 ? nil : r }
+                                        },
+                                        onCommit: {},
+                                        onCancel: {}
+                                    )
+                                    .accessibilityLabel("Multigrade paper grade")
+                                }
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
@@ -360,11 +404,17 @@ struct FinishPanel: View {
                         }
                         if session.stock.hasPaper {
                             OpticalHairline()
-                            HStack {
+                            HStack(spacing: 12) {
                                 OpticalSectionHeader(title: "ENLARGER DODGE & BURN",
                                                      detail: session.edit.activeEnlargerBurn != nil ? "ACTIVE" : "OPTIONAL")
                                 if session.edit.activeEnlargerBurn != nil {
+                                    Button(session.showBurnGuides ? "Hide guides" : "Guides") {
+                                        session.showBurnGuides.toggle()
+                                    }
+                                    .frame(minHeight: 36).font(.subheadline)
+                                    .foregroundStyle(session.showBurnGuides ? p.signal : p.inkSecondary)
                                     Button("Reset") {
+                                        session.showBurnGuides = false
                                         session.update { $0.enlargerBurn = nil }
                                     }
                                     .frame(minHeight: 36).font(.subheadline).foregroundStyle(p.signal)
@@ -424,11 +474,15 @@ struct FinishPanel: View {
                 height: 40,
                 focused: changed,
                 onPreview: { next in
+                    let wasActive = session.edit.activeEnlargerBurn != nil
                     session.update {
                         var b = $0.enlargerBurn ?? .off
                         b[keyPath: path] = next
                         $0.enlargerBurn = b.isActive ? b : nil
                     }
+                    let nowActive = session.edit.activeEnlargerBurn != nil
+                    if !wasActive && nowActive { session.showBurnGuides = true }
+                    if !nowActive { session.showBurnGuides = false }
                 },
                 onCommit: {},
                 onCancel: {}

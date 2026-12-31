@@ -82,6 +82,8 @@ struct Material {
     double bwWratten[4][81]{};
     double bwGrade = 2.0;
     int bwTone = 0;
+    int bwSplitActive = 0;
+    double bwSplitSoft = 0.0, bwSplitHard = 0.0;
     double edrHeadroom = 1.0, edrOffsetDelta = 0.0;
     float baseMatrix[9]{};
     V baseScreen[3]{};
@@ -230,6 +232,16 @@ struct Material {
         }
         const double sc = 1.0 + 0.35 * (g - 4.0);
         return clamp(evalBWPolymax(3, x * sc), 0.0, 2.15);
+    }
+
+    double bwSplitSilver(double x, double softEV, double hardEV) const {
+        const double f0 = bwGradeSilver(x + logTwo * softEV, 0.0) / 2.15;
+        const double f5 = bwGradeSilver(x + logTwo * hardEV, 5.0) / 2.15;
+        return clamp(2.15 * (1.0 - (1.0 - f0) * (1.0 - f5)), 0.0, 2.15);
+    }
+
+    double bwPaperSilver(double x) const {
+        return bwSplitActive ? bwSplitSilver(x, bwSplitSoft, bwSplitHard) : bwGradeSilver(x, bwGrade);
     }
 
     void buildDisplay(int n, vector<Texel> &target) const {
@@ -978,14 +990,21 @@ struct Material {
         return true;
     }
 
-    bool setBWPaper(double grade, int tone) {
+    bool setBWPaper(double grade, int tone, int splitActive = 0, double splitSoft = 0.0, double splitHard = 0.0) {
         if (isScanner != 3 || neutral) return true;
         const double g = clamp(grade, 0.0, 5.0);
         const int t = clamp(tone, 0, 2);
-        if (fabs(g - bwGrade) < 1e-6 && t == bwTone) return true;
+        const int spAct = splitActive ? 1 : 0;
+        const double sSoft = spAct ? clamp(splitSoft, -2.0, 2.0) : 0.0;
+        const double sHard = spAct ? clamp(splitHard, -2.0, 2.0) : 0.0;
+        if (fabs(g - bwGrade) < 1e-6 && t == bwTone && spAct == bwSplitActive
+            && fabs(sSoft - bwSplitSoft) < 1e-6 && fabs(sHard - bwSplitHard) < 1e-6) return true;
         if (!hasBaseSnapshot) captureBaseSnapshot();
         bwGrade = g;
         bwTone = t;
+        bwSplitActive = spAct;
+        bwSplitSoft = sSoft;
+        bwSplitHard = sHard;
 
         // Rebuild 3 x 16385 paperCurve matching buildCurveWithDev layout on [-3.0, +4.0]
         constexpr double lo = -1.60, hi = 1.60;
@@ -993,7 +1012,7 @@ struct Material {
         double maxD = 0.0;
         for (int i = 0; i <= 16384; i++) {
             double x = -3.0 + 7.0 * double(i) / 16384.0;
-            double d = bwGradeSilver(x, bwGrade);
+            double d = bwPaperSilver(x);
             if (d > maxD) maxD = d;
             for (int c = 0; c < 3; c++) paperCurve[c * 16385 + i] = float(d);
         }
@@ -1003,7 +1022,8 @@ struct Material {
         }
 
         auto printY = [&](double h) {
-            V rgb = bwBarytaRgb(bwGradeSilver(h, bwGrade), bwTone);
+            double d = bwSplitActive ? bwSplitSilver(h, 0.0, 0.0) : bwGradeSilver(h, bwGrade);
+            V rgb = bwBarytaRgb(d, bwTone);
             return rgb[0] * displayY[0] + rgb[1] * displayY[1] + rgb[2] * displayY[2];
         };
         double hLo = lo, hHi = hi;
@@ -1312,7 +1332,7 @@ struct Material {
                 V p=film.transmit(d,light);
                 for (double &v:p) v=log10(max(v,1e-15))+logTwo*x[1];
                 if (isScanner == 3) {
-                    double dSilver = bwGradeSilver((p[0] + p[1] + p[2]) / 3.0, bwGrade);
+                    double dSilver = bwPaperSilver((p[0] + p[1] + p[2]) / 3.0);
                     rgb = bwBarytaRgb(dSilver, bwTone);
                 } else {
                     rgb=isScanner ? scanEval(p) : support.transmit(support.develop(p),view);

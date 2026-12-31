@@ -479,6 +479,109 @@ private struct OpticalFilterSlotsRow: View, Equatable {
     }
 }
 
+/// Physical Kodak Wratten optical contrast glass bay for 81-band Spectral B&W Sheet Films.
+/// Renders dyed-glass optical rings (#8 Yellow, #21 Orange, #25 Red, #11 Green) directly on
+/// the primary Optical Instrument rail (Mac & iPad) with Rebate-Gold 12-o'clock seated fiducials.
+struct BWWrattenBayInline: View {
+    @Binding var mounted: BWContrastFilter?
+    var stockID: String = "acros100"
+    @Environment(\.opticalLightTable) private var lightTable
+
+    private func glassColor(_ flt: BWContrastFilter) -> Color {
+        switch flt {
+        case .w8:  return Color(red: 0.94, green: 0.82, blue: 0.22)
+        case .w21: return Color(red: 0.95, green: 0.50, blue: 0.14)
+        case .w25: return Color(red: 0.88, green: 0.22, blue: 0.20)
+        case .w11: return Color(red: 0.30, green: 0.74, blue: 0.40)
+        }
+    }
+
+    private func cutOnLabel(_ flt: BWContrastFilter) -> String {
+        switch flt {
+        case .w8:  return "480 NM · +1 EV"
+        case .w21: return "555 NM · +2 EV"
+        case .w25: return "605 NM · +3 EV"
+        case .w11: return "530 NM · +2 EV"
+        }
+    }
+
+    var body: some View {
+        let p = OpticalPalette(lightTable: lightTable)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("WRATTEN CONTRAST FILTERS")
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .tracking(1.0)
+                    .foregroundStyle(p.inkSecondary)
+                Spacer(minLength: 4)
+                Text(mounted.map { cutOnLabel($0) } ?? "BARE · 0 EV")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .tracking(0.8)
+                    .foregroundStyle(mounted != nil ? p.signal : p.inkTertiary)
+            }
+
+            HStack(spacing: 6) {
+                slot(nil, label: "Bare", palette: p)
+                ForEach(BWContrastFilter.allCases) { flt in
+                    slot(flt, label: flt.shortTitle, palette: p)
+                }
+            }
+        }
+    }
+
+    private func slot(_ flt: BWContrastFilter?, label: String, palette p: OpticalPalette) -> some View {
+        let active = mounted == flt
+        return Button {
+            mounted = active && flt != nil ? nil : flt
+        } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    if let flt {
+                        let tint = glassColor(flt)
+                        Circle()
+                            .fill(RadialGradient(
+                                colors: [tint.opacity(0.68), tint.opacity(0.32), Color.black.opacity(0.75)],
+                                center: .init(x: 0.35, y: 0.30),
+                                startRadius: 1,
+                                endRadius: 15
+                            ))
+                            .overlay(Circle().strokeBorder(Color(white: 0.22), lineWidth: 2.8))
+                            .overlay(Circle().inset(by: 3.0).strokeBorder(tint.opacity(0.75), lineWidth: 0.9))
+                            .frame(width: 30, height: 30)
+                        if active {
+                            Capsule(style: .continuous)
+                                .fill(p.signal)
+                                .frame(width: 2.2, height: 4.5)
+                                .shadow(color: p.signal.opacity(0.8), radius: 2.5)
+                                .offset(y: -12.8)
+                        }
+                    } else {
+                        Circle()
+                            .fill(Color(red: 0.08, green: 0.08, blue: 0.09))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 2.8))
+                            .overlay(Circle().inset(by: 3.2).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
+                            .frame(width: 30, height: 30)
+                    }
+                }
+                Text(label)
+                    .font(.system(size: 8.5, weight: active ? .semibold : .medium, design: .monospaced))
+                    .foregroundStyle(active ? p.ink : p.inkSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(active ? p.elevated : p.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(active ? p.invBg : p.line, lineWidth: active ? 1.1 : 0.7)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(flt.map { "Wratten filter \($0.title)" } ?? "Bare lens")
+        .accessibilityIdentifier("inline-bw-filter-" + (flt?.rawValue ?? "bare"))
+    }
+}
+
 struct SpectralFilters<Proof: View>: View {
     @Binding var mounted: LensFilter?
     var stockID: String? = nil
